@@ -44,11 +44,24 @@ spec:
               containerPort: 80
               protocol: TCP
           env:
-            # Connect to Docker mailserver via K8s ExternalName service
+            # Connect to Docker mailserver via the manually-managed
+            # `mailserver-external` Service+Endpoints pair (see
+            # apps/roundcube/mailserver-external.yaml).
+            #
+            # IMAP: `ssl://...:993` (IMAPS / implicit TLS). The previous
+            # `tls://...:143` (STARTTLS over plain) broke after the
+            # 2026-04-29 VPS cutover because the new mailserver
+            # container does NOT publish port 143 to the host
+            # (`docker ps` shows 143/tcp exposed but unbound), so every
+            # IMAP connect was "Connection refused" → login hung. 993
+            # IS bound on the host and works.
+            #
+            # SMTP: `tls://...:587` (submission with STARTTLS) is fine —
+            # 587 IS published to the host.
             - name: ROUNDCUBEMAIL_DEFAULT_HOST
-              value: 'tls://mailserver-external'
+              value: 'ssl://mailserver-external'
             - name: ROUNDCUBEMAIL_DEFAULT_PORT
-              value: '143'
+              value: '993'
             - name: ROUNDCUBEMAIL_SMTP_SERVER
               value: 'tls://mailserver-external'
             - name: ROUNDCUBEMAIL_SMTP_PORT
