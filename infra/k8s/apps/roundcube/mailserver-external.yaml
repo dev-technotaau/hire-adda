@@ -49,9 +49,15 @@ metadata:
     app: mailserver-external
 subsets:
   - addresses:
-      # Host IP where Docker mailserver runs
-      # Update this if the VPS IP changes
-      - ip: '148.230.67.210'
+      # Host IP where Docker mailserver runs (NEW VPS, post-cutover).
+      # The old IP `148.230.67.210` was migrated in via Velero during the
+      # 2026-04-29 cluster restore but never updated to the new VPS IP,
+      # which broke Roundcube → mailserver IMAP/SMTP for ~30 days
+      # (login UI loaded but every credential attempt timed out trying
+      # to reach the dead old IP). Update this whenever the VPS IP
+      # changes; the mailserver container binds 0.0.0.0 on the host so
+      # the public IP works from inside k3s pods on the same node.
+      - ip: '145.223.19.154'
     ports:
       - name: imap
         port: 143

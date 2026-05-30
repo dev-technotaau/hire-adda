@@ -25,11 +25,18 @@ spec:
         - port: 80
           protocol: TCP
   egress:
-    # To Docker mailserver (via mailserver-external service)
-    # IMAP + SMTP submission
+    # To Docker mailserver (via mailserver-external service).
+    # IMAP + SMTP submission. The CIDR must match the host IP the
+    # `mailserver-external` Endpoints object points at — see
+    # apps/roundcube/mailserver-external.yaml. Both files need to
+    # update whenever the VPS IP changes; we cut over from
+    # 148.230.67.210 (old VPS) to 145.223.19.154 (new VPS) and the
+    # NetworkPolicy was missed during the migration, silently
+    # blocking egress to the new IP even after the Endpoints were
+    # corrected — every Roundcube login attempt timed out.
     - to:
         - ipBlock:
-            cidr: 148.230.67.210/32
+            cidr: 145.223.19.154/32
       ports:
         - port: 143
           protocol: TCP
