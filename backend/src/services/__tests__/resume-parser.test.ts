@@ -37,7 +37,7 @@ jest.mock('../../config/env', () => ({
     DOCUMENT_AI_PROCESSOR_ID: 'test-processor',
     GOOGLE_CLOUD_LOCATION_ID: 'us',
     VERTEX_AI_LOCATION: 'us-central1',
-    VERTEX_AI_MODEL: 'gemini-2.0-flash-001',
+    VERTEX_AI_MODEL: 'gemini-2.5-pro',
     FIREBASE_SERVICE_ACCOUNT: JSON.stringify({
       client_email: 'svc@test.iam.gserviceaccount.com',
       private_key: 'fake',

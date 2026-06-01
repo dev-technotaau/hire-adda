@@ -37,8 +37,7 @@
  *     so we don't burn tokens on garbled OCR.
  */
 
-import type { ResponseSchema } from '@google-cloud/vertexai';
-import { VertexAI } from '@google-cloud/vertexai';
+import { GoogleGenAI, type Schema } from '@google/genai';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import logger from '../config/logger';
 import { env } from '../config/env';
@@ -46,12 +45,19 @@ import { geminiJsonSchema, parsedResumeSchema, type ParsedResumeData } from './r
 
 const tracer = trace.getTracer('gemini-extractor');
 
-// Singleton — Vertex AI client is heavy to construct (parses JWT, opens
-// a gRPC channel). Lazily initialise on first use so module load doesn't
+// Singleton — GoogleGenAI client is heavy to construct (parses JWT, opens
+// an HTTPS channel). Lazily initialise on first use so module load doesn't
 // fail when the service account / project envs are missing in dev.
-let cachedClient: VertexAI | null = null;
+//
+// NOTE on SDK choice: we use `@google/genai` (the Google Gen AI SDK) with
+// `vertexai: true` rather than the older `@google-cloud/vertexai` package,
+// which Google deprecated 2025-06-24 (removal 2026-06-24). The new SDK
+// covers the same Vertex AI surface plus the unified Gen AI surface, so
+// we get a longer support runway and access to newer model families
+// (gemini-2.5-* etc.) that the legacy SDK doesn't.
+let cachedClient: GoogleGenAI | null = null;
 
-function getVertexClient(): VertexAI | null {
+function getVertexClient(): GoogleGenAI | null {
   if (cachedClient) return cachedClient;
 
   if (!env.GOOGLE_CLOUD_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) {
@@ -67,7 +73,8 @@ function getVertexClient(): VertexAI | null {
       private_key: string;
     };
 
-    cachedClient = new VertexAI({
+    cachedClient = new GoogleGenAI({
+      vertexai: true,
       project: env.GOOGLE_CLOUD_PROJECT_ID,
       location: env.VERTEX_AI_LOCATION,
       googleAuthOptions: {
@@ -79,7 +86,7 @@ function getVertexClient(): VertexAI | null {
     });
 
     logger.info(
-      `✨ Vertex AI initialized (project=${env.GOOGLE_CLOUD_PROJECT_ID}, location=${env.VERTEX_AI_LOCATION}, model=${env.VERTEX_AI_MODEL})`
+      `✨ Vertex AI initialized via @google/genai (project=${env.GOOGLE_CLOUD_PROJECT_ID}, location=${env.VERTEX_AI_LOCATION}, model=${env.VERTEX_AI_MODEL})`
     );
     return cachedClient;
   } catch (error) {
@@ -210,36 +217,12 @@ export async function extractWithGemini(text: string): Promise<ParsedResumeData 
         return null;
       }
 
-      // The Vertex AI SDK accepts an OpenAPI subset; cast to its
-      // declared type. We can't `satisfies ResponseSchema` because
-      // ResponseSchema requires the `type` field as the SchemaType enum
-      // (TYPE_OBJECT etc.) at runtime, while we're using lower-case
-      // string literals which the SDK also accepts.
-      const responseSchema = geminiJsonSchema as unknown as ResponseSchema;
-
-      const model = client.getGenerativeModel({
-        model: env.VERTEX_AI_MODEL,
-        systemInstruction: {
-          role: 'system',
-          parts: [{ text: SYSTEM_INSTRUCTION }],
-        },
-        generationConfig: {
-          temperature: 0.1, // deterministic-ish; we want repeatable extraction
-          topP: 0.95,
-          topK: 40,
-          // 16k tokens is roomy for a 4-5 page resume's worth of
-          // structured output (the schema has ~80 fields including
-          // arrays of objects).
-          maxOutputTokens: 16384,
-          responseMimeType: 'application/json',
-          responseSchema,
-        },
-        // Resume content can mention sensitive-but-not-harmful topics
-        // (defence sector employment, medical careers, criminal-justice
-        // adjacency). Block thresholds are kept at the default
-        // "BLOCK_MEDIUM_AND_ABOVE" — anything stricter starts dropping
-        // legitimate military / police / pharma resumes.
-      });
+      // The Gen AI SDK accepts an OpenAPI subset; cast to its declared
+      // `Schema` type. Our `geminiJsonSchema` uses lower-case string
+      // literals for `type` (e.g. `'object'`), which the SDK accepts at
+      // runtime even though the type definitions prefer the SchemaType
+      // enum.
+      const responseSchema = geminiJsonSchema as unknown as Schema;
 
       const userPrompt = `Resume text:\n\n${trimmed}`;
 
@@ -254,24 +237,46 @@ export async function extractWithGemini(text: string): Promise<ParsedResumeData 
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
           const t0 = Date.now();
-          const result = await model.generateContent({
+          const result = await client.models.generateContent({
+            model: env.VERTEX_AI_MODEL,
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            config: {
+              systemInstruction: SYSTEM_INSTRUCTION,
+              temperature: 0.1, // deterministic-ish; we want repeatable extraction
+              topP: 0.95,
+              topK: 40,
+              // 16k tokens is roomy for a 4-5 page resume's worth of
+              // structured output (the schema has ~80 fields including
+              // arrays of objects).
+              maxOutputTokens: 16384,
+              responseMimeType: 'application/json',
+              responseSchema,
+              // Resume content can mention sensitive-but-not-harmful
+              // topics (defence sector employment, medical careers,
+              // criminal-justice adjacency). Block thresholds are kept
+              // at the SDK default — anything stricter starts dropping
+              // legitimate military / police / pharma resumes.
+            },
           });
           const elapsed = Date.now() - t0;
           span.setAttribute('ai.attempt', attempt);
           span.setAttribute('ai.elapsed_ms', elapsed);
 
-          const candidate = result.response.candidates?.[0];
+          const candidate = result.candidates?.[0];
           if (!candidate || candidate.finishReason === 'SAFETY') {
             throw new Error(
               `Gemini blocked or empty response: finishReason=${candidate?.finishReason ?? 'NONE'}`
             );
           }
 
-          const rawText = candidate.content?.parts
-            ?.map((p) => p.text ?? '')
-            .join('')
-            .trim();
+          // `result.text` is the convenience getter on the Gen AI SDK
+          // response; fall back to concatenating parts in case it's
+          // unavailable for any reason (e.g. multi-part responses).
+          const rawText = (
+            result.text ??
+            candidate.content?.parts?.map((p) => p.text ?? '').join('') ??
+            ''
+          ).trim();
           if (!rawText) {
             throw new Error('Gemini returned empty content');
           }

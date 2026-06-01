@@ -105,10 +105,11 @@ data:
   # Vertex AI (Gemini) used by the resume-parser pipeline for
   # OCR-text → structured candidate-profile extraction. Region is a
   # *real* GCP region (Document AI's pseudo-region "us" is invalid
-  # here). Model defaults are tuned for accuracy on resume layouts —
-  # swap to a flash variant for cheaper/faster batch processing.
+  # here). As of mid-2026 only the 2.5 family is GA in this project —
+  # 1.5/2.0 model versions return 404. Pro for accuracy, swap to
+  # `gemini-2.5-flash` for cheaper/faster batch.
   VERTEX_AI_LOCATION: 'us-central1'
-  VERTEX_AI_MODEL: 'gemini-2.0-flash-001'
+  VERTEX_AI_MODEL: 'gemini-2.5-pro'
   CLOUD_TALENT_TENANT_ID: 'e54dbdcb-3ac1-4f67-a57b-d73d15c231cb'
 
   # ── Geocoding ──

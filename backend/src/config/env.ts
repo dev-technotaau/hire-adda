@@ -159,11 +159,11 @@ const envSchema = z
     // OCR'd resume text into structured candidate-profile fields.
     // Location is a *real* GCP region (us-central1, asia-south1, etc.)
     // separate from GOOGLE_CLOUD_LOCATION_ID which on Document AI can be
-    // the multi-region pseudo-location 'us'. Model defaults to a stable
-    // accuracy-tier choice; switch to a flash variant for cheaper/faster
-    // batch flows.
+    // the multi-region pseudo-location 'us'. As of mid-2026 only the 2.5
+    // family is GA in our project — 1.5/2.0 versions return 404. Pro for
+    // accuracy; swap to gemini-2.5-flash for cheaper/faster batch.
     VERTEX_AI_LOCATION: z.string().default('us-central1'),
-    VERTEX_AI_MODEL: z.string().default('gemini-2.0-flash-001'),
+    VERTEX_AI_MODEL: z.string().default('gemini-2.5-pro'),
 
     // Google Analytics
     GA_MEASUREMENT_ID: z.string().optional(),
