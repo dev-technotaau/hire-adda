@@ -26,6 +26,21 @@ function toSelectOptions(labels: Record<string, string>): SelectOption[] {
 }
 
 export default function ExperienceSection({ form, updateField }: ProfileSectionProps) {
+  // Mirrors the onboarding wizard rule: current-employment fields apply only
+  // when the candidate's Work Status is EMPLOYED. For Unemployed / Student /
+  // Freelancer (and missing values), we hide currentCompany/currentRole/
+  // currentIndustry/currentDepartment/functionalArea/currSalary/noticePeriod/
+  // servingNoticePeriod — there's no current job to describe.
+  //
+  // Past employment (the Experience[] array), Work Status itself, Open to
+  // Work, Career Break, Experience Level, Total Experience, expected
+  // salaries, and currency remain editable for everyone — those are not
+  // tied to a current job.
+  //
+  // Hidden values are NOT cleared from the form (the user may later flip
+  // back to EMPLOYED, and we don't want to silently nuke their data).
+  const showCurrentEmployment = form.workStatus === 'EMPLOYED';
+
   const addExperience = () => {
     const newExp: ExperienceEntry = { company: '', role: '', startDate: '' };
     updateField('experience', [...(form.experience || []), newExp]);
@@ -61,7 +76,11 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className={`grid gap-4 ${
+            showCurrentEmployment ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'
+          }`}
+        >
           <Input
             label="Total Experience (years)"
             type="number"
@@ -77,40 +96,48 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             }
             placeholder="Select level"
           />
-          <ServerSuggestionInput
-            category="company"
-            label="Current Company"
-            value={form.currentCompany || ''}
-            onChange={(val) => updateField('currentCompany', val)}
-          />
-          <ServerSuggestionInput
-            category="role_category"
-            label="Current Role"
-            value={form.currentRole || ''}
-            onChange={(val) => updateField('currentRole', val)}
-          />
+          {showCurrentEmployment && (
+            <>
+              <ServerSuggestionInput
+                category="company"
+                label="Current Company"
+                value={form.currentCompany || ''}
+                onChange={(val) => updateField('currentCompany', val)}
+              />
+              <ServerSuggestionInput
+                category="role_category"
+                label="Current Role"
+                value={form.currentRole || ''}
+                onChange={(val) => updateField('currentRole', val)}
+              />
+            </>
+          )}
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <ServerSuggestionInput
-            category="industry"
-            label="Current Industry"
-            value={form.currentIndustry || ''}
-            onChange={(val) => updateField('currentIndustry', val)}
-          />
-          <ServerSuggestionInput
-            category="department"
-            label="Current Department"
-            value={form.currentDepartment || ''}
-            onChange={(val) => updateField('currentDepartment', val)}
-          />
-          <ServerSuggestionInput
-            category="department"
-            label="Functional Area"
-            value={form.functionalArea || ''}
-            onChange={(val) => updateField('functionalArea', val)}
-          />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        {showCurrentEmployment && (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <ServerSuggestionInput
+              category="industry"
+              label="Current Industry"
+              value={form.currentIndustry || ''}
+              onChange={(val) => updateField('currentIndustry', val)}
+            />
+            <ServerSuggestionInput
+              category="department"
+              label="Current Department"
+              value={form.currentDepartment || ''}
+              onChange={(val) => updateField('currentDepartment', val)}
+            />
+            <ServerSuggestionInput
+              category="department"
+              label="Functional Area"
+              value={form.functionalArea || ''}
+              onChange={(val) => updateField('functionalArea', val)}
+            />
+          </div>
+        )}
+        <div
+          className={`grid gap-4 ${showCurrentEmployment ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+        >
           <Select
             label="Work Status"
             options={toSelectOptions(WORK_STATUS_LABELS)}
@@ -118,15 +145,17 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             onChange={(v) => updateField('workStatus', v as UpdateCandidateRequest['workStatus'])}
             placeholder="Select status"
           />
-          <Select
-            label="Notice Period"
-            options={toSelectOptions(NOTICE_PERIOD_LABELS)}
-            value={form.noticePeriod || ''}
-            onChange={(v) =>
-              updateField('noticePeriod', v as UpdateCandidateRequest['noticePeriod'])
-            }
-            placeholder="Select period"
-          />
+          {showCurrentEmployment && (
+            <Select
+              label="Notice Period"
+              options={toSelectOptions(NOTICE_PERIOD_LABELS)}
+              value={form.noticePeriod || ''}
+              onChange={(v) =>
+                updateField('noticePeriod', v as UpdateCandidateRequest['noticePeriod'])
+              }
+              placeholder="Select period"
+            />
+          )}
           <Select
             label="Open to Work"
             options={toSelectOptions(OPEN_TO_WORK_LABELS)}
@@ -135,7 +164,11 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             placeholder="Select status"
           />
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className={`grid gap-4 ${
+            showCurrentEmployment ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
+        >
           <Select
             label="Currency"
             options={toSelectOptions(SALARY_CURRENCY_LABELS)}
@@ -143,13 +176,15 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             onChange={(v) => updateField('salaryCurrency', v)}
             placeholder="Select currency"
           />
-          <Input
-            label="Current Salary (Annual)"
-            type="number"
-            placeholder="e.g. 1200000"
-            value={form.currSalary?.toString() || ''}
-            onChange={(e) => updateField('currSalary', parseInt(e.target.value) || undefined)}
-          />
+          {showCurrentEmployment && (
+            <Input
+              label="Current Salary (Annual)"
+              type="number"
+              placeholder="e.g. 1200000"
+              value={form.currSalary?.toString() || ''}
+              onChange={(e) => updateField('currSalary', parseInt(e.target.value) || undefined)}
+            />
+          )}
           <Input
             label="Expected Min Salary"
             type="number"
@@ -169,15 +204,17 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             }
           />
         </div>
-        <label className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            checked={form.servingNoticePeriod || false}
-            onChange={(e) => updateField('servingNoticePeriod', e.target.checked)}
-            className="text-primary h-4 w-4 rounded border-[var(--border)]"
-          />
-          <span className="text-sm text-[var(--text)]">Currently Serving Notice Period</span>
-        </label>
+        {showCurrentEmployment && (
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={form.servingNoticePeriod || false}
+              onChange={(e) => updateField('servingNoticePeriod', e.target.checked)}
+              className="text-primary h-4 w-4 rounded border-[var(--border)]"
+            />
+            <span className="text-sm text-[var(--text)]">Currently Serving Notice Period</span>
+          </label>
+        )}
         <label className="flex items-center gap-3">
           <input
             type="checkbox"

@@ -20,6 +20,7 @@ import { vendorService } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
+import WelcomeModal from '@/components/common/WelcomeModal';
 
 export default function VendorDashboardPage() {
   const { hasFeature } = useEntitlements();
@@ -48,6 +49,9 @@ export default function VendorDashboardPage() {
 
   return (
     <DashboardLayout requiredRole={['VENDOR']}>
+      {/* First-login welcome popup — self-gating via localStorage per
+          (user, role). No-op on subsequent visits. */}
+      <WelcomeModal />
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Vendor Dashboard</h1>

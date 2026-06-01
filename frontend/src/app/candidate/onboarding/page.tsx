@@ -606,11 +606,27 @@ export default function CandidateOnboardingPage() {
     [data],
   );
 
-  // Hide resume/employment/experience steps entirely when fresher is selected.
+  // Hide steps entirely when the candidate's selections make them irrelevant.
   // `step` state remains an index into the full STEPS array (stable across
-  // candidateType changes); we only filter for display + auto-skip in nav.
+  // candidateType/workStatus changes); we only filter for display + auto-skip
+  // in nav. If the candidate later switches Work Status back to EMPLOYED, the
+  // Current Employment step reappears and any previously-entered values are
+  // still in `data` (we never clear them on hide).
+  //
+  // Rules:
+  //   - Fresher → hide resume + employment + experience (no work history yet)
+  //   - Non-EMPLOYED work status (Unemployed/Student/Freelancer) → hide
+  //     Current Employment specifically. Past experience + resume still apply
+  //     (a student or freelancer may have prior employment / a resume).
   const HIDDEN_FOR_FRESHER = ['resume', 'employment', 'experience'];
-  const isHidden = (key: string) => isFresher && HIDDEN_FOR_FRESHER.includes(key);
+  // workStatus is required in the prior `professional` step so by the time
+  // step navigation reaches `employment` it's always set. Default empty value
+  // is treated as "show" so we don't pre-hide on first page load before the
+  // user has answered.
+  const hasCurrentEmployment = !data.workStatus || data.workStatus === 'EMPLOYED';
+  const isHidden = (key: string) =>
+    (isFresher && HIDDEN_FOR_FRESHER.includes(key)) ||
+    (!hasCurrentEmployment && key === 'employment');
   const visibleSteps = STEPS.filter((s) => !isHidden(s.key));
 
   // Skip is blocked until the first few critical steps are filled — candidate type
@@ -2007,6 +2023,24 @@ export default function CandidateOnboardingPage() {
             </div>
             <p className="text-sm text-[var(--text-muted)]">
               Current employment details are not applicable for freshers. You can skip this step.
+            </p>
+          </div>
+        );
+      }
+      // Defensive guard: the step is filtered out of the navigator when
+      // workStatus is Unemployed/Student/Freelancer (see `isHidden`), but
+      // a user could still land here via browser back-button or a stale
+      // deep link. Show the same explanatory empty state used for freshers
+      // rather than a blank form.
+      if (!hasCurrentEmployment) {
+        return (
+          <div className="flex flex-col items-center py-8 text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--bg-secondary)]">
+              <Building2 className="h-8 w-8 text-[var(--text-muted)]" />
+            </div>
+            <p className="text-sm text-[var(--text-muted)]">
+              Current employment details aren&apos;t applicable for your work status (
+              {WORK_STATUS_LABELS[data.workStatus] || data.workStatus}). You can skip this step.
             </p>
           </div>
         );
@@ -4387,8 +4421,12 @@ export default function CandidateOnboardingPage() {
             </div>
           </div>
 
-          {/* Current Employment — Experienced only */}
-          {!isFresher && (
+          {/* Current Employment — Experienced + EMPLOYED only.
+              Mirrors the same hide rule used by `isHidden('employment')`.
+              Hidden for freshers, and for non-employed work statuses
+              (Unemployed / Student / Freelancer) — there's no current
+              job to summarise in those cases. */}
+          {!isFresher && hasCurrentEmployment && (
             <div className={sectionClass}>
               <button
                 type="button"

@@ -47,6 +47,7 @@ import PlanStatusBanner from '@/components/billing/PlanStatusBanner';
 import EmployerSupportCard from '@/components/support/EmployerSupportCard';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
+import WelcomeModal from '@/components/common/WelcomeModal';
 import BarChart from '@/components/charts/BarChart';
 import AreaChart from '@/components/charts/AreaChart';
 import PieChart from '@/components/charts/PieChart';
@@ -360,6 +361,9 @@ export default function EmployerDashboard() {
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
+      {/* First-login welcome popup — self-gating via localStorage per
+          (user, role). No-op on subsequent visits. */}
+      <WelcomeModal />
       <div className="space-y-6">
         <EmployerHelplineBanner compact variant="rounded" />
         {/* WhatsApp support — auto-shown to plans that include WhatsApp

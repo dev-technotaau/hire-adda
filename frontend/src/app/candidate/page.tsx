@@ -67,6 +67,7 @@ import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
+import WelcomeModal from '@/components/common/WelcomeModal';
 
 // Maps backend completeness field names → candidate profile ?section= values
 const COMPLETENESS_SECTION_MAP: Record<string, string> = {
@@ -414,6 +415,9 @@ export default function CandidateDashboard() {
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
+      {/* First-login welcome popup — self-gating via localStorage per
+          (user, role). No-op on subsequent visits. */}
+      <WelcomeModal />
       <div className="space-y-6">
         {/* Welcome */}
         <div>
@@ -615,8 +619,119 @@ export default function CandidateDashboard() {
               ))}
         </div>
 
-        {/* KPI Insights Row + Application Funnel */}
-        {analytics?.summary && (kpiCards.length > 0 || funnelData.length > 0) && (
+        {/* Quick Actions — moved up from the bottom of the dashboard so
+            primary navigation shortcuts sit immediately under the headline
+            KPI stats (no more scrolling past charts to reach them). */}
+        <div>
+          <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Link href={ROUTES.CANDIDATE.JOBS} title="Search and browse job listings">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                    <Briefcase className="text-primary h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Search Jobs
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">Find your next opportunity</p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.PROFILE} title="Edit and update your profile">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
+                    <UserCheck className="h-5 w-5 text-[var(--success)]" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Edit Profile
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">Keep your info updated</p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.JOB_ALERTS} title="Manage your job alert preferences">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
+                    <Bell className="text-accent h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Job Alerts
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Manage your alert preferences
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.ANALYTICS} title="Track your job search analytics">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                    <BarChart3 className="text-secondary h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Analytics
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Track your job search performance
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.SETTINGS} title="Account, security and preferences">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
+                    <Settings className="h-5 w-5 text-[var(--text-muted)]" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Settings
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Account, security & preferences
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.HELP} title="FAQs and support tickets">
+              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                <div className="flex items-center gap-3">
+                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
+                    <HelpCircle className="text-accent h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                      Help & Support
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">FAQs and support tickets</p>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+          </div>
+        </div>
+
+        {/* KPI Insights Row + Application Funnel — HIDDEN intentionally.
+            Covers the Offer Rate card, Avg Response card, and Application
+            Funnel chart. The data is still fetched and the kpiCards /
+            funnelData memos still compute (cheap), so flipping the
+            `false &&` below back on restores the section without any
+            other changes. Re-enable when product is ready to show these
+            metrics again. */}
+        {false && analytics?.summary && (kpiCards.length > 0 || funnelData.length > 0) && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {kpiCards.map((kpi) => (
               <Card key={kpi.label} className="relative overflow-hidden">
@@ -747,8 +862,12 @@ export default function CandidateDashboard() {
           </Card>
         )}
 
-        {/* Salary Insights */}
-        {analytics?.salaryInsights && (
+        {/* Salary Insights — HIDDEN intentionally. The 3-column card
+            (Your Expected / Applied Jobs Avg / Offered Avg) is suppressed
+            until product is ready to surface these comparisons. Data is
+            still fetched on the analytics query; flip the `false &&`
+            below back on to restore. */}
+        {false && analytics?.salaryInsights && (
           <Card
             header={
               <div className="flex items-center gap-2">
@@ -762,8 +881,8 @@ export default function CandidateDashboard() {
                 <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">Your Expected</p>
                 <p className="text-lg font-bold text-[var(--text)]">
                   {formatSalaryRange(
-                    analytics.salaryInsights.yourExpected?.min,
-                    analytics.salaryInsights.yourExpected?.max,
+                    analytics?.salaryInsights?.yourExpected?.min,
+                    analytics?.salaryInsights?.yourExpected?.max,
                   )}
                 </p>
               </div>
@@ -773,18 +892,18 @@ export default function CandidateDashboard() {
                 </p>
                 <p className="text-primary text-lg font-bold">
                   {formatSalaryRange(
-                    analytics.salaryInsights.appliedJobsAvg?.min,
-                    analytics.salaryInsights.appliedJobsAvg?.max,
+                    analytics?.salaryInsights?.appliedJobsAvg?.min,
+                    analytics?.salaryInsights?.appliedJobsAvg?.max,
                   )}
                 </p>
               </div>
               <div className="rounded-xl bg-[var(--bg-secondary)] p-4 text-center">
                 <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">Offered Avg</p>
                 <p className="text-lg font-bold text-[var(--success)]">
-                  {analytics.salaryInsights.offeredAvg != null
+                  {analytics?.salaryInsights?.offeredAvg != null
                     ? formatSalaryRange(
-                        analytics.salaryInsights.offeredAvg,
-                        analytics.salaryInsights.offeredAvg,
+                        analytics?.salaryInsights?.offeredAvg,
+                        analytics?.salaryInsights?.offeredAvg,
                       )
                     : 'N/A'}
                 </p>
@@ -1160,109 +1279,6 @@ export default function CandidateDashboard() {
             </div>
           </Card>
         )}
-
-        {/* Quick Actions */}
-        <div>
-          <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Link href={ROUTES.CANDIDATE.JOBS} title="Search and browse job listings">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <Briefcase className="text-primary h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Search Jobs
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">Find your next opportunity</p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.CANDIDATE.PROFILE} title="Edit and update your profile">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <UserCheck className="h-5 w-5 text-[var(--success)]" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Edit Profile
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">Keep your info updated</p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.CANDIDATE.JOB_ALERTS} title="Manage your job alert preferences">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <Bell className="text-accent h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Job Alerts
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Manage your alert preferences
-                    </p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.CANDIDATE.ANALYTICS} title="Track your job search analytics">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <BarChart3 className="text-secondary h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Analytics
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Track your job search performance
-                    </p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.CANDIDATE.SETTINGS} title="Account, security and preferences">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
-                    <Settings className="h-5 w-5 text-[var(--text-muted)]" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Settings
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Account, security & preferences
-                    </p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.CANDIDATE.HELP} title="FAQs and support tickets">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <HelpCircle className="text-accent h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Help & Support
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">FAQs and support tickets</p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-          </div>
-        </div>
       </div>
     </DashboardLayout>
   );
