@@ -102,6 +102,13 @@ data:
   # INVALID_ARGUMENT "must match server deployment 'us'" with any
   # other location value). Don't change this without re-verifying.
   GOOGLE_CLOUD_LOCATION_ID: 'us'
+  # Vertex AI (Gemini) used by the resume-parser pipeline for
+  # OCR-text → structured candidate-profile extraction. Region is a
+  # *real* GCP region (Document AI's pseudo-region "us" is invalid
+  # here). Model defaults are tuned for accuracy on resume layouts —
+  # swap to a flash variant for cheaper/faster batch processing.
+  VERTEX_AI_LOCATION: 'us-central1'
+  VERTEX_AI_MODEL: 'gemini-2.0-flash-001'
   CLOUD_TALENT_TENANT_ID: 'e54dbdcb-3ac1-4f67-a57b-d73d15c231cb'
 
   # ── Geocoding ──

@@ -37,6 +37,7 @@ import { loginSchema, type LoginFormData } from '@/validators/auth';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
+import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
@@ -298,6 +299,13 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
   return (
     <>
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
+        {/* Candidate / Employer role tabs — same pill-toggle layout the
+            pre-cutover unified /auth/login page used. Only shown when
+            the role is candidate or employer; the vendor flow has no
+            sibling tab to switch to. */}
+        {(role === 'candidate' || role === 'employer') && (
+          <AuthRoleTabs mode="login" active={role} />
+        )}
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Welcome Back</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">

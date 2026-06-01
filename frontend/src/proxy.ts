@@ -230,7 +230,14 @@ function nextWithCsp(): NextResponse {
     ]
       .filter(Boolean)
       .join(' '),
-    `frame-src 'self' https://www.googletagmanager.com https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
+    // `blob:` lets the candidate-onboarding + profile resume flows
+    // render a just-picked PDF File via `URL.createObjectURL(file)` in
+    // an inline <iframe>. Without it Chrome silently blocks the iframe
+    // (you get the broken-PDF placeholder, no console error).
+    // `https://assets.hireadda.in` is the R2 public bucket where
+    // already-uploaded resumes live — same iframe preview, just from
+    // the hosted URL instead of a blob.
+    `frame-src 'self' blob: https://assets.hireadda.in https://www.googletagmanager.com https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",

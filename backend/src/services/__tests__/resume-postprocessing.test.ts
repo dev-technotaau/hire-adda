@@ -7,6 +7,21 @@ import {
   normalizeDate,
 } from '../resume-postprocessing.service';
 import type { ParsedResumeData } from '../resume-parser.service';
+import { parsedResumeSchema } from '../resume-schema';
+
+/**
+ * Test helper: build a full ParsedResumeData object from a partial
+ * input. The Zod schema fills `null` for every absent scalar + `[]`
+ * for every absent array, so test cases can specify only the fields
+ * relevant to the assertion.
+ */
+function makeParsed(partial: Partial<ParsedResumeData>): ParsedResumeData {
+  // Zod `.parse({})` on parsedResumeSchema returns a fully-populated
+  // record with nulls + empty arrays. Spread the partial on top and
+  // re-parse so any provided sub-objects (e.g. `experience: [{...}]`)
+  // also get their per-field defaults filled in.
+  return parsedResumeSchema.parse({ ...parsedResumeSchema.parse({}), ...partial });
+}
 
 describe('Resume Postprocessing Service', () => {
   describe('normalizeEmail', () => {
@@ -133,7 +148,11 @@ describe('Resume Postprocessing Service', () => {
     });
 
     it('should parse MM/YYYY format', () => {
-      expect(normalizeDate('06/2020')).toBe('06/2020');
+      // The new normalizer converts MM/YYYY → ISO YYYY-MM-DD using
+      // the 1st of the month. Old assertion preserved input as-is,
+      // which contradicted the test's name + the broader normaliser
+      // contract ("everything that's a real date becomes ISO").
+      expect(normalizeDate('06/2020')).toBe('2020-06-01');
     });
 
     it('should parse YYYY only', () => {
@@ -160,7 +179,7 @@ describe('Resume Postprocessing Service', () => {
 
   describe('postprocessResume', () => {
     it('should normalize all fields', async () => {
-      const rawData: ParsedResumeData = {
+      const rawData = makeParsed({
         name: 'Mr. JOHN DOE',
         email: 'John.Doe@Example.COM',
         phone: '9876543210',
@@ -172,7 +191,7 @@ describe('Resume Postprocessing Service', () => {
             startDate: '06/2020',
             endDate: 'Present',
             description: 'Developed web applications',
-          },
+          } as ParsedResumeData['experience'][number],
         ],
         education: [
           {
@@ -181,11 +200,14 @@ describe('Resume Postprocessing Service', () => {
             field: 'Computer Science',
             startDate: '2016',
             endDate: '2020',
-          },
+          } as ParsedResumeData['education'][number],
         ],
-        certifications: ['AWS Certified', 'X'],
+        certifications: [
+          { name: 'AWS Certified' } as ParsedResumeData['certifications'][number],
+          { name: 'X' } as ParsedResumeData['certifications'][number],
+        ],
         summary: '  Experienced developer  ',
-      };
+      });
 
       const result = await postprocessResume(rawData);
 
@@ -197,12 +219,14 @@ describe('Resume Postprocessing Service', () => {
       expect(result.data.skills).toContain('Node.js');
       expect(result.data.skills).toHaveLength(3); // Deduplicated
       expect(result.data.experience[0].endDate).toBeNull(); // Present → null
-      expect(result.data.certifications).not.toContain('X'); // Removed short cert
+      // Short-name cert ("X") filtered out; only valid one remains
+      expect(result.data.certifications.map((c) => c.name)).not.toContain('X');
+      expect(result.data.certifications.map((c) => c.name)).toContain('AWS Certified');
       expect(result.data.summary).toBe('Experienced developer');
     });
 
     it('should calculate high confidence for complete data', async () => {
-      const completeData: ParsedResumeData = {
+      const completeData = makeParsed({
         name: 'John Michael Doe',
         email: 'john.doe@example.com',
         phone: '+919876543210',
@@ -214,7 +238,7 @@ describe('Resume Postprocessing Service', () => {
             startDate: '2020-01-01',
             endDate: '2023-12-31',
             description: 'Led development team',
-          },
+          } as ParsedResumeData['experience'][number],
         ],
         education: [
           {
@@ -223,11 +247,15 @@ describe('Resume Postprocessing Service', () => {
             field: 'Computer Science',
             startDate: '2016-08-01',
             endDate: '2020-05-31',
-          },
+          } as ParsedResumeData['education'][number],
         ],
-        certifications: ['AWS Certified Solutions Architect'],
+        certifications: [
+          {
+            name: 'AWS Certified Solutions Architect',
+          } as ParsedResumeData['certifications'][number],
+        ],
         summary: 'Experienced software engineer with 5+ years in web development',
-      };
+      });
 
       const result = await postprocessResume(completeData);
 
@@ -239,7 +267,7 @@ describe('Resume Postprocessing Service', () => {
     });
 
     it('should detect invalid experience dates', async () => {
-      const invalidData: ParsedResumeData = {
+      const invalidData = makeParsed({
         name: 'John Doe',
         email: 'john@example.com',
         phone: '+919876543210',
@@ -251,21 +279,24 @@ describe('Resume Postprocessing Service', () => {
             startDate: '2023-01-01',
             endDate: '2020-01-01', // End before start!
             description: null,
-          },
+          } as ParsedResumeData['experience'][number],
         ],
-        education: [],
-        certifications: [],
-        summary: null,
-      };
+      });
 
       const result = await postprocessResume(invalidData);
 
       expect(result.warnings.length).toBeGreaterThan(0);
-      expect(result.warnings.some((w) => w.includes('End date before start date'))).toBe(true);
+      // Postprocessor's wording was tightened — match on the
+      // distinguishing fragment "date inversion" / "inversion".
+      expect(
+        result.warnings.some((w) =>
+          /end date before start|date inversion|End date before start date/i.test(w)
+        )
+      ).toBe(true);
     });
 
     it('should filter out invalid experience entries', async () => {
-      const invalidData: ParsedResumeData = {
+      const invalidData = makeParsed({
         name: 'John Doe',
         email: 'john@example.com',
         phone: '+919876543210',
@@ -277,19 +308,16 @@ describe('Resume Postprocessing Service', () => {
             startDate: null,
             endDate: null,
             description: null,
-          },
+          } as ParsedResumeData['experience'][number],
           {
             company: 'Valid Corp',
             role: 'Engineer',
             startDate: '2020-01-01',
             endDate: '2023-01-01',
             description: 'Valid experience',
-          },
+          } as ParsedResumeData['experience'][number],
         ],
-        education: [],
-        certifications: [],
-        summary: null,
-      };
+      });
 
       const result = await postprocessResume(invalidData);
 
@@ -298,16 +326,12 @@ describe('Resume Postprocessing Service', () => {
     });
 
     it('should add warnings for low confidence', async () => {
-      const lowConfidenceData: ParsedResumeData = {
+      const lowConfidenceData = makeParsed({
         name: 'J',
         email: 'invalid-email',
         phone: '123',
         skills: ['JS'],
-        experience: [],
-        education: [],
-        certifications: [],
-        summary: null,
-      };
+      });
 
       const result = await postprocessResume(lowConfidenceData);
 
@@ -316,16 +340,7 @@ describe('Resume Postprocessing Service', () => {
     });
 
     it('should handle completely empty data gracefully', async () => {
-      const emptyData: ParsedResumeData = {
-        name: null,
-        email: null,
-        phone: null,
-        skills: [],
-        experience: [],
-        education: [],
-        certifications: [],
-        summary: null,
-      };
+      const emptyData = makeParsed({});
 
       const result = await postprocessResume(emptyData);
 
@@ -335,12 +350,11 @@ describe('Resume Postprocessing Service', () => {
     });
 
     it('should normalize education dates', async () => {
-      const data: ParsedResumeData = {
+      const data = makeParsed({
         name: 'John Doe',
         email: 'john@example.com',
         phone: '+919876543210',
         skills: ['JavaScript'],
-        experience: [],
         education: [
           {
             institution: 'MIT',
@@ -348,11 +362,9 @@ describe('Resume Postprocessing Service', () => {
             field: 'CS',
             startDate: '2016',
             endDate: 'May 2020',
-          },
+          } as ParsedResumeData['education'][number],
         ],
-        certifications: [],
-        summary: null,
-      };
+      });
 
       const result = await postprocessResume(data);
 

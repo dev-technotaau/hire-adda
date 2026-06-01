@@ -106,7 +106,7 @@ export default function OnboardingShell({
     <div className="min-h-screen bg-[var(--bg-secondary)]">
       {/* Top Bar */}
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/90 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:h-20 sm:px-6">
           <Logo size="md" />
           <div className="flex items-center gap-3">
             <span className="hidden text-xs text-[var(--text-muted)] sm:block">

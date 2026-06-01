@@ -13,6 +13,7 @@ import OtpInput from '@/components/auth/OtpInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
 import Turnstile from '@/components/auth/Turnstile';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
+import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
 import LegalModal from '@/components/common/LegalModal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -230,6 +231,13 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
   return (
     <>
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
+        {/* Candidate / Employer role tabs — same pill-toggle layout the
+            pre-cutover unified /auth/register page used. Only shown when
+            the role is candidate or employer; the vendor flow has no
+            sibling tab to switch to. */}
+        {(role === 'CANDIDATE' || role === 'EMPLOYER') && (
+          <AuthRoleTabs mode="register" active={role === 'CANDIDATE' ? 'candidate' : 'employer'} />
+        )}
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Create Account</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">

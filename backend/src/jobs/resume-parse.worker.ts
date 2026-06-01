@@ -34,7 +34,7 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
             // Fetch the resume file
             // eslint-disable-next-line n/no-unsupported-features/node-builtins
             const response = await fetch(resumeUrl, {
-              signal: AbortSignal.timeout(30000), // eslint-disable-line n/no-unsupported-features/node-builtins
+              signal: AbortSignal.timeout(30000),
             });
 
             if (!response.ok) {
@@ -44,12 +44,23 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
             const arrayBuffer = await response.arrayBuffer();
             const fileBuffer = Buffer.from(arrayBuffer);
 
-            // Parse with Document AI (includes pre and post processing)
+            // Parse with Document AI OCR + Gemini extraction
+            // (includes pre + post processing).
             const result = await parseResume(fileBuffer, mimeType);
 
             if (!result) {
-              logger.warn(`Resume parsing returned null for user ${userId}`);
-              return { success: false, reason: 'parsing_returned_null' };
+              // parseResume returns null only when Document AI itself
+              // isn't configured (no project / processor / feature flag).
+              // Treat as a hard failure so BullMQ lands the job in
+              // `failed` and the next admin glance at the dashboard
+              // surfaces it — silently completing was the long-standing
+              // UX bug ("Resume parsing is taking longer than
+              // expected" with no log trail).
+              throw new Error(
+                'Resume parsing returned null — Document AI is not configured. ' +
+                  'Check DOCUMENT_AI_PROCESSOR_ID, GOOGLE_CLOUD_PROJECT_ID, ' +
+                  'FIREBASE_SERVICE_ACCOUNT, and the enableDocumentAI feature flag.'
+              );
             }
 
             const { data: parsed, confidence, warnings, metadata } = result;

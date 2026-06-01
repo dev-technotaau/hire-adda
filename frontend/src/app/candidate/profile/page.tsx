@@ -492,41 +492,14 @@ export default function CandidateProfilePage() {
 
   const handleApplyParsedFields = useCallback(
     (fields: Partial<ApplyableResumeFields>) => {
-      if (fields.bio !== undefined) updateField('bio', fields.bio);
-      if (fields.phone !== undefined) updateField('phone', fields.phone);
-      if (fields.skills !== undefined) updateField('skills', fields.skills);
-      if (fields.experience !== undefined) {
-        updateField(
-          'experience',
-          fields.experience.map((exp) => ({
-            company: exp.company,
-            role: exp.role,
-            startDate: exp.startDate || '',
-            endDate: exp.endDate || undefined,
-            description: exp.description || undefined,
-          })),
-        );
-      }
-      if (fields.education !== undefined) {
-        updateField(
-          'education',
-          fields.education.map((edu) => ({
-            institution: edu.institution,
-            degree: edu.degree,
-            field: edu.field || '',
-            startDate: edu.startDate || '',
-            endDate: edu.endDate || undefined,
-          })),
-        );
-      }
-      if (fields.certifications !== undefined) {
-        updateField(
-          'certifications',
-          fields.certifications.map((cert) => ({
-            name: cert.name,
-            issuer: cert.issuer || '',
-          })),
-        );
+      // ApplyableResumeFields keys match UpdateCandidateRequest keys
+      // 1:1 (the helper has already done the `summary → bio` rename
+      // and reshaped the rich-array Entry types). Iterate and call
+      // updateField for each present key — `updateField` is generic
+      // over `keyof UpdateCandidateRequest` so the cast is sound.
+      for (const [k, v] of Object.entries(fields)) {
+        if (v === undefined || v === null) continue;
+        updateField(k as keyof UpdateCandidateRequest, v as never);
       }
       setResumeParseApplied(true);
       showToast.success("Parsed data applied to profile! Don't forget to save your changes.");
@@ -1495,41 +1468,13 @@ function ResumeParserSection({
   });
 
   const handleApplyFields = (fields: Partial<ApplyableResumeFields>) => {
-    if (fields.bio !== undefined) updateField('bio', fields.bio);
-    if (fields.phone !== undefined) updateField('phone', fields.phone);
-    if (fields.skills !== undefined) updateField('skills', fields.skills);
-    if (fields.experience !== undefined) {
-      updateField(
-        'experience',
-        fields.experience.map((exp) => ({
-          company: exp.company,
-          role: exp.role,
-          startDate: exp.startDate || '',
-          endDate: exp.endDate || undefined,
-          description: exp.description || undefined,
-        })),
-      );
-    }
-    if (fields.education !== undefined) {
-      updateField(
-        'education',
-        fields.education.map((edu) => ({
-          institution: edu.institution,
-          degree: edu.degree,
-          field: edu.field || '',
-          startDate: edu.startDate || '',
-          endDate: edu.endDate || undefined,
-        })),
-      );
-    }
-    if (fields.certifications !== undefined) {
-      updateField(
-        'certifications',
-        fields.certifications.map((cert) => ({
-          name: cert.name,
-          issuer: cert.issuer || '',
-        })),
-      );
+    // Identical mapping logic to the outer `handleApplyParsedFields`
+    // — see that callback for the rationale around the cast. Both
+    // get the same payload from ResumeParseReview which derives it
+    // from `buildApplyableFields` so the helper-shape is canonical.
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined || v === null) continue;
+      updateField(k as keyof UpdateCandidateRequest, v as never);
     }
     showToast.success('Parsed data applied to profile!');
     setShowReview(false);

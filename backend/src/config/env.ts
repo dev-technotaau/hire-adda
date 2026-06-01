@@ -155,6 +155,16 @@ const envSchema = z
     DOCUMENT_AI_PROCESSOR_ID: z.string().optional(),
     CLOUD_TALENT_TENANT_ID: z.string().optional(),
 
+    // Vertex AI (Gemini) — used by the resume-parser pipeline to turn
+    // OCR'd resume text into structured candidate-profile fields.
+    // Location is a *real* GCP region (us-central1, asia-south1, etc.)
+    // separate from GOOGLE_CLOUD_LOCATION_ID which on Document AI can be
+    // the multi-region pseudo-location 'us'. Model defaults to a stable
+    // accuracy-tier choice; switch to a flash variant for cheaper/faster
+    // batch flows.
+    VERTEX_AI_LOCATION: z.string().default('us-central1'),
+    VERTEX_AI_MODEL: z.string().default('gemini-2.0-flash-001'),
+
     // Google Analytics
     GA_MEASUREMENT_ID: z.string().optional(),
     GA_API_SECRET: z.string().optional(),

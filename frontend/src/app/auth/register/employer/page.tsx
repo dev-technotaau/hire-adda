@@ -1,6 +1,5 @@
 import AuthLayout from '@/components/layout/AuthLayout';
 import RoleRegisterForm from '@/components/auth/RoleRegisterForm';
-import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
 
@@ -26,7 +25,11 @@ export default function EmployerRegisterPage() {
   return (
     <AuthLayout>
       <JsonLd id="jsonld-register-employer" data={registerJsonLd} />
-      <EmployerHelplineBanner compact variant="rounded" className="mb-4" />
+      {/* Helpline banner intentionally NOT shown here — RoleRegisterForm
+          already renders AuthSupportFooter below the form, which itself
+          shows the employer helpline when audience='employer'. Rendering
+          EmployerHelplineBanner here too duplicated the bar (one above
+          + one below the form). */}
       <RoleRegisterForm role="EMPLOYER" />
     </AuthLayout>
   );

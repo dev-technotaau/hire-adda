@@ -778,16 +778,12 @@ export default function CandidateOnboardingPage() {
 
   const handleApplyParsedFields = useCallback(
     (fields: Partial<ApplyableResumeFields>) => {
-      const updates: Partial<CandidateOnboardingData> = {};
-      if (fields.bio) updates.bio = fields.bio;
-      if (fields.phone) updates.phone = fields.phone;
-      if (fields.skills) updates.skills = fields.skills;
-      if (fields.experience) updates.experience = fields.experience;
-      if (fields.education) updates.education = fields.education;
-      if (fields.certifications) {
-        updates.certifications = fields.certifications as CertificationEntry[];
-      }
-      updateData(updates);
+      // `fields` is already the canonical Entry-shaped payload built by
+      // ResumeParseReview → buildApplyableFields, so we can spread
+      // directly. Every key in ApplyableResumeFields matches the
+      // CandidateOnboardingData key 1:1 — the only deliberate rename
+      // (summary → bio) happens inside the helper.
+      updateData(fields as Partial<CandidateOnboardingData>);
       setResumeParseApplied(true);
       showToast.success('Parsed data applied! Fields will be pre-filled in upcoming steps.');
     },
