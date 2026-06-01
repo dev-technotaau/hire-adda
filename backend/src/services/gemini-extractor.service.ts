@@ -37,7 +37,7 @@
  *     so we don't burn tokens on garbled OCR.
  */
 
-import { GoogleGenAI, type Schema } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import logger from '../config/logger';
 import { env } from '../config/env';
@@ -101,27 +101,72 @@ export function _resetVertexClientCacheForTesting(): void {
   cachedClient = null;
 }
 
+// ── Schema-for-prompt ─────────────────────────────────────────────────
+// Vertex AI's `responseSchema` (and the SDK's newer `responseJsonSchema`)
+// both compile into a constrained-decoding state machine that rejects
+// our 80-field schema with INVALID_ARGUMENT ("too many states for
+// serving") — confirmed even after stripping every enum. The state
+// budget is fixed by the engine, not by what we put in the schema.
+//
+// Instead of fighting the budget, we move the schema into the SYSTEM
+// PROMPT as a serialized JSON document. The model sees every field
+// name, type, required-status, nesting, AND enum vocabulary; the
+// budget no longer applies. Generation still runs under JSON mode
+// (`responseMimeType: 'application/json'`) so the model must emit
+// valid JSON. Zod (`parsedResumeSchema`) is the ground-truth validator
+// on the parsed output, feeding the 3-attempt retry loop on mismatch.
+//
+// To make the schema more model-readable, fold each `enum: [...]` into
+// a "Must be EXACTLY one of ..." sentence on the same property's
+// `description`. JSON.stringify of a property with `enum` is also
+// valid information, but the prose form survives partial truncation
+// and matches how the SYSTEM_INSTRUCTION restates allowed values.
+function foldEnumsIntoDescription(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(foldEnumsIntoDescription);
+  if (node && typeof node === 'object') {
+    const obj = node as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === 'enum') continue;
+      out[k] = foldEnumsIntoDescription(v);
+    }
+    if (Array.isArray(obj.enum) && obj.enum.length > 0) {
+      const valuesStr = obj.enum.map(String).join(', ');
+      const enumDesc = `Must be EXACTLY one of (case-sensitive): ${valuesStr}`;
+      const existing = typeof obj.description === 'string' ? obj.description.trim() : '';
+      out.description = existing ? `${existing} — ${enumDesc}` : enumDesc;
+    }
+    return out;
+  }
+  return node;
+}
+
+const SCHEMA_DESCRIPTOR_JSON = JSON.stringify(foldEnumsIntoDescription(geminiJsonSchema), null, 2);
+
 // ── Prompt ───────────────────────────────────────────────────────────
-// The extraction prompt. Three goals:
-//   1. Tell the model it MUST conform to the response schema.
+// The extraction prompt. Four goals:
+//   1. Tell the model it MUST emit JSON matching the embedded schema.
 //   2. Give it the exact set of Prisma enum values it can choose from
-//      (we already enforce this via responseSchema's enum constraint
-//      on each enum field, but reinforcing in the prompt cuts down on
-//      "the model has to retry because it tried a non-enum value").
+//      (also surfaced in the embedded schema's `description` fields,
+//      but the prompt restatement helps Gemini self-correct when its
+//      first sketch picks the wrong value).
 //   3. Give it a small set of decision heuristics so semi-ambiguous
 //      fields like experienceLevel / highestEducationLevel /
 //      noticePeriod get classified consistently.
+//   4. Embed the full schema as JSON (at the bottom) so the model has
+//      a single canonical reference for property names + types.
 //
 // Note: we deliberately do NOT include few-shot examples. Few-shot
 // examples bias the model toward specific resume layouts and make
-// extraction worse on unusual ones. Gemini 1.5+ with a strict response
-// schema generalises better with just the schema + instructions.
+// extraction worse on unusual ones. Gemini 2.5 with a detailed schema
+// + heuristics generalises better.
 
-const SYSTEM_INSTRUCTION = `You are an expert resume parser. You will be given the OCR-extracted plain text of a candidate's resume. Extract every field that's discoverable from the text into a structured JSON object exactly matching the supplied response schema.
+const SYSTEM_INSTRUCTION = `You are an expert resume parser. You will be given the OCR-extracted plain text of a candidate's resume. Extract every field that's discoverable from the text into a structured JSON object exactly matching the EXPECTED JSON SHAPE described at the bottom of this prompt.
 
 CORE RULES
-- Output JSON ONLY — no prose, no markdown, no commentary.
-- Conform to the response schema strictly. Every enum value MUST be from the schema's allowed set (the canonical Prisma enum names — UPPER_SNAKE_CASE).
+- Output JSON ONLY — no prose, no markdown, no commentary, no code fences.
+- Property names, types, and nesting MUST match the EXPECTED JSON SHAPE exactly. Do not invent extra fields. Do not omit fields — use null / [] for unknown values.
+- For any field whose description says "Must be EXACTLY one of ...", pick exactly one of those values, case-sensitive (typically Prisma UPPER_SNAKE_CASE enum names). If none of the allowed values fits, use null.
 - Use null for unknown scalar fields, [] for unknown array fields. NEVER invent data, NEVER guess at fields that aren't supported by clear evidence in the text.
 - Preserve the candidate's wording in free-text fields (\`description\`, \`summary\`, \`keyAchievements\`, \`bio\`) — don't rewrite or summarise unless the field literally is a summary.
 - Trim whitespace, strip OCR noise (page numbers, repeated headers, "Page 1 of 3"), and de-duplicate skills / certifications.
@@ -170,7 +215,10 @@ SALARY PARSING
 - Always convert to base units in the currency (rupees, not lakhs; dollars, not thousands).
 
 OUTPUT
-- Conform exactly to the response schema. The system will validate and reject any extra fields or wrong types — do not invent properties.`;
+- Emit a single JSON object that matches the EXPECTED JSON SHAPE below. The system will validate against the same schema and reject extra fields, wrong types, or invalid enum values — your output will be retried on a validation failure, so getting it right the first time is preferred.
+
+EXPECTED JSON SHAPE (authoritative — match this exactly)
+${SCHEMA_DESCRIPTOR_JSON}`;
 
 // ── Public API ───────────────────────────────────────────────────────
 
@@ -217,13 +265,13 @@ export async function extractWithGemini(text: string): Promise<ParsedResumeData 
         return null;
       }
 
-      // The Gen AI SDK accepts an OpenAPI subset; cast to its declared
-      // `Schema` type. Our `geminiJsonSchema` uses lower-case string
-      // literals for `type` (e.g. `'object'`), which the SDK accepts at
-      // runtime even though the type definitions prefer the SchemaType
-      // enum.
-      const responseSchema = geminiJsonSchema as unknown as Schema;
-
+      // NOTE: we DELIBERATELY do not pass `responseSchema` /
+      // `responseJsonSchema`. Both compile into a constrained-decoding
+      // state machine that 400s on schemas of our size ("too many
+      // states for serving"). Instead, the schema is embedded in
+      // SYSTEM_INSTRUCTION and we rely on JSON-mode + Zod-validate +
+      // retry. See the SCHEMA_DESCRIPTOR_JSON block at the top of this
+      // file for the full reasoning.
       const userPrompt = `Resume text:\n\n${trimmed}`;
 
       // ── Retry loop ───────────────────────────────────────────────
@@ -250,7 +298,6 @@ export async function extractWithGemini(text: string): Promise<ParsedResumeData 
               // arrays of objects).
               maxOutputTokens: 16384,
               responseMimeType: 'application/json',
-              responseSchema,
               // Resume content can mention sensitive-but-not-harmful
               // topics (defence sector employment, medical careers,
               // criminal-justice adjacency). Block thresholds are kept
