@@ -97,7 +97,11 @@ data:
   # ── Google Cloud Platform ──
   # GOOGLE_APPLICATION_CREDENTIALS_JSON is in SealedSecret
   GOOGLE_CLOUD_PROJECT_ID: 'job-portal-ca578'
-  GOOGLE_CLOUD_LOCATION_ID: 'asia-south1'
+  # `us` matches where the Document AI processor was created
+  # (verified by direct API call: processor responds in 'us', returns
+  # INVALID_ARGUMENT "must match server deployment 'us'" with any
+  # other location value). Don't change this without re-verifying.
+  GOOGLE_CLOUD_LOCATION_ID: 'us'
   CLOUD_TALENT_TENANT_ID: 'e54dbdcb-3ac1-4f67-a57b-d73d15c231cb'
 
   # ── Geocoding ──
