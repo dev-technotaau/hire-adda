@@ -27,8 +27,21 @@ spec:
           operator: Exists
 ---
 # ── Weekly Full Archive Backup (Sunday 5AM UTC) ──
-# Long retention for disaster recovery / point-in-time restores from the past 3 months.
-# Same scope as daily-full-backup. Kopia deduplication means storage overhead is minimal.
+# Medium-term retention bridge between the daily backups (7d) and the
+# config-only backups (90d). Kopia deduplicates so storage overhead is
+# usually minimal — but each retained weekly snapshot KEEPS REFERENCES
+# to every blob it captured, so Kopia can't GC them until ALL retaining
+# snapshots expire. The original 2160h (90d) TTL combined with full-fs
+# backups of OpenSearch data caused a ~20 GB bucket bloat in May 2026
+# (see git log for the audit). OpenSearch is now excluded via pod
+# annotation and other heavy databases have their own snapshot
+# mechanisms (db-backup cronjob → R2, opensearch-snapshot cronjob →
+# R2), so a 30-day weekly retention is plenty as a fallback.
+#
+# Retention model now:
+#   daily fs       — 7d  (granular recent restore)
+#   weekly fs      — 30d (medium-term fallback)  ← this schedule
+#   weekly config  — 90d (cluster rebuild only)
 apiVersion: velero.io/v1
 kind: Schedule
 metadata:
@@ -39,7 +52,7 @@ spec:
   template:
     includedNamespaces:
       - hire-adda
-    ttl: 2160h # 90 days retention (long-term archive)
+    ttl: 720h # 30 days retention (was 2160h/90d — see comment above)
     storageLocation: default
     defaultVolumesToFsBackup: true
     snapshotVolumes: false
