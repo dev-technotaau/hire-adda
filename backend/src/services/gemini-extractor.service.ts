@@ -182,6 +182,7 @@ DATE HANDLING
   When the day is genuinely absent from the source ("Oct 1996", "June 2020"), default the day to 01 — but ONLY then. Never default to day=01 if the resume clearly shows a day.
 - Use Jan 1st when only a year is given ("2020" → "2020-01-01").
 - Be especially careful with \`dob\` — date-of-birth is almost always given with a day in resumes; losing it makes the field useless. If the OCR text shows three numeric parts near "DOB", "Date of Birth", "Born", "D.O.B.", "DD/MM/YYYY", or similar, extract all three.
+- DOB-SPECIFIC OVERRIDE: For the \`dob\` field, do NOT apply the "default day to 01" rule above. If the resume only has month+year for DOB ("Oct 1990") with no day, return null. "1990-10-01" is a bad fallback because a DOB on the 1st reads to humans as a placeholder. Either extract the real day or set dob to null.
 - If an experience/education entry is current (says "Present", "Current", "Till date", "Ongoing"), set endDate to null AND isCurrent to true.
 
 CLASSIFICATION HEURISTICS

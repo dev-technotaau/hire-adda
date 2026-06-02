@@ -9,21 +9,37 @@
  * parse actually populated at least one of their fields, so the UI
  * stays compact for sparse resumes. Each section:
  *
- *   - has a checkbox at the section level (toggle on / off in
- *     bulk; sections are the unit of control because per-field
- *     toggles would yield a 70-checkbox wall);
+ *   - has a checkbox at the section level (toggle on / off in bulk);
  *   - expands to show the actual extracted values so the user can
  *     spot-check before applying;
- *   - maps to a list of `ApplyableResumeFields` keys that are
- *     stripped from the apply payload when the checkbox is off.
+ *   - exposes FINE-GRAINED toggles inside the expanded preview:
+ *       · per scalar field    (Identity → DOB, Address → Pincode)
+ *       · per array entry     (Experience #2, Education #1)
+ *       · per chip            (skills["Python"], languages["Hindi"])
+ *     All four toggle types share a single Set<string> of prefixed
+ *     deselect keys ("scalar:headline", "item:experience:0", etc.) and
+ *     are wired through a `FieldDeselectContext` so individual rows
+ *     can render their own checkboxes without each section having to
+ *     thread props through manually.
  *
  * The apply payload comes from the single source-of-truth helper
- * `buildApplyableFields`, then per-section filtering is applied on
- * top. This way the helper stays the canonical mapping; the UI just
- * decides which subset to send through.
+ * `buildApplyableFields`, then THREE filter passes are applied on top:
+ *   1. drop keys belonging to unchecked sections;
+ *   2. drop scalar keys whose row was unticked inside a checked section;
+ *   3. splice out array indices whose item/chip was unticked.
+ *
+ * This way the helper stays the canonical mapping; the review UI just
+ * decides which subset (and which array indices) to send through.
  */
 
-import { useMemo, useState, type ReactNode, type ComponentType } from 'react';
+import {
+  useMemo,
+  useState,
+  useContext,
+  createContext,
+  type ReactNode,
+  type ComponentType,
+} from 'react';
 import {
   Sparkles,
   CheckCircle2,
@@ -108,9 +124,48 @@ function isTruthyString(v: string | null | undefined): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
 
+// ── Field-deselect context ───────────────────────────────────────────
+// Section toggles (whole section on/off) live alongside field-level
+// toggles (individual scalar fields), per-item toggles (Experience #2),
+// and per-chip toggles (skills["Python"]). All four are stored as
+// prefixed string keys in a single Set so we don't proliferate
+// independent state shapes:
+//   "scalar:headline"            — single scalar applyKey
+//   "scalar:firstName,lastName"  — composite (toggling Name affects both)
+//   "item:experience:0"          — entry #0 in the experience array
+//   "chip:skills:3"              — index 3 in d.skills
+// Membership in this set means "DESELECTED" (will be stripped from the
+// apply payload). Default state for everything is selected.
+interface FieldDeselectCtx {
+  isDeselected: (key: string) => boolean;
+  toggle: (key: string) => void;
+  /** When true, render the checkbox UI. False when the parent section
+   *  itself is unchecked — there's no point fine-tuning a section that
+   *  will be dropped wholesale. */
+  enabled: boolean;
+}
+const FieldDeselectContext = createContext<FieldDeselectCtx | null>(null);
+
+function useFieldDeselect(): FieldDeselectCtx | null {
+  return useContext(FieldDeselectContext);
+}
+
 // ── Atomic display blocks ────────────────────────────────────────────
 
-function FieldRow({ label, value }: { label: string; value: ReactNode }) {
+function FieldRow({
+  label,
+  value,
+  applyKey,
+}: {
+  label: string;
+  value: ReactNode;
+  /** Optional apply payload key (or comma-separated keys, for composites
+   *  like Name → "firstName,lastName"). When present + inside a
+   *  FieldDeselectContext, renders a checkbox that toggles whether this
+   *  row's value is included in the apply payload. */
+  applyKey?: string;
+}) {
+  const ctx = useFieldDeselect();
   if (
     value === null ||
     value === undefined ||
@@ -119,35 +174,170 @@ function FieldRow({ label, value }: { label: string; value: ReactNode }) {
   ) {
     return null;
   }
+  const showCheckbox = !!ctx && ctx.enabled && !!applyKey;
+  const deselected = showCheckbox ? ctx!.isDeselected(`scalar:${applyKey}`) : false;
   return (
-    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-      <span className="min-w-[140px] text-xs font-medium text-[var(--text-muted)]">{label}</span>
-      <span className="text-sm break-words text-[var(--text)]">{value}</span>
+    <div className="flex items-baseline gap-2">
+      {showCheckbox && (
+        <input
+          type="checkbox"
+          aria-label={`Apply ${label}`}
+          checked={!deselected}
+          onChange={() => ctx!.toggle(`scalar:${applyKey}`)}
+          className="accent-primary h-3.5 w-3.5 flex-none cursor-pointer rounded border-[var(--border)]"
+        />
+      )}
+      <div
+        className={`flex flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2 ${
+          deselected ? 'opacity-40' : ''
+        }`}
+      >
+        <span className="min-w-[140px] text-xs font-medium text-[var(--text-muted)]">{label}</span>
+        <span
+          className={`text-sm break-words text-[var(--text)] ${
+            deselected ? 'line-through decoration-[var(--text-muted)]' : ''
+          }`}
+        >
+          {value}
+        </span>
+      </div>
     </div>
   );
 }
 
-function ChipList({ items }: { items: string[] }) {
+function ChipList({
+  items,
+  /** When provided + inside a FieldDeselectContext, each chip becomes
+   *  clickable: clicking toggles its deselected state (strike-through +
+   *  fade). The `chipKey` is the apply-payload array key (e.g. "skills",
+   *  "languages", "interests") — used to compose the per-chip deselect
+   *  key as `chip:${chipKey}:${index}`. */
+  chipKey,
+}: {
+  items: string[];
+  chipKey?: string;
+}) {
+  const ctx = useFieldDeselect();
   if (!items?.length) return null;
+  const interactive = !!ctx && ctx.enabled && !!chipKey;
   return (
     <div className="flex flex-wrap gap-1.5">
-      {items.map((s, i) => (
-        <span
-          key={`${s}-${i}`}
-          className="bg-primary/10 text-primary rounded-full px-2.5 py-0.5 text-xs font-medium"
-        >
-          {s}
-        </span>
-      ))}
+      {items.map((s, i) => {
+        const deselected = interactive ? ctx!.isDeselected(`chip:${chipKey}:${i}`) : false;
+        const className = `rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+          deselected
+            ? 'bg-[var(--bg-secondary)] text-[var(--text-muted)] line-through'
+            : 'bg-primary/10 text-primary'
+        } ${interactive ? 'cursor-pointer hover:ring-1 hover:ring-[var(--primary)]/30' : ''}`;
+        if (interactive) {
+          return (
+            <button
+              type="button"
+              key={`${s}-${i}`}
+              onClick={() => ctx!.toggle(`chip:${chipKey}:${i}`)}
+              aria-pressed={!deselected}
+              aria-label={`${deselected ? 'Include' : 'Exclude'} ${s}`}
+              className={className}
+            >
+              {s}
+            </button>
+          );
+        }
+        return (
+          <span key={`${s}-${i}`} className={className}>
+            {s}
+          </span>
+        );
+      })}
     </div>
   );
 }
 
-function ItemCard({ children }: { children: ReactNode }) {
+function ItemCard({
+  children,
+  /** Optional pair (arrayKey + index) — when both present + inside a
+   *  FieldDeselectContext, renders a small include-this-entry checkbox
+   *  in the top-right of the card. */
+  arrayKey,
+  index,
+}: {
+  children: ReactNode;
+  arrayKey?: string;
+  index?: number;
+}) {
+  const ctx = useFieldDeselect();
+  const interactive = !!ctx && ctx.enabled && !!arrayKey && typeof index === 'number';
+  const deselected = interactive ? ctx!.isDeselected(`item:${arrayKey}:${index}`) : false;
   return (
-    <div className="space-y-0.5 rounded border border-[var(--border)] bg-white p-2.5 text-xs text-[var(--text-secondary)]">
-      {children}
+    <div
+      className={`relative space-y-0.5 rounded border border-[var(--border)] bg-white p-2.5 text-xs text-[var(--text-secondary)] transition ${
+        deselected ? 'opacity-40' : ''
+      }`}
+    >
+      {interactive && (
+        <input
+          type="checkbox"
+          aria-label={`Include entry ${(index ?? 0) + 1}`}
+          checked={!deselected}
+          onChange={() => ctx!.toggle(`item:${arrayKey}:${index}`)}
+          className="accent-primary absolute top-2 right-2 h-3.5 w-3.5 cursor-pointer rounded border-[var(--border)]"
+        />
+      )}
+      <div className={`${interactive ? 'pr-6' : ''} ${deselected ? 'line-through' : ''}`}>
+        {children}
+      </div>
     </div>
+  );
+}
+
+/**
+ * List-item variant of ItemCard for skills/proficiency rows that are
+ * too compact to deserve a full card. Renders inline as `<li>` with an
+ * optional include-checkbox on the left.
+ */
+function SkillsListItem({
+  arrayKey,
+  index,
+  primary,
+  meta,
+}: {
+  arrayKey: string;
+  index: number;
+  /** Parsed entries can have nullable primary (e.g. ITSkillEntry.technology
+   *  may be null if Gemini missed it). Null collapses to empty string for
+   *  display; the entry itself stays in the apply payload until the user
+   *  unchecks it. */
+  primary: string | null | undefined;
+  /** Meta strings to append after the primary label, joined by spaces.
+   *  Null/empty entries are filtered out. */
+  meta: Array<string | null | undefined>;
+}) {
+  const ctx = useFieldDeselect();
+  const interactive = !!ctx && ctx.enabled;
+  const deselected = interactive ? ctx!.isDeselected(`item:${arrayKey}:${index}`) : false;
+  return (
+    <li className={`flex items-center gap-2 ${deselected ? 'opacity-40' : ''}`}>
+      {interactive && (
+        <input
+          type="checkbox"
+          aria-label={`Include ${primary}`}
+          checked={!deselected}
+          onChange={() => ctx!.toggle(`item:${arrayKey}:${index}`)}
+          className="accent-primary h-3 w-3 flex-none cursor-pointer rounded border-[var(--border)]"
+        />
+      )}
+      <span className={deselected ? 'line-through' : ''}>
+        <span className="font-medium text-[var(--text)]">{primary ?? ''}</span>
+        {meta
+          .filter((m): m is string => !!m)
+          .map((m, i) => (
+            <span key={i} className="text-[var(--text-muted)]">
+              {' '}
+              {m}
+            </span>
+          ))}
+      </span>
+    </li>
   );
 }
 
@@ -254,16 +444,26 @@ const SECTIONS: SectionDef[] = [
     countLabel: (d) => d.headline ?? d.summary?.slice(0, 60) ?? null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="Name" value={d.name} />
-        <FieldRow label="Headline" value={d.headline} />
-        <FieldRow label="Summary" value={d.summary} />
-        <FieldRow label="Pronouns" value={d.pronouns} />
-        <FieldRow label="Date of birth" value={formatDate(d.dob)} />
-        <FieldRow label="Gender" value={formatEnum(d.gender)} />
-        <FieldRow label="Marital status" value={formatEnum(d.maritalStatus)} />
-        <FieldRow label="Nationality" value={d.nationality} />
-        <FieldRow label="Hometown" value={d.hometown} />
-        <FieldRow label="Category" value={formatEnum(d.category)} />
+        {/* Name maps to BOTH firstName + lastName via the composite
+            "firstName,lastName" applyKey. Toggling the row drops/restores
+            both at once — useful since users almost always want either
+            both or neither. */}
+        <FieldRow label="Name" value={d.name} applyKey="firstName,lastName" />
+        <FieldRow label="Headline" value={d.headline} applyKey="headline" />
+        {/* "Summary" in the resume maps to `bio` in CandidateProfile —
+            buildApplyableFields does the rename. */}
+        <FieldRow label="Summary" value={d.summary} applyKey="bio" />
+        <FieldRow label="Pronouns" value={d.pronouns} applyKey="pronouns" />
+        <FieldRow label="Date of birth" value={formatDate(d.dob)} applyKey="dob" />
+        <FieldRow label="Gender" value={formatEnum(d.gender)} applyKey="gender" />
+        <FieldRow
+          label="Marital status"
+          value={formatEnum(d.maritalStatus)}
+          applyKey="maritalStatus"
+        />
+        <FieldRow label="Nationality" value={d.nationality} applyKey="nationality" />
+        <FieldRow label="Hometown" value={d.hometown} applyKey="hometown" />
+        <FieldRow label="Category" value={formatEnum(d.category)} applyKey="category" />
       </div>
     ),
   },
@@ -281,10 +481,14 @@ const SECTIONS: SectionDef[] = [
     countLabel: (d) => d.phone ?? d.email ?? d.alternateEmail ?? null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
+        {/* Phone + Email are SHOWN as context but not applied (auth
+            identifiers — see Contact section's applyKeys comment). No
+            applyKey → no checkbox; user sees "here's what we parsed" for
+            informational purposes only. */}
         <FieldRow label="Phone" value={d.phone} />
         <FieldRow label="Email" value={d.email} />
-        <FieldRow label="Alternate phone" value={d.alternatePhone} />
-        <FieldRow label="Alternate email" value={d.alternateEmail} />
+        <FieldRow label="Alternate phone" value={d.alternatePhone} applyKey="alternatePhone" />
+        <FieldRow label="Alternate email" value={d.alternateEmail} applyKey="alternateEmail" />
       </div>
     ),
   },
@@ -315,13 +519,13 @@ const SECTIONS: SectionDef[] = [
       [d.city, d.state, d.country].filter(isTruthyString).join(', ') || d.currentLocation || null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="Line 1" value={d.addressLine1} />
-        <FieldRow label="Line 2" value={d.addressLine2} />
-        <FieldRow label="City" value={d.city} />
-        <FieldRow label="State" value={d.state} />
-        <FieldRow label="Pincode" value={d.pincode} />
-        <FieldRow label="Country" value={d.country} />
-        <FieldRow label="Current location" value={d.currentLocation} />
+        <FieldRow label="Line 1" value={d.addressLine1} applyKey="addressLine1" />
+        <FieldRow label="Line 2" value={d.addressLine2} applyKey="addressLine2" />
+        <FieldRow label="City" value={d.city} applyKey="city" />
+        <FieldRow label="State" value={d.state} applyKey="state" />
+        <FieldRow label="Pincode" value={d.pincode} applyKey="pincode" />
+        <FieldRow label="Country" value={d.country} applyKey="country" />
+        <FieldRow label="Current location" value={d.currentLocation} applyKey="currentLocation" />
       </div>
     ),
   },
@@ -378,22 +582,55 @@ const SECTIONS: SectionDef[] = [
         <FieldRow
           label="Total experience"
           value={d.experienceYears != null ? `${d.experienceYears} years` : null}
+          applyKey="experienceYears"
         />
-        <FieldRow label="Total (months)" value={d.totalExperienceMonths} />
-        <FieldRow label="Experience level" value={formatEnum(d.experienceLevel)} />
-        <FieldRow label="Current company" value={d.currentCompany} />
-        <FieldRow label="Current role" value={d.currentRole} />
-        <FieldRow label="Current industry" value={d.currentIndustry} />
-        <FieldRow label="Current department" value={d.currentDepartment} />
-        <FieldRow label="Functional area" value={d.functionalArea} />
-        <FieldRow label="Work status" value={formatEnum(d.workStatus)} />
-        <FieldRow label="Open to work" value={formatEnum(d.openToWork)} />
-        <FieldRow label="Notice period" value={formatEnum(d.noticePeriod)} />
-        <FieldRow label="Serving notice" value={formatBool(d.servingNoticePeriod)} />
-        <FieldRow label="Career break" value={formatBool(d.hasCareerBreak)} />
-        <FieldRow label="Break type" value={formatEnum(d.careerBreakType)} />
-        <FieldRow label="Break reason" value={d.careerBreakReason} />
-        <FieldRow label="Current salary" value={formatSalary(d.currSalary, d.salaryCurrency)} />
+        <FieldRow
+          label="Total (months)"
+          value={d.totalExperienceMonths}
+          applyKey="totalExperienceMonths"
+        />
+        <FieldRow
+          label="Experience level"
+          value={formatEnum(d.experienceLevel)}
+          applyKey="experienceLevel"
+        />
+        <FieldRow label="Current company" value={d.currentCompany} applyKey="currentCompany" />
+        <FieldRow label="Current role" value={d.currentRole} applyKey="currentRole" />
+        <FieldRow label="Current industry" value={d.currentIndustry} applyKey="currentIndustry" />
+        <FieldRow
+          label="Current department"
+          value={d.currentDepartment}
+          applyKey="currentDepartment"
+        />
+        <FieldRow label="Functional area" value={d.functionalArea} applyKey="functionalArea" />
+        <FieldRow label="Work status" value={formatEnum(d.workStatus)} applyKey="workStatus" />
+        <FieldRow label="Open to work" value={formatEnum(d.openToWork)} applyKey="openToWork" />
+        <FieldRow
+          label="Notice period"
+          value={formatEnum(d.noticePeriod)}
+          applyKey="noticePeriod"
+        />
+        <FieldRow
+          label="Serving notice"
+          value={formatBool(d.servingNoticePeriod)}
+          applyKey="servingNoticePeriod"
+        />
+        <FieldRow
+          label="Career break"
+          value={formatBool(d.hasCareerBreak)}
+          applyKey="hasCareerBreak"
+        />
+        <FieldRow
+          label="Break type"
+          value={formatEnum(d.careerBreakType)}
+          applyKey="careerBreakType"
+        />
+        <FieldRow label="Break reason" value={d.careerBreakReason} applyKey="careerBreakReason" />
+        <FieldRow
+          label="Current salary"
+          value={formatSalary(d.currSalary, d.salaryCurrency)}
+          applyKey="currSalary,salaryCurrency"
+        />
         <FieldRow
           label="Expected salary"
           value={
@@ -403,6 +640,7 @@ const SECTIONS: SectionDef[] = [
                 }${formatSalary(d.expectedSalaryMax, d.salaryCurrency)}`
               : null
           }
+          applyKey="expectedSalaryMin,expectedSalaryMax"
         />
       </div>
     ),
@@ -446,19 +684,27 @@ const SECTIONS: SectionDef[] = [
         <FieldRow
           label="Preferred job types"
           value={d.preferredJobType?.map(formatEnum).join(', ') || null}
+          applyKey="preferredJobType"
         />
         <FieldRow
           label="Preferred work mode"
           value={d.preferredWorkMode?.map(formatEnum).join(', ') || null}
+          applyKey="preferredWorkMode"
         />
-        <FieldRow label="Preferred shift" value={formatEnum(d.preferredShift)} />
+        <FieldRow
+          label="Preferred shift"
+          value={formatEnum(d.preferredShift)}
+          applyKey="preferredShift"
+        />
         <FieldRow
           label="Preferred locations"
           value={d.preferredLocations?.length ? <ChipList items={d.preferredLocations} /> : null}
+          applyKey="preferredLocations"
         />
         <FieldRow
           label="Preferred industries"
           value={d.preferredIndustries?.length ? <ChipList items={d.preferredIndustries} /> : null}
+          applyKey="preferredIndustries"
         />
         <FieldRow
           label="Preferred roles"
@@ -467,15 +713,25 @@ const SECTIONS: SectionDef[] = [
               <ChipList items={d.preferredRoleCategories} />
             ) : null
           }
+          applyKey="preferredRoleCategories"
         />
-        <FieldRow label="Willing to relocate" value={formatBool(d.willingToRelocate)} />
+        <FieldRow
+          label="Willing to relocate"
+          value={formatBool(d.willingToRelocate)}
+          applyKey="willingToRelocate"
+        />
         <FieldRow
           label="Travel willingness"
           value={
             typeof d.travelWillingnessPercent === 'number' ? `${d.travelWillingnessPercent}%` : null
           }
+          applyKey="travelWillingnessPercent"
         />
-        <FieldRow label="Available from" value={formatDate(d.dateOfAvailability)} />
+        <FieldRow
+          label="Available from"
+          value={formatDate(d.dateOfAvailability)}
+          applyKey="dateOfAvailability"
+        />
       </div>
     ),
   },
@@ -488,8 +744,12 @@ const SECTIONS: SectionDef[] = [
     countLabel: (d) => formatEnum(d.highestDegree) || formatEnum(d.highestEducationLevel) || null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="Education level" value={formatEnum(d.highestEducationLevel)} />
-        <FieldRow label="Degree" value={formatEnum(d.highestDegree)} />
+        <FieldRow
+          label="Education level"
+          value={formatEnum(d.highestEducationLevel)}
+          applyKey="highestEducationLevel"
+        />
+        <FieldRow label="Degree" value={formatEnum(d.highestDegree)} applyKey="highestDegree" />
       </div>
     ),
   },
@@ -526,18 +786,31 @@ const SECTIONS: SectionDef[] = [
         .join(' · ') || null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="Visa status" value={d.visaStatus} />
-        <FieldRow label="Work permit" value={d.workPermitStatus} />
-        <FieldRow label="Passport number" value={d.passportNumber} />
-        <FieldRow label="Passport expiry" value={formatDate(d.passportExpiryDate)} />
-        <FieldRow label="Driving licence" value={formatBool(d.hasDrivingLicense)} />
-        <FieldRow label="Licence type" value={formatEnum(d.drivingLicenseType)} />
-        <FieldRow label="Owns vehicle" value={formatBool(d.ownVehicle)} />
+        <FieldRow label="Visa status" value={d.visaStatus} applyKey="visaStatus" />
+        <FieldRow label="Work permit" value={d.workPermitStatus} applyKey="workPermitStatus" />
+        <FieldRow label="Passport number" value={d.passportNumber} applyKey="passportNumber" />
+        <FieldRow
+          label="Passport expiry"
+          value={formatDate(d.passportExpiryDate)}
+          applyKey="passportExpiryDate"
+        />
+        <FieldRow
+          label="Driving licence"
+          value={formatBool(d.hasDrivingLicense)}
+          applyKey="hasDrivingLicense"
+        />
+        <FieldRow
+          label="Licence type"
+          value={formatEnum(d.drivingLicenseType)}
+          applyKey="drivingLicenseType"
+        />
+        <FieldRow label="Owns vehicle" value={formatBool(d.ownVehicle)} applyKey="ownVehicle" />
         <FieldRow
           label="Vehicle types"
           value={d.vehicleTypes?.length ? d.vehicleTypes.map(formatEnum).join(', ') : null}
+          applyKey="vehicleTypes"
         />
-        <FieldRow label="Veteran" value={formatBool(d.isVeteran)} />
+        <FieldRow label="Veteran" value={formatBool(d.isVeteran)} applyKey="isVeteran" />
       </div>
     ),
   },
@@ -551,11 +824,16 @@ const SECTIONS: SectionDef[] = [
     countLabel: (d) => (d.isPhysicallyChallenged ? formatEnum(d.disabilityType) : null),
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="Has disability" value={formatBool(d.isPhysicallyChallenged)} />
-        <FieldRow label="Type" value={formatEnum(d.disabilityType)} />
+        <FieldRow
+          label="Has disability"
+          value={formatBool(d.isPhysicallyChallenged)}
+          applyKey="isPhysicallyChallenged"
+        />
+        <FieldRow label="Type" value={formatEnum(d.disabilityType)} applyKey="disabilityType" />
         <FieldRow
           label="Percentage"
           value={typeof d.disabilityPercentage === 'number' ? `${d.disabilityPercentage}%` : null}
+          applyKey="disabilityPercentage"
         />
       </div>
     ),
@@ -583,7 +861,7 @@ const SECTIONS: SectionDef[] = [
         {d.skills.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">Skills</p>
-            <ChipList items={d.skills} />
+            <ChipList items={d.skills} chipKey="skills" />
           </div>
         )}
         {d.skillsWithProficiency.length > 0 && (
@@ -591,15 +869,16 @@ const SECTIONS: SectionDef[] = [
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">Proficiency-rated</p>
             <ul className="space-y-1 text-xs">
               {d.skillsWithProficiency.map((s, i) => (
-                <li key={i}>
-                  <span className="font-medium text-[var(--text)]">{s.skill}</span>
-                  {s.proficiency && (
-                    <span className="text-[var(--text-muted)]"> — {formatEnum(s.proficiency)}</span>
-                  )}
-                  {typeof s.yearsOfExperience === 'number' && (
-                    <span className="text-[var(--text-muted)]"> ({s.yearsOfExperience} yrs)</span>
-                  )}
-                </li>
+                <SkillsListItem
+                  key={i}
+                  arrayKey="skillsWithProficiency"
+                  index={i}
+                  primary={s.skill}
+                  meta={[
+                    s.proficiency ? `— ${formatEnum(s.proficiency)}` : null,
+                    typeof s.yearsOfExperience === 'number' ? `(${s.yearsOfExperience} yrs)` : null,
+                  ]}
+                />
               ))}
             </ul>
           </div>
@@ -609,16 +888,17 @@ const SECTIONS: SectionDef[] = [
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">IT skills</p>
             <ul className="space-y-1 text-xs">
               {d.itSkills.map((s, i) => (
-                <li key={i}>
-                  <span className="font-medium text-[var(--text)]">{s.technology}</span>
-                  {s.version && <span className="text-[var(--text-muted)]"> {s.version}</span>}
-                  {s.proficiency && (
-                    <span className="text-[var(--text-muted)]"> — {formatEnum(s.proficiency)}</span>
-                  )}
-                  {typeof s.experienceYears === 'number' && (
-                    <span className="text-[var(--text-muted)]"> · {s.experienceYears} yrs</span>
-                  )}
-                </li>
+                <SkillsListItem
+                  key={i}
+                  arrayKey="itSkills"
+                  index={i}
+                  primary={s.technology}
+                  meta={[
+                    s.version ? ` ${s.version}` : null,
+                    s.proficiency ? `— ${formatEnum(s.proficiency)}` : null,
+                    typeof s.experienceYears === 'number' ? `· ${s.experienceYears} yrs` : null,
+                  ]}
+                />
               ))}
             </ul>
           </div>
@@ -626,7 +906,7 @@ const SECTIONS: SectionDef[] = [
         {d.languages.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">Languages</p>
-            <ChipList items={d.languages} />
+            <ChipList items={d.languages} chipKey="languages" />
           </div>
         )}
         {d.languageProficiency.length > 0 && (
@@ -636,12 +916,13 @@ const SECTIONS: SectionDef[] = [
             </p>
             <ul className="space-y-1 text-xs">
               {d.languageProficiency.map((l, i) => (
-                <li key={i}>
-                  <span className="font-medium text-[var(--text)]">{l.language}</span>
-                  {l.proficiency && (
-                    <span className="text-[var(--text-muted)]"> — {formatEnum(l.proficiency)}</span>
-                  )}
-                </li>
+                <SkillsListItem
+                  key={i}
+                  arrayKey="languageProficiency"
+                  index={i}
+                  primary={l.language}
+                  meta={[l.proficiency ? `— ${formatEnum(l.proficiency)}` : null]}
+                />
               ))}
             </ul>
           </div>
@@ -659,7 +940,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.experience.map((e, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="experience" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{e.role || 'Untitled role'}</p>
             {(e.company || e.location) && (
               <p>
@@ -707,7 +988,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.education.map((e, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="education" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">
               {e.degree || 'Degree'}
               {e.specialization && ` (${e.specialization})`}
@@ -744,7 +1025,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.certifications.map((c, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="certifications" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{c.name}</p>
             {c.issuer && <p>{c.issuer}</p>}
             {(c.issueDate || c.expiryDate) && (
@@ -771,7 +1052,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.projects.map((p, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="projects" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{p.name}</p>
             {p.role && <p>Role: {p.role}</p>}
             {p.client && <p>Client: {p.client}</p>}
@@ -800,7 +1081,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.publications.map((p, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="publications" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{p.title}</p>
             {p.publisher && <p>{p.publisher}</p>}
             {p.publicationDate && <p>{formatDate(p.publicationDate)}</p>}
@@ -822,7 +1103,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.patents.map((p, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="patents" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{p.title}</p>
             {p.patentNumber && <p>No. {p.patentNumber}</p>}
             {p.patentOffice && <p>{p.patentOffice}</p>}
@@ -850,7 +1131,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.awards.map((a, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="awards" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{a.title}</p>
             {a.issuer && <p>{a.issuer}</p>}
             {a.date && <p>{formatDate(a.date)}</p>}
@@ -873,7 +1154,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.volunteerExperience.map((v, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="volunteerExperience" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{v.role || 'Volunteer'}</p>
             {v.organization && <p>{v.organization}</p>}
             {v.cause && <p>Cause: {v.cause}</p>}
@@ -902,7 +1183,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.professionalMemberships.map((m, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="professionalMemberships" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{m.organization}</p>
             {m.role && <p>{m.role}</p>}
             {(m.startDate || m.endDate) && (
@@ -927,7 +1208,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.courses.map((c, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="courses" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{c.name}</p>
             {c.provider && <p>{c.provider}</p>}
             {c.completionDate && <p>Completed {formatDate(c.completionDate)}</p>}
@@ -948,7 +1229,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.testScores.map((t, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="testScores" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{t.testName}</p>
             <p>Score: {t.score}</p>
             {t.dateOfExam && <p>{formatDate(t.dateOfExam)}</p>}
@@ -970,7 +1251,7 @@ const SECTIONS: SectionDef[] = [
     renderPreview: (d) => (
       <div className="space-y-2">
         {d.references.map((r, i) => (
-          <ItemCard key={i}>
+          <ItemCard key={i} arrayKey="references" index={i}>
             <p className="text-sm font-medium text-[var(--text)]">{r.name}</p>
             {(r.designation || r.organization) && (
               <p>
@@ -1006,13 +1287,13 @@ const SECTIONS: SectionDef[] = [
         {d.interests.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">Interests</p>
-            <ChipList items={d.interests} />
+            <ChipList items={d.interests} chipKey="interests" />
           </div>
         )}
         {d.hobbies.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">Hobbies</p>
-            <ChipList items={d.hobbies} />
+            <ChipList items={d.hobbies} chipKey="hobbies" />
           </div>
         )}
         {d.blockedCompanies.length > 0 && (
@@ -1020,7 +1301,7 @@ const SECTIONS: SectionDef[] = [
             <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">
               Companies to exclude
             </p>
-            <ChipList items={d.blockedCompanies} />
+            <ChipList items={d.blockedCompanies} chipKey="blockedCompanies" />
           </div>
         )}
       </div>
@@ -1072,16 +1353,56 @@ const SECTIONS: SectionDef[] = [
     },
     renderPreview: (d) => (
       <div className="space-y-1.5">
-        <FieldRow label="LinkedIn" value={<UrlLink href={d.linkedinProfile} />} />
-        <FieldRow label="GitHub" value={<UrlLink href={d.githubProfile} />} />
-        <FieldRow label="Portfolio" value={<UrlLink href={d.portfolioUrl} />} />
-        <FieldRow label="Stack Overflow" value={<UrlLink href={d.stackOverflowProfile} />} />
-        <FieldRow label="Twitter / X" value={<UrlLink href={d.twitterProfile} />} />
-        <FieldRow label="Blog" value={<UrlLink href={d.personalBlogUrl} />} />
-        <FieldRow label="Dribbble" value={<UrlLink href={d.dribbbleProfile} />} />
-        <FieldRow label="Behance" value={<UrlLink href={d.behanceProfile} />} />
-        <FieldRow label="Medium" value={<UrlLink href={d.mediumProfile} />} />
-        <FieldRow label="YouTube" value={<UrlLink href={d.youtubeChannel} />} />
+        <FieldRow
+          label="LinkedIn"
+          value={<UrlLink href={d.linkedinProfile} />}
+          applyKey="linkedinProfile"
+        />
+        <FieldRow
+          label="GitHub"
+          value={<UrlLink href={d.githubProfile} />}
+          applyKey="githubProfile"
+        />
+        <FieldRow
+          label="Portfolio"
+          value={<UrlLink href={d.portfolioUrl} />}
+          applyKey="portfolioUrl"
+        />
+        <FieldRow
+          label="Stack Overflow"
+          value={<UrlLink href={d.stackOverflowProfile} />}
+          applyKey="stackOverflowProfile"
+        />
+        <FieldRow
+          label="Twitter / X"
+          value={<UrlLink href={d.twitterProfile} />}
+          applyKey="twitterProfile"
+        />
+        <FieldRow
+          label="Blog"
+          value={<UrlLink href={d.personalBlogUrl} />}
+          applyKey="personalBlogUrl"
+        />
+        <FieldRow
+          label="Dribbble"
+          value={<UrlLink href={d.dribbbleProfile} />}
+          applyKey="dribbbleProfile"
+        />
+        <FieldRow
+          label="Behance"
+          value={<UrlLink href={d.behanceProfile} />}
+          applyKey="behanceProfile"
+        />
+        <FieldRow
+          label="Medium"
+          value={<UrlLink href={d.mediumProfile} />}
+          applyKey="mediumProfile"
+        />
+        <FieldRow
+          label="YouTube"
+          value={<UrlLink href={d.youtubeChannel} />}
+          applyKey="youtubeChannel"
+        />
       </div>
     ),
   },
@@ -1113,6 +1434,19 @@ export default function ResumeParseReview({
   // produce a wall of text). User clicks to expand the ones they
   // want to verify before applying.
   const [expanded, setExpanded] = useState<Set<SectionKey>>(() => new Set());
+  // Field/item/chip-level deselections live in a single string-keyed
+  // set with prefixed keys — see FieldDeselectContext comment for the
+  // key format. Membership means "exclude from apply payload".
+  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+
+  function toggleDeselected(key: string) {
+    setDeselected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   const allSelected =
     availableSections.length > 0 && availableSections.every((s) => selected.has(s.key));
@@ -1150,30 +1484,97 @@ export default function ResumeParseReview({
   }
 
   /**
-   * Build the apply payload starting from the canonical
-   * `buildApplyableFields` output, then strip the keys belonging to
-   * any unchecked section. This keeps the section-toggle UX completely
-   * separate from the mapping logic.
+   * Build the apply payload in three filter passes:
+   *
+   *   1. Start from the canonical `buildApplyableFields` mapping.
+   *   2. Strip all keys belonging to UNCHECKED sections (section-level
+   *      toggle — bulk drop).
+   *   3. For sections that ARE checked, apply finer-grained
+   *      deselections:
+   *        - `scalar:<key>`     drops that scalar key (or comma-separated
+   *                             composite of keys, e.g. "firstName,lastName")
+   *        - `item:<arrayKey>:<index>`  splices that index out of the
+   *                             corresponding array (experience #2 etc.)
+   *        - `chip:<arrayKey>:<index>`  splices that index out of a
+   *                             chip-style array (skills, languages,
+   *                             interests, hobbies, blockedCompanies,
+   *                             preferredLocations, etc.)
+   *
+   * Order matters — section-level drops first means we don't waste
+   * cycles filtering arrays whose entire section was already removed.
    */
-  function buildPayload(sel: ReadonlySet<SectionKey>): Partial<ApplyableResumeFields> {
-    const payload = buildApplyableFields(parsedData);
+  function buildPayload(
+    sel: ReadonlySet<SectionKey>,
+    fieldDeselect: ReadonlySet<string>,
+  ): Partial<ApplyableResumeFields> {
+    const payload = buildApplyableFields(parsedData) as Record<string, unknown>;
+
+    // Pass 1 — section-level toggle
     for (const section of SECTIONS) {
       if (!sel.has(section.key)) {
         for (const k of section.applyKeys) delete payload[k];
       }
     }
-    return payload;
+
+    // Pass 2/3 — field- and item-level toggles. Only applies to keys
+    // still present after the section pass.
+    for (const key of fieldDeselect) {
+      if (key.startsWith('scalar:')) {
+        // Composite keys like "firstName,lastName" map to multiple
+        // payload entries — split + drop each.
+        const compositeKeys = key.slice('scalar:'.length).split(',');
+        for (const ck of compositeKeys) {
+          delete payload[ck];
+        }
+      } else if (key.startsWith('item:') || key.startsWith('chip:')) {
+        // "item:experience:3" or "chip:skills:5" — drop index 3 / 5
+        // from the corresponding array. We mutate (filter) the array
+        // in place rather than re-keying because the apply handler
+        // doesn't care about index continuity, only content.
+        const parts = key.split(':'); // [item|chip, arrayKey, index]
+        if (parts.length !== 3) continue;
+        const [, arrayKey, idxStr] = parts;
+        const idx = Number(idxStr);
+        if (!Number.isFinite(idx)) continue;
+        const arr = payload[arrayKey];
+        if (Array.isArray(arr)) {
+          // Defer index-based filtering: collect all deselected
+          // indices for this arrayKey, then filter once. To keep this
+          // function simple we do per-key filter — N is small (resumes
+          // rarely have 50+ items in one array) so O(items × deselects)
+          // is fine.
+          payload[arrayKey] = arr.filter((_, i) => i !== idx);
+        }
+      }
+    }
+
+    // After array-item filtering, drop empty arrays — applying an
+    // empty array would clobber the user's existing list. Same rule
+    // buildApplyableFields uses for missing-from-parse arrays.
+    for (const [k, v] of Object.entries(payload)) {
+      if (Array.isArray(v) && v.length === 0) {
+        delete payload[k];
+      }
+    }
+
+    return payload as Partial<ApplyableResumeFields>;
   }
 
   function handleApply() {
-    const payload = buildPayload(selected);
+    const payload = buildPayload(selected, deselected);
     if (Object.keys(payload).length > 0) onApplyFields(payload);
   }
 
   function handleApplyAll() {
+    // "Apply All" forces every section ON and clears every field-level
+    // deselection — semantically "apply everything we found, no
+    // exceptions". We update local state too so the UI reflects what
+    // was applied.
     const all = new Set(availableSections.map((s) => s.key));
+    const emptyDeselect = new Set<string>();
     setSelected(all);
-    onApplyFields(buildPayload(all));
+    setDeselected(emptyDeselect);
+    onApplyFields(buildPayload(all, emptyDeselect));
   }
 
   if (availableSections.length === 0) {
@@ -1200,8 +1601,8 @@ export default function ResumeParseReview({
         <h3 className="text-base font-semibold text-[var(--text)]">AI-Parsed Resume Data</h3>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
-        {availableSections.length} sections extracted from your resume. Untick any you&apos;d rather
-        leave out, expand a section to verify its values, then apply.
+        {availableSections.length} sections extracted from your resume. Untick whole sections to
+        skip them, or expand a section to untick individual fields, entries, or chips inside it.
       </p>
 
       {/* Bulk controls */}
@@ -1230,17 +1631,34 @@ export default function ResumeParseReview({
 
       {/* Sections */}
       <div className="space-y-2">
-        {availableSections.map((section) => (
-          <SectionCard
-            key={section.key}
-            section={section}
-            data={parsedData}
-            checked={selected.has(section.key)}
-            expanded={expanded.has(section.key)}
-            onToggleSelected={() => toggleSection(section.key)}
-            onToggleExpanded={() => toggleExpand(section.key)}
-          />
-        ))}
+        {availableSections.map((section) => {
+          const sectionChecked = selected.has(section.key);
+          // Provide a per-section context so the FieldRows / ItemCards
+          // / ChipLists inside this section's renderPreview render
+          // checkboxes that toggle the shared `deselected` set.
+          //
+          // `enabled` reflects whether the section itself is selected —
+          // when the section is unchecked the whole payload-subset is
+          // dropped wholesale, so showing field-level checkboxes would
+          // suggest a granularity the user doesn't actually have.
+          const ctxValue: FieldDeselectCtx = {
+            isDeselected: (key: string) => deselected.has(key),
+            toggle: toggleDeselected,
+            enabled: sectionChecked,
+          };
+          return (
+            <FieldDeselectContext.Provider key={section.key} value={ctxValue}>
+              <SectionCard
+                section={section}
+                data={parsedData}
+                checked={sectionChecked}
+                expanded={expanded.has(section.key)}
+                onToggleSelected={() => toggleSection(section.key)}
+                onToggleExpanded={() => toggleExpand(section.key)}
+              />
+            </FieldDeselectContext.Provider>
+          );
+        })}
       </div>
 
       {/* Action bar */}

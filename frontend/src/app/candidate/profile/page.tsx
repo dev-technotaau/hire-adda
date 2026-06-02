@@ -492,44 +492,33 @@ export default function CandidateProfilePage() {
 
   const handleApplyParsedFields = useCallback(
     (fields: Partial<ApplyableResumeFields>) => {
-      // firstName / lastName aren't candidate-profile columns — they
-      // live on the User record. Dispatch them to authService.updateProfile
-      // immediately so the parsed name overrides the existing profile
-      // name (user-facing display + auth surfaces). Mobile + email are
-      // deliberately NOT in `fields` (auth identifiers; never overwritten
-      // from a parsed resume) — that filtering happens in
-      // buildApplyableFields.
-      const { firstName, lastName, ...rest } = fields;
-      if (firstName || lastName) {
-        authService
-          .updateProfile({
-            firstName: firstName ?? user?.firstName ?? '',
-            lastName: lastName ?? user?.lastName ?? '',
-          })
-          .then((res) => {
-            if (res?.data?.user) useAuthStore.getState().setUser(res.data.user);
-          })
-          .catch(() => {
-            // Non-fatal — see onboarding's handleApplyParsedFields for
-            // the rationale (toast below still reflects the form-state
-            // apply; user can retry from their account settings).
-          });
-      }
-
-      // The remaining ApplyableResumeFields keys match
-      // UpdateCandidateRequest keys 1:1 (the helper has already done
-      // the `summary → bio` rename and reshaped the rich-array Entry
-      // types). Iterate and call updateField for each present key —
-      // `updateField` is generic over `keyof UpdateCandidateRequest`
-      // so the cast is sound.
-      for (const [k, v] of Object.entries(rest)) {
+      // ApplyableResumeFields keys match UpdateCandidateRequest keys
+      // 1:1 — INCLUDING firstName/lastName. Although those two live
+      // on the User record (not the CandidateProfile), the profile
+      // form treats them as first-class fields: PersonalSection has
+      // input bindings for `form.firstName`/`form.lastName`, and
+      // handleSave detects when they differ from the cached User and
+      // pushes the diff to authService.updateProfile.
+      //
+      // Earlier this handler dispatched authService.updateProfile
+      // *immediately* and excluded firstName/lastName from the
+      // form-state spread. That caused a regression: the parsed name
+      // hit the User record via the immediate call, but the form
+      // inputs kept the old name. When the user clicked Save, the
+      // nameChanged check (form.firstName vs user.firstName) found a
+      // mismatch and overwrote the just-applied name back to the
+      // stale form value. Net effect: the parsed name disappeared.
+      //
+      // Spread everything into form state instead — same path as
+      // every other field — and let Save persist it.
+      for (const [k, v] of Object.entries(fields)) {
         if (v === undefined || v === null) continue;
         updateField(k as keyof UpdateCandidateRequest, v as never);
       }
       setResumeParseApplied(true);
       showToast.success("Parsed data applied to profile! Don't forget to save your changes.");
     },
-    [updateField, user?.firstName, user?.lastName],
+    [updateField],
   );
 
   if (isLoading) {
@@ -1492,31 +1481,13 @@ function ResumeParserSection({
   });
 
   const handleApplyFields = (fields: Partial<ApplyableResumeFields>) => {
-    // Identical mapping logic to the outer `handleApplyParsedFields`
-    // — see that callback for the rationale. firstName / lastName go
-    // to authService.updateProfile (User record) while the rest are
-    // form-state updates flushed on save.
-    //
-    // This handler is inside a nested component that doesn't capture
-    // the outer page's `user` variable, so read from the auth store
-    // directly. `getState()` is the right shape for a one-shot read
-    // inside an event handler (no re-render subscription needed).
-    const { firstName, lastName, ...rest } = fields;
-    if (firstName || lastName) {
-      const currentUser = useAuthStore.getState().user;
-      authService
-        .updateProfile({
-          firstName: firstName ?? currentUser?.firstName ?? '',
-          lastName: lastName ?? currentUser?.lastName ?? '',
-        })
-        .then((res) => {
-          if (res?.data?.user) useAuthStore.getState().setUser(res.data.user);
-        })
-        .catch(() => {
-          // Non-fatal (see outer handler).
-        });
-    }
-    for (const [k, v] of Object.entries(rest)) {
+    // Same approach as the outer handler — see its comment for the
+    // full rationale. Spread firstName/lastName into form state along
+    // with every other field; handleSave on the profile page detects
+    // name diffs and persists them via authService.updateProfile.
+    // Doing it immediately here caused the parsed name to be reverted
+    // by handleSave's stale form value.
+    for (const [k, v] of Object.entries(fields)) {
       if (v === undefined || v === null) continue;
       updateField(k as keyof UpdateCandidateRequest, v as never);
     }

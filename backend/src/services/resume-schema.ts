@@ -632,7 +632,17 @@ export const geminiJsonSchema = {
     alternateEmail: T_STRING,
     headline: T_STRING,
     summary: T_STRING,
-    dob: T_STRING,
+    // DOB needs a field-level description because Gemini was returning
+    // "1990-10-01" even when the OCR text contains a full date like
+    // "15 Oct 1990" — it was applying the general "month+year → day=01"
+    // rule defensively to DOB. We override that rule HERE specifically:
+    // for date-of-birth, prefer null over a guessed day=01.
+    dob: {
+      type: 'string',
+      nullable: true,
+      description:
+        'Date of birth in ISO YYYY-MM-DD format. CRITICAL: PRESERVE THE DAY-OF-MONTH whenever the resume contains it. Examples: "15 Oct 1990" → "1990-10-15", "15/10/1990" → "1990-10-15", "October 15, 1990" → "1990-10-15", "1990-10-15" → "1990-10-15". DO NOT default day to 01 for DOB — if the resume only shows month+year ("Oct 1990") with no day, return null instead of "1990-10-01". The day matters because DOB-on-the-1st is biologically uncommon and "01" reads as a guess.',
+    },
     gender: enumStr(GENDERS),
     maritalStatus: enumStr(MARITAL_STATUSES),
     nationality: T_STRING,
