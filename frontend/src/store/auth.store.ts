@@ -80,7 +80,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     const hasSession = hasSessionCookie();
 
     if (!hasSession) {
-      // No session cookie → not authenticated
+      // No session cookie → not authenticated. Auth state is fully
+      // determined at this point — no verification call needed.
       storage.remove(STORAGE_KEYS.USER);
       set({
         user: null,
@@ -91,13 +92,23 @@ export const useAuthStore = create<AuthState>((set) => ({
       return;
     }
 
-    // Session cookie exists → restore cached user for instant UI
+    // Session cookie exists → restore cached user for instant UI, but
+    // KEEP isLoading=true so React Query hooks gated on
+    // `isAuthenticated && !isLoading` don't fire optimistic requests
+    // before useAuth's effect verifies the access token via
+    // /api/auth/me. The verification path flips isLoading→false in
+    // its finally() handler (use-auth.ts).
+    //
+    // Without this gate, a stale/expired access token plus 2 frontend
+    // pods (no sticky session) causes 4 parallel queries → 4 parallel
+    // BFF refresh attempts → refresh-token rotation race → backend
+    // revokes the token family → user gets auto-logged-out mid-session.
     const user = storage.get<User>(STORAGE_KEYS.USER);
 
     set({
       user,
       isAuthenticated: true,
-      isLoading: false,
+      isLoading: true,
       isHydrated: true,
     });
   },

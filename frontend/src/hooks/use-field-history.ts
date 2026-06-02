@@ -14,10 +14,13 @@ const KEYS = {
  */
 export function useFieldHistory(field: string, limit: number = 10) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const authLoading = useAuthStore((s) => s.isLoading);
   return useQuery({
     queryKey: KEYS.FIELD_HISTORY(field),
     queryFn: () => searchService.getFieldHistory(field, limit),
-    enabled: isAuthenticated,
+    // Wait until useAuth has verified the session — see
+    // use-entitlements.ts for the gate rationale.
+    enabled: isAuthenticated && !authLoading,
     staleTime: 5 * 60 * 1000,
   });
 }

@@ -31,14 +31,16 @@ function usePageVisible() {
 
 export function useUnreadCount(category?: string) {
   const isVisible = usePageVisible();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
 
   return useQuery({
     queryKey: category
       ? [...QUERY_KEYS.NOTIFICATIONS.UNREAD_COUNT, category]
       : QUERY_KEYS.NOTIFICATIONS.UNREAD_COUNT,
     queryFn: () => notificationService.getUnreadCount(category),
-    enabled: isAuthenticated,
+    // Wait until useAuth has verified the session — see
+    // use-entitlements.ts for the same gate + rationale.
+    enabled: isAuthenticated && !authLoading,
     // Poll every 30s when tab is visible, pause when hidden
     refetchInterval: isVisible ? 30_000 : false,
     // Immediately refetch when tab becomes visible again

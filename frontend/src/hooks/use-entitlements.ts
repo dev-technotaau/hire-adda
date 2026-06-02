@@ -21,14 +21,19 @@ const QUERY_KEY = ['billing', 'me', 'entitlements'];
  * invalidates the React Query cache so the UI updates within ~10ms.
  */
 export function useEntitlements() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const { socket } = useSocket();
 
   const query = useQuery<EntitlementSnapshot>({
     queryKey: QUERY_KEY,
     queryFn: () => entitlementService.getMine(),
-    enabled: isAuthenticated,
+    // Wait until useAuth has finished verifying the session
+    // (`/api/auth/me`) before firing. Auth-gated queries that fire
+    // optimistically off a cached `isAuthenticated=true` race the
+    // verification call and trigger the BFF's refresh-token rotation
+    // race across frontend pods. See auth.store.ts hydrate() comment.
+    enabled: isAuthenticated && !authLoading,
     staleTime: 60_000, // 60s — most reads are cheap, real-time invalidation handles freshness
     refetchOnWindowFocus: true,
   });

@@ -71,10 +71,13 @@ export function useDidYouMean(query: string, index: 'jobs' | 'candidates' = 'job
 
 export function useSearchHistory() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const authLoading = useAuthStore((s) => s.isLoading);
   return useQuery({
     queryKey: KEYS.HISTORY,
     queryFn: () => searchService.getSearchHistory(10),
-    enabled: isAuthenticated,
+    // Wait until useAuth has verified the session — see
+    // use-entitlements.ts for the gate rationale.
+    enabled: isAuthenticated && !authLoading,
     staleTime: 5 * 60 * 1000,
   });
 }
