@@ -1381,16 +1381,15 @@ export default function CandidateProfilePage() {
                       isLoading={generateResumeMutation.isPending}
                       disabled={readinessData?.data && !readinessData.data.canGenerate}
                       tooltip="Generate a PDF resume from your profile"
+                      // Button already renders the loading spinner when
+                      // isLoading is true (and swaps it for leftIcon when
+                      // idle). Don't render a manual Loader2 in children —
+                      // that produced two spinners side-by-side.
+                      leftIcon={<Sparkles className="h-4 w-4" />}
                     >
-                      {generateResumeMutation.isPending ? (
-                        <>
-                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Generating...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="mr-1.5 h-4 w-4" /> Generate Resume from Profile
-                        </>
-                      )}
+                      {generateResumeMutation.isPending
+                        ? 'Generating...'
+                        : 'Generate Resume from Profile'}
                     </Button>
                     {readinessData?.data && !readinessData.data.canGenerate && (
                       <p className="text-xs text-red-500">
