@@ -172,7 +172,16 @@ CORE RULES
 - Trim whitespace, strip OCR noise (page numbers, repeated headers, "Page 1 of 3"), and de-duplicate skills / certifications.
 
 DATE HANDLING
-- Always return dates as ISO-8601 (YYYY-MM-DD). Use the 1st of the month when only a month + year are given ("June 2020" → "2020-06-01"). Use Jan 1st when only a year ("2020" → "2020-01-01").
+- Always return dates as ISO-8601 (YYYY-MM-DD).
+- PRESERVE THE DAY when the resume provides a full date (day + month + year). Common Indian / international formats you must convert to ISO without losing the day:
+    "15 Oct 1996" / "15 October 1996"     → "1996-10-15"
+    "Oct 15, 1996" / "October 15, 1996"   → "1996-10-15"
+    "15/10/1996" (DD/MM/YYYY)             → "1996-10-15"
+    "15-10-1996" / "15.10.1996"           → "1996-10-15"
+    "1996-10-15" / "1996/10/15"           → "1996-10-15"
+  When the day is genuinely absent from the source ("Oct 1996", "June 2020"), default the day to 01 — but ONLY then. Never default to day=01 if the resume clearly shows a day.
+- Use Jan 1st when only a year is given ("2020" → "2020-01-01").
+- Be especially careful with \`dob\` — date-of-birth is almost always given with a day in resumes; losing it makes the field useless. If the OCR text shows three numeric parts near "DOB", "Date of Birth", "Born", "D.O.B.", "DD/MM/YYYY", or similar, extract all three.
 - If an experience/education entry is current (says "Present", "Current", "Till date", "Ongoing"), set endDate to null AND isCurrent to true.
 
 CLASSIFICATION HEURISTICS
@@ -190,6 +199,10 @@ CLASSIFICATION HEURISTICS
 - noticePeriod: convert "immediate", "15 days", "1 month", "2 months", "3 months", ">90 days" to the nearest enum.
 - functionalArea: pick the closest Prisma FunctionalArea — IT_SOFTWARE / SALES / MARKETING / HR / FINANCE / ENGINEERING / etc.
 - gender / maritalStatus / nationality / dob: only fill when explicitly stated in the resume. Don't infer from name.
+
+CONTACT EXTRACTION
+- email: capture the candidate's primary email exactly as it appears, lower-cased. Common OCR artefacts to strip: "mailto:" prefix, surrounding angle brackets, trailing punctuation. Accept all valid TLDs (.com, .co.in, .edu.in, .ai, .io, etc.) and local parts with dots / plus signs / underscores. If the resume shows multiple emails, the FIRST one (typically in the header) is the primary; any subsequent ones go into alternateEmail.
+- phone: capture the primary phone with country code if present (Indian resumes often write "+91 98765 43210" or "9876543210" — keep digits + leading + only). If multiple phones, the FIRST is primary; others go into alternatePhone.
 
 LIST HEURISTICS
 - skills: top-level technical + soft skills. Don't include certifications or tool versions here (those go in itSkills / certifications).

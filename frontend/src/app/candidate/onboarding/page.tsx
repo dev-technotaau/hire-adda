@@ -45,7 +45,9 @@ import { INDIAN_STATES, VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
 import { markOnboardingComplete, useOnboarding } from '@/hooks/use-onboarding';
 import { formatFileSize } from '@/lib/utils';
+import { authService } from '@/services/auth.service';
 import { candidateService } from '@/services/candidate.service';
+import { useAuthStore } from '@/store/auth.store';
 import type { ApiError } from '@/types/api';
 import type {
   AwardEntry,
@@ -792,18 +794,45 @@ export default function CandidateOnboardingPage() {
     parseResumeMutation.mutate();
   }, [parseResumeMutation]);
 
+  const setAuthUser = useAuthStore((s) => s.setUser);
+
   const handleApplyParsedFields = useCallback(
     (fields: Partial<ApplyableResumeFields>) => {
-      // `fields` is already the canonical Entry-shaped payload built by
-      // ResumeParseReview → buildApplyableFields, so we can spread
-      // directly. Every key in ApplyableResumeFields matches the
-      // CandidateOnboardingData key 1:1 — the only deliberate rename
-      // (summary → bio) happens inside the helper.
-      updateData(fields as Partial<CandidateOnboardingData>);
+      // firstName / lastName aren't part of the onboarding form (they
+      // were collected at registration and live on the User record).
+      // The apply handler dispatches them to authService.updateProfile
+      // separately so the parsed name overrides what the user typed at
+      // signup — the rest of the payload spreads into local form state
+      // and is sent on wizard submit. Email + mobile are deliberately
+      // never in `fields` (auth identifiers, must not be overwritten
+      // from a parsed resume).
+      const { firstName, lastName, ...rest } = fields;
+      if (firstName || lastName) {
+        authService
+          .updateProfile({
+            firstName: firstName ?? user?.firstName ?? '',
+            lastName: lastName ?? user?.lastName ?? '',
+          })
+          .then((res) => {
+            if (res?.data?.user) setAuthUser(res.data.user);
+          })
+          .catch(() => {
+            // Non-fatal — toast below still confirms the form-state
+            // apply succeeded. If the name update failed (rate limit,
+            // network), the user can re-trigger from their profile.
+          });
+      }
+
+      // `rest` is the canonical Entry-shaped payload built by
+      // ResumeParseReview → buildApplyableFields. Every remaining key
+      // in ApplyableResumeFields matches the CandidateOnboardingData
+      // key 1:1 — the only deliberate rename (summary → bio) happens
+      // inside the helper.
+      updateData(rest as Partial<CandidateOnboardingData>);
       setResumeParseApplied(true);
       showToast.success('Parsed data applied! Fields will be pre-filled in upcoming steps.');
     },
-    [updateData],
+    [updateData, user?.firstName, user?.lastName, setAuthUser],
   );
 
   // -----------------------------------------------------------------------

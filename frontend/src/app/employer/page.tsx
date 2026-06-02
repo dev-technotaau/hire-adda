@@ -47,7 +47,7 @@ import PlanStatusBanner from '@/components/billing/PlanStatusBanner';
 import EmployerSupportCard from '@/components/support/EmployerSupportCard';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
-import WelcomeModal from '@/components/common/WelcomeModal';
+import WelcomeScreen from '@/components/common/WelcomeScreen';
 import BarChart from '@/components/charts/BarChart';
 import AreaChart from '@/components/charts/AreaChart';
 import PieChart from '@/components/charts/PieChart';
@@ -348,22 +348,29 @@ export default function EmployerDashboard() {
     }));
   }, [analytics?.topSkillsInDemand]);
 
-  // Block rendering until onboarding check completes to prevent dashboard flash
+  // Block rendering until the onboarding check completes. The previous
+  // version wrapped the spinner in <DashboardLayout>, which painted the
+  // full dashboard chrome (sidebar + header + main padding) for a frame
+  // before the redirect-to-onboarding useEffect fired — visually
+  // identical to the real dashboard, just briefly, which looked like
+  // onboarding was being skipped. Strip the chrome here so the only
+  // thing the user sees is a centered spinner on a neutral background;
+  // it then fades into either the wizard (on redirect) or the real
+  // dashboard (when the company profile resolves with a description).
   if (companyLoading || needsOnboarding) {
     return (
-      <DashboardLayout requiredRole={['EMPLOYER']}>
-        <div className="flex h-[60vh] items-center justify-center">
-          <Spinner size="lg" />
-        </div>
-      </DashboardLayout>
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+        <Spinner size="lg" />
+      </div>
     );
   }
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
-      {/* First-login welcome popup — self-gating via localStorage per
-          (user, role). No-op on subsequent visits. */}
-      <WelcomeModal />
+      {/* First-login full-screen welcome — self-gating via localStorage
+          per (user, role). Auto-dismisses after 6s, fires confetti, shows
+          a time-based greeting + name. No-op on subsequent visits. */}
+      <WelcomeScreen />
       <div className="space-y-6">
         <EmployerHelplineBanner compact variant="rounded" />
         {/* WhatsApp support — auto-shown to plans that include WhatsApp

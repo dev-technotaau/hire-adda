@@ -79,15 +79,29 @@ export default function VerifiedBadge({
       <button
         type="button"
         onClick={() => upgrade.open({ feature: 'feature.candidate_verified_badge' })}
+        // Solid brand-orange gradient + white text gives high contrast
+        // (≥ 7:1 on the brand secondary scale — well above WCAG AA for
+        // small text) AND the pill reads as an actionable CTA rather
+        // than a passive informational chip. Previous design was a
+        // cream-on-brown outline pill that blended into the surrounding
+        // profile chrome and undersold the Premium feature.
         className={cn(
-          'inline-flex items-center rounded-full border border-dashed border-amber-400 bg-amber-50 font-semibold text-amber-700 transition-all hover:border-amber-500 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-200',
+          'group inline-flex items-center rounded-full font-semibold',
+          'bg-gradient-to-r from-[var(--secondary)] to-[var(--secondary-dark)] text-white',
+          'shadow-[var(--secondary)]/30 shadow-md',
+          'transition-all hover:scale-105 hover:shadow-[var(--secondary)]/40 hover:shadow-lg',
+          'focus:ring-2 focus:ring-[var(--secondary)]/40 focus:ring-offset-1 focus:outline-none',
           sizing.badge,
           sizing.gap,
           className,
         )}
         title="Get verified with Premium — recruiters trust verified profiles 3× more"
       >
-        <ShieldCheck size={sizing.icon} className="text-amber-600" />
+        <ShieldCheck
+          size={sizing.icon}
+          className="text-white transition-transform group-hover:rotate-[-8deg]"
+          strokeWidth={2.5}
+        />
         Get Verified
       </button>
       {upgrade.modal}

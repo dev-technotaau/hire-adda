@@ -368,10 +368,23 @@ export interface ParsedResumeData {
 
 export interface ApplyableResumeFields {
   // Identity
+  // firstName/lastName aren't part of CandidateProfile — they live on the
+  // User record (set at registration). buildApplyableFields splits
+  // parsed.name on the first space and emits them here so the apply
+  // handler can update the user via authService.updateProfile, separately
+  // from the candidate-profile fields. mobile/email are deliberately not
+  // overridable from a parsed resume (auth identifiers), but name is.
+  firstName?: string;
+  lastName?: string;
   bio?: string; // ← summary
   headline?: string;
   pronouns?: string;
-  phone?: string;
+  // Primary phone + email are deliberately not in this type — they're
+  // auth-tied identifiers we never overwrite from a parsed resume.
+  // The parser's phone/email + alternatePhone/alternateEmail outputs
+  // are routed to these alternate slots by buildApplyableFields, so a
+  // user can promote them to primary in their settings later if they
+  // want.
   alternatePhone?: string;
   alternateEmail?: string;
   dob?: string;

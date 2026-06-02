@@ -50,6 +50,22 @@ function isTruthyString(v: string | null | undefined): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
 
+/**
+ * Split a parsed full name into firstName / lastName on the first space.
+ * Common Indian names have multi-word last names ("Naveen Kumar Mahawar")
+ * — keeping everything after the first space as lastName is the
+ * conventional approach used elsewhere in this codebase. A single-word
+ * name returns just firstName; both null/empty returns an empty object
+ * so callers can spread without writing keys.
+ */
+function splitFullName(full: string | null | undefined): { firstName?: string; lastName?: string } {
+  if (!isTruthyString(full)) return {};
+  const trimmed = full.trim().replace(/\s+/g, ' ');
+  const idx = trimmed.indexOf(' ');
+  if (idx < 0) return { firstName: trimmed };
+  return { firstName: trimmed.slice(0, idx), lastName: trimmed.slice(idx + 1).trim() };
+}
+
 function takeStringArray(arr: readonly string[] | null | undefined): string[] | undefined {
   if (!arr || arr.length === 0) return undefined;
   return arr.filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
@@ -295,13 +311,27 @@ function mapITSkills(rows: ParsedResumeData['itSkills']): ITSkillEntry[] | undef
 export function buildApplyableFields(parsed: ParsedResumeData): Partial<ApplyableResumeFields> {
   const out: Partial<ApplyableResumeFields> = {};
 
-  // Identity
+  // Identity — name lives on the User record (not CandidateProfile), so
+  // these two keys are dispatched by the apply handler to
+  // authService.updateProfile rather than to the candidate-profile form.
+  const { firstName, lastName } = splitFullName(parsed.name);
+  if (firstName) out.firstName = firstName;
+  if (lastName) out.lastName = lastName;
+
   if (isTruthyString(parsed.summary)) out.bio = parsed.summary;
   if (isTruthyString(parsed.headline)) out.headline = parsed.headline;
   if (isTruthyString(parsed.pronouns)) out.pronouns = parsed.pronouns;
-  if (isTruthyString(parsed.phone)) out.phone = parsed.phone;
-  if (isTruthyString(parsed.alternatePhone)) out.alternatePhone = parsed.alternatePhone;
-  if (isTruthyString(parsed.alternateEmail)) out.alternateEmail = parsed.alternateEmail;
+  // Route resume contacts to the *alternate* slots, never to the primary
+  // phone / email — those are auth identifiers (OTP login, account
+  // recovery, billing receipts) and a resume parse must never overwrite
+  // them. Prefer the resume's primary contact (parsed.phone /
+  // parsed.email) over an explicit alternate the parser may have also
+  // surfaced; the explicit alternate fields are only used as a fallback
+  // when the primary isn't present (rare).
+  const altPhone = isTruthyString(parsed.phone) ? parsed.phone : parsed.alternatePhone;
+  const altEmail = isTruthyString(parsed.email) ? parsed.email : parsed.alternateEmail;
+  if (isTruthyString(altPhone)) out.alternatePhone = altPhone;
+  if (isTruthyString(altEmail)) out.alternateEmail = altEmail;
   if (isTruthyString(parsed.dob)) out.dob = parsed.dob;
   if (parsed.gender) out.gender = parsed.gender;
   if (parsed.maritalStatus) out.maritalStatus = parsed.maritalStatus;

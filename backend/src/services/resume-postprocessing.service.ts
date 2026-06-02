@@ -201,33 +201,24 @@ function dedupeStrings(arr: string[]): string[] {
   return out;
 }
 
-// Date string → ISO YYYY-MM-DD. Accepts most common resume formats.
-// Returns null for "Present" / "Current" / "Ongoing".
+// Date string → ISO YYYY-MM-DD. Accepts most common resume formats,
+// preserving the day-of-month wherever the source contains one. Returns
+// null for "Present" / "Current" / "Ongoing".
+//
+// Day-preserving regexes are matched BEFORE month-year-only fallbacks so
+// "15-10-1996" (a complete DD-MM-YYYY date) is never collapsed to
+// "1996-01-01" by the bare-YYYY rule.
 function normalizeDate(dateStr: string | null | undefined): string | null {
   if (!dateStr) return null;
-  const trimmed = dateStr.trim();
+  const trimmed = dateStr
+    .trim()
+    // Some Gemini outputs include a trailing comma or period from the
+    // source ("October 15, 1996.") — strip non-date punctuation first.
+    .replace(/[,.;]+$/, '')
+    .trim();
   if (!trimmed) return null;
   if (/^(present|current|now|ongoing|till date|todate|to date|date)$/i.test(trimmed)) return null;
 
-  // Already ISO YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-
-  // YYYY-MM
-  let m = trimmed.match(/^(\d{4})-(\d{2})$/);
-  if (m) return `${m[1]}-${m[2]}-01`;
-
-  // MM/YYYY
-  m = trimmed.match(/^(\d{1,2})\/(\d{4})$/);
-  if (m) return `${m[2]}-${m[1].padStart(2, '0')}-01`;
-
-  // DD/MM/YYYY
-  m = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-
-  // YYYY only
-  if (/^\d{4}$/.test(trimmed)) return `${trimmed}-01-01`;
-
-  // Month YYYY or Mon YYYY
   const monthMap: Record<string, string> = {
     jan: '01',
     feb: '02',
@@ -242,17 +233,53 @@ function normalizeDate(dateStr: string | null | undefined): string | null {
     nov: '11',
     dec: '12',
   };
-  m = trimmed.match(/^([A-Za-z]+)\s+(\d{4})$/);
+
+  // Already ISO YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+
+  // YYYY/MM/DD or YYYY.MM.DD
+  let m = trimmed.match(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+
+  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (Indian + European default)
+  m = trimmed.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+
+  // DD Mon YYYY  (e.g. "15 Oct 1996" / "15 October 1996")
+  // Hyphens placed at end of character classes so they're treated as
+  // literal `-` rather than a range delimiter — no backslash needed,
+  // satisfies eslint no-useless-escape.
+  m = trimmed.match(/^(\d{1,2})[\s-]([A-Za-z]+)[\s,-]+(\d{4})$/);
+  if (m) {
+    const month = monthMap[m[2].toLowerCase().slice(0, 3)];
+    if (month) return `${m[3]}-${month}-${m[1].padStart(2, '0')}`;
+  }
+
+  // Mon DD, YYYY  (e.g. "Oct 15, 1996" / "October 15, 1996")
+  m = trimmed.match(/^([A-Za-z]+)[\s.-]+(\d{1,2})(?:st|nd|rd|th)?[\s,]+(\d{4})$/);
+  if (m) {
+    const month = monthMap[m[1].toLowerCase().slice(0, 3)];
+    if (month) return `${m[3]}-${month}-${m[2].padStart(2, '0')}`;
+  }
+
+  // YYYY-MM (no day) — must come AFTER day-bearing patterns above.
+  m = trimmed.match(/^(\d{4})-(\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}-01`;
+
+  // MM/YYYY (no day)
+  m = trimmed.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[2]}-${m[1].padStart(2, '0')}-01`;
+
+  // YYYY only — last-resort numeric pattern. Day-bearing DD/MM/YYYY etc.
+  // are matched above, so reaching here means there really is no day or
+  // month in the source.
+  if (/^\d{4}$/.test(trimmed)) return `${trimmed}-01-01`;
+
+  // Month YYYY or Mon YYYY  (no day in source)
+  m = trimmed.match(/^([A-Za-z]+)[\s,]+(\d{4})$/);
   if (m) {
     const month = monthMap[m[1].toLowerCase().slice(0, 3)] ?? '01';
     return `${m[2]}-${month}-01`;
-  }
-
-  // DD Mon YYYY
-  m = trimmed.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
-  if (m) {
-    const month = monthMap[m[2].toLowerCase().slice(0, 3)] ?? '01';
-    return `${m[3]}-${month}-${m[1].padStart(2, '0')}`;
   }
 
   logger.debug(`Could not normalise date, keeping original: ${dateStr}`);

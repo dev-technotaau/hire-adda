@@ -224,6 +224,11 @@ const SECTIONS: SectionDef[] = [
     label: 'Identity',
     icon: User,
     applyKeys: [
+      // firstName/lastName aren't candidate-profile columns — the apply
+      // handlers route them to authService.updateProfile. They live in
+      // this section because the parsed `name` is shown here.
+      'firstName',
+      'lastName',
       'bio',
       'headline',
       'pronouns',
@@ -266,12 +271,18 @@ const SECTIONS: SectionDef[] = [
     key: 'contact',
     label: 'Contact',
     icon: Phone,
-    applyKeys: ['phone', 'alternatePhone', 'alternateEmail'],
-    isAvailable: (d) => anyTruthy(d, ['phone', 'alternatePhone', 'alternateEmail']),
-    countLabel: (d) => d.phone ?? d.alternateEmail ?? null,
+    // Primary phone/email are deliberately NOT in applyKeys — those
+    // are auth identifiers. buildApplyableFields routes the resume's
+    // primary contact into the alternatePhone / alternateEmail slots
+    // so applying this section adds them as additional contact info
+    // (or updates them if already filled).
+    applyKeys: ['alternatePhone', 'alternateEmail'],
+    isAvailable: (d) => anyTruthy(d, ['phone', 'email', 'alternatePhone', 'alternateEmail']),
+    countLabel: (d) => d.phone ?? d.email ?? d.alternateEmail ?? null,
     renderPreview: (d) => (
       <div className="space-y-1.5">
         <FieldRow label="Phone" value={d.phone} />
+        <FieldRow label="Email" value={d.email} />
         <FieldRow label="Alternate phone" value={d.alternatePhone} />
         <FieldRow label="Alternate email" value={d.alternateEmail} />
       </div>

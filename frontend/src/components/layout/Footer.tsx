@@ -44,13 +44,28 @@ const footerLinks = {
   ],
 };
 
-export default function Footer() {
+interface FooterProps {
+  /**
+   * When true, suppress the mega-section ("Find Jobs / Popular Jobs /
+   * Jobs by Department") and render only the standard footer columns.
+   * Used on focused conversion pages (e.g. /pricing/employer) where the
+   * mega-section's dense job-discovery links compete with the page's
+   * primary CTA and dilute scroll attention.
+   *
+   * Passed down by PublicLayout based on the current pathname so each
+   * page doesn't have to know about its own footer chrome.
+   */
+  hideMegaSection?: boolean;
+}
+
+export default function Footer({ hideMegaSection = false }: FooterProps) {
   return (
     <footer className="border-t border-[var(--border)] bg-[var(--bg-secondary)]">
       {/* Footer mega-section (Phase 11) — Find Jobs / Popular Jobs /
           Jobs by Department. Stacked above the existing footer columns
-          and visually separated by a thin horizontal divider. */}
-      <FooterMegaSection />
+          and visually separated by a thin horizontal divider. Suppressed
+          via `hideMegaSection` on focused conversion pages. */}
+      {!hideMegaSection && <FooterMegaSection />}
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-2 gap-8 md:grid-cols-5">
           {/* Company */}

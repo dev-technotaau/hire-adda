@@ -67,7 +67,7 @@ import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
-import WelcomeModal from '@/components/common/WelcomeModal';
+import WelcomeScreen from '@/components/common/WelcomeScreen';
 
 // Maps backend completeness field names → candidate profile ?section= values
 const COMPLETENESS_SECTION_MAP: Record<string, string> = {
@@ -402,22 +402,30 @@ export default function CandidateDashboard() {
     }));
   }, [stats?.recentApplications]);
 
-  // Block rendering until onboarding check completes to prevent dashboard flash
+  // Block rendering until the onboarding check completes. The
+  // intermediate state used to wrap the spinner in <DashboardLayout>,
+  // which painted the full dashboard chrome (sidebar + header + main
+  // padding) for a frame before the redirect-to-onboarding useEffect
+  // fired — visually identical to the dashboard, just briefly, which
+  // looked like onboarding was being skipped. Strip the chrome here so
+  // the only thing the user sees is a centered spinner on a neutral
+  // background; the spinner then fades into either the wizard (on
+  // redirect) or the real dashboard (when the profile resolves with a
+  // headline).
   if (profileLoading || needsOnboarding) {
     return (
-      <DashboardLayout requiredRole={['CANDIDATE']}>
-        <div className="flex h-[60vh] items-center justify-center">
-          <Spinner size="lg" />
-        </div>
-      </DashboardLayout>
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+        <Spinner size="lg" />
+      </div>
     );
   }
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
-      {/* First-login welcome popup — self-gating via localStorage per
-          (user, role). No-op on subsequent visits. */}
-      <WelcomeModal />
+      {/* First-login full-screen welcome — self-gating via localStorage
+          per (user, role). Auto-dismisses after 6s, fires confetti, shows
+          a time-based greeting + name. No-op on subsequent visits. */}
+      <WelcomeScreen />
       <div className="space-y-6">
         {/* Welcome */}
         <div>

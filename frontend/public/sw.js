@@ -94,13 +94,39 @@ function fetchWithTimeout(request, ms) {
   });
 }
 
+// API paths that produce content on-demand (Puppeteer-rendered PDFs,
+// long-running parse jobs, etc.) MUST bypass the SW cache + timeout.
+// They legitimately take longer than the default 8s budget — wrapping
+// them in handleApi causes the SW to time-out, return a synthetic 503
+// ("Request failed and no cache is available."), and surface a confusing
+// toast even though the backend is healthy and would respond in
+// 4-30 seconds.
+//
+// Matched as a substring on `url.pathname`. Add to this list when
+// introducing a new long-running GET. POST/PUT/DELETE never go through
+// handleApi anyway (isApiGet filters on method).
+const SLOW_API_PATH_FRAGMENTS = [
+  '/resume/generate',
+  '/resume/parse',
+  '/resume/parsed',
+  '/invoices/', // /invoices/:id/pdf etc.
+  '/billing/invoices/',
+  '/pdf', // generic catch-all for any other PDF render endpoint
+  '/export', // CSV / Excel export endpoints
+  '/download',
+];
+
 function isApiGet(req) {
   if (req.method !== 'GET') return false;
   const url = new URL(req.url);
-  return (
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/v1/'))
-  );
+  if (url.origin !== self.location.origin) return false;
+  if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/v1/')) return false;
+  // Bypass slow generation endpoints — let them hit the network directly
+  // so the SW never times them out.
+  for (const frag of SLOW_API_PATH_FRAGMENTS) {
+    if (url.pathname.includes(frag)) return false;
+  }
+  return true;
 }
 
 function isStaticAsset(req) {
@@ -253,7 +279,14 @@ async function handleNavigation(event) {
 async function handleApi(request) {
   const cache = await caches.open(API_CACHE);
   try {
-    const fresh = await fetchWithTimeout(request, 3_000);
+    // 8s timeout for list/read GETs that go through handleApi. Slow
+    // generation endpoints are excluded upstream in isApiGet (see
+    // SLOW_API_PATH_FRAGMENTS) so this budget only needs to cover
+    // normal read endpoints. Previous 3s was too tight: any backend
+    // pod under load (cold cache, post-rollout warm-up) would time out
+    // and the SW would return a synthetic 503 even though the real
+    // response was on its way.
+    const fresh = await fetchWithTimeout(request, 8_000);
     if (fresh && fresh.ok) {
       cache.put(request, fresh.clone()).then(() => trimCache(API_CACHE, CACHE_LIMITS[API_CACHE]));
     }

@@ -50,12 +50,18 @@ interface PublicLayoutProps {
   children: React.ReactNode;
 }
 
-function PublicChrome({ children }: { children: React.ReactNode }) {
+function PublicChrome({
+  children,
+  hideFooterMegaSection,
+}: {
+  children: React.ReactNode;
+  hideFooterMegaSection?: boolean;
+}) {
   return (
     <div className="flex flex-1 flex-col">
       <Header />
       <main className="flex-1">{children}</main>
-      <Footer />
+      <Footer hideMegaSection={hideFooterMegaSection} />
     </div>
   );
 }
@@ -89,5 +95,14 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
   if (isPricingRoute && isInAppRole) {
     return <InAppChrome>{children}</InAppChrome>;
   }
-  return <PublicChrome>{children}</PublicChrome>;
+
+  // Suppress the footer mega-section on `/pricing/employer` only. The
+  // employer pricing page is a focused conversion surface — the
+  // mega-section's "Find Jobs / Popular Jobs / Jobs by Department"
+  // grid is candidate-side content that doesn't serve the employer
+  // intent on this page and competes with the primary CTA. Other
+  // pricing pages and every other public page keep the mega-section.
+  const hideFooterMegaSection = pathname === '/pricing/employer';
+
+  return <PublicChrome hideFooterMegaSection={hideFooterMegaSection}>{children}</PublicChrome>;
 }

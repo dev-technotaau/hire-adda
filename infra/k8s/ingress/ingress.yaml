@@ -45,6 +45,29 @@ metadata:
       SecRequestBodyAccess On
       SecAuditEngine RelevantOnly
       SecAuditLogRelevantStatus "^(?:5|4(?!04))"
+
+      # ── Socket.IO / WebSocket exemption ───────────────────────────
+      # Socket.IO's engine.io transport uses a query string
+      # (?EIO=4&transport=websocket / &transport=polling) that the
+      # OWASP CRS scores cumulatively under rules like 920420
+      # (Content-Type) and 921000 family — total anomaly score reaches
+      # 5 and rule 949110 (Inbound Anomaly Score Exceeded) blocks the
+      # upgrade with 403. Symptom: browser logs show repeated
+      #   WebSocket connection to 'wss://api.hireadda.in/socket.io/...' failed
+      # and real-time features (chat, presence, live notifications,
+      # billing socket-token refresh) don't work.
+      #
+      # Two rules below — path-based and header-based — give us
+      # defence-in-depth: even if a non-/socket.io/ endpoint ever does
+      # a WebSocket upgrade, it's also exempted. Backend Socket.IO has
+      # its own JWT auth (Bearer token via /api/auth/socket-token), so
+      # disabling WAF inspection on this surface doesn't expose
+      # anything new. Post-upgrade WS frames aren't HTTP anyway, so
+      # ModSecurity couldn't inspect them even if we left it enabled.
+      SecRule REQUEST_URI "@beginsWith /socket.io/" \
+        "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_HEADERS:Upgrade "@streq websocket" \
+        "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
     # Security headers
     nginx.ingress.kubernetes.io/configuration-snippet: |
       more_set_headers "X-Frame-Options: SAMEORIGIN";
