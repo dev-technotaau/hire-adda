@@ -9,6 +9,36 @@ input::-ms-clear {
 }
 
 /* ===================================
+   Native form-control normalisation
+   ===================================
+   We don't load `@tailwindcss/forms` (it doesn't ship with Tailwind v4
+   by default and adds opinionated styling on every input). Without it,
+   the `text-primary` class our components apply to checkboxes/radios
+   does NOT colour the native control — it's a text-color utility, and
+   Tailwind v4 doesn't translate it to `accent-color` the way the v3
+   forms plugin used to.
+   The result on browsers that follow the OS colour-scheme (Chrome,
+   Edge on Windows 11 with dark form controls; Safari with reduced-
+   transparency) is that the *unchecked* checkbox renders as a solid
+   dark/black square instead of an empty white box, and the *checked*
+   state uses the OS accent (blue on Mac, varies on Windows).
+   Two minimal global rules fix it everywhere without touching the
+   component classNames:
+     - `accent-color`: tints the check-mark / radio dot using the
+       brand primary, so the checked state matches our design tokens.
+     - `color-scheme: light`: forces the browser to render the form
+       control in light-mode regardless of OS dark setting, which
+       brings the empty unchecked state back to its expected
+       white-with-border appearance. Form controls are the only
+       elements that need this — body text/background stay
+       theme-controlled by our CSS variables. */
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--color-primary);
+  color-scheme: light;
+}
+
+/* ===================================
    Browser autofill normalisation
    ===================================
    Chrome / Edge / Safari paint autofilled inputs with their own
