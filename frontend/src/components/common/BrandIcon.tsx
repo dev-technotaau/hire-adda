@@ -6,7 +6,6 @@ import {
   SiFacebook,
   SiInstagram,
   SiYoutube,
-  SiLinkedin,
   SiGithub,
   SiMedium,
   SiDribbble,
@@ -37,6 +36,10 @@ import {
   SiTwitch,
   SiVimeo,
 } from 'react-icons/si';
+// Simple Icons dropped `SiLinkedin` due to a LinkedIn trademark
+// takedown — fall back to Font Awesome's brand-correct glyph. Same
+// visual feel; the official LinkedIn "in" mark.
+import { FaLinkedinIn } from 'react-icons/fa6';
 import type { IconType } from 'react-icons';
 
 /**
@@ -63,7 +66,7 @@ const REGISTRY: Record<string, IconType> = {
   facebook: SiFacebook,
   instagram: SiInstagram,
   youtube: SiYoutube,
-  linkedin: SiLinkedin,
+  linkedin: FaLinkedinIn,
   github: SiGithub,
   medium: SiMedium,
   dribbble: SiDribbble,

@@ -14,7 +14,6 @@
  */
 import { Globe, ExternalLink } from 'lucide-react';
 import {
-  SiLinkedin,
   SiGithub,
   SiX,
   SiYoutube,
@@ -26,6 +25,9 @@ import {
   SiStackoverflow,
   SiGlassdoor,
 } from 'react-icons/si';
+// Simple Icons dropped `SiLinkedin` (LinkedIn trademark takedown) —
+// use Font Awesome's brand-correct glyph instead.
+import { FaLinkedinIn } from 'react-icons/fa6';
 import type { ComponentType } from 'react';
 
 /**
@@ -77,7 +79,7 @@ export function candidateSocialLinks(profile: {
       key: 'linkedin',
       label: 'LinkedIn',
       url: profile.linkedinProfile,
-      icon: SiLinkedin,
+      icon: FaLinkedinIn,
       brand: '#0A66C2',
       prominence: 'large',
     });
@@ -180,7 +182,7 @@ export function companySocialLinks(
       key: 'linkedin',
       label: 'LinkedIn',
       url: sl.linkedin,
-      icon: SiLinkedin,
+      icon: FaLinkedinIn,
       brand: '#0A66C2',
       prominence: 'large',
     });
