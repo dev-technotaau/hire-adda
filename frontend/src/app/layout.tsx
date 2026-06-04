@@ -1,4 +1,5 @@
 // Trigger CI/CD rebuild: refresh GHCR credentials after VPS reboot
+// Trigger CI/CD rebuild — re-run full pipeline after SiLinkedin → FaLinkedinIn fix
 import FacebookPixel from '@/components/analytics/FacebookPixel';
 import GoogleAnalytics from '@/components/analytics/GoogleAnalytics';
 import { GTMBody, GTMHead } from '@/components/analytics/GTM';
