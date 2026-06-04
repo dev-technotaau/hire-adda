@@ -1076,6 +1076,17 @@ class SearchService {
       companyName: company.companyName,
       companyType: company.companyType,
       tagline: company.tagline,
+      // Logo (+ variants) need to live in the ES document so the public
+      // /companies listing can render the avatar tile. Without this, the
+      // listing card falls back to the Building2 placeholder for every
+      // row when the search hits ES — the Prisma fallback in
+      // public-companies.service was the only path that returned `logo`,
+      // which is why the listing has been logo-less on the production
+      // surface. Re-indexing on the next employer-profile update fills
+      // existing docs; the public-companies.controller catch-all also
+      // tolerates an absent field.
+      logo: company.logo,
+      logoVariants: company.logoVariants,
       industry: company.industry,
       companySize: company.companySize,
       employeeCount: company.employeeCount,
