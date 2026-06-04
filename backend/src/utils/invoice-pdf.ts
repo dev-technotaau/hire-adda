@@ -107,7 +107,14 @@ export async function renderInvoicePdf(
         const pdf = await page.pdf({
           format: 'A4',
           printBackground: true,
-          margin: { top: '20px', right: '20px', bottom: '20px', left: '20px' },
+          // Modest page margins — the template already has its own
+          // `.page { padding: ... }` for the visual gutter, so the
+          // original 20px Puppeteer margin was redundant and pushed
+          // the footer-bottom strip onto page 2 for single-line
+          // invoices. 12px reclaims enough vertical to keep the
+          // single-page layout intact without making the content
+          // look hugged to the edges.
+          margin: { top: '12px', right: '12px', bottom: '12px', left: '12px' },
         });
         span.setStatus({ code: SpanStatusCode.OK });
         return Buffer.from(pdf);

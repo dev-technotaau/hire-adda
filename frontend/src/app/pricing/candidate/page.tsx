@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { CANDIDATE_PRICING_SECTIONS } from '@/components/billing/PricingSections';
 import PricingFAQ from '@/components/billing/PricingFAQ';
@@ -7,7 +6,7 @@ import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { ArrowRight, GraduationCap } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Candidate Premium — Verified Badge, Profile Boost & Top Visibility',
@@ -51,20 +50,6 @@ export default async function CandidatePricingPage({
             <p className="mt-3 text-sm text-[var(--text-muted)]">
               All prices include 18% GST · Pay via UPI, cards, netbanking, wallets or EMI
             </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
-              <Link
-                href="/pricing/employer"
-                className="hover:border-primary hover:text-primary inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-white px-4 py-1.5 font-medium text-[var(--text)] transition-colors dark:bg-[var(--bg-secondary)]"
-              >
-                Hiring instead? See employer plans <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-              <Link
-                href="/pricing"
-                className="hover:border-primary hover:text-primary inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-white px-4 py-1.5 font-medium text-[var(--text)] transition-colors dark:bg-[var(--bg-secondary)]"
-              >
-                See all plans <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
           </div>
         </section>
 

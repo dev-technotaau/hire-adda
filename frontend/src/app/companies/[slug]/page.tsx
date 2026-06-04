@@ -451,7 +451,6 @@ export default async function CompanyDetailPage({
                                   isVerified: company.isVerified,
                                 },
                               }}
-                              isGuest
                             />
                           </li>
                         ))}
@@ -759,7 +758,6 @@ export default async function CompanyDetailPage({
                     logo: company.logo,
                     isVerified: company.isVerified,
                   }}
-                  isGuest
                 />
               )}
             </div>

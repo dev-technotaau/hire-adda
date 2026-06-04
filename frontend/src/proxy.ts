@@ -328,9 +328,16 @@ export function proxy(request: NextRequest) {
 
   const token = request.cookies.get('ha_access_token')?.value;
 
-  // Homepage: authenticated users go to their dashboard, guests see landing page
+  // Homepage: authenticated users go to their dashboard, guests see
+  // landing page. Exception: `?stayhome=1` is an explicit opt-out used
+  // by the "Visit Homepage" entry in the dashboard account dropdown —
+  // the user is already in their dashboard and consciously wants to
+  // see the marketing page (e.g. to grab a public link, check copy,
+  // demo to a friend). Without this bypass that link bounces straight
+  // back to the dashboard. Any OTHER navigation to `/` (typing the URL,
+  // following an external link, etc.) still redirects to the dashboard.
   if (pathname === '/') {
-    if (token) {
+    if (token && request.nextUrl.searchParams.get('stayhome') !== '1') {
       const role = getRoleFromToken(token);
       const dashboard = role && roleDashboards[role];
       if (dashboard) {

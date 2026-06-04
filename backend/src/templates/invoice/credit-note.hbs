@@ -3,6 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <title>Credit Note — {{invoiceNumber}}</title>
+    <!-- Inter + Roboto Mono — required for the ₹ glyph (U+20B9) and other
+         high-Unicode characters that Chromium's default font lacks. See
+         tax-invoice.hbs for the longer explanation. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
     <style>
       @page { size: A4; margin: 12mm 14mm; }
       * { box-sizing: border-box; margin: 0; padding: 0; }

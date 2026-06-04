@@ -48,6 +48,18 @@ import { useAuthStore } from '@/store/auth.store';
 
 interface PublicLayoutProps {
   children: React.ReactNode;
+  /**
+   * Opt this page's logged-in users into the in-app chrome (sidebar +
+   * DashboardHeader) instead of the public marketing chrome. Used by
+   * routes that double as both a public-deep-link and an in-app
+   * destination — pricing, company detail, job detail — where a
+   * signed-in user expects the surrounding app shell to stay put.
+   *
+   * Pricing pages are auto-detected via the pathname, so they don't
+   * need to pass this. New page types should pass `inAppForLoggedIn`
+   * directly to keep the swap explicit at the call site.
+   */
+  inAppForLoggedIn?: boolean;
 }
 
 function PublicChrome({
@@ -79,20 +91,35 @@ function InAppChrome({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function PublicLayout({ children }: PublicLayoutProps) {
+export default function PublicLayout({ children, inAppForLoggedIn }: PublicLayoutProps) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
 
-  // Only swap chrome on pricing routes — every other public surface
-  // (homepage, about, jobs, companies, etc.) keeps the marketing layout
-  // even when the visitor is logged in.
+  // Swap chrome on pricing and company-detail routes (path-detected) plus
+  // any caller that opts in via `inAppForLoggedIn` (e.g. /jobs/<slug>
+  // detail variant, which shares a catch-all route with listing pages so
+  // can't be cleanly distinguished by path alone). Every other public
+  // surface (homepage, about, jobs listing, etc.) keeps the marketing
+  // layout even when the visitor is logged in.
+  //
+  // The /companies listing index (`/companies`) and its tag/filter
+  // sub-indexes (`/companies/category/...`, `/companies/in/...`, etc.)
+  // stay public. Only the detail page `/companies/<slug>` (and its
+  // nested review subpages) swap into the dashboard chrome — that's
+  // where a logged-in user is likely deep-linked from inside the app
+  // (e.g. via "View company" on a job card) and would expect the
+  // surrounding sidebar/header to stay put.
   const isPricingRoute = pathname?.startsWith('/pricing') ?? false;
+  const isCompanyDetailRoute = /^\/companies\/(?!$|category\/|collection\/|in\/|industry\/)/.test(
+    pathname ?? '',
+  );
+  const wantsInApp = isPricingRoute || isCompanyDetailRoute || Boolean(inAppForLoggedIn);
   // ADMIN / SUPER_ADMIN have their own portals — they shouldn't see the
-  // candidate/employer/vendor sidebar chrome on /pricing.
+  // candidate/employer/vendor sidebar chrome on these surfaces.
   const isInAppRole =
     user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER' || user?.role === 'VENDOR';
 
-  if (isPricingRoute && isInAppRole) {
+  if (wantsInApp && isInAppRole) {
     return <InAppChrome>{children}</InAppChrome>;
   }
 

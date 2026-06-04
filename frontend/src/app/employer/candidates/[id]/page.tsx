@@ -34,10 +34,7 @@ import {
   Flag,
   Star,
   UserCheck,
-  Linkedin,
-  Github,
   Accessibility,
-  MessageCircle,
   Activity,
   Pencil,
   X,
@@ -45,6 +42,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -316,7 +314,7 @@ export default function EmployerCandidateDetailPage() {
                             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                             onClick={() => setContactOpen(false)}
                           >
-                            <MessageCircle className="h-4 w-4 flex-shrink-0" /> WhatsApp
+                            <BrandIcon name="whatsapp" className="h-4 w-4 flex-shrink-0" /> WhatsApp
                           </a>
                         )}
                       </div>
@@ -503,7 +501,7 @@ export default function EmployerCandidateDetailPage() {
                     )}
                     {profile.user?.isWhatsappVerified && (
                       <Badge variant="success" size="sm">
-                        <MessageCircle className="mr-0.5 h-3 w-3" /> WhatsApp Verified
+                        <BrandIcon name="whatsapp" className="mr-0.5 h-3 w-3" /> WhatsApp Verified
                       </Badge>
                     )}
                     {profile.isVeteran && (

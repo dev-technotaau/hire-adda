@@ -56,6 +56,8 @@ import {
   Save,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
+import { SiWhatsapp } from 'react-icons/si';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Breadcrumb from '@/components/ui/Breadcrumb';
@@ -758,13 +760,16 @@ export default function SuperAdminUserDetailPage() {
     return ua.slice(0, 40);
   };
 
-  // Helper component for info items
+  // Helper component for info items. `icon` is widened from
+  // `LucideIcon` to any component accepting a `className` — covers
+  // both lucide icons and `react-icons/si` brand SVGs (e.g. SiWhatsapp)
+  // which share the same call shape.
   const InfoItem = ({
     icon: Icon,
     label,
     value,
   }: {
-    icon: LucideIcon;
+    icon: React.ComponentType<{ className?: string }>;
     label: string;
     value: string;
   }) => (
@@ -2908,12 +2913,12 @@ export default function SuperAdminUserDetailPage() {
                         value={user.isMobileVerified ? 'Yes' : 'No'}
                       />
                       <InfoItem
-                        icon={MessageCircle}
+                        icon={SiWhatsapp}
                         label="WhatsApp"
                         value={user.whatsappNumber || 'Not provided'}
                       />
                       <InfoItem
-                        icon={MessageCircle}
+                        icon={SiWhatsapp}
                         label="WhatsApp Verified"
                         value={user.isWhatsappVerified ? 'Yes' : 'No'}
                       />
@@ -4384,13 +4389,13 @@ function AdminWhatsappSection({ userId, user, invalidateUser }: AdminSectionProp
           <>
             {!hasMobile && !user.isMobileVerified ? (
               <div className="flex items-center gap-3 text-sm text-[var(--text-muted)]">
-                <MessageCircle className="h-5 w-5" />
+                <BrandIcon name="whatsapp" className="h-5 w-5" />
                 <p>Add and verify a mobile number first to enable WhatsApp.</p>
               </div>
             ) : user.isWhatsappVerified ? (
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <MessageCircle className="h-5 w-5 text-[var(--text-muted)]" />
+                  <BrandIcon name="whatsapp" className="h-5 w-5 text-[var(--text-muted)]" />
                   <div>
                     <p className="text-sm font-medium text-[var(--text)]">{effectiveWhatsapp}</p>
                     <Badge variant="success" size="sm">
@@ -4428,7 +4433,7 @@ function AdminWhatsappSection({ userId, user, invalidateUser }: AdminSectionProp
             ) : (
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <MessageCircle className="h-5 w-5 text-[var(--text-muted)]" />
+                  <BrandIcon name="whatsapp" className="h-5 w-5 text-[var(--text-muted)]" />
                   <p className="text-sm text-[var(--text-muted)]">WhatsApp not verified</p>
                 </div>
                 <div className="flex gap-2">

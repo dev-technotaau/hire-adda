@@ -32,11 +32,11 @@ import {
   Car,
   Shield,
   Accessibility,
-  MessageCircle,
   Activity,
   Pencil,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -256,7 +256,7 @@ export default function ProfilePreviewPage() {
                     )}
                     {profile.user?.isWhatsappVerified && (
                       <Badge variant="success" size="sm">
-                        <MessageCircle className="mr-0.5 h-3 w-3" /> WhatsApp Verified
+                        <BrandIcon name="whatsapp" className="mr-0.5 h-3 w-3" /> WhatsApp Verified
                       </Badge>
                     )}
                     {profile.isVeteran && (

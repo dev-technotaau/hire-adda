@@ -1,6 +1,6 @@
 'use client';
 
-import { MessageCircle } from 'lucide-react';
+import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
@@ -68,7 +68,7 @@ export default function PriorityWhatsappBanner({ role }: Props) {
         className="group flex w-full items-start gap-3 rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 p-4 text-left shadow-sm transition-all hover:from-emerald-600 hover:via-emerald-700 hover:to-teal-700 hover:shadow-md dark:from-emerald-700 dark:via-emerald-800 dark:to-teal-800"
       >
         <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white/20 text-white shadow-inner ring-1 ring-white/30 backdrop-blur-sm">
-          <MessageCircle className="h-5 w-5" />
+          <BrandIcon name="whatsapp" className="h-5 w-5" title="WhatsApp" />
         </div>
         <div className="flex-1">
           <p className="font-semibold text-white">{headline}</p>

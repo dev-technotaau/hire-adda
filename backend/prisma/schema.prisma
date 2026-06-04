@@ -715,6 +715,15 @@ model CandidateProfile {
   // Cached scores
   profileCompleteness Int @default(0) // 0-100 percentage
 
+  // Discretionary profile-boost activation (Candidate Premium plan).
+  // The plan grants a 7-day BOOST_DAYS pool the candidate spends ONE
+  // day at a time via POST /candidates/me/boost/activate. Each
+  // activation consumes 1 BOOST_DAYS resource and sets this column
+  // to now+24h (or extends it if already in the future). Search
+  // ranking checks BOTH the boost feature flag AND this timestamp
+  // before applying the rank weight.
+  profileBoostActiveUntil DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -738,6 +747,7 @@ model CandidateProfile {
   @@index([profileCompleteness])
   @@index([highestDegree])
   @@index([drivingLicenseType])
+  @@index([profileBoostActiveUntil])
 }
 
 model CompanyProfile {

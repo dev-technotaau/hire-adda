@@ -9,8 +9,9 @@
  * available.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Share2 } from 'lucide-react';
+import { Check, Copy, Mail, Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 
 interface Props {
   url: string;
@@ -36,31 +37,42 @@ export default function ShareReviewMenu({ url, title, excerpt, className }: Prop
   }, [open]);
 
   const text = excerpt ? `${title} — ${excerpt}` : title;
-  const shareTargets = [
+  // Each target carries a brand-icon slug (resolved via BrandIcon) or
+  // a `kind: 'email'` discriminator that maps to a lucide Mail glyph —
+  // single string-glyph fallbacks ("X", "in", "f", "W") were replaced
+  // with real brand SVGs so the menu reads as a proper share strip.
+  type ShareTarget =
+    | { label: string; href: string; kind: 'brand'; brand: BrandIconName }
+    | { label: string; href: string; kind: 'email' };
+  const shareTargets: ShareTarget[] = [
     {
       label: 'X / Twitter',
       href: `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`,
-      icon: 'X',
+      kind: 'brand',
+      brand: 'x',
     },
     {
       label: 'LinkedIn',
       href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
-      icon: 'in',
+      kind: 'brand',
+      brand: 'linkedin',
     },
     {
       label: 'Facebook',
       href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
-      icon: 'f',
+      kind: 'brand',
+      brand: 'facebook',
     },
     {
       label: 'WhatsApp',
       href: `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`,
-      icon: 'W',
+      kind: 'brand',
+      brand: 'whatsapp',
     },
     {
       label: 'Email',
       href: `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(`${text}\n\n${url}`)}`,
-      icon: '✉',
+      kind: 'email',
     },
   ];
 
@@ -122,9 +134,13 @@ export default function ShareReviewMenu({ url, title, excerpt, className }: Prop
               rel="noopener noreferrer"
               role="menuitem"
               aria-label={`Share via ${t.label}`}
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--bg-secondary)] text-xs font-bold text-[var(--text-secondary)] transition-colors hover:bg-[var(--primary)] hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--bg-secondary)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--primary)] hover:text-white"
             >
-              {t.icon}
+              {t.kind === 'brand' ? (
+                <BrandIcon name={t.brand} className="h-4 w-4" />
+              ) : (
+                <Mail className="h-4 w-4" aria-hidden="true" />
+              )}
             </a>
           ))}
           <button

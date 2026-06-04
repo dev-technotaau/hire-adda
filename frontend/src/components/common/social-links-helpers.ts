@@ -12,20 +12,33 @@
  * Pure data shaping only — the visual grid component itself stays
  * in `SocialLinksBento.tsx` and continues to live behind `'use client'`.
  */
+import { Globe, ExternalLink } from 'lucide-react';
 import {
-  Linkedin,
-  Github,
-  Twitter,
-  Globe,
-  Code,
-  Palette,
-  Youtube,
-  ExternalLink,
-  Instagram,
-  Facebook,
-  Star,
-  type LucideIcon,
-} from 'lucide-react';
+  SiLinkedin,
+  SiGithub,
+  SiX,
+  SiYoutube,
+  SiInstagram,
+  SiFacebook,
+  SiMedium,
+  SiDribbble,
+  SiBehance,
+  SiStackoverflow,
+  SiGlassdoor,
+} from 'react-icons/si';
+import type { ComponentType } from 'react';
+
+/**
+ * Icon component shape we accept here. Widened from `LucideIcon` to a
+ * generic `className`-accepting component so we can mix lucide UI
+ * icons (Globe, ExternalLink, Star) with `react-icons/si` brand
+ * SVGs (SiLinkedin, SiX, SiStackoverflow, …) — Simple Icons are the
+ * actual brand glyphs, whereas lucide intentionally ships generic
+ * shapes (Twitter is the pre-rebrand bird, Stack Overflow / Dribbble
+ * / Behance / Medium aren't in lucide at all and were previously
+ * substituted with Code / Palette / ExternalLink — all wrong).
+ */
+type SocialIcon = ComponentType<{ className?: string }>;
 
 export interface SocialLink {
   /** Stable key — used for React reconciliation + sorting. */
@@ -34,8 +47,8 @@ export interface SocialLink {
   label: string;
   /** Absolute URL — opens in new tab. */
   url: string;
-  /** lucide icon to render. */
-  icon: LucideIcon;
+  /** Icon component to render — lucide UI icon OR Simple Icons brand SVG. */
+  icon: SocialIcon;
   /** Brand colour (hex) — used as the tile accent. */
   brand: string;
   /** Width hint — bento grid uses these to vary tile sizes. */
@@ -64,7 +77,7 @@ export function candidateSocialLinks(profile: {
       key: 'linkedin',
       label: 'LinkedIn',
       url: profile.linkedinProfile,
-      icon: Linkedin,
+      icon: SiLinkedin,
       brand: '#0A66C2',
       prominence: 'large',
     });
@@ -82,8 +95,8 @@ export function candidateSocialLinks(profile: {
       key: 'github',
       label: 'GitHub',
       url: profile.githubProfile,
-      icon: Github,
-      brand: '#24292E',
+      icon: SiGithub,
+      brand: '#181717',
       prominence: 'small',
     });
   if (profile.stackOverflowProfile)
@@ -91,16 +104,16 @@ export function candidateSocialLinks(profile: {
       key: 'stackoverflow',
       label: 'Stack Overflow',
       url: profile.stackOverflowProfile,
-      icon: Code,
-      brand: '#F48024',
+      icon: SiStackoverflow,
+      brand: '#F58025',
       prominence: 'small',
     });
   if (profile.twitterProfile)
     items.push({
       key: 'twitter',
-      label: 'Twitter / X',
+      label: 'X',
       url: profile.twitterProfile,
-      icon: Twitter,
+      icon: SiX,
       brand: '#000000',
       prominence: 'small',
     });
@@ -109,7 +122,7 @@ export function candidateSocialLinks(profile: {
       key: 'dribbble',
       label: 'Dribbble',
       url: profile.dribbbleProfile,
-      icon: Palette,
+      icon: SiDribbble,
       brand: '#EA4C89',
       prominence: 'small',
     });
@@ -118,7 +131,7 @@ export function candidateSocialLinks(profile: {
       key: 'behance',
       label: 'Behance',
       url: profile.behanceProfile,
-      icon: Palette,
+      icon: SiBehance,
       brand: '#1769FF',
       prominence: 'small',
     });
@@ -127,7 +140,7 @@ export function candidateSocialLinks(profile: {
       key: 'medium',
       label: 'Medium',
       url: profile.mediumProfile,
-      icon: ExternalLink,
+      icon: SiMedium,
       brand: '#000000',
       prominence: 'small',
     });
@@ -136,7 +149,7 @@ export function candidateSocialLinks(profile: {
       key: 'youtube',
       label: 'YouTube',
       url: profile.youtubeChannel,
-      icon: Youtube,
+      icon: SiYoutube,
       brand: '#FF0000',
       prominence: 'small',
     });
@@ -167,16 +180,16 @@ export function companySocialLinks(
       key: 'linkedin',
       label: 'LinkedIn',
       url: sl.linkedin,
-      icon: Linkedin,
+      icon: SiLinkedin,
       brand: '#0A66C2',
       prominence: 'large',
     });
   if (sl.twitter)
     items.push({
       key: 'twitter',
-      label: 'Twitter / X',
+      label: 'X',
       url: sl.twitter,
-      icon: Twitter,
+      icon: SiX,
       brand: '#000000',
       prominence: 'small',
     });
@@ -185,7 +198,7 @@ export function companySocialLinks(
       key: 'facebook',
       label: 'Facebook',
       url: sl.facebook,
-      icon: Facebook,
+      icon: SiFacebook,
       brand: '#1877F2',
       prominence: 'small',
     });
@@ -194,7 +207,7 @@ export function companySocialLinks(
       key: 'instagram',
       label: 'Instagram',
       url: sl.instagram,
-      icon: Instagram,
+      icon: SiInstagram,
       brand: '#E4405F',
       prominence: 'small',
     });
@@ -203,7 +216,7 @@ export function companySocialLinks(
       key: 'youtube',
       label: 'YouTube',
       url: sl.youtube,
-      icon: Youtube,
+      icon: SiYoutube,
       brand: '#FF0000',
       prominence: 'large',
     });
@@ -212,7 +225,7 @@ export function companySocialLinks(
       key: 'glassdoor',
       label: 'Glassdoor',
       url: sl.glassdoor,
-      icon: Star,
+      icon: SiGlassdoor,
       brand: '#0CAA41',
       prominence: 'small',
     });

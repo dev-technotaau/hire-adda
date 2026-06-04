@@ -1,9 +1,10 @@
 'use client';
 
-import { Check, Sparkles } from 'lucide-react';
+import { Check, CheckCircle2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { useEntitlements } from '@/hooks/use-entitlements';
 import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
 
 interface PlanCardProps {
@@ -40,30 +41,49 @@ export default function PlanCard({
 }: PlanCardProps) {
   const highlight = forceHighlight ?? plan.highlight;
 
-  // Decide CTA target (logic unchanged from previous implementation).
+  // Detect whether THIS plan is one the user currently holds. Match
+  // is by planCode (Prisma source of truth) against the user's active
+  // entitlements. useEntitlements is gated on isAuthenticated && auth
+  // not loading, so it returns nothing for anonymous visitors → no
+  // "current plan" UI on the public marketing page, which is correct.
+  // Logged-in users viewing /pricing from the dashboard chrome get the
+  // badge + CTA swap below.
+  const { snapshot: entSnapshot } = useEntitlements();
+  const isCurrentPlan =
+    entSnapshot?.entitlements?.some((e) => e.status === 'ACTIVE' && e.planCode === plan.code) ??
+    false;
+
+  // Decide CTA target. When isCurrentPlan, override to a "Manage plan"
+  // CTA that lands on /billing/credits — the universal active-plan
+  // page (per QuotaBar's same routing decision). Buying the plan you
+  // already hold is never the intent on /pricing.
   const isFree = plan.basePricePaise === 0 && !plan.requiresQuote;
   const requiresQuote = plan.requiresQuote;
-  const defaultHref = requiresQuote
-    ? '/billing/quote'
-    : isFree
-      ? onboardingMode
-        ? '/employer'
-        : '/auth/register/employer'
-      : upgradeMode
-        ? `/billing/upgrade/${encodeURIComponent(plan.code)}`
-        : `/billing/checkout/${encodeURIComponent(plan.code)}`;
+  const defaultHref = isCurrentPlan
+    ? '/billing/credits'
+    : requiresQuote
+      ? '/billing/quote'
+      : isFree
+        ? onboardingMode
+          ? '/employer'
+          : '/auth/register/employer'
+        : upgradeMode
+          ? `/billing/upgrade/${encodeURIComponent(plan.code)}`
+          : `/billing/checkout/${encodeURIComponent(plan.code)}`;
   const href = ctaHref ?? defaultHref;
   const label =
     ctaText ??
-    (requiresQuote
-      ? 'Contact Sales'
-      : isFree
-        ? onboardingMode
-          ? 'Continue with Free Plan'
-          : 'Start Free'
-        : upgradeMode
-          ? `Upgrade to ${plan.name}`
-          : `Buy ${plan.name}`);
+    (isCurrentPlan
+      ? 'Manage plan'
+      : requiresQuote
+        ? 'Contact Sales'
+        : isFree
+          ? onboardingMode
+            ? 'Continue with Free Plan'
+            : 'Start Free'
+          : upgradeMode
+            ? `Upgrade to ${plan.name}`
+            : `Buy ${plan.name}`);
 
   // Human-readable price string (logic unchanged).
   let priceLine: string;
@@ -101,24 +121,47 @@ export default function PlanCard({
         // Highlighted plans get a confident primary border + ring + shadow,
         // and bump up slightly on desktop so the eye anchors on them first.
         // Non-highlighted plans get a quiet border that warms on hover.
-        highlight
-          ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 lg:scale-[1.03]'
-          : 'hover:border-primary/50 border border-[var(--border)] shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg',
+        // The user's currently-active plan always wins the strongest
+        // visual treatment (emerald ring) — overrides the highlight
+        // styling so "this is yours" reads more clearly than "recommended".
+        isCurrentPlan
+          ? 'border-2 border-emerald-500 shadow-xl ring-2 ring-emerald-500/30 lg:scale-[1.03]'
+          : highlight
+            ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 lg:scale-[1.03]'
+            : 'hover:border-primary/50 border border-[var(--border)] shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg',
         className,
       )}
     >
       {/* Soft top-gradient backdrop for highlighted plans — adds depth
-          without overpowering the content. */}
-      {highlight && (
+          without overpowering the content. Emerald variant for the
+          user's current plan. */}
+      {(highlight || isCurrentPlan) && (
         <div
           aria-hidden="true"
-          className="from-primary/8 via-primary/3 pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent',
+            isCurrentPlan
+              ? 'from-emerald-500/10 via-emerald-500/5'
+              : 'from-primary/8 via-primary/3',
+          )}
         />
       )}
 
-      {/* Badge — centered ribbon for highlighted plans (premium feel),
-          subtle pill top-right for everything else (custom, etc.). */}
-      {plan.badgeText &&
+      {/* Badge — three-way priority:
+          1. Current-plan badge (centered emerald ribbon) — highest
+             priority; overrides plan.badgeText because "this is your
+             active plan" is more important info than "Most popular".
+          2. Highlighted plan with badgeText (centered primary ribbon)
+          3. Non-highlighted plan with badgeText (quiet top-right pill) */}
+      {isCurrentPlan ? (
+        <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
+            <CheckCircle2 className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            Current plan
+          </span>
+        </div>
+      ) : (
+        plan.badgeText &&
         (highlight ? (
           <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
             <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
@@ -132,7 +175,8 @@ export default function PlanCard({
               {plan.badgeText}
             </span>
           </div>
-        ))}
+        ))
+      )}
 
       {/* Card body — three vertical sections: header, price+CTA, features. */}
       <div className="flex flex-1 flex-col gap-6 p-6 sm:p-7">
@@ -175,10 +219,13 @@ export default function PlanCard({
         </div>
 
         {/* ── Primary CTA — placed BEFORE features (modern SaaS pattern;
-              keeps the action above the fold for plans with many features). */}
+              keeps the action above the fold for plans with many features).
+              When this is the user's current plan, the CTA becomes a
+              "Manage plan" outline button (no buy/upgrade affordance,
+              since they already hold it). */}
         <Link href={href} className="block">
           <Button
-            variant={highlight ? 'primary' : 'outline'}
+            variant={isCurrentPlan ? 'outline' : highlight ? 'primary' : 'outline'}
             size="lg"
             className="w-full"
             aria-label={label}

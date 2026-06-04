@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { X, LogOut } from 'lucide-react';
@@ -27,10 +27,16 @@ const ROLE_BADGE_VARIANT: Record<string, 'info' | 'success' | 'warning' | 'error
   SUPER_ADMIN: 'error',
 };
 
+// Share the same sessionStorage key as the desktop Sidebar so the
+// position persists when the user resizes between mobile/desktop
+// breakpoints (or rotates a tablet) inside the same session.
+const SIDEBAR_SCROLL_KEY = 'ha:sidebar-scroll';
+
 export default function MobileSidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { sidebarOpen, setSidebarOpen } = useUIStore();
+  const navRef = useRef<HTMLElement>(null);
 
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
@@ -50,6 +56,23 @@ export default function MobileSidebar() {
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname, setSidebarOpen]);
+
+  // Restore the saved scroll position whenever the drawer opens (the
+  // <nav> element only exists in the DOM while the drawer is open).
+  // RAF defer so the items list has its final height before we clamp.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const nav = navRef.current;
+    if (!nav || typeof window === 'undefined') return;
+    const saved = window.sessionStorage.getItem(SIDEBAR_SCROLL_KEY);
+    if (saved === null) return;
+    const top = Number(saved);
+    if (!Number.isFinite(top)) return;
+    const id = window.requestAnimationFrame(() => {
+      if (nav.isConnected) nav.scrollTop = top;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [sidebarOpen]);
 
   // Close on Escape
   useEffect(() => {
@@ -140,7 +163,18 @@ export default function MobileSidebar() {
         )}
 
         {/* Nav items */}
-        <nav data-lenis-prevent className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+        <nav
+          ref={navRef}
+          data-lenis-prevent
+          onScroll={(e) => {
+            if (typeof window === 'undefined') return;
+            window.sessionStorage.setItem(
+              SIDEBAR_SCROLL_KEY,
+              String((e.currentTarget as HTMLElement).scrollTop),
+            );
+          }}
+          className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
+        >
           <ul className="space-y-1">
             {navItems.map((item) => {
               const isDashboard = item.label === 'Dashboard';

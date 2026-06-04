@@ -16,7 +16,8 @@
  */
 
 import { useMemo } from 'react';
-import { MessageCircle, Phone, Sparkles } from 'lucide-react';
+import { Phone, Sparkles } from 'lucide-react';
+import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useAuthStore } from '@/store/auth.store';
 import {
@@ -84,10 +85,18 @@ export default function WhatsappSupportCard({
 
   const sla = tier === 'priority' ? WHATSAPP_PRIORITY_SLA : WHATSAPP_STANDARD_SLA;
   const headline = tier === 'priority' ? 'Priority WhatsApp Support' : 'WhatsApp Support';
+  // Solid brand-emerald background + white text in BOTH light and dark
+  // modes. The previous pastel design (bg-emerald-50 + text-emerald-900
+  // with dark: overrides) was illegible for users whose system was in
+  // dark-mode preference: Tailwind v4 enables `dark:` variants based on
+  // `prefers-color-scheme: dark` by default, so the dark variants kicked
+  // in even though the rest of the app stays light-mode → light text on
+  // semi-transparent dark green overlay on a light page = washed-out
+  // mint-on-mint. Going solid emerald-600/700 sidesteps that entirely.
   const accent =
     tier === 'priority'
-      ? 'border-emerald-300 bg-gradient-to-r from-emerald-50 to-teal-50 dark:border-emerald-900/30 dark:from-emerald-900/20 dark:to-teal-900/20'
-      : 'border-emerald-200 bg-emerald-50 dark:border-emerald-900/30 dark:bg-emerald-900/10';
+      ? 'border-emerald-700 bg-gradient-to-br from-emerald-600 to-emerald-700 shadow-md shadow-emerald-600/20'
+      : 'border-emerald-600 bg-emerald-600 shadow-md shadow-emerald-600/15';
 
   return (
     <div
@@ -98,29 +107,25 @@ export default function WhatsappSupportCard({
       aria-label="WhatsApp support"
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-emerald-600 text-white shadow">
-          <MessageCircle className="h-5 w-5" />
+        <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm">
+          <BrandIcon name="whatsapp" className="h-5 w-5" title="WhatsApp" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold text-emerald-900 dark:text-emerald-100">{headline}</p>
+            <p className="font-semibold text-white">{headline}</p>
             {tier === 'priority' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase backdrop-blur-sm">
                 <Sparkles className="h-3 w-3" />
                 Priority
               </span>
             )}
           </div>
           {!compact && (
-            <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-200/80">
+            <p className="mt-0.5 text-xs text-white/90">
               {sla} · {WHATSAPP_AVAILABILITY}
             </p>
           )}
-          {contextLabel && (
-            <p className="mt-1 text-xs text-emerald-900/70 dark:text-emerald-200/60">
-              {contextLabel}
-            </p>
-          )}
+          {contextLabel && <p className="mt-1 text-xs text-white/75">{contextLabel}</p>}
         </div>
       </div>
 
@@ -129,14 +134,14 @@ export default function WhatsappSupportCard({
           href={buildWhatsappChatUrl(presetMessage)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-emerald-700 hover:shadow"
+          className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-700 shadow-sm transition-all hover:bg-emerald-50 hover:shadow"
         >
-          <MessageCircle className="h-4 w-4" />
+          <BrandIcon name="whatsapp" className="h-4 w-4" />
           Chat on WhatsApp
         </a>
         <a
           href={WHATSAPP_SUPPORT.telHref}
-          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-white/60 px-3 py-1.5 text-sm font-medium text-emerald-900 transition-colors hover:bg-white dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-100"
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-white/10 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/20"
         >
           <Phone className="h-3.5 w-3.5" />
           {WHATSAPP_SUPPORT.display}

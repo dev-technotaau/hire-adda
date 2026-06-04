@@ -55,17 +55,26 @@ export default function VerifiedBadge({
   const sizing = SIZES[size];
 
   if (verified) {
+    // Solid brand-primary background + white text in BOTH light and
+    // dark modes. The earlier design (bg-blue-100 + text-blue-700 +
+    // dark: variants) was washed out for users on dark-mode systems
+    // because Tailwind v4 enables `dark:` based on prefers-color-scheme
+    // by default — light-blue-on-light-blue with the dark variant
+    // mixing in produced a low-contrast chip. Solid brand colour
+    // sidesteps the cross-mode issue and gives the badge clear
+    // recognisability against any background.
     return (
       <span
         className={cn(
-          'inline-flex items-center rounded-full bg-blue-100 font-semibold text-blue-700 dark:bg-blue-900/40 dark:text-blue-200',
+          'inline-flex items-center rounded-full font-semibold',
+          'bg-[var(--primary)] text-white shadow-[var(--primary)]/25 shadow-sm',
           sizing.badge,
           sizing.gap,
           className,
         )}
         title="Verified candidate — Hire Adda Premium"
       >
-        <BadgeCheck size={sizing.icon} className="text-blue-600" strokeWidth={2.5} />
+        <BadgeCheck size={sizing.icon} className="text-white" strokeWidth={2.5} />
         Verified
       </span>
     );

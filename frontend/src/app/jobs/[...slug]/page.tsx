@@ -229,7 +229,7 @@ export default async function JobsCatchAllPage({
       ]),
     );
     return (
-      <PublicLayout>
+      <PublicLayout inAppForLoggedIn>
         <JsonLd id="jsonld-job-detail" data={jsonLd} />
         <PublicJobDetailView data={data} />
       </PublicLayout>

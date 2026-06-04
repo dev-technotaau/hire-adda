@@ -2,6 +2,7 @@
 
 import OtpInput from '@/components/auth/OtpInput';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -48,7 +49,6 @@ import {
   Lock,
   LogOut,
   Mail,
-  MessageCircle,
   Monitor,
   Phone,
   Plus,
@@ -936,7 +936,7 @@ function WhatsAppVerificationSection() {
     <Card variant="bordered">
       <div className="mb-6 flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-100">
-          <MessageCircle className="h-5 w-5 text-green-600" />
+          <BrandIcon name="whatsapp" className="h-5 w-5 text-green-600" />
         </div>
         <div>
           <h2 className="text-lg font-semibold text-[var(--text)]">WhatsApp Verification</h2>
@@ -2687,7 +2687,7 @@ function NotificationsTab() {
       key: 'whatsappNotifications' as const,
       label: 'WhatsApp Notifications',
       description: 'Receive notifications through WhatsApp messaging',
-      icon: <MessageCircle className="h-5 w-5" />,
+      icon: <BrandIcon name="whatsapp" className="h-5 w-5" />,
     },
     {
       key: 'inAppNotifications' as const,

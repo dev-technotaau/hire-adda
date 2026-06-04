@@ -2672,16 +2672,34 @@ class SearchService {
     // the top of the result set. We resolve userIds at query-time (one
     // indexed Entitlement lookup per feature) — fast enough for ES
     // searches that already touch Redis + ES.
+    //
+    // The boost (weight 12) requires BOTH the feature flag AND an active
+    // `profileBoostActiveUntil > now()`. The Premium plan grants a 7-day
+    // BOOST_DAYS pool the candidate spends ONE day at a time (Option B
+    // — see candidate.service.activateProfileBoost), so the boost should
+    // only apply during the activated window, not the whole 30-day plan
+    // lifetime.
     try {
       const { getUsersWithFeatureAll } = await import('./entitlement.service');
-      const [premiumIds, boostedIds] = await Promise.all([
+      const now = new Date();
+      const [premiumIds, boostFeatureIds, activeBoostRows] = await Promise.all([
         getUsersWithFeatureAll('feature.candidate_top_visibility'),
         getUsersWithFeatureAll('feature.candidate_profile_boost'),
+        prisma.candidateProfile.findMany({
+          where: { profileBoostActiveUntil: { gt: now } },
+          select: { userId: true },
+        }),
       ]);
       if (premiumIds.length > 0) {
         // Highest weight in the candidate scoring graph — effectively "top" per the plan.
         functions.push({ filter: { terms: { userId: premiumIds } }, weight: 25 });
       }
+      // Intersect the feature holders with the actively-boosted set so a
+      // user who never clicked "Activate Boost" doesn't get the weight.
+      const boostFeatureSet = new Set(boostFeatureIds);
+      const boostedIds = activeBoostRows
+        .map((r) => r.userId)
+        .filter((uid) => boostFeatureSet.has(uid));
       if (boostedIds.length > 0) {
         functions.push({ filter: { terms: { userId: boostedIds } }, weight: 12 });
       }

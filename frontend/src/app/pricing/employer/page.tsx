@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { EMPLOYER_PRICING_SECTIONS } from '@/components/billing/PricingSections';
 import PricingFAQ from '@/components/billing/PricingFAQ';
@@ -10,7 +9,7 @@ import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, serviceSchema } from '@/lib/json-ld';
-import { ArrowRight, Building2 } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Employer Pricing — Job Posts, CV Database & Assisted Hiring',
@@ -93,20 +92,6 @@ export default async function EmployerPricingPage({
               All prices include 18% GST · UPI, cards, netbanking, wallets, EMI · Optional
               auto-renew via eMandate / UPI AutoPay
             </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
-              <Link
-                href="/pricing/candidate"
-                className="hover:border-primary hover:text-primary inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-white px-4 py-1.5 font-medium text-[var(--text)] transition-colors dark:bg-[var(--bg-secondary)]"
-              >
-                Looking for candidate plans? <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-              <Link
-                href="/pricing"
-                className="hover:border-primary hover:text-primary inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-white px-4 py-1.5 font-medium text-[var(--text)] transition-colors dark:bg-[var(--bg-secondary)]"
-              >
-                See all plans <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
           </div>
         </section>
 

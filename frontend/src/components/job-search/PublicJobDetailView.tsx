@@ -42,7 +42,7 @@ interface Props {
 }
 
 export default function PublicJobDetailView({ data }: Props) {
-  const { gatedAction } = useAuthGate();
+  const { gatedAction, isAuthenticated } = useAuthGate();
   const { job, related } = data;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
@@ -304,22 +304,27 @@ export default function PublicJobDetailView({ data }: Props) {
 
           {/* Right rail */}
           <aside className="space-y-6">
-            <Card padding="lg">
-              <div className="flex items-center gap-3">
-                <div className="bg-primary-light text-primary flex h-10 w-10 items-center justify-center rounded-xl">
-                  <Sparkles className="h-5 w-5" />
+            {/* Guest-only onboarding card. Logged-in users already have
+                the top-of-page Apply button + dashboard chrome around
+                them, so this duplicate "sign up free" CTA is noise. */}
+            {!isAuthenticated && (
+              <Card padding="lg">
+                <div className="flex items-center gap-3">
+                  <div className="bg-primary-light text-primary flex h-10 w-10 items-center justify-center rounded-xl">
+                    <Sparkles className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-[var(--text)]">Apply with one click</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Sign up free — apply faster, save jobs, set alerts
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-bold text-[var(--text)]">Apply with one click</p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Sign up free — apply faster, save jobs, set alerts
-                  </p>
-                </div>
-              </div>
-              <Button variant="primary" size="md" fullWidth className="mt-3" onClick={onApply}>
-                Sign in to apply
-              </Button>
-            </Card>
+                <Button variant="primary" size="md" fullWidth className="mt-3" onClick={onApply}>
+                  Sign in to apply
+                </Button>
+              </Card>
+            )}
 
             {/* Company snippet */}
             {job.company && (
@@ -393,7 +398,7 @@ export default function PublicJobDetailView({ data }: Props) {
             <ul className="space-y-3">
               {related.map((j) => (
                 <li key={j.id}>
-                  <PublicJobCard job={j} isGuest />
+                  <PublicJobCard job={j} isGuest={!isAuthenticated} />
                 </li>
               ))}
             </ul>

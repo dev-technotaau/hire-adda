@@ -14,6 +14,8 @@ import type {
   CreateJobAlertRequest,
   UpdateJobAlertRequest,
   ResumeUploadResponse,
+  ProfileBoostStatus,
+  ActivateProfileBoostResponse,
 } from '@/types/candidate';
 import type { Job } from '@/types/job';
 import type { ParsedResumeData } from '@/types/resume-parse';
@@ -227,6 +229,17 @@ export const candidateService = {
     const res = await api.get(
       `${API.CANDIDATES_EXTRA.JOB_ALERT_MATCHES(id)}?page=${page}&limit=${limit}`,
     );
+    return res.data;
+  },
+
+  // Profile Boost (Candidate Premium — 7-day pool, spent 1 day per activation)
+  async getBoostStatus(): Promise<ApiResponse<ProfileBoostStatus>> {
+    const res = await api.get(API.CANDIDATES.BOOST);
+    return res.data;
+  },
+
+  async activateBoost(days?: number): Promise<ApiResponse<ActivateProfileBoostResponse>> {
+    const res = await api.post(API.CANDIDATES.BOOST_ACTIVATE, { days });
     return res.data;
   },
 };

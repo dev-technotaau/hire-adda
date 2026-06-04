@@ -28,8 +28,6 @@ import {
   Code,
   Award,
   BookOpen,
-  Linkedin,
-  Github,
   Globe,
   ExternalLink,
   Download,
@@ -46,6 +44,7 @@ import {
   Power,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Breadcrumb from '@/components/ui/Breadcrumb';
@@ -1238,7 +1237,7 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
                   variant="outline"
                   size="sm"
                   tooltip="Open GitHub profile"
-                  leftIcon={<Github className="h-4 w-4" />}
+                  leftIcon={<BrandIcon name="github" className="h-4 w-4" />}
                   onClick={() => window.open(profile.githubProfile!, '_blank')}
                 >
                   GitHub
@@ -1249,7 +1248,7 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
                   variant="outline"
                   size="sm"
                   tooltip="Open LinkedIn profile"
-                  leftIcon={<Linkedin className="h-4 w-4" />}
+                  leftIcon={<BrandIcon name="linkedin" className="h-4 w-4" />}
                   onClick={() => window.open(profile.linkedinProfile!, '_blank')}
                 >
                   LinkedIn
@@ -1486,7 +1485,7 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
                 variant="outline"
                 size="sm"
                 tooltip="Open LinkedIn page"
-                leftIcon={<Linkedin className="h-4 w-4" />}
+                leftIcon={<BrandIcon name="linkedin" className="h-4 w-4" />}
                 onClick={() => window.open(profile.socialLinks!.linkedin!, '_blank')}
               >
                 LinkedIn
@@ -1496,11 +1495,11 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
               <Button
                 variant="outline"
                 size="sm"
-                tooltip="Open Twitter page"
-                leftIcon={<Globe className="h-4 w-4" />}
+                tooltip="Open X page"
+                leftIcon={<BrandIcon name="x" className="h-4 w-4" />}
                 onClick={() => window.open(profile.socialLinks!.twitter!, '_blank')}
               >
-                Twitter
+                X
               </Button>
             )}
             {profile.socialLinks?.facebook && (
@@ -1508,7 +1507,7 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
                 variant="outline"
                 size="sm"
                 tooltip="Open Facebook page"
-                leftIcon={<Globe className="h-4 w-4" />}
+                leftIcon={<BrandIcon name="facebook" className="h-4 w-4" />}
                 onClick={() => window.open(profile.socialLinks!.facebook!, '_blank')}
               >
                 Facebook

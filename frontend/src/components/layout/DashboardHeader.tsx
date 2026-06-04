@@ -14,6 +14,7 @@ import { ROLE_LABELS } from '@/constants/enums';
 import { QUERY_KEYS } from '@/constants/config';
 import { employerService } from '@/services/employer.service';
 import Avatar from '@/components/ui/Avatar';
+import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
@@ -419,12 +420,14 @@ export default function DashboardHeader() {
                     className="h-10 w-10 rounded-md border border-[var(--border)] object-contain"
                   />
                 )}
-                <Avatar
-                  src={user.avatar}
-                  firstName={user.firstName}
-                  lastName={user.lastName}
-                  size="md"
-                />
+                <AvatarWithVerified>
+                  <Avatar
+                    src={user.avatar}
+                    firstName={user.firstName}
+                    lastName={user.lastName}
+                    size="md"
+                  />
+                </AvatarWithVerified>
                 <div className="hidden items-center gap-2 xl:flex">
                   <span className="text-sm font-medium text-[var(--text)]">{user.firstName}</span>
                   <Badge variant={ROLE_BADGE_VARIANT[user.role] || 'info'} size="sm">
@@ -494,9 +497,17 @@ export default function DashboardHeader() {
                     </kbd>
                   </button>
 
-                  {/* Visit Homepage */}
+                  {/* Visit Homepage — explicit opt-out from the
+                      auth → dashboard auto-redirect that fires on `/`.
+                      The `?stayhome=1` flag is honoured by both the
+                      middleware (proxy.ts) and AuthHomeRedirect; any
+                      OTHER navigation to `/` still routes logged-in
+                      users to their dashboard as designed.
+                      AuthHomeRedirect strips the query param after
+                      first paint so it doesn't linger in the URL bar
+                      or get shared. */}
                   <Link
-                    href={ROUTES.PUBLIC.HOME}
+                    href={`${ROUTES.PUBLIC.HOME}?stayhome=1`}
                     className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
                     onClick={() => setUserMenuOpen(false)}
                   >

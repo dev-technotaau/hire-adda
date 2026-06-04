@@ -30,6 +30,7 @@ import { useUIStore } from '@/store/ui.store';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import Button from '@/components/ui/Button';
 import Avatar from '@/components/ui/Avatar';
+import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
@@ -466,12 +467,14 @@ export default function Header() {
                     onClick={() => setUserMenuOpen(!userMenuOpen)}
                     className="flex items-center gap-2 rounded-lg p-2 transition-colors hover:bg-[var(--bg-secondary)]"
                   >
-                    <Avatar
-                      src={user.avatar}
-                      firstName={user.firstName}
-                      lastName={user.lastName}
-                      size="md"
-                    />
+                    <AvatarWithVerified>
+                      <Avatar
+                        src={user.avatar}
+                        firstName={user.firstName}
+                        lastName={user.lastName}
+                        size="md"
+                      />
+                    </AvatarWithVerified>
                     <span className="hidden text-sm font-medium text-[var(--text)] lg:block">
                       {user.firstName}
                     </span>

@@ -1,6 +1,7 @@
 'use client';
 
 import ResumeParseReview from '@/components/common/ResumeParseReview';
+import BrandIcon from '@/components/common/BrandIcon';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import Button from '@/components/ui/Button';
@@ -4122,7 +4123,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://linkedin.com/in/yourprofile"
             value={data.linkedinProfile}
             onChange={(e) => updateData({ linkedinProfile: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="linkedin" className="h-4 w-4" />}
           />
 
           <Input
@@ -4130,7 +4131,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://github.com/yourusername"
             value={data.githubProfile}
             onChange={(e) => updateData({ githubProfile: e.target.value })}
-            leftIcon={<Code className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="github" className="h-4 w-4" />}
           />
 
           <Input
@@ -4146,15 +4147,15 @@ export default function CandidateOnboardingPage() {
             placeholder="https://stackoverflow.com/users/yourid"
             value={data.stackOverflowProfile}
             onChange={(e) => updateData({ stackOverflowProfile: e.target.value })}
-            leftIcon={<Code className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="stackoverflow" className="h-4 w-4" />}
           />
 
           <Input
-            label="Twitter / X Profile"
-            placeholder="https://twitter.com/yourhandle"
+            label="X (Twitter) Profile"
+            placeholder="https://x.com/yourhandle"
             value={data.twitterProfile}
             onChange={(e) => updateData({ twitterProfile: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="x" className="h-4 w-4" />}
           />
 
           <Input
@@ -4170,7 +4171,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://dribbble.com/yourprofile"
             value={data.dribbbleProfile}
             onChange={(e) => updateData({ dribbbleProfile: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="dribbble" className="h-4 w-4" />}
           />
 
           <Input
@@ -4178,7 +4179,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://behance.net/yourprofile"
             value={data.behanceProfile}
             onChange={(e) => updateData({ behanceProfile: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="behance" className="h-4 w-4" />}
           />
 
           <Input
@@ -4186,7 +4187,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://medium.com/@yourprofile"
             value={data.mediumProfile}
             onChange={(e) => updateData({ mediumProfile: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="medium" className="h-4 w-4" />}
           />
 
           <Input
@@ -4194,7 +4195,7 @@ export default function CandidateOnboardingPage() {
             placeholder="https://youtube.com/@yourchannel"
             value={data.youtubeChannel}
             onChange={(e) => updateData({ youtubeChannel: e.target.value })}
-            leftIcon={<Globe className="h-4 w-4" />}
+            leftIcon={<BrandIcon name="youtube" className="h-4 w-4" />}
           />
         </div>
       );

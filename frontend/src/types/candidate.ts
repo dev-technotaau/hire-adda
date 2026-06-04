@@ -614,3 +614,37 @@ export interface ResumeUploadResponse {
   resumeMimeType: string;
   resumeUploadedAt: string;
 }
+
+/**
+ * Candidate profile-boost status. Mirrors the backend payload from
+ * GET /candidates/me/boost. The Candidate Premium plan grants a 7-day
+ * BOOST_DAYS pool that the user activates one day at a time via
+ * POST /candidates/me/boost/activate — see ProfileBoostCard for the
+ * UI that consumes this shape.
+ */
+export interface ProfileBoostStatus {
+  /** True iff the user's active entitlements include feature.candidate_profile_boost. */
+  eligible: boolean;
+  /** Remaining BOOST_DAYS across all active entitlements (typically 0..7). */
+  daysRemaining: number;
+  /** Total BOOST_DAYS originally allocated by the active plan (typically 7). */
+  daysTotal: number;
+  /** True iff profileBoostActiveUntil > now() — boost window currently in effect. */
+  isActive: boolean;
+  /** ISO timestamp when the active boost expires (null if not active). */
+  activeUntil: string | null;
+  /** Hours until activeUntil, rounded up. 0 when isActive is false. */
+  hoursUntilExpiry: number;
+}
+
+/**
+ * Returned by POST /candidates/me/boost/activate after a successful
+ * activation. activeUntil reflects the new (possibly extended) window.
+ * daysSpent echoes how many days were consumed in this call (default 1).
+ */
+export interface ActivateProfileBoostResponse {
+  activeUntil: string;
+  hoursUntilExpiry: number;
+  daysSpent: number;
+  daysRemaining: number;
+}

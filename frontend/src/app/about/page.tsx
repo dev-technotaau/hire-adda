@@ -13,11 +13,10 @@ import {
   FileCheck,
   Heart,
   Lightbulb,
-  Linkedin,
   Lock,
   ShieldCheck,
-  Twitter,
 } from 'lucide-react';
+import BrandIcon from '@/components/common/BrandIcon';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -284,10 +283,10 @@ export default function AboutPage() {
                 </p>
                 <div className="mt-4 flex items-center justify-center gap-3">
                   <span className="hover:bg-primary-light hover:text-primary flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors">
-                    <Linkedin className="h-4 w-4" />
+                    <BrandIcon name="linkedin" className="h-4 w-4" />
                   </span>
                   <span className="hover:bg-primary-light hover:text-primary flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors">
-                    <Twitter className="h-4 w-4" />
+                    <BrandIcon name="x" className="h-4 w-4" />
                   </span>
                 </div>
               </div>

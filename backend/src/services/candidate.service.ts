@@ -1068,6 +1068,176 @@ export class CandidateService {
       hasProfileBoost,
     };
   }
+
+  /**
+   * Read the candidate's profile-boost status — does the user's plan
+   * grant the boost feature? how many BOOST_DAYS remain in the pool?
+   * when does the currently-active boost expire (if any)?
+   *
+   * Returned shape feeds the dashboard ProfileBoostCard which decides
+   * between three CTAs:
+   *   1. "Activate today's boost" (eligible + remaining > 0 + not active)
+   *   2. "Extend by 24h" (eligible + remaining > 0 + currently active)
+   *   3. "Upgrade to Candidate Premium" (not eligible)
+   */
+  async getBoostStatus(userId: string) {
+    const profile = await prisma.candidateProfile.findUnique({
+      where: { userId },
+      select: { profileBoostActiveUntil: true },
+    });
+    if (!profile) throw new AppError('Candidate profile not found', 404);
+
+    let eligible = false;
+    let daysRemaining = 0;
+    let daysTotal = 0;
+    try {
+      const { getActiveEntitlementsForUser } = await import('./entitlement.service');
+      const snap = await getActiveEntitlementsForUser(userId);
+      eligible = Boolean(snap.features['feature.candidate_profile_boost']);
+      const pool = snap.resources.BOOST_DAYS;
+      daysRemaining = pool?.totalRemaining ?? 0;
+      daysTotal = pool?.totalAllocated ?? 0;
+    } catch {
+      /* non-critical — defaults stand */
+    }
+
+    const now = Date.now();
+    const activeUntilMs = profile.profileBoostActiveUntil?.getTime() ?? 0;
+    const isActive = activeUntilMs > now;
+
+    return {
+      eligible,
+      daysRemaining,
+      daysTotal,
+      isActive,
+      activeUntil: isActive ? profile.profileBoostActiveUntil : null,
+      // Hours until expiry, rounded up — used by the frontend countdown
+      // chip ("3h left", "21h left") without requiring the client to
+      // refetch every minute to stay accurate.
+      hoursUntilExpiry: isActive
+        ? Math.max(0, Math.ceil((activeUntilMs - now) / (60 * 60 * 1000)))
+        : 0,
+    };
+  }
+
+  /**
+   * Spend N BOOST_DAYS resources atomically and set/extend
+   * `profileBoostActiveUntil` by N × 24 hours. `days` defaults to 1 and
+   * is clamped server-side to [1, daysRemaining] — UI hands a value but
+   * we re-validate so a tampered client can't overdraw.
+   *
+   * Concurrency: consumeResource() uses optimistic-locking
+   * (`where: { id, consumed }`) inside a Prisma transaction, so two
+   * parallel activations can't double-spend; the loser throws
+   * QUOTA_RACE for the client to retry. Atomic over partial spends
+   * too — if you request 5 days and only 3 remain, the transaction
+   * throws PAYMENT_REQUIRED and rolls back the partial decrements.
+   *
+   * Stacking: if the boost is already active, the new window appends
+   * (current expiry + N × 24h) instead of being clobbered. This way
+   * a candidate burning 3 days in one click + 2 days the next gets a
+   * contiguous 120h window instead of overlap-wasting any.
+   */
+  async activateProfileBoost(
+    userId: string,
+    opts: { days?: number } = {},
+    ctx: { ipAddress?: string; userAgent?: string } = {}
+  ) {
+    // Gate 1 — must have the feature flag (i.e. an active Candidate
+    // Premium plan). Friendly error rather than the 402 from consume.
+    const { getActiveEntitlementsForUser, consumeResource } = await import('./entitlement.service');
+    const snap = await getActiveEntitlementsForUser(userId);
+    if (!snap.features['feature.candidate_profile_boost']) {
+      throw new AppError(
+        'Profile boost requires an active Candidate Premium plan',
+        402,
+        'BOOST_NOT_ELIGIBLE'
+      );
+    }
+
+    // Resolve & validate `days`. Default 1, floor non-integers, reject
+    // <1 or >remaining. We cross-check against the snapshot here so a
+    // bad request gets a 400 instead of leaking through to consume.
+    const requested = Math.floor(Number(opts.days ?? 1));
+    if (!Number.isFinite(requested) || requested < 1) {
+      throw new AppError('Days must be a positive integer', 400, 'INVALID_BOOST_DAYS');
+    }
+    const remaining = snap.resources.BOOST_DAYS?.totalRemaining ?? 0;
+    if (remaining <= 0) {
+      throw new AppError(
+        'All boost days from your current plan have been used',
+        402,
+        'PAYMENT_REQUIRED'
+      );
+    }
+    if (requested > remaining) {
+      throw new AppError(
+        `Only ${remaining} boost day${remaining === 1 ? '' : 's'} left in your pool`,
+        400,
+        'INSUFFICIENT_BOOST_DAYS'
+      );
+    }
+
+    // Gate 2 — make sure the profile row exists before we consume the
+    // resource (the activate-without-profile case would leave the user
+    // charged but unboosted).
+    const profile = await prisma.candidateProfile.findUnique({
+      where: { userId },
+      select: { id: true, profileBoostActiveUntil: true },
+    });
+    if (!profile) throw new AppError('Candidate profile not found', 404);
+
+    // Consume — atomic across all `requested` days in a single Prisma
+    // transaction. Throws AppError(402,'PAYMENT_REQUIRED') if a parallel
+    // request drained the pool between our snapshot read and consume.
+    const consumeResult = await consumeResource({
+      userId,
+      unit: 'BOOST_DAYS',
+      amount: requested,
+      refType: 'PROFILE_BOOST',
+      refId: profile.id,
+      notes: `Candidate profile boost activation (${requested} day${requested === 1 ? '' : 's'})`,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+    });
+
+    // Stack on existing window when present, else start fresh from now.
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const existing = profile.profileBoostActiveUntil?.getTime() ?? 0;
+    const newExpiryMs = (existing > now ? existing : now) + requested * ONE_DAY_MS;
+    const newExpiry = new Date(newExpiryMs);
+
+    await prisma.candidateProfile.update({
+      where: { userId },
+      data: { profileBoostActiveUntil: newExpiry },
+    });
+
+    // Fire-and-forget GA4 ping — the dashboard ProfileBoostCard refresh
+    // shouldn't block on analytics health. The structured audit log
+    // entry comes from the audit() middleware on the route.
+    trackEvent(getClientId(userId), {
+      name: 'candidate_profile_boost_activated',
+      params: {
+        days_spent: requested,
+        remaining_boost_days: consumeResult.remaining,
+      },
+    }).catch(() => {});
+
+    logger.info('candidate.profile_boost_activated', {
+      userId,
+      daysSpent: requested,
+      activeUntil: newExpiry.toISOString(),
+      remaining: consumeResult.remaining,
+    });
+
+    return {
+      activeUntil: newExpiry,
+      hoursUntilExpiry: Math.max(0, Math.ceil((newExpiryMs - now) / (60 * 60 * 1000))),
+      daysSpent: requested,
+      daysRemaining: consumeResult.remaining,
+    };
+  }
 }
 
 // Helper to handle Multer file -> Buffer/Base64 for Cloudinary
@@ -1189,17 +1359,27 @@ async function enrichWithVerifiedBadge<
     return rows.map((r) => ({ ...r, hasVerifiedBadge: false, hasProfileBoost: false }));
   }
   try {
+    // Boost badge needs TWO checks (matches search ranking gate in
+    // search.service.ts): the candidate's plan must grant the boost
+    // feature AND `profileBoostActiveUntil` must be in the future
+    // (i.e. they've actually activated a day from the BOOST_DAYS pool).
+    const now = new Date();
     const { getUsersWithFeature } = await import('./entitlement.service');
-    const [verifiedSet, boostSet] = await Promise.all([
+    const [verifiedSet, boostFeatureSet, activeBoostRows] = await Promise.all([
       getUsersWithFeature(userIds, 'feature.candidate_verified_badge'),
       getUsersWithFeature(userIds, 'feature.candidate_profile_boost'),
+      prisma.candidateProfile.findMany({
+        where: { userId: { in: userIds }, profileBoostActiveUntil: { gt: now } },
+        select: { userId: true },
+      }),
     ]);
+    const activeBoostSet = new Set(activeBoostRows.map((r) => r.userId));
     return rows.map((r) => {
       const uid = r.userId ?? r.user?.id ?? '';
       return {
         ...r,
         hasVerifiedBadge: verifiedSet.has(uid),
-        hasProfileBoost: boostSet.has(uid),
+        hasProfileBoost: boostFeatureSet.has(uid) && activeBoostSet.has(uid),
       };
     });
   } catch {

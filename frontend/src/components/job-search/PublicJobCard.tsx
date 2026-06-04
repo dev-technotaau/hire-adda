@@ -89,7 +89,13 @@ export interface PublicJobCardData {
 interface Props {
   job: PublicJobCardData;
   searchKeyword?: string;
-  /** When true, the card is shown to a guest — apply/save/contact gate via useAuthGate. */
+  /**
+   * Forces the guest CTA variant ("Sign in to apply", etc.). Leave
+   * undefined to auto-detect from the live auth state via useAuthGate —
+   * the right choice for server-rendered pages that double as
+   * in-app surfaces (company detail, public job listing) so logged-in
+   * users see the action-label variant instead of "Sign in to apply".
+   */
   isGuest?: boolean;
 }
 
@@ -103,8 +109,12 @@ function jobDetailHref(job: PublicJobCardData): string {
   return job.slug ? `/jobs/${job.slug}` : `/jobs/${job.id}`;
 }
 
-export default function PublicJobCard({ job, searchKeyword, isGuest = false }: Props) {
-  const { gatedAction } = useAuthGate();
+export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
+  const { gatedAction, isAuthenticated } = useAuthGate();
+  // Resolved guest flag — explicit prop wins, otherwise derive from
+  // live auth state. Means callers can keep passing `isGuest` for
+  // legacy/test reasons but server components don't have to.
+  const guest = isGuest ?? !isAuthenticated;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const isNew = isPostedWithin(job.createdAt, 24);
@@ -115,11 +125,11 @@ export default function PublicJobCard({ job, searchKeyword, isGuest = false }: P
 
   const handleApply = () => {
     // Guest → bounce to register/login with action=apply preserved.
-    if (isGuest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
+    if (guest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
     // Auth users — let the link handle navigation.
   };
   const handleSave = () => {
-    if (isGuest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
+    if (guest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
     // Auth: actual save happens on the detail page (kept simple here).
   };
 
@@ -355,10 +365,10 @@ export default function PublicJobCard({ job, searchKeyword, isGuest = false }: P
                 size="sm"
                 onClick={handleApply}
                 className="text-xs"
-                tooltip={isGuest ? 'Sign in to apply' : 'Apply to this job'}
+                tooltip={guest ? 'Sign in to apply' : 'Apply to this job'}
               >
                 <Send className="mr-1 h-3 w-3" />
-                {isGuest ? 'Sign in to apply' : 'Quick Apply'}
+                {guest ? 'Sign in to apply' : 'Quick Apply'}
               </Button>
             )}
 
@@ -380,8 +390,8 @@ export default function PublicJobCard({ job, searchKeyword, isGuest = false }: P
                 'cursor-pointer rounded-lg p-2 transition-colors',
                 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
               )}
-              title={isGuest ? 'Sign in to save' : 'Save job'}
-              aria-label={isGuest ? 'Sign in to save' : 'Save job'}
+              title={guest ? 'Sign in to save' : 'Save job'}
+              aria-label={guest ? 'Sign in to save' : 'Save job'}
             >
               <Bookmark className="h-5 w-5" />
             </button>

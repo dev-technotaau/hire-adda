@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUnreadCount } from '@/hooks/use-notifications';
@@ -335,11 +336,42 @@ function NavList({
   );
 }
 
+// sessionStorage key for persisting sidebar scrollTop. DashboardLayout
+// is wrapped *inside* each page (rather than living in a Next.js
+// `layout.tsx`), so the chrome unmounts on every navigation and the
+// nav's native scroll position resets to 0. Saving on scroll +
+// restoring on mount makes the sidebar feel like a persistent layout.
+// Session-scoped (not local) so the position resets across tabs/days
+// instead of pinning the user mid-list forever.
+const SIDEBAR_SCROLL_KEY = 'ha:sidebar-scroll';
+
 export default function Sidebar() {
   const pathname = usePathname();
   const { user } = useAuthStore();
   const { sidebarCollapsed, toggleSidebarCollapsed } = useUIStore();
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
+  const navRef = useRef<HTMLElement>(null);
+
+  // Restore the saved scroll position once the nav element exists. We
+  // depend on `entitlementsLoading` so when the snapshot settles and
+  // the items list shrinks/grows we re-apply — otherwise a value saved
+  // against the larger pre-settle layout could overshoot the post-
+  // settle scrollHeight and silently clamp to a different visible row.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    if (typeof window === 'undefined') return;
+    const saved = window.sessionStorage.getItem(SIDEBAR_SCROLL_KEY);
+    if (saved === null) return;
+    const top = Number(saved);
+    if (!Number.isFinite(top)) return;
+    // Defer one frame so the items list has its final height before
+    // we clamp the scrollTop against scrollHeight.
+    const id = window.requestAnimationFrame(() => {
+      if (nav.isConnected) nav.scrollTop = top;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [entitlementsLoading]);
 
   // Items without `requiresFeature` always show. Items with one are kept
   // only when the active entitlement snapshot resolves the flag to true.
@@ -361,7 +393,22 @@ export default function Sidebar() {
         sidebarCollapsed ? 'w-16' : 'w-64',
       )}
     >
-      <nav data-lenis-prevent className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+      <nav
+        ref={navRef}
+        data-lenis-prevent
+        // Cheap direct write — scrollTop fires often, but writing a
+        // short string to sessionStorage on each event is well under
+        // the budget (single-digit µs). Avoids the complication of a
+        // debounce timer that has to be cleared on unmount.
+        onScroll={(e) => {
+          if (typeof window === 'undefined') return;
+          window.sessionStorage.setItem(
+            SIDEBAR_SCROLL_KEY,
+            String((e.currentTarget as HTMLElement).scrollTop),
+          );
+        }}
+        className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
+      >
         <NavList items={navItems} pathname={pathname} collapsed={sidebarCollapsed} />
         {billingItems.length > 0 && (
           <NavList

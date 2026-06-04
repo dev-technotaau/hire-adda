@@ -56,9 +56,11 @@ interface CompanyJobsTabProps {
     isVerified?: boolean | null;
   };
   /**
-   * When true, treat the visitor as an unauthenticated guest for the
-   * Apply / Save CTAs on each card. Default true for the public
-   * surface; set false for /employer/profile/preview.
+   * Forces the guest CTA variant. Leave undefined for the public
+   * `/companies/<slug>` surface — PublicJobCard auto-detects via
+   * useAuthGate, so logged-in CANDIDATEs see "Quick Apply" while
+   * guests see "Sign in to apply". Set explicitly (e.g. false) for
+   * /employer/profile/preview where the host knows the auth state.
    */
   isGuest?: boolean;
   /** Page size — defaults to 10. */
@@ -98,7 +100,7 @@ const PILL_GROUPS: PillGroupConfig[] = [
 export default function CompanyJobsTab({
   slug,
   company,
-  isGuest = true,
+  isGuest,
   limit = 10,
 }: CompanyJobsTabProps) {
   const router = useRouter();

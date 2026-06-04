@@ -804,3 +804,47 @@ export const getResumeDownloadUrl = async (
     next(error);
   }
 };
+
+/**
+ * GET /candidates/me/boost — read profile-boost status.
+ * Returns eligibility (feature flag), pool size, days remaining,
+ * whether a window is currently active, and (if so) its expiry.
+ */
+export const getMyBoostStatus = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const status = await candidateService.getBoostStatus(req.user.id);
+    res.status(200).json({ status: 'success', data: status });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /candidates/me/boost/activate — spend N BOOST_DAYS (default 1)
+ * and set/extend the active-until window by N × 24 hours.
+ *
+ * Body: `{ days?: number }` — integer in [1, daysRemaining]. The service
+ * re-validates the value against the live pool so a tampered client
+ * can't overdraw.
+ */
+export const activateMyBoost = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const rawDays = (req.body as { days?: unknown })?.days;
+    const days =
+      typeof rawDays === 'number'
+        ? rawDays
+        : typeof rawDays === 'string' && rawDays.trim() !== ''
+          ? Number(rawDays)
+          : undefined;
+    const result = await candidateService.activateProfileBoost(
+      req.user.id,
+      { days },
+      { ipAddress: req.ip, userAgent: req.get('user-agent') ?? undefined }
+    );
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};

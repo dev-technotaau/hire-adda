@@ -18,7 +18,6 @@ import {
   XCircle,
   Search,
   Bookmark,
-  MessageCircle,
   Pencil,
   Star,
   UserCheck,
@@ -31,6 +30,7 @@ import {
   GitCompareArrows,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
 import Button from '@/components/ui/Button';
@@ -698,7 +698,7 @@ function SavedCandidateCard({
                         onClick={() => setContactOpen(false)}
                         className="flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
-                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                        <BrandIcon name="whatsapp" className="h-3.5 w-3.5" /> WhatsApp
                       </a>
                     )}
                     {!candidate.user?.email &&
@@ -792,7 +792,7 @@ function SavedCandidateCard({
                 candidate.user?.isWhatsappVerified ? 'WhatsApp verified' : 'WhatsApp not verified'
               }
             >
-              <MessageCircle className="h-3 w-3 text-[var(--text-muted)]" />
+              <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
               {candidate.user?.isWhatsappVerified ? (
                 <CheckCircle className="h-3 w-3 text-[var(--success)]" />
               ) : (

@@ -139,6 +139,16 @@ router.post(
 );
 router.delete('/me/avatar', restrictTo(Role.CANDIDATE), candidateController.removeAvatar);
 
+// Profile boost (Candidate Premium — 7-day BOOST_DAYS pool spent 1 day at a time)
+router.get('/me/boost', restrictTo(Role.CANDIDATE), candidateController.getMyBoostStatus);
+router.post(
+  '/me/boost/activate',
+  restrictTo(Role.CANDIDATE),
+  apiLimiter,
+  audit('PROFILE_BOOST_ACTIVATE', 'CandidateProfile'),
+  candidateController.activateMyBoost
+);
+
 // Employer/Admin: Search & view candidates
 router.get(
   '/',

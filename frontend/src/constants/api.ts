@@ -48,6 +48,8 @@ export const API = {
     RESUME_USE_GENERATED: '/candidates/me/resume/use-generated',
     AVATAR: '/candidates/me/avatar',
     PROFILE_VIEWS: '/candidates/me/profile-views',
+    BOOST: '/candidates/me/boost',
+    BOOST_ACTIVATE: '/candidates/me/boost/activate',
     SEARCH: '/candidates',
     DETAIL: (id: string) => `/candidates/${id}`,
     RESUME_DOWNLOAD: (id: string) => `/candidates/${id}/resume`,

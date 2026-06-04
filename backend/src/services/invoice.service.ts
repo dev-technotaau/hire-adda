@@ -401,7 +401,13 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
       tradeName: env.HA_TRADE_NAME ?? 'Hire Adda',
       tagline: 'Smarter hiring · Verified candidates · Built in India',
       website: brandUrl.replace(/^https?:\/\//, ''),
-      logoUrl: `${brandUrl}/icons/logo.png`,
+      // Use the SQUARE brand-mark, not the wordmark (logo.png is
+      // 842×263 horizontal — gets crushed to ~17px tall inside the
+      // 56×56 template slot with `object-fit: contain`). Loaded over
+      // public URL same way email templates do — Puppeteer's
+      // `waitUntil: 'networkidle0'` blocks page.pdf() until the
+      // image finishes loading.
+      logoUrl: `${brandUrl}/icons/logo_square.svg`,
       pan: env.HA_PAN ?? null,
       cin: env.HA_CIN ?? null,
       udyam: env.HA_UDYAM_NUMBER ?? null,

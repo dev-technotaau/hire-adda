@@ -3,6 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <title>Tax Invoice — {{invoiceNumber}}</title>
+    <!--
+      Google Fonts — Inter + Roboto Mono. CRITICAL: without these, the
+      INR rupee glyph (₹ U+20B9), section sign (§), em-dashes and other
+      higher-Unicode characters rendered by Intl.NumberFormat('en-IN')
+      fall through to Chromium's default font, which lacks them in the
+      slim Puppeteer image → square tofu boxes in the PDF.
+      Puppeteer waits for `networkidle0`, so the font is fetched before
+      page.pdf() fires.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
     <style>
       /* =========================================================
        * Tax-Invoice — Hire Adda enterprise-grade GST template
@@ -27,7 +42,11 @@
       .page {
         max-width: 800px;
         margin: 0 auto;
-        padding: 24px 32px;
+        /* Trimmed top/bottom padding from 24→18 so a typical single-line
+         * invoice fits on one A4 page (the footer-bottom strip was
+         * spilling onto page 2). Side gutters left at 32 for visual
+         * breathing room around the lines table. */
+        padding: 18px 32px;
       }
 
       /* ---- Header / brand ---- */
@@ -36,8 +55,8 @@
         justify-content: space-between;
         align-items: flex-start;
         gap: 24px;
-        padding-bottom: 18px;
-        margin-bottom: 22px;
+        padding-bottom: 16px;
+        margin-bottom: 18px;
         border-bottom: 3px solid #2563EB;
       }
       .brand {
@@ -98,7 +117,13 @@
         text-transform: uppercase;
       }
       .seller-meta strong { color: #111827; }
-      .seller-meta .reg-line { display: inline-block; margin-right: 8px; }
+      /* PAN / CIN used to share a row via `display:inline-block; margin-right:8px`,
+       * but when only one of them existed (e.g. PAN but no CIN), the lone
+       * inline-block still carried the right margin and pushed the value
+       * 8px left of the column edge — visibly out of line with GSTIN /
+       * UDYAM above and below it. Render each on its own block-level row
+       * instead so every line aligns to the same right edge. */
+      .seller-meta .reg-line { display: block; }
       .seller-meta .addr {
         margin-top: 8px;
         line-height: 1.5;
@@ -108,7 +133,7 @@
 
       /* ---- Invoice meta strip ---- */
       .invoice-info {
-        margin-bottom: 22px;
+        margin-bottom: 18px;
         display: grid;
         grid-template-columns: repeat(4, 1fr);
         gap: 10px;
@@ -142,7 +167,7 @@
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 18px;
-        margin-bottom: 22px;
+        margin-bottom: 18px;
       }
       .meta-block {
         background: #F8FAFC;
@@ -380,8 +405,16 @@
 
       /* ---- Footer ---- */
       .footer {
-        margin-top: 26px;
-        padding-top: 18px;
+        /* Keep terms/settlement/support columns + the brand-strip
+         * underneath glued together — splitting them onto page 2
+         * leaves a near-empty footer-bottom orphaning the legal
+         * identity line. Combined with the smaller margins below
+         * + the trimmed page padding above, this keeps a typical
+         * single-line invoice on one A4 sheet. */
+        page-break-inside: avoid;
+        break-inside: avoid;
+        margin-top: 20px;
+        padding-top: 14px;
         border-top: 1px solid #e2e8f0;
         display: grid;
         grid-template-columns: 1fr 1fr 1fr;
@@ -409,7 +442,9 @@
         margin-bottom: 3px;
       }
       .footer-bottom {
-        margin-top: 18px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        margin-top: 14px;
         padding-top: 12px;
         border-top: 1px dashed #e2e8f0;
         text-align: center;

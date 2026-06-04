@@ -68,6 +68,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
+import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
 
 // Maps backend completeness field names → candidate profile ?section= values
 const COMPLETENESS_SECTION_MAP: Record<string, string> = {
@@ -477,6 +478,15 @@ export default function CandidateDashboard() {
             Priority WhatsApp Support channel here (auto-hides for non-
             entitled users via the card's internal entitlement check). */}
         <WhatsappSupportCard />
+
+        {/* Profile Boost — discretionary 24h activation from the
+            Candidate Premium 7-day pool. The card self-gates:
+              - non-eligible users see a quiet upsell variant,
+              - eligible users see remaining days + activate/extend CTA,
+              - exhausted-pool users see a disabled state.
+            Surfaced directly under the Premium-fulfilment WhatsApp
+            card so all "what does my plan give me?" widgets cluster. */}
+        <ProfileBoostCard />
 
         {/* Profile Completeness */}
         {!compLoading && profile && profile.score < 100 && (
