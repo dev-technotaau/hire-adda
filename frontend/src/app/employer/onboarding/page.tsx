@@ -47,6 +47,7 @@ import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
+import Spinner from '@/components/ui/Spinner';
 import Tag from '@/components/ui/Tag';
 import FileUpload from '@/components/ui/FileUpload';
 import ImageCropper from '@/components/ui/ImageCropper';
@@ -288,7 +289,31 @@ const FUNDING_STAGE_OPTIONS: SelectOption[] = toSelectOptions(FUNDING_STAGE_LABE
 // Page Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Page wrapper — holds rendering until the auth store hydrates so the
+ * wizard below receives a STABLE, user-scoped localStorage key.
+ *
+ * The onboarding autosave + `_skipped` completion flag used to live
+ * under the browser-global key `ha_employer_onboarding`; any account
+ * that completed/skipped the wizard poisoned that key for every later
+ * account on the same browser, silently bypassing the wizard. Keys are
+ * now `ha_employer_onboarding_<userId>` (see the candidate wizard for
+ * the full rationale), and mounting only after `user.id` exists keeps
+ * an "anon"-keyed first render from leaking drafts across accounts.
+ */
 export default function EmployerOnboardingPage() {
+  const { user } = useAuth();
+  if (!user?.id) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  return <EmployerOnboardingWizard userId={user.id} />;
+}
+
+function EmployerOnboardingWizard({ userId }: { userId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -309,7 +334,8 @@ export default function EmployerOnboardingPage() {
     isLastStep,
     skipOnboarding,
   } = useOnboarding<EmployerOnboardingData>({
-    storageKey: 'ha_employer_onboarding',
+    // User-scoped — the derived `${storageKey}_skipped` flag inherits it.
+    storageKey: `ha_employer_onboarding_${userId}`,
     totalSteps: STEPS.length,
     initialData: INITIAL_DATA,
   });
@@ -601,7 +627,7 @@ export default function EmployerOnboardingPage() {
           await coverImageMutation.mutateAsync(coverImageFile);
         }
 
-        markOnboardingComplete('ha_employer_onboarding');
+        markOnboardingComplete(`ha_employer_onboarding_${userId}`);
         showToast.success('Company profile created!', 'Welcome to Hire Adda');
         // Send the new employer to the pricing page so they can pick a paid
         // plan immediately, or fall through to the dashboard via the
@@ -638,6 +664,7 @@ export default function EmployerOnboardingPage() {
     coverImageMutation,
     goToStep,
     router,
+    userId,
   ]);
 
   // --- Skip handler -------------------------------------------------------

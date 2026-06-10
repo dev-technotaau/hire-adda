@@ -53,6 +53,7 @@ import { useRecommendedJobs } from '@/hooks/use-recommendations';
 import { useAppliedJobs } from '@/hooks/use-jobs';
 import { useNotifications } from '@/hooks/use-notifications';
 import type { Job } from '@/types/job';
+import type { ApiError } from '@/types/api';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
@@ -209,6 +210,7 @@ export default function CandidateDashboard() {
     data: profileData,
     isLoading: profileLoading,
     isError: profileError,
+    error: profileErrorObj,
   } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.PROFILE,
     queryFn: () => candidateService.getProfile(),
@@ -225,10 +227,23 @@ export default function CandidateDashboard() {
   // so its absence is the most reliable signal that onboarding hasn't been completed.
   // (Previously checked `completeness.score === 0`, but firstName/lastName from User
   // table bump the score above 0 before onboarding, so the redirect never fired.)
+  //
+  // The `_skipped` flag is USER-scoped (`ha_candidate_onboarding_<userId>_skipped`).
+  // It used to be browser-global, which let one account's completion poison the
+  // flag for every later account on the same browser — new users skipped the
+  // wizard entirely and landed straight on the WelcomeScreen. We also:
+  //   - require `user?.id` before deciding (auth-store hydration race —
+  //     never redirect while the user object is still loading), and
+  //   - only treat a 404 (no profile row) as the needs-onboarding error
+  //     signal; transient 5xx/network errors must not bounce an already-
+  //     onboarded user (on a device without the flag) into the wizard,
+  //     where a "Skip" click would overwrite profile fields with defaults.
+  const profileMissing = (profileErrorObj as unknown as ApiError | null)?.statusCode === 404;
   const needsOnboarding =
+    !!user?.id &&
     !profileLoading &&
-    !wasOnboardingSkipped('ha_candidate_onboarding') &&
-    (profileError || (profileData?.data && !profileData.data.headline));
+    !wasOnboardingSkipped(`ha_candidate_onboarding_${user.id}`) &&
+    ((profileError && profileMissing) || (profileData?.data && !profileData.data.headline));
 
   useEffect(() => {
     if (needsOnboarding) {
@@ -413,7 +428,7 @@ export default function CandidateDashboard() {
   // background; the spinner then fades into either the wizard (on
   // redirect) or the real dashboard (when the profile resolves with a
   // headline).
-  if (profileLoading || needsOnboarding) {
+  if (!user?.id || profileLoading || needsOnboarding) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />

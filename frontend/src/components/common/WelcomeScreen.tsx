@@ -159,8 +159,15 @@ export default function WelcomeScreen() {
     if (typeof window === 'undefined') return false;
     // Don't show until onboarding is explicitly complete (or skipped).
     // Vendors have no onboarding wizard so this check passes for them.
-    const onboardingKey = ONBOARDING_STORAGE_KEY[user.role];
-    if (onboardingKey && !wasOnboardingSkipped(onboardingKey)) return false;
+    // The `_skipped` flag is USER-scoped (`<base>_<userId>_skipped`) —
+    // it used to be browser-global, which made this gate pass for brand-
+    // new accounts on any browser where a PREVIOUS account had finished
+    // onboarding (the welcomed-key below was always user-scoped, so the
+    // welcome screen fired while the wizard was silently skipped).
+    const onboardingKeyBase = ONBOARDING_STORAGE_KEY[user.role];
+    if (onboardingKeyBase && !wasOnboardingSkipped(`${onboardingKeyBase}_${user.id}`)) {
+      return false;
+    }
     try {
       const key = `${STORAGE_KEY_PREFIX}_${user.role}_${user.id}`;
       return window.localStorage.getItem(key) !== '1';

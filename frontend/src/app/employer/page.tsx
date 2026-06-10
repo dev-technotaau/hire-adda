@@ -64,6 +64,7 @@ import {
 import { useAuth } from '@/hooks/use-auth';
 import { useNotifications } from '@/hooks/use-notifications';
 import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
+import type { ApiError } from '@/types/api';
 
 // Maps backend completeness field names → employer profile ?section= values
 const COMPLETENESS_SECTION_MAP: Record<string, string> = {
@@ -146,6 +147,7 @@ export default function EmployerDashboard() {
     data: companyData,
     isLoading: companyLoading,
     isError: companyError,
+    error: companyErrorObj,
   } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
     queryFn: () => employerService.getCompany(),
@@ -159,10 +161,19 @@ export default function EmployerDashboard() {
 
   // `description` is a required onboarding step and never pre-filled from registration,
   // so its absence is the most reliable signal that onboarding hasn't been completed.
+  //
+  // The `_skipped` flag is USER-scoped (`ha_employer_onboarding_<userId>_skipped`)
+  // — it used to be browser-global, letting one account's completion suppress the
+  // wizard for every later account on this browser (see candidate dashboard for
+  // the full rationale). `user?.id` guard avoids deciding during auth hydration;
+  // the 404-only error check keeps transient 5xx/network failures from bouncing
+  // an onboarded employer (on a flag-less device) back into the wizard.
+  const companyMissing = (companyErrorObj as unknown as ApiError | null)?.statusCode === 404;
   const needsOnboarding =
+    !!user?.id &&
     !companyLoading &&
-    !wasOnboardingSkipped('ha_employer_onboarding') &&
-    (companyError || (companyData?.data && !companyData.data.description));
+    !wasOnboardingSkipped(`ha_employer_onboarding_${user.id}`) &&
+    ((companyError && companyMissing) || (companyData?.data && !companyData.data.description));
 
   useEffect(() => {
     if (needsOnboarding) {
@@ -357,7 +368,7 @@ export default function EmployerDashboard() {
   // thing the user sees is a centered spinner on a neutral background;
   // it then fades into either the wizard (on redirect) or the real
   // dashboard (when the company profile resolves with a description).
-  if (companyLoading || needsOnboarding) {
+  if (!user?.id || companyLoading || needsOnboarding) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />

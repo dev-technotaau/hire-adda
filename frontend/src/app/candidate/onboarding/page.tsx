@@ -11,6 +11,7 @@ import ImageCropper from '@/components/ui/ImageCropper';
 import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Select, { type SelectOption } from '@/components/ui/Select';
+import Spinner from '@/components/ui/Spinner';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Tag from '@/components/ui/Tag';
@@ -515,7 +516,33 @@ function emptyReference(): ReferenceEntry {
 // Component
 // ===========================================================================
 
+/**
+ * Page wrapper — holds rendering until the auth store hydrates so the
+ * wizard below receives a STABLE, user-scoped localStorage key.
+ *
+ * Why the gate matters: the onboarding autosave + `_skipped` completion
+ * flag used to live under the browser-global key `ha_candidate_onboarding`.
+ * Any account that completed/skipped the wizard poisoned that key for
+ * every LATER account on the same browser — new users were silently
+ * bounced past the wizard straight to the WelcomeScreen (whose own
+ * `ha_welcomed_<role>_<userId>` key IS user-scoped, so it fired). Keys
+ * are now `ha_candidate_onboarding_<userId>`, and mounting the wizard
+ * only after `user.id` exists prevents an "anon"-keyed first render
+ * from autosaving (and later leaking) draft data across accounts.
+ */
 export default function CandidateOnboardingPage() {
+  const { user } = useAuth();
+  if (!user?.id) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
+  return <CandidateOnboardingWizard userId={user.id} />;
+}
+
+function CandidateOnboardingWizard({ userId }: { userId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -550,7 +577,9 @@ export default function CandidateOnboardingPage() {
     skipOnboarding,
     clearSavedData,
   } = useOnboarding<CandidateOnboardingData>({
-    storageKey: 'ha_candidate_onboarding',
+    // User-scoped — see CandidateOnboardingPage docblock. The derived
+    // `${storageKey}_skipped` completion flag inherits the scoping.
+    storageKey: `ha_candidate_onboarding_${userId}`,
     totalSteps: STEPS.length,
     initialData: INITIAL_DATA,
   });
@@ -988,7 +1017,7 @@ export default function CandidateOnboardingPage() {
           await avatarMutation.mutateAsync(avatarFile);
         }
 
-        markOnboardingComplete('ha_candidate_onboarding');
+        markOnboardingComplete(`ha_candidate_onboarding_${userId}`);
         clearSavedData();
         showToast.success('Profile setup complete! Welcome to Hire Adda.');
         router.push(ROUTES.CANDIDATE.DASHBOARD);
@@ -1013,6 +1042,7 @@ export default function CandidateOnboardingPage() {
     avatarMutation,
     clearSavedData,
     router,
+    userId,
   ]);
 
   // Persist whatever the user has filled so far before leaving — otherwise
@@ -1024,7 +1054,7 @@ export default function CandidateOnboardingPage() {
         await resumeMutation.mutateAsync(resumeFile[0]);
       }
       if (avatarFile) await avatarMutation.mutateAsync(avatarFile);
-      markOnboardingComplete('ha_candidate_onboarding');
+      markOnboardingComplete(`ha_candidate_onboarding_${userId}`);
       clearSavedData();
       router.push(ROUTES.CANDIDATE.DASHBOARD);
     } catch (err) {
@@ -1041,6 +1071,7 @@ export default function CandidateOnboardingPage() {
     avatarMutation,
     clearSavedData,
     router,
+    userId,
   ]);
 
   // -----------------------------------------------------------------------
