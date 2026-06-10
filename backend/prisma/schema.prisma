@@ -792,16 +792,22 @@ model CompanyProfile {
   stockTicker     String? // Stock exchange ticker symbol
 
   // Registration & Verification
-  gstNumber  String? @unique
-  cinNumber  String? @unique // Corporate Identity Number (India)
-  panNumber  String?
-  isVerified Boolean @default(false)
+  gstNumber   String? @unique
+  cinNumber   String? @unique // Corporate Identity Number (India)
+  panNumber   String?
+  llpinNumber String? // LLP Identification Number (MCA, format AAA-9999)
+  tanNumber   String? // Tax Deduction Account Number (format AAAA99999A)
+  isVerified  Boolean @default(false)
 
   // Financial & Funding
   annualRevenueRange String? // e.g., "1-5 Cr", "100-500 Cr"
   fundingStage       FundingStage?
-  totalFundingRaised String? // e.g., "$50M", "₹200 Cr"
-  investors          String[]      @default([])
+  totalFundingRaised String? // Display string, e.g. "$50M", "₹200 Cr" — kept for legacy rows + read sites
+  // Structured funding (new entry path writes both: these for queries,
+  // totalFundingRaised as the formatted display string)
+  totalFundingRaisedAmount Decimal? @db.Decimal(18, 2)
+  fundingCurrency          String?  @default("INR")
+  investors                String[] @default([])
 
   // Products & Tech
   productsServices String[] @default([])

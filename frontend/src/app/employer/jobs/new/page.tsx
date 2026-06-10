@@ -28,6 +28,7 @@ import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import DatePicker from '@/components/ui/DatePicker';
 import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
+import CurrencySelect from '@/components/ui/CurrencySelect';
 import Switch from '@/components/ui/Switch';
 import Tag from '@/components/ui/Tag';
 import Badge from '@/components/ui/Badge';
@@ -825,9 +826,8 @@ export default function PostJobPage() {
                     />
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Select
+                    <CurrencySelect
                       label="Currency"
-                      options={toSelectOptions(SALARY_CURRENCY_LABELS)}
                       value={form.currency || ''}
                       onChange={(v) => updateField('currency', v)}
                       placeholder="Select currency"

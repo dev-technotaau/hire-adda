@@ -19,6 +19,15 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { employerService } from '@/services/employer.service';
 import { authService } from '@/services/auth.service';
 import { useAuthStore } from '@/store/auth.store';
+import { emailsMatch, phonesMatch } from '@/lib/account-contact';
+import {
+  isValidGstin,
+  isValidCin,
+  isValidLlpin,
+  isValidTan,
+  gstinEmbedsPan,
+} from '@/lib/legal-ids';
+import { formatCompactCurrency } from '@/lib/currency';
 import { FILE_LIMITS } from '@/constants/config';
 import { QUERY_KEYS } from '@/constants/config';
 import type { UpdateCompanyRequest, FundingStage } from '@/types/employer';
@@ -100,6 +109,11 @@ export default function CompanyProfilePage() {
 
   const [form, setForm] = useState<UpdateCompanyRequest>({});
   const [formDirty, setFormDirty] = useState(false);
+  // Consent flag for using the ACCOUNT email/mobile as the public company
+  // contact. Initialised from the saved row on hydration (legacy rows
+  // where the old auto-prefill stored the account values arrive checked
+  // + locked); save-time validation blocks account values without it.
+  const [useAccountContact, setUseAccountContact] = useState(false);
   const initialFormRef = useRef<string>('');
 
   // Personal name state (lives on User model, not CompanyProfile)
@@ -191,9 +205,16 @@ export default function CompanyProfilePage() {
           gstNumber: company.gstNumber || '',
           cinNumber: company.cinNumber || '',
           panNumber: company.panNumber || '',
+          llpinNumber: company.llpinNumber || '',
+          tanNumber: company.tanNumber || '',
           annualRevenueRange: company.annualRevenueRange || '',
           fundingStage: (company.fundingStage || undefined) as FundingStage | undefined,
           totalFundingRaised: company.totalFundingRaised || '',
+          totalFundingRaisedAmount:
+            company.totalFundingRaisedAmount != null
+              ? Number(company.totalFundingRaisedAmount)
+              : undefined,
+          fundingCurrency: company.fundingCurrency || 'INR',
           investors: company.investors || [],
           productsServices: company.productsServices || [],
           techStack: company.techStack || [],
@@ -250,9 +271,17 @@ export default function CompanyProfilePage() {
         initialFormRef.current = JSON.stringify(initial);
         setFormDirty(false);
         setForm(initial);
+        // Derive consent from the data itself: a saved contact that
+        // matches the account values means the account details ARE in
+        // use (the old prefill era stored them silently) — arrive
+        // checked so the fields show locked, and unchecking clears them.
+        setUseAccountContact(
+          emailsMatch(company.contactEmail, user?.email) ||
+            phonesMatch(company.contactPhone, user?.mobileNumber),
+        );
       });
     }
-  }, [company]);
+  }, [company, user?.email, user?.mobileNumber]);
 
   // -----------------------------------------------------------------------
   // Mutations
@@ -425,7 +454,97 @@ export default function CompanyProfilePage() {
     );
   };
 
+  // Tick: copy whichever account values exist into the contact fields
+  // (ContactSection locks them). Untick: clear ONLY account-derived
+  // values so a manually-typed different email/phone isn't wiped.
+  const handleUseAccountContact = (checked: boolean) => {
+    setUseAccountContact(checked);
+    setForm((prev) => {
+      const next = checked
+        ? {
+            ...prev,
+            ...(user?.email ? { contactEmail: user.email } : {}),
+            ...(user?.mobileNumber ? { contactPhone: user.mobileNumber } : {}),
+          }
+        : {
+            ...prev,
+            ...(emailsMatch(prev.contactEmail, user?.email) ? { contactEmail: '' } : {}),
+            ...(phonesMatch(prev.contactPhone, user?.mobileNumber) ? { contactPhone: '' } : {}),
+          };
+      setFormDirty(JSON.stringify(next) !== initialFormRef.current);
+      return next;
+    });
+  };
+
   const handleSave = async () => {
+    // Consent gate — account email/mobile may only be used as the public
+    // contact via the checkbox in the Contact section. Format-tolerant
+    // matching (case/whitespace for email, last-10-digits for phone) so
+    // a manual retype can't dodge it.
+    if (!useAccountContact) {
+      if (
+        emailsMatch(form.contactEmail, user?.email) ||
+        phonesMatch(form.contactPhone, user?.mobileNumber)
+      ) {
+        handleSectionChange('contact');
+        showToast.error(
+          'Those are your account contact details — tick "Use my account contact details" in the Contact section, or enter different ones',
+        );
+        return;
+      }
+    }
+
+    // PAN is mandatory for every employer (both account types) — same
+    // rule the onboarding wizard enforces. Gating the save also walks
+    // legacy employers (onboarded before PAN was required) to the Legal
+    // section the next time they edit their profile.
+    const pan = (form.panNumber || '').trim();
+    if (!pan || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+      handleSectionChange('legal');
+      showToast.error(
+        pan ? 'Enter a valid PAN (10 characters, e.g. AAAAA1234A)' : 'PAN number is required',
+      );
+      return;
+    }
+
+    // GST/CIN are optional, but if provided they must be valid - and a
+    // GSTIN must embed the PAN (chars 3-12 are the PAN by spec).
+    // Company-only: the fields are hidden for individuals, so legacy
+    // junk on an individual row must not block a save they cannot fix.
+    if (form.accountType !== 'INDIVIDUAL') {
+      const gst = (form.gstNumber || '').trim();
+      if (gst && !isValidGstin(gst)) {
+        handleSectionChange('legal');
+        showToast.error('Enter a valid 15-character GSTIN (e.g. 22AAAAA0000A1Z5)');
+        return;
+      }
+      if (gst && !gstinEmbedsPan(gst, pan)) {
+        handleSectionChange('legal');
+        showToast.error('GSTIN does not match your PAN - characters 3-12 of a GSTIN are the PAN');
+        return;
+      }
+      const cin = (form.cinNumber || '').trim();
+      if (cin && !isValidCin(cin)) {
+        handleSectionChange('legal');
+        showToast.error('Enter a valid 21-character CIN (e.g. U12345MH2020PTC123456)');
+        return;
+      }
+      const llpin = (form.llpinNumber || '').trim();
+      if (llpin && !isValidLlpin(llpin)) {
+        handleSectionChange('legal');
+        showToast.error('Enter a valid LLPIN (e.g. AAB-1234)');
+        return;
+      }
+    }
+
+    // TAN applies to both account types (any TDS deductor).
+    const tan = (form.tanNumber || '').trim();
+    if (tan && !isValidTan(tan)) {
+      handleSectionChange('legal');
+      showToast.error('Enter a valid 10-character TAN (e.g. DELM12345B)');
+      return;
+    }
+
     // Save name if changed (lives on User model, not CompanyProfile)
     const nameChanged =
       firstName !== (user?.firstName || '') || lastName !== (user?.lastName || '');
@@ -450,6 +569,17 @@ export default function CompanyProfilePage() {
 
     const payload = {
       ...rest,
+      // Structured funding entered? Refresh the legacy display string so
+      // every read site (company page, preview, super-admin) stays
+      // correct without knowing about the structured columns.
+      ...(rest.totalFundingRaisedAmount != null
+        ? {
+            totalFundingRaised: formatCompactCurrency(
+              rest.totalFundingRaisedAmount,
+              rest.fundingCurrency || 'INR',
+            ),
+          }
+        : {}),
       // Filter out empty categories
       structuredPerks: structuredPerks?.length
         ? structuredPerks.filter((p) => p.category.trim())
@@ -515,7 +645,15 @@ export default function CompanyProfilePage() {
       case 'legal':
         return <LegalSection form={form} updateField={updateField} isIndividual={isIndividual} />;
       case 'contact':
-        return <ContactSection form={form} updateField={updateField} />;
+        return (
+          <ContactSection
+            form={form}
+            updateField={updateField}
+            useAccountContact={useAccountContact}
+            onUseAccountContactChange={handleUseAccountContact}
+            isIndividual={isIndividual}
+          />
+        );
       case 'address':
         return <AddressSection {...sectionProps} />;
       case 'social':

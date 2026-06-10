@@ -44,7 +44,6 @@ import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import PlanStatusBanner from '@/components/billing/PlanStatusBanner';
-import EmployerSupportCard from '@/components/support/EmployerSupportCard';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
@@ -388,7 +387,6 @@ export default function EmployerDashboard() {
             support (Standard, Premium, CV Pro, Assisted Hiring). Hidden
             for free-tier employers. */}
         <WhatsappSupportCard />
-        <EmployerSupportCard />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">

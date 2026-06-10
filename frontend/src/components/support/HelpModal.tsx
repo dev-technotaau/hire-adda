@@ -19,10 +19,11 @@
 import { useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
-import { ChevronDown, ExternalLink, Search, Sparkles } from 'lucide-react';
+import { ChevronDown, ExternalLink, Search, WandSparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
 import { useFaqLocale } from '@/hooks/use-faq-locale';
 import {
   CATEGORY_LABELS,
@@ -94,21 +95,28 @@ export default function HelpModal({
       {/* Language picker + AI badge */}
       <div className="-mt-2 mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="text-primary inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-secondary)] px-3 py-1 text-xs font-medium">
-          <Sparkles className="h-3.5 w-3.5" />
+          <WandSparkles className="h-3.5 w-3.5" />
           AI-powered search
         </div>
-        <select
-          value={locale}
-          onChange={(e) => setLocale(e.target.value as typeof locale)}
-          aria-label="Language"
-          className="focus:border-primary focus:ring-primary/20 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text)] focus:ring-2 focus:outline-none"
-        >
-          {SUPPORTED_LOCALES.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.nativeLabel}
-            </option>
-          ))}
-        </select>
+        {/* Custom Select (not a native <select>) — matches the /help
+            page's language picker so the dropdown styling is consistent
+            with the design system instead of the OS-drawn control. */}
+        <div className="w-36">
+          <label htmlFor="help-modal-language-select" className="sr-only">
+            Language
+          </label>
+          <Select
+            id="help-modal-language-select"
+            value={locale}
+            onChange={(v) => setLocale(v as typeof locale)}
+            options={SUPPORTED_LOCALES.map((l) => ({
+              value: l.code,
+              label: l.nativeLabel,
+            }))}
+            size="sm"
+            clearable={false}
+          />
+        </div>
       </div>
 
       {/* Search */}

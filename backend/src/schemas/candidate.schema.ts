@@ -15,6 +15,7 @@ import {
   DrivingLicenseType,
   VehicleType,
 } from '@prisma/client';
+import { CURRENCY_CODES } from '../constants';
 
 // --- Reusable sub-schemas for JSON fields ---
 
@@ -200,7 +201,7 @@ export const updateCandidateProfileSchema = z.object({
       currSalary: z.coerce.number().min(0).optional(),
       expectedSalaryMin: z.coerce.number().min(0).optional(),
       expectedSalaryMax: z.coerce.number().min(0).optional(),
-      salaryCurrency: z.string().optional(),
+      salaryCurrency: z.enum(CURRENCY_CODES).optional().or(z.literal('')),
 
       // Career Preferences
       noticePeriod: z.nativeEnum(NoticePeriod, { error: 'Invalid notice period' }).optional(),
@@ -394,7 +395,7 @@ export const searchCandidatesSchema = z.object({
     experienceMax: z.string().optional(),
     salaryMin: z.string().optional(),
     salaryMax: z.string().optional(),
-    salaryCurrency: z.string().optional(), // INR, USD, etc.
+    salaryCurrency: z.enum(CURRENCY_CODES).optional().or(z.literal('')), // ISO-4217
     includeSalaryNotDisclosed: z.string().optional(), // "true"/"false" — include candidates who didn't mention salary
     workStatus: z.nativeEnum(WorkStatus, { error: 'Invalid work status' }).optional(),
     noticePeriod: z.nativeEnum(NoticePeriod, { error: 'Invalid notice period' }).optional(),

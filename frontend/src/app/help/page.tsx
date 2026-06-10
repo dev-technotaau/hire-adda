@@ -15,7 +15,7 @@ import {
   MessageCircle,
   Phone,
   Search,
-  Sparkles,
+  WandSparkles,
   TicketCheck,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -178,7 +178,7 @@ export default function HelpPage() {
                   aria-label="Search FAQs"
                 />
                 <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-xs font-medium">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <WandSparkles className="h-3.5 w-3.5" />
                   AI search
                 </span>
               </div>

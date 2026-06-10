@@ -75,10 +75,14 @@ export interface CompanyProfile {
   gstNumber: string | null;
   cinNumber: string | null;
   panNumber: string | null;
+  llpinNumber: string | null;
+  tanNumber: string | null;
   isVerified: boolean;
   annualRevenueRange: string | null;
   fundingStage: FundingStage | null;
   totalFundingRaised: string | null;
+  totalFundingRaisedAmount: number | string | null;
+  fundingCurrency: string | null;
   investors: string[];
   productsServices: string[];
   techStack: string[];
@@ -173,9 +177,13 @@ export interface UpdateCompanyRequest {
   gstNumber?: string;
   cinNumber?: string;
   panNumber?: string;
+  llpinNumber?: string;
+  tanNumber?: string;
   annualRevenueRange?: string;
   fundingStage?: FundingStage;
   totalFundingRaised?: string;
+  totalFundingRaisedAmount?: number;
+  fundingCurrency?: string;
   investors?: string[];
   productsServices?: string[];
   techStack?: string[];

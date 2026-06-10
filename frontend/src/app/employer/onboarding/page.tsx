@@ -15,7 +15,6 @@ import {
   Plus,
   Trash2,
   Sparkles,
-  Target,
   Heart,
   Shield,
   Zap,
@@ -39,11 +38,27 @@ import {
 } from 'lucide-react';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
-import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import { useOnboarding, markOnboardingComplete } from '@/hooks/use-onboarding';
+import { emailsMatch, phonesMatch } from '@/lib/account-contact';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import DatePicker from '@/components/ui/DatePicker';
+import Checkbox from '@/components/ui/Checkbox';
+import PanInput from '@/components/ui/PanInput';
+import GstinInput from '@/components/ui/GstinInput';
+import CinInput from '@/components/ui/CinInput';
+import LlpinInput from '@/components/ui/LlpinInput';
+import TanInput from '@/components/ui/TanInput';
+import CurrencyAmountInput from '@/components/ui/CurrencyAmountInput';
+import { formatCompactCurrency } from '@/lib/currency';
+import {
+  isValidGstin,
+  isValidCin,
+  isValidLlpin,
+  isValidTan,
+  gstinEmbedsPan,
+} from '@/lib/legal-ids';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
@@ -134,19 +149,28 @@ interface EmployerOnboardingData {
   gstNumber: string;
   cinNumber: string;
   panNumber: string;
+  llpinNumber: string;
+  tanNumber: string;
   annualRevenueRange: string;
   // Step: Funding
   fundingStage: string;
   totalFundingRaised: string;
+  totalFundingRaisedAmount: number | undefined;
+  fundingCurrency: string;
   investors: string[];
   // Step: Leadership
   leadershipTeam: LeadershipEntry[];
   employeeTestimonials: EmployeeTestimonialEntry[];
   // Step: Why Work For Us / Interview Process
-  interviewProcess: string;
   // Step: CSR & Values
   csrInitiatives: string;
   // Step: Contact Information
+  /**
+   * Explicit consent to use the ACCOUNT email/mobile as the public
+   * company contact. Persisted with the draft so revisiting the step
+   * (or reloading) keeps the fields locked/cleared consistently.
+   */
+  useAccountContact: boolean;
   contactEmail: string;
   contactPhone: string;
   contactPersonName: string;
@@ -182,12 +206,11 @@ const STEPS: OnboardingStep[] = [
   { key: 'welcome', label: 'Welcome' },
   { key: 'accountType', label: 'Account Type' },
   { key: 'basics', label: 'Company Basics' },
+  { key: 'legal', label: 'Legal & Financial' },
   { key: 'contact', label: 'Contact Info' },
   { key: 'address', label: 'Address & Locations' },
   { key: 'social', label: 'Social Profiles', optional: true },
-  { key: 'legal', label: 'Legal & Financial', optional: true },
   { key: 'funding', label: 'Funding', optional: true },
-  { key: 'interviewProcess', label: 'Interview Process', optional: true },
   { key: 'review', label: 'Review' },
 ];
 
@@ -224,14 +247,18 @@ const INITIAL_DATA: EmployerOnboardingData = {
   gstNumber: '',
   cinNumber: '',
   panNumber: '',
+  llpinNumber: '',
+  tanNumber: '',
   annualRevenueRange: '',
   fundingStage: '',
   totalFundingRaised: '',
+  totalFundingRaisedAmount: undefined,
+  fundingCurrency: 'INR',
   investors: [],
   leadershipTeam: [],
   employeeTestimonials: [],
-  interviewProcess: '',
   csrInitiatives: '',
+  useAccountContact: false,
   contactEmail: '',
   contactPhone: '',
   contactPersonName: '',
@@ -354,6 +381,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     const updates: Partial<EmployerOnboardingData> = {};
     if (c.accountType && !data.accountType) updates.accountType = c.accountType;
     if (c.hiringType && !data.hiringType) updates.hiringType = c.hiringType;
+    // Individuals always hire DIRECT — normalise legacy rows that were
+    // saved before hiringType became company-only (e.g. an INDIVIDUAL
+    // row with CONSULTANCY from the old always-visible selector).
+    const effectiveAccountType = updates.accountType ?? data.accountType;
+    if (effectiveAccountType === 'INDIVIDUAL') updates.hiringType = 'DIRECT';
     if (c.companyName && !data.companyName) updates.companyName = c.companyName;
     if (c.industry && !data.industry) updates.industry = c.industry;
     if (c.companyType && !data.companyType) updates.companyType = c.companyType;
@@ -366,6 +398,53 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       prefilled.current = true;
     }
   }, [existingCompany, data, updateData]);
+
+  // ── Account-contact consent invariant ────────────────────────────────
+  // While the "use my account contact details" checkbox is ticked, the
+  // contact fields must EXACTLY hold the account values. Re-asserting on
+  // every relevant change closes the step-navigation loopholes: a stale
+  // autosaved draft restored from localStorage, the account email/mobile
+  // changing between sessions, or hand-edited storage can't leave a
+  // ticked checkbox with mismatched (yet locked-looking) values.
+  useEffect(() => {
+    if (!data.useAccountContact) return;
+    const fix: Partial<EmployerOnboardingData> = {};
+    if (user?.email && !emailsMatch(data.contactEmail, user.email)) {
+      fix.contactEmail = user.email;
+    }
+    if (user?.mobileNumber && !phonesMatch(data.contactPhone, user.mobileNumber)) {
+      fix.contactPhone = user.mobileNumber;
+    }
+    if (Object.keys(fix).length > 0) updateData(fix);
+  }, [
+    data.useAccountContact,
+    data.contactEmail,
+    data.contactPhone,
+    user?.email,
+    user?.mobileNumber,
+    updateData,
+  ]);
+
+  // Tick: copy whichever account values exist into the contact fields
+  // (they become locked in renderContact). Untick: clear ONLY the
+  // account-derived values so a manually-typed different email/phone
+  // isn't wiped. Plain function — React Compiler memoizes automatically
+  // (manual useCallback with optional-chained deps gets skipped by it).
+  const handleUseAccountContact = (checked: boolean) => {
+    if (checked) {
+      updateData({
+        useAccountContact: true,
+        ...(user?.email ? { contactEmail: user.email } : {}),
+        ...(user?.mobileNumber ? { contactPhone: user.mobileNumber } : {}),
+      });
+    } else {
+      updateData({
+        useAccountContact: false,
+        ...(emailsMatch(data.contactEmail, user?.email) ? { contactEmail: '' } : {}),
+        ...(phonesMatch(data.contactPhone, user?.mobileNumber) ? { contactPhone: '' } : {}),
+      });
+    }
+  };
 
   // --- Local input states for tag-based fields ---------------------------
   const [benefitInput, setBenefitInput] = useState('');
@@ -486,7 +565,10 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     (key: string): string | null => {
       if (key === 'accountType') {
         if (!data.accountType) return 'Please select your account type';
-        if (!data.hiringType) return 'Please select your hiring type';
+        // Hiring type is only asked of companies — individuals are
+        // auto-assigned DIRECT when they pick Individual/Proprietor.
+        if (data.accountType === 'COMPANY' && !data.hiringType)
+          return 'Please select your hiring type';
       }
       if (key === 'basics') {
         if (!data.companyName.trim()) return 'Company name is required';
@@ -495,12 +577,50 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       if (key === 'identity') {
         if (!data.description.trim()) return 'Company description is required';
       }
+      if (key === 'legal') {
+        const pan = data.panNumber.trim();
+        if (!pan) return 'PAN number is required';
+        if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan))
+          return 'Enter a valid PAN (10 characters, e.g. AAAAA1234A)';
+        // GST/CIN are optional, but if provided they must be valid.
+        // Company-only: the fields are hidden for individuals, so a
+        // legacy junk value on an individual row must not hard-block a
+        // step they cannot see or fix.
+        if (data.accountType === 'COMPANY') {
+          const gst = data.gstNumber.trim();
+          if (gst && !isValidGstin(gst))
+            return 'Enter a valid 15-character GSTIN (e.g. 22AAAAA0000A1Z5)';
+          if (gst && !gstinEmbedsPan(gst, pan))
+            return 'GSTIN does not match your PAN - characters 3-12 of a GSTIN are the PAN';
+          const cin = data.cinNumber.trim();
+          if (cin && !isValidCin(cin))
+            return 'Enter a valid 21-character CIN (e.g. U12345MH2020PTC123456)';
+          const llpin = data.llpinNumber.trim();
+          if (llpin && !isValidLlpin(llpin)) return 'Enter a valid LLPIN (e.g. AAB-1234)';
+        }
+        // TAN applies to both account types (any TDS deductor).
+        const tan = data.tanNumber.trim();
+        if (tan && !isValidTan(tan)) return 'Enter a valid 10-character TAN (e.g. DELM12345B)';
+      }
       if (key === 'contact') {
         if (!data.contactEmail.trim()) return 'Contact email is required';
+        // Consent gate: the ACCOUNT email/mobile may only be used as the
+        // public contact via the explicit checkbox (which also locks the
+        // field). Typing the same value manually without ticking it is
+        // rejected — matching is format-tolerant (case/whitespace for
+        // email, last-10-digits for phone) so it can't be dodged.
+        if (!data.useAccountContact) {
+          if (emailsMatch(data.contactEmail, user?.email)) {
+            return 'That is your account email — tick "Use my account contact details" to use it, or enter a different contact email';
+          }
+          if (phonesMatch(data.contactPhone, user?.mobileNumber)) {
+            return 'That is your account mobile number — tick "Use my account contact details" to use it, or enter a different contact phone';
+          }
+        }
       }
       return null;
     },
-    [data],
+    [data, user?.email, user?.mobileNumber],
   );
 
   const validateStep = useCallback((): boolean => {
@@ -574,14 +694,20 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       gstNumber: data.gstNumber || undefined,
       cinNumber: data.cinNumber || undefined,
       panNumber: data.panNumber || undefined,
+      llpinNumber: data.llpinNumber || undefined,
+      tanNumber: data.tanNumber || undefined,
       annualRevenueRange: data.annualRevenueRange || undefined,
       fundingStage: (data.fundingStage || undefined) as FundingStage | undefined,
-      totalFundingRaised: data.totalFundingRaised || undefined,
+      totalFundingRaised:
+        data.totalFundingRaisedAmount != null
+          ? formatCompactCurrency(data.totalFundingRaisedAmount, data.fundingCurrency || 'INR')
+          : data.totalFundingRaised || undefined,
+      totalFundingRaisedAmount: data.totalFundingRaisedAmount ?? undefined,
+      fundingCurrency: data.fundingCurrency || undefined,
       investors: data.investors.length > 0 ? data.investors : undefined,
       leadershipTeam: data.leadershipTeam.length > 0 ? data.leadershipTeam : undefined,
       employeeTestimonials:
         data.employeeTestimonials.length > 0 ? data.employeeTestimonials : undefined,
-      interviewProcess: data.interviewProcess || undefined,
       csrInitiatives: data.csrInitiatives || undefined,
       contactEmail: data.contactEmail || undefined,
       contactPhone: data.contactPhone || undefined,
@@ -614,6 +740,21 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     if (!validateStep()) return;
 
     if (isLastStep) {
+      // Defense-in-depth for the contact-consent rule: "Save & Return to
+      // Review" doesn't validate, so a user can edit the contact step
+      // from review, type their account email/mobile WITHOUT ticking the
+      // consent checkbox, and arrive back here — where validateStep()
+      // only checks the review step. Re-validate the contact rules at
+      // the final save and route the user back to the offending step.
+      for (const guardKey of ['legal', 'contact'] as const) {
+        const guardError = validateStepByKey(guardKey);
+        if (guardError) {
+          showToast.error(guardError);
+          const guardIdx = STEPS.findIndex((s) => s.key === guardKey);
+          if (guardIdx >= 0) goToStep(guardIdx);
+          return;
+        }
+      }
       try {
         await saveMutation.mutateAsync(buildPayload());
 
@@ -653,6 +794,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     goToStep(target);
   }, [
     validateStep,
+    validateStepByKey,
     isLastStep,
     buildPayload,
     data.accountType,
@@ -670,9 +812,24 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   // --- Skip handler -------------------------------------------------------
   // Persist whatever the user has filled so far before leaving — otherwise
   // localStorage gets cleared on skip and partial progress is lost.
-  const handleSkip = useCallback(async () => {
+  // Plain function — React Compiler memoizes automatically (manual
+  // useCallback with optional-chained deps gets skipped by it).
+  const handleSkip = async () => {
     try {
-      await saveMutation.mutateAsync(buildPayload());
+      // Skip must stay frictionless (it's "save partial progress"), so
+      // instead of erroring on the contact-consent rule we silently OMIT
+      // unconsented account-matching contact values from the saved
+      // payload. Without this, typing the account email on the contact
+      // step and hitting "Skip for now" would persist it with zero
+      // validation — the exact loophole the consent checkbox exists to
+      // close. The typed value stays in the local draft, so when the
+      // user resumes the wizard the normal step validation picks it up.
+      const payload = buildPayload();
+      if (!data.useAccountContact) {
+        if (emailsMatch(payload.contactEmail, user?.email)) payload.contactEmail = undefined;
+        if (phonesMatch(payload.contactPhone, user?.mobileNumber)) payload.contactPhone = undefined;
+      }
+      await saveMutation.mutateAsync(payload);
       if (logoFile) await logoMutation.mutateAsync(logoFile);
       if (coverImageFile) await coverImageMutation.mutateAsync(coverImageFile);
       skipOnboarding();
@@ -681,16 +838,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       const apiErr = err as unknown as ApiError;
       showToast.error(apiErr?.message || 'Failed to save progress. Please try again.');
     }
-  }, [
-    buildPayload,
-    saveMutation,
-    logoFile,
-    logoMutation,
-    coverImageFile,
-    coverImageMutation,
-    skipOnboarding,
-    router,
-  ]);
+  };
 
   // --- Tag helpers --------------------------------------------------------
   const addBenefit = useCallback(
@@ -941,7 +1089,10 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       contact: 'Contact Information',
       address: 'Address & Locations',
       social: 'Social Profiles',
-      interviewProcess: 'Interview Process',
+      // `legal` was missing here (the map still carries keys from an
+      // older step layout) — the step rendered the 'Onboarding' fallback
+      // title instead of its label.
+      legal: 'Legal & Financial',
       csrValues: 'CSR & Values',
       review: 'Review & Complete',
     };
@@ -964,7 +1115,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       contact: 'How can candidates reach you?',
       address: 'Where is your company located?',
       social: 'Connect your social media profiles',
-      interviewProcess: 'Help candidates prepare for interviews',
+      legal: 'Registration and financial details build candidate trust',
       csrValues: 'Share your social responsibility initiatives',
       review: 'Review your profile before completing setup',
     };
@@ -982,10 +1133,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   const isHidden = (key: string) => isIndividual && HIDDEN_FOR_INDIVIDUAL.includes(key);
   const visibleSteps = STEPS.filter((s) => !isHidden(s.key));
 
-  // Skip is blocked until the first few critical steps are filled — account type
-  // + company basics. Later required steps (contact, address) can be skipped and
-  // completed later from the dashboard.
-  const MUST_COMPLETE_BEFORE_SKIP = ['accountType', 'basics'];
+  // Skip is blocked until the critical steps are filled — account type,
+  // company basics, and legal (PAN is mandatory for every employer).
+  // Later required steps (contact, address) can be skipped and completed
+  // later from the dashboard.
+  const MUST_COMPLETE_BEFORE_SKIP = ['accountType', 'basics', 'legal'];
   const canSkip = MUST_COMPLETE_BEFORE_SKIP.every((key) => !validateStepByKey(key));
   const currentVisibleStep = Math.max(
     0,
@@ -1102,7 +1254,18 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               <button
                 key={value}
                 type="button"
-                onClick={() => updateData({ accountType: value })}
+                // INDIVIDUAL accounts hire directly by definition (the
+                // consultancy concept applies to companies), so picking
+                // Individual auto-sets hiringType=DIRECT and the hiring-
+                // type question below is hidden. Backend normalises the
+                // same rule, so stale clients can't desync the pair.
+                onClick={() =>
+                  updateData(
+                    value === 'INDIVIDUAL'
+                      ? { accountType: value, hiringType: 'DIRECT' }
+                      : { accountType: value },
+                  )
+                }
                 className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 text-left transition-all ${
                   isSelected
                     ? 'border-[var(--primary)] bg-[var(--primary)]/5 shadow-sm'
@@ -1141,64 +1304,68 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         </div>
       </div>
 
-      {/* Hiring Type */}
-      <div>
-        <label className="mb-1 block text-sm font-semibold text-[var(--text)]">
-          What kind of hiring do you do?
-        </label>
-        <p className="mb-4 text-xs text-[var(--text-muted)]">
-          Are you hiring for your own company or for client companies?
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {Object.entries(HIRING_TYPE_LABELS).map(([value, label]) => {
-            const isSelected = data.hiringType === value;
-            const Icon = value === 'DIRECT' ? Building2 : Briefcase;
-            const desc =
-              value === 'DIRECT'
-                ? 'Hiring employees directly for your organization'
-                : 'Recruiting for other companies as a staffing agency';
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => updateData({ hiringType: value })}
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 text-left transition-all ${
-                  isSelected
-                    ? 'border-[var(--primary)] bg-[var(--primary)]/5 shadow-sm'
-                    : 'border-[var(--border)] bg-[var(--bg-secondary)] hover:border-[var(--text-muted)]'
-                }`}
-              >
-                <div
-                  className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+      {/* Hiring Type — companies only. Individuals are auto-assigned
+          DIRECT (see the accountType onClick above), so asking them
+          "own company or client companies?" makes no sense. */}
+      {data.accountType === 'COMPANY' && (
+        <div>
+          <label className="mb-1 block text-sm font-semibold text-[var(--text)]">
+            What kind of hiring do you do?
+          </label>
+          <p className="mb-4 text-xs text-[var(--text-muted)]">
+            Are you hiring for your own company or for client companies?
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Object.entries(HIRING_TYPE_LABELS).map(([value, label]) => {
+              const isSelected = data.hiringType === value;
+              const Icon = value === 'DIRECT' ? Building2 : Briefcase;
+              const desc =
+                value === 'DIRECT'
+                  ? 'Hiring employees directly for your organization'
+                  : 'Recruiting for other companies as a staffing agency';
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => updateData({ hiringType: value })}
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 text-left transition-all ${
                     isSelected
-                      ? 'bg-primary-light text-primary'
-                      : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]'
+                      ? 'border-[var(--primary)] bg-[var(--primary)]/5 shadow-sm'
+                      : 'border-[var(--border)] bg-[var(--bg-secondary)] hover:border-[var(--text-muted)]'
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div className="flex-1">
-                  <span
-                    className={`block text-sm font-semibold ${isSelected ? 'text-primary' : 'text-[var(--text)]'}`}
+                  <div
+                    className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+                      isSelected
+                        ? 'bg-primary-light text-primary'
+                        : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]'
+                    }`}
                   >
-                    {label}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-[var(--text-muted)]">{desc}</span>
-                </div>
-                <div
-                  className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                    isSelected
-                      ? 'border-[var(--primary)] bg-[var(--primary)]'
-                      : 'border-[var(--border)]'
-                  }`}
-                >
-                  {isSelected && <div className="h-2 w-2 rounded-full bg-white" />}
-                </div>
-              </button>
-            );
-          })}
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1">
+                    <span
+                      className={`block text-sm font-semibold ${isSelected ? 'text-primary' : 'text-[var(--text)]'}`}
+                    >
+                      {label}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-[var(--text-muted)]">{desc}</span>
+                  </div>
+                  <div
+                    className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                      isSelected
+                        ? 'border-[var(--primary)] bg-[var(--primary)]'
+                        : 'border-[var(--border)]'
+                    }`}
+                  >
+                    {isSelected && <div className="h-2 w-2 rounded-full bg-white" />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -1326,15 +1493,14 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input
+        <DatePicker
           label={isIndividual ? 'Year Started' : 'Founded Year'}
-          type="number"
+          mode="year"
           placeholder="e.g. 2015"
-          value={data.foundedYear ?? ''}
-          onChange={(e) =>
-            updateData({ foundedYear: e.target.value ? Number(e.target.value) : undefined })
-          }
+          value={data.foundedYear ? String(data.foundedYear) : ''}
+          onChange={(v) => updateData({ foundedYear: v ? Number(v) : undefined })}
           leftIcon={<Calendar className="h-4 w-4" />}
+          maxDate={new Date()}
         />
         <Input
           label="Website"
@@ -2181,14 +2347,13 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               onChange={(e) => updateAward(index, 'title', e.target.value)}
               required
             />
-            <Input
+            <DatePicker
               label="Year"
-              type="number"
+              mode="year"
               placeholder="e.g. 2024"
-              value={award.year ?? ''}
-              onChange={(e) =>
-                updateAward(index, 'year', e.target.value ? Number(e.target.value) : undefined)
-              }
+              value={award.year ? String(award.year) : ''}
+              onChange={(v) => updateAward(index, 'year', v ? Number(v) : undefined)}
+              maxDate={new Date()}
             />
             <Input
               label="Issuer"
@@ -2244,12 +2409,18 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             onChange={(v) => updateData({ fundingStage: v })}
             placeholder="Select funding stage"
           />
-          <Input
+          <CurrencyAmountInput
             label="Total Funding Raised"
-            placeholder="e.g. $50M, ₹200 Crore"
-            value={data.totalFundingRaised}
-            onChange={(e) => updateData({ totalFundingRaised: e.target.value })}
-            leftIcon={<DollarSign className="h-4 w-4" />}
+            amount={data.totalFundingRaisedAmount}
+            currency={data.fundingCurrency || 'INR'}
+            onAmountChange={(amt) => updateData({ totalFundingRaisedAmount: amt })}
+            onCurrencyChange={(code) => updateData({ fundingCurrency: code })}
+            placeholder="e.g. 500000000"
+            helperText={
+              data.totalFundingRaisedAmount != null
+                ? `Will display as ${formatCompactCurrency(data.totalFundingRaisedAmount, data.fundingCurrency || 'INR')}`
+                : undefined
+            }
           />
         </div>
 
@@ -2309,30 +2480,33 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
 
         {isCompany && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              label="GST Number"
-              placeholder="e.g. 22AAAAA0000A1Z5"
+            <GstinInput
               value={data.gstNumber}
-              onChange={(e) => updateData({ gstNumber: e.target.value })}
-              leftIcon={<Shield className="h-4 w-4" />}
+              onChange={(v) => updateData({ gstNumber: v })}
+              // Live PAN-GSTIN cross-check: characters 3-12 of a GSTIN
+              // ARE the entity's PAN by spec - a mismatch is always a
+              // data-entry error (or someone else's GSTIN).
+              error={
+                data.gstNumber.length === 15 &&
+                data.panNumber.length === 10 &&
+                !gstinEmbedsPan(data.gstNumber, data.panNumber)
+                  ? 'This GSTIN does not match your PAN (characters 3-12 of a GSTIN are the PAN)'
+                  : undefined
+              }
             />
-            <Input
-              label="CIN Number"
-              placeholder="e.g. U12345MH2020PTC123456"
-              value={data.cinNumber}
-              onChange={(e) => updateData({ cinNumber: e.target.value })}
-              leftIcon={<Shield className="h-4 w-4" />}
-            />
+            <CinInput value={data.cinNumber} onChange={(v) => updateData({ cinNumber: v })} />
+            <LlpinInput value={data.llpinNumber} onChange={(v) => updateData({ llpinNumber: v })} />
           </div>
         )}
 
-        <Input
-          label="PAN Number"
-          placeholder="e.g. AAAAA1234A"
-          value={data.panNumber}
-          onChange={(e) => updateData({ panNumber: e.target.value })}
-          leftIcon={<Shield className="h-4 w-4" />}
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <PanInput
+            value={data.panNumber}
+            onChange={(v) => updateData({ panNumber: v })}
+            required
+          />
+          <TanInput value={data.tanNumber} onChange={(v) => updateData({ tanNumber: v })} />
+        </div>
         {/* Annual Revenue Range available in profile settings */}
       </div>
     );
@@ -2346,14 +2520,38 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           : 'Provide contact details so candidates and our team can reach you.'}
       </p>
 
+      {/* Consent checkbox — using the ACCOUNT email/mobile as the public
+          contact requires an explicit opt-in. No silent prefill: the old
+          `value={data.contactEmail || user?.email}` render fallback showed
+          the account email without the user ever choosing it. Ticking
+          copies whichever account values exist and locks those fields
+          (an account without a mobile number leaves the phone editable). */}
+      <Checkbox
+        label="Use my account contact details"
+        description={[
+          user?.email ? `email ${user.email}` : null,
+          user?.mobileNumber ? `mobile ${user.mobileNumber}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        checked={data.useAccountContact}
+        onChange={(e) => handleUseAccountContact(e.target.checked)}
+      />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
           label={isIndividual ? 'Your Email' : 'Contact Email'}
           type="email"
           placeholder={isIndividual ? 'you@example.com' : 'hr@company.com'}
-          value={data.contactEmail || user?.email || ''}
+          value={data.contactEmail}
           onChange={(e) => updateData({ contactEmail: e.target.value })}
           leftIcon={<Mail className="h-4 w-4" />}
+          disabled={data.useAccountContact && emailsMatch(data.contactEmail, user?.email)}
+          helperText={
+            data.useAccountContact && emailsMatch(data.contactEmail, user?.email)
+              ? 'Locked to your account email — untick the checkbox to edit'
+              : undefined
+          }
           required
         />
         <PhoneInput
@@ -2361,6 +2559,12 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           placeholder="9876xxxxxx"
           value={data.contactPhone}
           onValueChange={(val) => updateData({ contactPhone: val })}
+          disabled={data.useAccountContact && phonesMatch(data.contactPhone, user?.mobileNumber)}
+          helperText={
+            data.useAccountContact && phonesMatch(data.contactPhone, user?.mobileNumber)
+              ? 'Locked to your account mobile — untick the checkbox to edit'
+              : undefined
+          }
         />
       </div>
 
@@ -2590,33 +2794,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     </div>
   );
 
-  const renderInterviewProcess = () => (
-    <div className="space-y-6">
-      <div className="mb-2 flex items-center gap-3">
-        <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-xl">
-          <Target className="text-primary h-5 w-5" />
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-[var(--text)]">Interview Process</h3>
-          <p className="text-xs text-[var(--text-muted)]">
-            Help candidates understand what to expect
-          </p>
-        </div>
-      </div>
-
-      <Textarea
-        label="Interview Process"
-        placeholder="Describe your typical interview process step-by-step. Include number of rounds, types of interviews (technical, behavioral, system design), typical timeline, and any tips for candidates..."
-        value={data.interviewProcess}
-        onChange={(e) => updateData({ interviewProcess: e.target.value })}
-        rows={8}
-        maxLength={3000}
-        showCount
-        helperText="Being transparent about your interview process attracts more qualified candidates"
-      />
-    </div>
-  );
-
   const renderCsrValues = () => (
     <div className="space-y-6">
       <div className="mb-2 flex items-center gap-3">
@@ -2645,8 +2822,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const renderReview = () => {
-    // Steps: 0=welcome 1=accountType 2=basics 3=contact 4=address 5=social 6=legal 7=funding
-    // 8=interviewProcess 9=review
+    // Edit-jump targets are derived from step KEYS (not hardcoded
+    // indexes) so reordering STEPS can't silently point a review
+    // section at the wrong step — exactly what happened when the
+    // legal step moved earlier in the flow.
+    const stepIndexOf = (key: string) => STEPS.findIndex((s) => s.key === key);
     const sections: Array<{
       title: string;
       stepIndex: number;
@@ -2655,7 +2835,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     }> = [
       {
         title: 'Account Type',
-        stepIndex: 1,
+        stepIndex: stepIndexOf('accountType'),
         icon: Layers,
         items: [
           {
@@ -2664,13 +2844,19 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           },
           {
             label: 'Hiring Type',
-            value: data.hiringType ? HIRING_TYPE_LABELS[data.hiringType] : undefined,
+            // Companies only — individuals never see the hiring-type
+            // question (auto-assigned DIRECT), so don't echo it back
+            // on review as if they had answered it.
+            value:
+              data.accountType === 'COMPANY' && data.hiringType
+                ? HIRING_TYPE_LABELS[data.hiringType]
+                : undefined,
           },
         ],
       },
       {
         title: `${companyLabel} Basics`,
-        stepIndex: 2,
+        stepIndex: stepIndexOf('basics'),
         icon: Building2,
         items: [
           { label: isIndividual ? 'Business Name' : 'Company Name', value: data.companyName },
@@ -2701,7 +2887,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       },
       {
         title: 'Contact Info',
-        stepIndex: 3,
+        stepIndex: stepIndexOf('contact'),
         icon: Mail,
         items: [
           { label: 'Email', value: data.contactEmail },
@@ -2716,7 +2902,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       },
       {
         title: 'Address & Locations',
-        stepIndex: 4,
+        stepIndex: stepIndexOf('address'),
         icon: MapPin,
         items: [
           { label: isIndividual ? 'Location' : 'Headquarters', value: data.headquarters },
@@ -2736,7 +2922,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       },
       {
         title: 'Social Profiles',
-        stepIndex: 5,
+        stepIndex: stepIndexOf('social'),
         icon: Globe,
         items: [
           { label: 'LinkedIn', value: data.socialLinks.linkedin },
@@ -2756,30 +2942,41 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       },
       {
         title: 'Legal & Financial',
-        stepIndex: 6,
+        stepIndex: stepIndexOf('legal'),
         icon: Shield,
         items: [
           ...(data.accountType === 'COMPANY'
             ? [
                 { label: 'GST Number', value: data.gstNumber },
                 { label: 'CIN Number', value: data.cinNumber },
+                { label: 'LLPIN', value: data.llpinNumber },
               ]
             : []),
           { label: 'PAN Number', value: data.panNumber },
+          { label: 'TAN Number', value: data.tanNumber },
         ],
       },
       ...(!isIndividual
         ? [
             {
               title: 'Funding & Investors',
-              stepIndex: 7,
+              stepIndex: stepIndexOf('funding'),
               icon: TrendingUp,
               items: [
                 {
                   label: 'Funding Stage',
                   value: data.fundingStage ? FUNDING_STAGE_LABELS[data.fundingStage] : undefined,
                 },
-                { label: 'Total Funding', value: data.totalFundingRaised },
+                {
+                  label: 'Total Funding',
+                  value:
+                    data.totalFundingRaisedAmount != null
+                      ? formatCompactCurrency(
+                          data.totalFundingRaisedAmount,
+                          data.fundingCurrency || 'INR',
+                        )
+                      : data.totalFundingRaised,
+                },
                 {
                   label: 'Investors',
                   value: data.investors.length > 0 ? data.investors.join(', ') : undefined,
@@ -2788,17 +2985,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             },
           ]
         : []),
-      {
-        title: 'Interview Process',
-        stepIndex: 8,
-        icon: Target,
-        items: [
-          {
-            label: 'Interview Process',
-            value: data.interviewProcess ? `${data.interviewProcess.slice(0, 100)}...` : undefined,
-          },
-        ],
-      },
     ];
 
     return (
@@ -2942,8 +3128,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         return renderAddress();
       case 'social':
         return renderSocial();
-      case 'interviewProcess':
-        return renderInterviewProcess();
       case 'csrValues':
         return renderCsrValues();
       case 'review':
@@ -3012,10 +3196,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         onReturnToReview={returnToReview}
         highestVisitedStep={highestVisitedStep}
         canSkip={canSkip}
+        // Support strip (helpline bar + Help & FAQs + Contact us) lives in
+        // the shell's page-footer slot — below the step card and nav — so
+        // it no longer repeats inside every step's form. The compact
+        // EmployerHelplineBanner that used to sit ABOVE the step content
+        // was removed: combined with AuthSupportFooter's own helpline row
+        // it showed the employer helpline twice on the welcome step.
+        footer={<AuthSupportFooter pageContext="onboarding-employer" audience="employer" />}
       >
-        <EmployerHelplineBanner compact variant="rounded" className="mb-4" />
         {renderStepContent()}
-        <AuthSupportFooter pageContext="onboarding-employer" audience="employer" />
       </OnboardingShell>
     </>
   );

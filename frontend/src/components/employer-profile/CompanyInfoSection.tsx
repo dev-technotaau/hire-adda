@@ -10,6 +10,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import Input from '@/components/ui/Input';
+import DatePicker from '@/components/ui/DatePicker';
 import Select, { type SelectOption } from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
@@ -173,15 +174,14 @@ export default function CompanyInfoSection({
             leftIcon={<MapPin className="h-4 w-4" />}
           />
         )}
-        <Input
+        <DatePicker
           label={isIndividual ? 'Year Started' : 'Founded Year'}
-          type="number"
+          mode="year"
           placeholder="e.g. 2015"
-          value={form.foundedYear?.toString() || ''}
-          onChange={(e) =>
-            updateField('foundedYear', e.target.value ? Number(e.target.value) : undefined)
-          }
+          value={form.foundedYear ? String(form.foundedYear) : ''}
+          onChange={(v) => updateField('foundedYear', v ? Number(v) : undefined)}
           leftIcon={<Calendar className="h-4 w-4" />}
+          maxDate={new Date()}
         />
       </div>
       <Input

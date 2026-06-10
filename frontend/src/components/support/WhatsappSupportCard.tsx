@@ -16,7 +16,7 @@
  */
 
 import { useMemo } from 'react';
-import { Phone, Sparkles } from 'lucide-react';
+import { Phone, Zap } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useAuthStore } from '@/store/auth.store';
@@ -115,7 +115,7 @@ export default function WhatsappSupportCard({
             <p className="font-semibold text-white">{headline}</p>
             {tier === 'priority' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase backdrop-blur-sm">
-                <Sparkles className="h-3 w-3" />
+                <Zap className="h-3 w-3" />
                 Priority
               </span>
             )}

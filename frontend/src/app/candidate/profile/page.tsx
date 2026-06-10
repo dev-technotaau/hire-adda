@@ -18,6 +18,7 @@ import {
   Download,
   Eye,
   Sparkles,
+  WandSparkles,
   Calendar,
   Loader2,
   FolderKanban,
@@ -705,7 +706,7 @@ export default function CandidateProfilePage() {
                           <div className="flex items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
                               {isGenerated ? (
-                                <Sparkles className="text-primary h-6 w-6" />
+                                <WandSparkles className="text-primary h-6 w-6" />
                               ) : (
                                 <FileText className="text-primary h-6 w-6" />
                               )}
@@ -969,7 +970,7 @@ export default function CandidateProfilePage() {
                                 disabled={resumeParsing || resumeMutation.isPending}
                                 tooltip="Upload and extract details using AI"
                               >
-                                <Sparkles className="mr-1.5 h-4 w-4" />
+                                <WandSparkles className="mr-1.5 h-4 w-4" />
                                 Upload & Parse with AI
                               </Button>
                             </div>
@@ -1065,7 +1066,7 @@ export default function CandidateProfilePage() {
                                 onClick={handleParseOnly}
                                 tooltip="Extract profile details using AI"
                               >
-                                <Sparkles className="mr-1.5 h-4 w-4" />
+                                <WandSparkles className="mr-1.5 h-4 w-4" />
                                 Parse with AI
                               </Button>
                             )}
@@ -1139,7 +1140,7 @@ export default function CandidateProfilePage() {
                         <div className="space-y-4">
                           <div className="flex items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
-                              <Sparkles className="text-primary h-6 w-6" />
+                              <WandSparkles className="text-primary h-6 w-6" />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
@@ -1374,7 +1375,7 @@ export default function CandidateProfilePage() {
                       // isLoading is true (and swaps it for leftIcon when
                       // idle). Don't render a manual Loader2 in children —
                       // that produced two spinners side-by-side.
-                      leftIcon={<Sparkles className="h-4 w-4" />}
+                      leftIcon={<WandSparkles className="h-4 w-4" />}
                     >
                       {generateResumeMutation.isPending
                         ? 'Generating...'

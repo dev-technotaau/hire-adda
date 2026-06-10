@@ -12,6 +12,7 @@ import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Select, { type SelectOption } from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
+import CurrencySelect from '@/components/ui/CurrencySelect';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Tag from '@/components/ui/Tag';
@@ -46,7 +47,7 @@ import { ROUTES } from '@/constants/routes';
 import { INDIAN_STATES, VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
 import { markOnboardingComplete, useOnboarding } from '@/hooks/use-onboarding';
-import { formatFileSize } from '@/lib/utils';
+import { formatCurrency, formatFileSize } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { candidateService } from '@/services/candidate.service';
 import { useAuthStore } from '@/store/auth.store';
@@ -109,6 +110,7 @@ import {
   Plus,
   Settings,
   Sparkles,
+  WandSparkles,
   Pencil,
   Trash2,
   Upload,
@@ -374,12 +376,6 @@ const SHIFT_TYPE_OPTIONS = toSelectOptions(SHIFT_TYPE_LABELS);
 
 const STATE_OPTIONS: SelectOption[] = INDIAN_STATES.map((s) => ({ value: s, label: s }));
 const VISA_OPTIONS: SelectOption[] = VISA_STATUS_OPTIONS.map((v) => ({ value: v, label: v }));
-
-const CURRENCY_OPTIONS: SelectOption[] = [
-  { value: 'INR', label: 'INR (\u20B9)' },
-  { value: 'USD', label: 'USD ($)' },
-  { value: 'EUR', label: 'EUR (\u20AC)' },
-];
 
 const LANGUAGE_PROFICIENCY_OPTIONS: SelectOption[] = [
   { value: 'BASIC', label: 'Basic' },
@@ -1652,7 +1648,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   disabled={resumeParsing || resumeMutation.isPending}
                   tooltip="Upload and extract details"
                 >
-                  <Sparkles className="mr-1.5 h-4 w-4" />
+                  <WandSparkles className="mr-1.5 h-4 w-4" />
                   Upload & Parse with AI
                 </Button>
               </div>
@@ -1737,7 +1733,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   onClick={handleParseOnly}
                   tooltip="Extract resume details"
                 >
-                  <Sparkles className="mr-1.5 h-4 w-4" />
+                  <WandSparkles className="mr-1.5 h-4 w-4" />
                   Parse with AI
                 </Button>
               )}
@@ -3865,9 +3861,8 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 }
                 placeholder="e.g. 1500000"
               />
-              <Select
+              <CurrencySelect
                 label="Currency"
-                options={CURRENCY_OPTIONS}
                 value={data.salaryCurrency}
                 onChange={(val) => updateData({ salaryCurrency: val })}
               />
@@ -4521,7 +4516,9 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 <div>
                   <p className={fieldLabel}>Current Salary</p>
                   <p className={fieldValue}>
-                    {data.currSalary ? `₹${data.currSalary.toLocaleString()}` : '--'}
+                    {data.currSalary
+                      ? formatCurrency(data.currSalary, data.salaryCurrency || 'INR')
+                      : '--'}
                   </p>
                 </div>
                 <div>
@@ -4811,9 +4808,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       onReturnToReview={returnToReview}
       highestVisitedStep={highestVisitedStep}
       canSkip={canSkip}
+      // Help/contact strip lives in the shell's page-footer slot — below
+      // the step card and nav buttons — instead of inside every step form.
+      footer={<AuthSupportFooter pageContext="onboarding-candidate" audience="candidate" />}
     >
       {renderStepContent()}
-      <AuthSupportFooter pageContext="onboarding-candidate" audience="candidate" />
     </OnboardingShell>
   );
 }

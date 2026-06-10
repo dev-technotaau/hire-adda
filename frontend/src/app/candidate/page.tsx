@@ -14,7 +14,7 @@ import {
   Clock,
   Building2,
   TrendingUp,
-  Sparkles,
+  WandSparkles,
   HelpCircle,
   FileText,
   Upload,
@@ -483,7 +483,7 @@ export default function CandidateDashboard() {
             {/* Action button inverts to white-on-white-bg vs the amber
                 banner — strongest possible contrast within the same row. */}
             <span className="hidden items-center gap-1 self-center rounded-lg bg-white px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-amber-700 shadow-sm transition-colors group-hover:bg-amber-50 sm:inline-flex">
-              <Sparkles className="h-4 w-4" /> Upgrade
+              <Crown className="h-4 w-4" /> Upgrade
             </span>
           </button>
         )}
@@ -1033,7 +1033,7 @@ export default function CandidateDashboard() {
             header={
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="text-primary h-5 w-5" />
+                  <WandSparkles className="text-primary h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">AI Recommended Jobs</h2>
                 </div>
                 <Tooltip content="View all AI recommended jobs">
@@ -1057,7 +1057,7 @@ export default function CandidateDashboard() {
                   <div className="border-primary/20 bg-primary-50/20 hover:border-primary/40 cursor-pointer rounded-lg border p-4 transition-all hover:shadow-sm">
                     <div className="flex items-start gap-3">
                       <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                        <Sparkles className="text-primary h-5 w-5" />
+                        <WandSparkles className="text-primary h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium text-[var(--text)]">{job.title}</p>

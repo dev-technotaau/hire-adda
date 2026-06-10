@@ -37,6 +37,14 @@ interface OnboardingShellProps {
   /** When false, the Skip button is hidden (used to gate skipping until required
    *  steps are filled). Defaults to true. */
   canSkip?: boolean;
+  /**
+   * Page-footer slot — rendered INSIDE the max-w-4xl container but BELOW
+   * the step card, nav buttons, and autosave hint. Used for the
+   * help/contact support strip (AuthSupportFooter) so it reads as page
+   * chrome rather than step content — previously it lived inside the
+   * white step card and re-rendered as part of every step's form.
+   */
+  footer?: ReactNode;
 }
 
 export default function OnboardingShell({
@@ -59,6 +67,7 @@ export default function OnboardingShell({
   onReturnToReview,
   highestVisitedStep,
   canSkip = true,
+  footer,
 }: OnboardingShellProps) {
   const progress = steps.length > 1 ? Math.round((currentStep / (steps.length - 1)) * 100) : 0;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -190,7 +199,16 @@ export default function OnboardingShell({
                     !isCurrent &&
                       !isCompleted &&
                       'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
-                    !isClickable && 'cursor-default opacity-60',
+                    // `pointer-events-none` on disabled chips: browsers
+                    // suppress mouse events on disabled form controls
+                    // entirely (they don't bubble), which silently broke
+                    // drag-to-scroll whenever the gesture STARTED on a
+                    // not-yet-reachable step chip — the container's
+                    // onMouseDown never fired. Letting events pass
+                    // through to the scroll container restores dragging
+                    // from anywhere in the strip; the chip stays
+                    // non-interactive (disabled + no pointer events).
+                    !isClickable && 'pointer-events-none opacity-60',
                   )}
                 >
                   {isCompleted ? (
@@ -298,6 +316,10 @@ export default function OnboardingShell({
             <>Your progress is automatically saved. Complete the required steps to unlock skip.</>
           )}
         </p>
+
+        {/* Page-footer slot — help/contact strip lives here, below ALL
+            step chrome, so it doesn't repeat inside every step card. */}
+        {footer}
       </div>
     </div>
   );

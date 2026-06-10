@@ -19,6 +19,7 @@ import {
   Calendar,
   ChevronRight,
   Sparkles,
+  WandSparkles,
   Copy,
   Shield,
   Accessibility,
@@ -986,7 +987,7 @@ export default function JobDetailPage() {
           <Card>
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="text-primary h-5 w-5" />
+                <WandSparkles className="text-primary h-5 w-5" />
                 <h2 className="text-base font-semibold text-[var(--text)]">
                   AI Recommended Candidates
                 </h2>

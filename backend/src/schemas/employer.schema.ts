@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CompanyType, AccountType, HiringType } from '@prisma/client';
+import { CURRENCY_CODES } from '../constants';
 
 export const updateCompanyProfileSchema = z.object({
   body: z.object({
@@ -36,6 +37,16 @@ export const updateCompanyProfileSchema = z.object({
       .regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Invalid PAN format')
       .optional()
       .or(z.literal('')),
+    llpinNumber: z
+      .string()
+      .regex(/^[A-Z]{3}-\d{4}$/, 'Invalid LLPIN format')
+      .optional()
+      .or(z.literal('')),
+    tanNumber: z
+      .string()
+      .regex(/^[A-Z]{4}\d{5}[A-Z]$/, 'Invalid TAN format')
+      .optional()
+      .or(z.literal('')),
 
     // Funding
     fundingStage: z
@@ -53,6 +64,8 @@ export const updateCompanyProfileSchema = z.object({
       ])
       .optional(),
     totalFundingRaised: z.string().max(100).optional(),
+    totalFundingRaisedAmount: z.coerce.number().nonnegative().optional(),
+    fundingCurrency: z.enum(CURRENCY_CODES).optional().or(z.literal('')),
     investors: z.array(z.string().max(200)).optional(),
 
     // Details

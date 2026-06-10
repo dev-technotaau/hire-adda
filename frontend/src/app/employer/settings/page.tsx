@@ -169,9 +169,15 @@ function AccountInfoSection() {
       showToast.error('Please select an account type');
       return;
     }
+    // Hiring type is a company-only question; individuals always hire
+    // DIRECT (enforced again server-side, so stale clients can't desync).
+    if (selectedAccountType === 'COMPANY' && !selectedHiringType) {
+      showToast.error('Please select your hiring type');
+      return;
+    }
     saveMutation.mutate({
       accountType: selectedAccountType,
-      hiringType: selectedHiringType || undefined,
+      hiringType: selectedAccountType === 'INDIVIDUAL' ? 'DIRECT' : selectedHiringType,
     });
   };
 
@@ -227,7 +233,9 @@ function AccountInfoSection() {
                 {company?.accountType ? 'Change' : 'Set'}
               </Button>
             </div>
-            {company?.hiringType && (
+            {/* Companies only — individuals are auto-assigned DIRECT and
+                never answer the hiring-type question, so don't surface it. */}
+            {company?.accountType === 'COMPANY' && company?.hiringType && (
               <div>
                 <label className="mb-1 block text-sm font-medium text-[var(--text)]">
                   Hiring Type
@@ -249,7 +257,12 @@ function AccountInfoSection() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setSelectedAccountType(value)}
+                    // Individuals hire DIRECT by definition — auto-set it
+                    // and hide the hiring-type selector below.
+                    onClick={() => {
+                      setSelectedAccountType(value);
+                      if (value === 'INDIVIDUAL') setSelectedHiringType('DIRECT');
+                    }}
                     className={`cursor-pointer rounded-lg border-2 px-3 py-2 text-left text-sm transition-all ${
                       selectedAccountType === value
                         ? 'text-primary border-[var(--primary)] bg-[var(--primary)]/5 font-medium'
@@ -261,27 +274,30 @@ function AccountInfoSection() {
                 ))}
               </div>
             </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[var(--text)]">
-                Hiring Type
-              </label>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {Object.entries(HIRING_TYPE_LABELS).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setSelectedHiringType(value)}
-                    className={`cursor-pointer rounded-lg border-2 px-3 py-2 text-left text-sm transition-all ${
-                      selectedHiringType === value
-                        ? 'text-primary border-[var(--primary)] bg-[var(--primary)]/5 font-medium'
-                        : 'border-[var(--border)] text-[var(--text)] hover:border-[var(--text-muted)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+            {/* Hiring type — companies only (individuals auto-DIRECT). */}
+            {selectedAccountType === 'COMPANY' && (
+              <div>
+                <label className="mb-2 block text-sm font-medium text-[var(--text)]">
+                  Hiring Type
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {Object.entries(HIRING_TYPE_LABELS).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setSelectedHiringType(value)}
+                      className={`cursor-pointer rounded-lg border-2 px-3 py-2 text-left text-sm transition-all ${
+                        selectedHiringType === value
+                          ? 'text-primary border-[var(--primary)] bg-[var(--primary)]/5 font-medium'
+                          : 'border-[var(--border)] text-[var(--text)] hover:border-[var(--text-muted)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <div className="flex gap-2">
               <Button
                 size="sm"

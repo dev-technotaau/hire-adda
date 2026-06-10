@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Zap, Sparkles, Clock, Minus, Plus } from 'lucide-react';
+import { Zap, Crown, Clock, Minus, Plus } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Skeleton from '@/components/ui/Skeleton';
@@ -202,7 +202,7 @@ export default function ProfileBoostCard() {
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-[var(--text)]">Profile Boost</h3>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                <Sparkles className="h-3 w-3" />
+                <Crown className="h-3 w-3" />
                 Premium
               </span>
             </div>

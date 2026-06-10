@@ -19,6 +19,7 @@ import {
   ApplyMethod,
   ScreeningQuestionType,
 } from '@prisma/client';
+import { CURRENCY_CODES } from '../constants';
 
 // --- Reusable sub-schemas ---
 
@@ -152,7 +153,7 @@ export const createJobSchema = z.object({
       // Compensation (Prisma Decimal fields serialize as strings)
       salaryMin: z.coerce.number().positive().optional(),
       salaryMax: z.coerce.number().positive().optional(),
-      currency: z.string().default('INR'),
+      currency: z.enum(CURRENCY_CODES).default('INR'),
       salaryType: z.nativeEnum(SalaryType, { error: 'Invalid salary type' }).optional(),
       salaryDisclosed: z.boolean().optional(),
       jobPerks: z.array(z.string()).optional(),

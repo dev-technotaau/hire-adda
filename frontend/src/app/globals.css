@@ -38,6 +38,24 @@ input[type='radio'] {
   color-scheme: light;
 }
 
+/* Native number-input spin buttons are UA-drawn widgets that follow the
+   OS colour-scheme — on dark-mode systems they render as a solid black
+   block that clashes with the light design (same root cause as the
+   checkbox fix above). Unlike checkboxes they can't be recoloured to
+   brand tokens cross-browser, so hide them entirely: every surface that
+   genuinely needs increment/decrement affordances ships its own styled
+   stepper buttons (e.g. ProfileBoostCard), and plain numeric fields read
+   cleaner without the 1-unit arrows anyway. */
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* ===================================
    Browser autofill normalisation
    ===================================

@@ -8,6 +8,7 @@ import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Select, { type SelectOption } from '@/components/ui/Select';
+import CurrencySelect from '@/components/ui/CurrencySelect';
 import DatePicker from '@/components/ui/DatePicker';
 import {
   WORK_STATUS_LABELS,
@@ -169,9 +170,8 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             showCurrentEmployment ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
           }`}
         >
-          <Select
+          <CurrencySelect
             label="Currency"
-            options={toSelectOptions(SALARY_CURRENCY_LABELS)}
             value={form.salaryCurrency || ''}
             onChange={(v) => updateField('salaryCurrency', v)}
             placeholder="Select currency"

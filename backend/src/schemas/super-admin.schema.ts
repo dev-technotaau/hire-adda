@@ -211,6 +211,8 @@ export const updateCompanyProfileSchema = z.object({
       gstNumber: z.string().max(50).optional(),
       cinNumber: z.string().max(50).optional(),
       panNumber: z.string().max(50).optional(),
+      llpinNumber: z.string().max(50).optional(),
+      tanNumber: z.string().max(50).optional(),
       verificationStatus: z.string().max(50).optional(),
       linkedinUrl: z.string().url().optional(),
       twitterUrl: z.string().url().optional(),

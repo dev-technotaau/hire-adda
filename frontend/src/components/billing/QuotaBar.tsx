@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Sparkles } from 'lucide-react';
+import { Crown } from 'lucide-react';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
@@ -94,7 +94,7 @@ export default function QuotaBar({
           className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-[var(--primary)]/20 shadow-sm transition-colors hover:bg-[var(--primary-hover)]"
           title={`Active plan: ${primary.planName} · ends ${new Date(primary.validUntil).toLocaleDateString()}`}
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <Crown className="h-3.5 w-3.5" />
           {primary.planName}
         </Link>
       )}

@@ -62,7 +62,7 @@ import { adminService } from '@/services/admin.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatSalaryRange } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
@@ -983,11 +983,11 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
               <div>
                 <p className="text-xs text-[var(--text-muted)]">Expected Salary</p>
                 <p className="text-[var(--text)]">
-                  {profile.expectedSalaryMin && profile.expectedSalaryMax
-                    ? `₹${Number(profile.expectedSalaryMin).toLocaleString()} - ₹${Number(profile.expectedSalaryMax).toLocaleString()}`
-                    : profile.expectedSalaryMin
-                      ? `₹${Number(profile.expectedSalaryMin).toLocaleString()}+`
-                      : `Up to ₹${Number(profile.expectedSalaryMax).toLocaleString()}`}
+                  {formatSalaryRange(
+                    profile.expectedSalaryMin ? Number(profile.expectedSalaryMin) : undefined,
+                    profile.expectedSalaryMax ? Number(profile.expectedSalaryMax) : undefined,
+                    profile.salaryCurrency || 'INR',
+                  )}
                 </p>
               </div>
             )}

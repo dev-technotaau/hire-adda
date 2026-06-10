@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Plus, Trash2, Award, TrendingUp, DollarSign } from 'lucide-react';
 import Input from '@/components/ui/Input';
+import DatePicker from '@/components/ui/DatePicker';
 import Select, { type SelectOption } from '@/components/ui/Select';
+import CurrencyAmountInput from '@/components/ui/CurrencyAmountInput';
+import { formatCompactCurrency } from '@/lib/currency';
 import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
@@ -102,14 +105,13 @@ export default function AwardsFundingSection({
                 onChange={(e) => updateAward(index, 'title', e.target.value)}
                 required
               />
-              <Input
+              <DatePicker
                 label="Year"
-                type="number"
+                mode="year"
                 placeholder="e.g. 2024"
-                value={award.year?.toString() ?? ''}
-                onChange={(e) =>
-                  updateAward(index, 'year', e.target.value ? Number(e.target.value) : undefined)
-                }
+                value={award.year ? String(award.year) : ''}
+                onChange={(v) => updateAward(index, 'year', v ? Number(v) : undefined)}
+                maxDate={new Date()}
               />
               <Input
                 label="Issuer"
@@ -150,12 +152,20 @@ export default function AwardsFundingSection({
                 onChange={(v) => updateField('fundingStage', v as FundingStage)}
                 placeholder="Select funding stage"
               />
-              <Input
+              <CurrencyAmountInput
                 label="Total Funding Raised"
-                placeholder="e.g. $50M, ₹200 Crore"
-                value={form.totalFundingRaised || ''}
-                onChange={(e) => updateField('totalFundingRaised', e.target.value)}
-                leftIcon={<DollarSign className="h-4 w-4" />}
+                amount={form.totalFundingRaisedAmount}
+                currency={form.fundingCurrency || 'INR'}
+                onAmountChange={(amt) => updateField('totalFundingRaisedAmount', amt)}
+                onCurrencyChange={(code) => updateField('fundingCurrency', code)}
+                placeholder="e.g. 500000000"
+                helperText={
+                  form.totalFundingRaisedAmount != null
+                    ? `Will display as ${formatCompactCurrency(form.totalFundingRaisedAmount, form.fundingCurrency || 'INR')}`
+                    : form.totalFundingRaised
+                      ? `Currently displayed as ${form.totalFundingRaised}`
+                      : undefined
+                }
               />
             </div>
 

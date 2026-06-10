@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Star,
   Sparkles,
+  WandSparkles,
   Bell,
   LayoutList,
   LayoutGrid,
@@ -1027,7 +1028,7 @@ export default function JobSearchPage() {
               </p>
             </div>
             <span className="hidden items-center gap-1 self-center rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-colors group-hover:bg-blue-700 sm:inline-flex">
-              <Sparkles className="h-4 w-4" /> Upgrade
+              <Crown className="h-4 w-4" /> Upgrade
             </span>
           </button>
         )}
@@ -1526,7 +1527,7 @@ export default function JobSearchPage() {
                 {recommendedJobs.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 pt-4">
-                      <Sparkles className="text-primary h-4 w-4" />
+                      <WandSparkles className="text-primary h-4 w-4" />
                       <h3 className="text-sm font-semibold text-[var(--text)]">
                         Recommended for You
                       </h3>

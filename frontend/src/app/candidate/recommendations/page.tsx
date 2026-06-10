@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Sparkles,
+  Crown,
+  WandSparkles,
   MapPin,
   Briefcase,
   DollarSign,
@@ -224,7 +225,7 @@ export default function RecommendationsPage() {
         ) : jobs.length === 0 ? (
           <Card>
             <EmptyState
-              icon={Sparkles}
+              icon={WandSparkles}
               title="No recommendations yet"
               description="Update your profile with skills, experience, and preferences to get better job matches."
               action={
@@ -442,7 +443,7 @@ function CandidatePremiumBanner() {
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-              <Sparkles size={18} />
+              <Crown size={18} />
             </div>
             <div>
               <h3 className="font-semibold text-[var(--text)]">

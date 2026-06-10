@@ -41,7 +41,7 @@ import {
   type ComponentType,
 } from 'react';
 import {
-  Sparkles,
+  WandSparkles,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -1597,7 +1597,7 @@ export default function ResumeParseReview({
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2">
-        <Sparkles className="text-primary h-5 w-5" />
+        <WandSparkles className="text-primary h-5 w-5" />
         <h3 className="text-base font-semibold text-[var(--text)]">AI-Parsed Resume Data</h3>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">

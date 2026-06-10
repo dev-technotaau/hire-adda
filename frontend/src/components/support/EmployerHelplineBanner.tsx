@@ -46,12 +46,9 @@ export default function EmployerHelplineBanner({
       aria-label="Employer helpline"
     >
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-center gap-2 px-4 sm:flex-row sm:gap-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-2 text-[var(--primary)]">
-          <Phone className="h-4 w-4 shrink-0" />
-          <span className={`font-semibold ${compact ? 'text-xs' : 'text-sm'}`}>
-            Employer helpline:
-          </span>
-        </div>
+        <span className={`font-semibold text-[var(--primary)] ${compact ? 'text-xs' : 'text-sm'}`}>
+          Employer helpline:
+        </span>
 
         <a
           href={EMPLOYER_HELPLINE.href}

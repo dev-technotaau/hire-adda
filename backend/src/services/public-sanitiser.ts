@@ -82,6 +82,8 @@ export function sanitiseCompanyForPublic(company: any): any {
     gstNumber: _gst,
     cinNumber: _cin,
     panNumber: _pan,
+    llpinNumber: _llpin,
+    tanNumber: _tan,
     notificationPreferences: _notif,
     defaultBillingAddressId: _addr,
     ...safe

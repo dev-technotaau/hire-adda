@@ -161,8 +161,35 @@ export class EmployerService {
     // follow-up — out of scope for this delivery.)
     const existing = await prisma.companyProfile.findUnique({
       where: { userId },
-      select: { slug: true },
+      select: { slug: true, accountType: true },
     });
+
+    // Invariant: INDIVIDUAL accounts always hire DIRECT. The hiring-type
+    // question is only shown to COMPANY accounts in the UI (onboarding +
+    // settings), so enforce the pair server-side too — covers stale
+    // clients and legacy INDIVIDUAL rows that still carry CONSULTANCY.
+    // Resolution order: the value being written wins; else the stored one.
+    const effectiveAccountType = safeData.accountType ?? existing?.accountType ?? null;
+    if (effectiveAccountType === 'INDIVIDUAL') {
+      safeData.hiringType = 'DIRECT';
+
+      // Auto-fill the contact person for individuals: a proprietor IS
+      // the contact person, and the UI hides these org-chart fields for
+      // them (onboarding + profile), so nothing client-side ever writes
+      // the values. Fill from the account so the data exists in the DB
+      // for any future consumer (displays, emails, exports) — per the
+      // June 2026 decision to collect-and-store contact fields now and
+      // decide on surfacing later. Re-synced on every profile save so a
+      // renamed account propagates; individuals can't hand-edit these
+      // anyway since the fields aren't rendered for them.
+      const owner = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { firstName: true, lastName: true },
+      });
+      const ownerName = [owner?.firstName, owner?.lastName].filter(Boolean).join(' ').trim();
+      if (ownerName) safeData.contactPersonName = ownerName;
+      safeData.contactPersonDesignation = 'Proprietor';
+    }
     let companySlug = existing?.slug ?? null;
     if (!companySlug && (safeData.companyName || 'My Company')) {
       const { buildCompanySlug } = await import('../lib/slugs');
@@ -590,6 +617,7 @@ export class EmployerService {
         foundedYear: true,
         gstNumber: true,
         cinNumber: true,
+        llpinNumber: true,
         benefits: true,
         techStack: true,
         productsServices: true,
@@ -686,9 +714,13 @@ export class EmployerService {
         check: !!(profile.techStack.length > 0 || profile.productsServices.length > 0),
       },
       {
-        field: 'Registration (GST/CIN)',
+        // LLPIN counts too — LLPs carry an LLPIN INSTEAD of a CIN, so
+        // without it an LLP could never earn this completeness credit.
+        // TAN is deliberately excluded: it's a tax-deduction id, not a
+        // registration number.
+        field: 'Registration (GST/CIN/LLPIN)',
         weight: isIndividual ? 0 : 3,
-        check: !!(profile.gstNumber || profile.cinNumber),
+        check: !!(profile.gstNumber || profile.cinNumber || profile.llpinNumber),
       },
       {
         field: 'Team & Testimonials',

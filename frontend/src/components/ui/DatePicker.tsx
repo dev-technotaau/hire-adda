@@ -35,7 +35,13 @@ interface DatePickerProps {
   label?: string;
   value: string;
   onChange: (value: string) => void;
-  mode?: 'date' | 'month' | 'datetime';
+  /**
+   * 'year' renders the picker locked to the years grid and emits a bare
+   * 'yyyy' string — used for calendar-year fields (Founded Year, award
+   * year) that previously rendered as raw number inputs with native
+   * spinners.
+   */
+  mode?: 'date' | 'month' | 'datetime' | 'year';
   placeholder?: string;
   error?: string;
   helperText?: string;
@@ -77,7 +83,7 @@ const MONTH_LABELS = [
 // Helpers
 // ---------------------------------------------------------------------------
 
-function parseValue(value: string, mode: 'date' | 'month' | 'datetime'): Date | null {
+function parseValue(value: string, mode: 'date' | 'month' | 'datetime' | 'year'): Date | null {
   if (!value) return null;
   try {
     // Handle ISO datetime strings from API (e.g. "2024-01-15T00:00:00.000Z")
@@ -85,6 +91,7 @@ function parseValue(value: string, mode: 'date' | 'month' | 'datetime'): Date | 
       const d = new Date(value);
       return isNaN(d.getTime()) ? null : d;
     }
+    if (mode === 'year') return parse(value, 'yyyy', new Date());
     if (mode === 'month') return parse(value, 'yyyy-MM', new Date());
     return parse(value, 'yyyy-MM-dd', new Date());
   } catch {
@@ -92,9 +99,10 @@ function parseValue(value: string, mode: 'date' | 'month' | 'datetime'): Date | 
   }
 }
 
-function formatDisplay(value: string, mode: 'date' | 'month' | 'datetime'): string {
+function formatDisplay(value: string, mode: 'date' | 'month' | 'datetime' | 'year'): string {
   const d = parseValue(value, mode);
   if (!d || isNaN(d.getTime())) return '';
+  if (mode === 'year') return format(d, 'yyyy');
   if (mode === 'month') return format(d, 'MMM yyyy');
   if (mode === 'datetime') return format(d, 'dd MMM yyyy, HH:mm');
   return format(d, 'dd MMM yyyy');
@@ -132,7 +140,9 @@ export default function DatePicker({
 }: DatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [viewDate, setViewDate] = useState(() => parseValue(value, mode) || new Date());
-  const [viewMode, setViewMode] = useState<ViewMode>(mode === 'month' ? 'months' : 'days');
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    mode === 'year' ? 'years' : mode === 'month' ? 'months' : 'days',
+  );
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
 
   // Time state for datetime mode
@@ -170,7 +180,7 @@ export default function DatePicker({
   useEffect(() => {
     if (isOpen) {
       queueMicrotask(() => {
-        setViewMode(mode === 'month' ? 'months' : 'days');
+        setViewMode(mode === 'year' ? 'years' : mode === 'month' ? 'months' : 'days');
         if (mode === 'datetime') {
           const parsed = parseValue(value, mode);
           if (parsed) {
@@ -279,13 +289,23 @@ export default function DatePicker({
   };
 
   const selectYear = (year: number) => {
+    if (mode === 'year') {
+      // Year mode emits the bare year and closes — there's no month/day
+      // drill-down to continue into.
+      onChange(String(year));
+      setIsOpen(false);
+      return;
+    }
     setViewDate(setYear(viewDate, year));
     setViewMode('months');
   };
 
   const selectToday = () => {
     const today = new Date();
-    if (mode === 'month') {
+    if (mode === 'year') {
+      onChange(format(today, 'yyyy'));
+      setIsOpen(false);
+    } else if (mode === 'month') {
       onChange(format(today, 'yyyy-MM'));
       setIsOpen(false);
     } else if (mode === 'datetime') {
@@ -633,7 +653,7 @@ export default function DatePicker({
                 onClick={selectToday}
                 className="text-primary hover:bg-primary-light w-full rounded-lg py-1.5 text-xs font-medium transition-colors"
               >
-                {mode === 'month' ? 'This Month' : 'Today'}
+                {mode === 'year' ? 'This Year' : mode === 'month' ? 'This Month' : 'Today'}
               </button>
             )}
           </div>
@@ -644,7 +664,13 @@ export default function DatePicker({
 
   const displayValue = formatDisplay(value, mode);
   const defaultPlaceholder =
-    mode === 'month' ? 'Select month' : mode === 'datetime' ? 'Select date & time' : 'Select date';
+    mode === 'year'
+      ? 'Select year'
+      : mode === 'month'
+        ? 'Select month'
+        : mode === 'datetime'
+          ? 'Select date & time'
+          : 'Select date';
 
   return (
     <div className="w-full" ref={containerRef}>

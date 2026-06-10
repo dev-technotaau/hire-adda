@@ -2352,7 +2352,11 @@ export default function SuperAdminUserDetailPage() {
         )}
 
         {/* Verification Documents */}
-        {(profile.gstNumber || profile.cinNumber || profile.panNumber) && (
+        {(profile.gstNumber ||
+          profile.cinNumber ||
+          profile.panNumber ||
+          profile.llpinNumber ||
+          profile.tanNumber) && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
               <ShieldCheck className="h-5 w-5" />
@@ -2375,6 +2379,18 @@ export default function SuperAdminUserDetailPage() {
                 <div>
                   <p className="text-xs text-[var(--text-muted)]">PAN Number</p>
                   <p className="text-[var(--text)]">PAN-XXXX-{profile.panNumber.slice(-4)}</p>
+                </div>
+              )}
+              {profile.llpinNumber && (
+                <div>
+                  <p className="text-xs text-[var(--text-muted)]">LLPIN</p>
+                  <p className="text-[var(--text)]">LLPIN-XXX-{profile.llpinNumber.slice(-4)}</p>
+                </div>
+              )}
+              {profile.tanNumber && (
+                <div>
+                  <p className="text-xs text-[var(--text-muted)]">TAN Number</p>
+                  <p className="text-[var(--text)]">TAN-XXXX-{profile.tanNumber.slice(-4)}</p>
                 </div>
               )}
               {profile.verificationStatus && (

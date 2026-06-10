@@ -21,6 +21,7 @@ import {
   Bookmark,
   Star,
   Sparkles,
+  WandSparkles,
   Locate,
   Loader2,
   Pencil,
@@ -2305,7 +2306,7 @@ export default function CandidateSearchPage() {
               {recommendedCandidates.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 pt-4">
-                    <Sparkles className="text-primary h-4 w-4" />
+                    <WandSparkles className="text-primary h-4 w-4" />
                     <h3 className="text-sm font-semibold text-[var(--text)]">
                       Recommended for You
                     </h3>
