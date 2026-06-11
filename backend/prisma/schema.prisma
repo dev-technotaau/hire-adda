@@ -2498,6 +2498,12 @@ model Order {
   couponId            String?
   billingAddressId    String?
 
+  // Units of the plan purchased in this order (1-3). Multi-quantity is
+  // allowed only for selected stackable plans; pricing fields below are
+  // ALWAYS the full order totals (unit price × quantity), and the grant
+  // multiplies countable plan resources by this.
+  quantity            Int           @default(1)
+
   // Pricing breakdown — all integer paise
   originalAmountPaise Int
   discountPaise       Int           @default(0)

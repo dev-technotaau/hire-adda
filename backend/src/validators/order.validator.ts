@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_PLAN_PURCHASE_QUANTITY } from '@/constants';
 
 // Razorpay only accepts string|number values in notes (max 15 keys, 256 chars each).
 const optionalStringRecord = z
@@ -7,6 +8,9 @@ const optionalStringRecord = z
 
 export const createOrderBodySchema = z.object({
   planCode: z.string().min(2).max(64),
+  // Units of the plan (1-3). Eligibility per plan is enforced in the
+  // service (only stackable plans accept quantity > 1).
+  quantity: z.number().int().min(1).max(MAX_PLAN_PURCHASE_QUANTITY).optional(),
   billingAddressId: z.string().uuid().nullable().optional(),
   buyerStateCode: z.string().length(2).optional(),
   buyerIsIndian: z.boolean().optional(),

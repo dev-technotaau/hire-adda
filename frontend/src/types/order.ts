@@ -50,6 +50,8 @@ export interface CreatedOrderResponse {
   order: {
     id: string;
     status: OrderStatus;
+    /** Units of the plan purchased (1-3). */
+    quantity?: number;
     totalPaise: number;
     currency: string;
     receiptNumber: string;
@@ -77,6 +79,8 @@ export interface OrderListItem {
   userId: string;
   planId: string;
   status: OrderStatus;
+  /** Units of the plan purchased (1-3); absent on legacy rows. */
+  quantity?: number;
   totalPaise: number;
   taxPaise: number;
   currency: string;
@@ -178,6 +182,8 @@ export interface OrdersListResponse {
 
 export interface CreateOrderRequest {
   planCode: string;
+  /** Units of the plan (1-3) — only stackable plans accept > 1. */
+  quantity?: number;
   billingAddressId?: string | null;
   buyerStateCode?: string;
   buyerIsIndian?: boolean;

@@ -214,7 +214,11 @@ export function buildEInvoicePayload(input: EInvoiceBuilderInput): EInvoicePaylo
       IgstVal: paiseToRupees(invoice.igstPaise),
       CesVal: paiseToRupees(invoice.cessPaise),
       StCesVal: 0,
-      Discount: paiseToRupees(invoice.discountPaise),
+      // Coupon discounts are already netted out of AssVal (and out of each
+      // item's AssAmt), so the document-level Discount must be 0 — the IRP
+      // validates TotInvVal = AssVal + taxes + OthChrg − Discount, and
+      // repeating the coupon here would double-deduct it.
+      Discount: 0,
       OthChrg: 0,
       RndOffAmt: 0,
       TotInvVal: paiseToRupees(invoice.totalPaise),

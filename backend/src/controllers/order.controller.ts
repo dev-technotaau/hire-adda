@@ -27,6 +27,7 @@ export const createOrder = async (
     const result = await OrderService.createOrder({
       userId,
       planCode: req.body.planCode,
+      quantity: req.body.quantity,
       billingAddressId: req.body.billingAddressId ?? null,
       buyerStateCode: req.body.buyerStateCode,
       buyerIsIndian: req.body.buyerIsIndian,
@@ -48,6 +49,7 @@ export const createOrder = async (
         order: {
           id: result.order.id,
           status: result.order.status,
+          quantity: result.order.quantity,
           totalPaise: result.order.totalPaise,
           currency: result.order.currency,
           receiptNumber: result.order.receiptNumber,
@@ -205,6 +207,7 @@ export const retryOrder = async (
         order: {
           id: result.order.id,
           status: result.order.status,
+          quantity: result.order.quantity,
           totalPaise: result.order.totalPaise,
           currency: result.order.currency,
           receiptNumber: result.order.receiptNumber,

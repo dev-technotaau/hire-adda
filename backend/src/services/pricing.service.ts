@@ -24,6 +24,12 @@ export interface PricingInput {
   coupon?: Pick<Coupon, 'type' | 'valuePaise' | 'valuePercent' | 'maxDiscountPaise'> | null;
   /** Optional manual override of seller's state code (defaults to env). */
   sellerStateCode?: string;
+  /**
+   * Units of the plan purchased (default 1). Multiplies the base price
+   * BEFORE coupon discount, proration and the GST split, so the whole
+   * breakdown reflects the full order amount.
+   */
+  quantity?: number;
 }
 
 export interface PricingBreakdown {
@@ -206,7 +212,12 @@ export function computePricing(
     sellerStateCode: sellerState,
   });
 
-  const original = input.plan.basePricePaise;
+  // NaN/Infinity-safe clamp — zod guards the route, but this function is
+  // the defense for internal callers too.
+  const quantity = Number.isFinite(input.quantity)
+    ? Math.max(1, Math.floor(input.quantity as number))
+    : 1;
+  const original = input.plan.basePricePaise * quantity;
   const gstPercent = input.plan.gstRatePercent;
 
   // Free plan → zero tax. International export → 0% with LUT, 18% without.
@@ -221,7 +232,12 @@ export function computePricing(
         : gstPercent;
 
   const discount = input.coupon ? computeCouponDiscount(original, input.coupon) : 0;
-  const proration = Math.max(0, input.prorationCreditPaise ?? 0);
+  const prorationRequested = Math.max(0, input.prorationCreditPaise ?? 0);
+  // Clamp the RECORDED proration to what is actually consumable — credit
+  // beyond the payable amount is forfeited, and persisting the requested
+  // (larger) figure would break the order identity
+  // original − discount − proration = taxable and overstate ledger credits.
+  const proration = Math.min(prorationRequested, Math.max(0, original - discount));
 
   // Apply discount + proration to the original. We cap at zero to avoid negatives.
   const afterDeductions = Math.max(0, original - discount - proration);

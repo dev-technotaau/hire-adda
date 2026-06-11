@@ -15,6 +15,7 @@ import { validateCoupon, recordRedemption, pickBestCouponForOrder } from './coup
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { MULTI_QUANTITY_PLAN_CODES, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants';
 
 // ===========================================================
 // Types
@@ -23,6 +24,11 @@ import logger from '../config/logger';
 export interface CreateOrderInput {
   userId: string;
   planCode: string;
+  /**
+   * Units of the plan purchased in one checkout (default 1, max 3).
+   * Only plans in MULTI_QUANTITY_PLAN_CODES accept quantity > 1.
+   */
+  quantity?: number;
   /** Optional billing-address row (must belong to the user). */
   billingAddressId?: string | null;
   /** Optional buyer state code override (used when no billing address yet). */
@@ -93,6 +99,17 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
         'Previous order with this idempotency key did not complete. Use a fresh key to retry.'
       );
     }
+    // Reject key reuse with a DIFFERENT payload — replaying must return
+    // the same order the key originally created, not silently honour a
+    // changed plan or quantity at the old amount.
+    const requestedQty = Number.isFinite(input.quantity)
+      ? Math.max(1, Math.floor(input.quantity as number))
+      : 1;
+    if (existing.plan.code !== input.planCode || existing.quantity !== requestedQty) {
+      throw new ConflictError(
+        'This idempotency key was already used for a different plan/quantity. Use a fresh key.'
+      );
+    }
     return {
       order: existing,
       razorpay: {
@@ -122,6 +139,19 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
     );
   }
 
+  // Multi-quantity: clamp + restrict to the stackable plan allow-list.
+  // NaN/Infinity-safe — zod guards the route, but internal callers rely
+  // on this clamp too.
+  const quantity = Number.isFinite(input.quantity)
+    ? Math.max(1, Math.floor(input.quantity as number))
+    : 1;
+  if (quantity > MAX_PLAN_PURCHASE_QUANTITY) {
+    throw new BadRequestError(`Maximum ${MAX_PLAN_PURCHASE_QUANTITY} units of a plan per order.`);
+  }
+  if (quantity > 1 && !(MULTI_QUANTITY_PLAN_CODES as readonly string[]).includes(plan.code)) {
+    throw new BadRequestError(`Plan ${plan.code} can only be purchased one unit at a time.`);
+  }
+
   // Resolve billing address (state code drives CGST/SGST vs IGST).
   let buyerStateCode = input.buyerStateCode;
   const billingAddressId = input.billingAddressId ?? null;
@@ -144,14 +174,14 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       code: input.couponCode,
       userId: input.userId,
       planCode: plan.code,
-      orderAmountPaise: plan.basePricePaise,
+      orderAmountPaise: plan.basePricePaise * quantity,
     });
   } else {
     const best = await pickBestCouponForOrder({
       userId: input.userId,
       planId: plan.id,
       planCode: plan.code,
-      orderAmountPaise: plan.basePricePaise,
+      orderAmountPaise: plan.basePricePaise * quantity,
     });
     if (best) {
       validatedCoupon = {
@@ -168,6 +198,7 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
     buyerStateCode,
     buyerIsIndian: input.buyerIsIndian ?? true,
     coupon: validatedCoupon?.coupon,
+    quantity,
   });
 
   if (pricing.totalPaise <= 0) {
@@ -199,14 +230,18 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
         amount: pricing.totalPaise,
         currency: pricing.currency,
         receipt: razorpayReceipt,
+        // Client notes first; canonical keys LAST so a crafted request
+        // body can't overwrite what finance/support read in the Razorpay
+        // dashboard (userId/planCode/quantity must stay authoritative).
         notes: {
+          ...(input.notes ?? {}),
           userId: input.userId,
           planCode: plan.code,
           planName: plan.name,
-          ...(input.notes ?? {}),
+          quantity,
         },
       }),
-    { plan: plan.code, amount: pricing.totalPaise }
+    { plan: plan.code, amount: pricing.totalPaise, quantity }
   )) as { id: string; amount: number; currency: string; receipt?: string };
 
   if (!razorpayOrder?.id) {
@@ -224,6 +259,7 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
         planSnapshot: serialisePlan(plan),
         couponId: validatedCoupon?.coupon.id ?? null,
         billingAddressId,
+        quantity,
         originalAmountPaise: pricing.originalAmountPaise,
         discountPaise: pricing.discountPaise,
         prorationPaise: pricing.prorationPaise,

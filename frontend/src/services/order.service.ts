@@ -87,7 +87,7 @@ export const orderService = {
   async retry(id: string): Promise<{
     order: Pick<
       OrderDetail,
-      'id' | 'status' | 'totalPaise' | 'currency' | 'receiptNumber' | 'expiresAt'
+      'id' | 'status' | 'quantity' | 'totalPaise' | 'currency' | 'receiptNumber' | 'expiresAt'
     >;
     razorpay: { keyId: string; orderId: string; amount: number; currency: string; receipt: string };
     reused: boolean;
@@ -96,7 +96,7 @@ export const orderService = {
       BackendEnvelope<{
         order: Pick<
           OrderDetail,
-          'id' | 'status' | 'totalPaise' | 'currency' | 'receiptNumber' | 'expiresAt'
+          'id' | 'status' | 'quantity' | 'totalPaise' | 'currency' | 'receiptNumber' | 'expiresAt'
         >;
         razorpay: {
           keyId: string;

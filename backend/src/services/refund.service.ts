@@ -361,9 +361,28 @@ async function onRefundProcessed(refundId: string): Promise<void> {
     );
   }
 
-  // Release any consumed entitlement resources for this order. Best-effort
-  // — we look up the plan's resources and release proportionally to the
-  // refunded fraction.
+  // Entitlement clawback. Full refund → cancel the whole entitlement.
+  // Partial refund → claw back the refunded fraction of the purchased
+  // credits (cumulative-target math in the entitlement service, so
+  // repeated webhook deliveries and successive partial refunds converge
+  // instead of double-clawing).
+  if (!fullyRefunded) {
+    const { clawbackResourcesForRefund } = await import('./entitlement.service');
+    await clawbackResourcesForRefund({
+      orderId: order.id,
+      refundedTotalPaise: refundedTotal,
+      orderTotalPaise: order.totalPaise,
+      refundId: refund.id,
+      receiptNumber: order.receiptNumber,
+    }).catch((err) =>
+      logger.warn('Partial refund clawback failed', {
+        refundId: refund.id,
+        orderId: order.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  }
+
   if (fullyRefunded) {
     const ent = await prisma.entitlement.findFirst({
       where: { sourceOrderId: order.id },

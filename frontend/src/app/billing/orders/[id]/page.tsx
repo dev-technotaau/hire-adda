@@ -147,6 +147,7 @@ export default function OrderDetailPage() {
             <div className="mt-6 space-y-2 text-sm">
               <Row k="Plan" v={order.plan?.name ?? 'Plan'} />
               <Row k="Plan code" v={order.plan?.code ?? '—'} />
+              {(order.quantity ?? 1) > 1 && <Row k="Quantity" v={`× ${order.quantity}`} />}
               <Row k="Place of supply" v={order.placeOfSupplyState ?? '—'} />
               <Row k="Tax region" v={order.taxRegion.replace(/_/g, ' ')} />
               {order.razorpayOrderId && <Row k="Razorpay order" v={order.razorpayOrderId} />}

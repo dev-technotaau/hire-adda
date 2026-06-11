@@ -6,6 +6,7 @@ import Button from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
+import { isMultiQuantityPlan } from '@/constants/billing';
 
 interface PlanCardProps {
   plan: Plan;
@@ -72,14 +73,23 @@ export default function PlanCard({
   );
   const effectiveUpgradeMode = upgradeMode || holdsOtherPaidInCategory;
 
-  // Decide CTA target. When isCurrentPlan, override to a "Manage plan"
-  // CTA that lands on /billing/credits — the universal active-plan
-  // page (per QuotaBar's same routing decision). Buying the plan you
-  // already hold is never the intent on /pricing.
+  // Decide CTA target. When isCurrentPlan on a STACKABLE paid plan, the
+  // CTA stays a buy action ("Buy again") — repurchasing the same plan
+  // tops up its credits (backend stacks same-plan entitlements
+  // deliberately), with a small "Manage plan" link beneath. Current
+  // NON-stackable plans keep the "Manage plan" CTA to /billing/credits.
   const isFree = plan.basePricePaise === 0 && !plan.requiresQuote;
   const requiresQuote = plan.requiresQuote;
+  const canBuyAgain =
+    isCurrentPlan &&
+    !isFree &&
+    !requiresQuote &&
+    plan.billingCycle === 'ONE_TIME' &&
+    isMultiQuantityPlan(plan.code);
   const defaultHref = isCurrentPlan
-    ? '/billing/credits'
+    ? canBuyAgain
+      ? `/billing/checkout/${encodeURIComponent(plan.code)}`
+      : '/billing/credits'
     : requiresQuote
       ? '/billing/quote'
       : isFree
@@ -93,7 +103,9 @@ export default function PlanCard({
   const label =
     ctaText ??
     (isCurrentPlan
-      ? 'Manage plan'
+      ? canBuyAgain
+        ? 'Buy again — add credits'
+        : 'Manage plan'
       : requiresQuote
         ? 'Contact Sales'
         : isFree
@@ -244,7 +256,7 @@ export default function PlanCard({
               since they already hold it). */}
         <Link href={href} className="block">
           <Button
-            variant={isCurrentPlan ? 'outline' : highlight ? 'primary' : 'outline'}
+            variant={isCurrentPlan && !canBuyAgain ? 'outline' : highlight ? 'primary' : 'outline'}
             size="lg"
             className="w-full"
             aria-label={label}
@@ -252,6 +264,14 @@ export default function PlanCard({
             {label}
           </Button>
         </Link>
+        {canBuyAgain && (
+          <Link
+            href="/billing/credits"
+            className="-mt-3 block text-center text-xs text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline"
+          >
+            Manage plan & credits
+          </Link>
+        )}
 
         {/* ── Divider before the feature list — gives the section a
               clear visual break without using a hairline that could

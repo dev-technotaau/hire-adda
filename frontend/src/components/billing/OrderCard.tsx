@@ -41,7 +41,10 @@ export default function OrderCard({ order, href }: Props) {
   const inner = (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm font-semibold text-[var(--text)]">{planName}</h3>
+        <h3 className="truncate text-sm font-semibold text-[var(--text)]">
+          {planName}
+          {(order.quantity ?? 1) > 1 ? ` × ${order.quantity}` : ''}
+        </h3>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           {new Date(order.createdAt).toLocaleString('en-IN')}
         </p>

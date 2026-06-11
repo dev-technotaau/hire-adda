@@ -238,8 +238,10 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
       // True remaining from EntitlementResource — preferred (Phase 8 path).
       unused = Math.max(0, live.allocated + live.carriedForward - live.consumed);
     } else {
-      // Approximation when entitlement isn't yet wired (older orders, edge cases).
-      unused = Math.round(oldRes.quantity * remainingRatio);
+      // Approximation when entitlement isn't yet wired (older orders, edge
+      // cases) — scaled by the order's purchased quantity to match what the
+      // grant would have allocated.
+      unused = Math.round(oldRes.quantity * (currentOrder.quantity ?? 1) * remainingRatio);
     }
     const carried = cap === null || cap === undefined ? unused : Math.min(unused, cap);
     carryForward.push({
@@ -265,6 +267,15 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
   }
   if (newOrderPricing.totalPaise === 0) {
     warnings.push('Pro-rata credit covers the full new plan price — no payment required.');
+  }
+  // Multi-quantity source orders can hold more remaining credit than the
+  // new plan costs — anything beyond the payable amount is forfeited, so
+  // say so up front instead of letting it vanish silently.
+  if (unusedValue > newOrderPricing.prorationPaise) {
+    const forfeited = unusedValue - newOrderPricing.prorationPaise;
+    warnings.push(
+      `Your remaining credit (${(unusedValue / 100).toFixed(2)} ${newOrderPricing.currency}) exceeds the new plan price — ${(forfeited / 100).toFixed(2)} ${newOrderPricing.currency} of it cannot be applied and will be forfeited.`
+    );
   }
 
   return {
@@ -408,7 +419,11 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
         } as Prisma.InputJsonValue,
         originalAmountPaise: preview.newOrderPricing.originalAmountPaise,
         discountPaise: 0,
-        prorationPaise: preview.unusedValuePaise,
+        // The APPLIED credit (clamped by computePricing to the payable
+        // amount) — not the requested unusedValue, which can exceed the
+        // new plan price when upgrading from a multi-quantity order and
+        // would break the breakdown identity.
+        prorationPaise: preview.newOrderPricing.prorationPaise,
         taxableAmountPaise: preview.newOrderPricing.taxableAmountPaise,
         cgstPaise: preview.newOrderPricing.cgstPaise,
         sgstPaise: preview.newOrderPricing.sgstPaise,
@@ -438,7 +453,7 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
       data: {
         orderId: newOrder.id,
         reason: 'PRORATION',
-        amountPaise: -preview.unusedValuePaise,
+        amountPaise: -preview.newOrderPricing.prorationPaise,
         narration: `Pro-rata credit from order ${preview.fromOrder.id}`,
         createdById: args.userId,
         metadata: {
@@ -477,6 +492,32 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
     fromOrderId: preview.fromOrder.id,
     netChargePaise: preview.netChargePaise,
   });
+
+  // Zero-amount upgrades never touch Razorpay, so neither the payment
+  // webhook nor /verify will ever fire for this order — the entitlement
+  // grant and the GST invoice MUST happen here or they never happen at
+  // all. Grant is awaited (the UI lands expecting the new plan active);
+  // invoice issuance is best-effort like the /verify path.
+  if (preview.netChargePaise === 0) {
+    const [{ issueInvoiceForOrder }, { grantEntitlementForOrder }] = await Promise.all([
+      import('./invoice.service'),
+      import('./entitlement.service'),
+    ]);
+    try {
+      await grantEntitlementForOrder(result.newOrder.id);
+    } catch (err) {
+      logger.error('Zero-amount upgrade entitlement grant failed', {
+        orderId: result.newOrder.id,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+    void issueInvoiceForOrder(result.newOrder.id).catch((err) =>
+      logger.error('Zero-amount upgrade invoice issue failed', {
+        orderId: result.newOrder.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  }
 
   // Zero-amount upgrade is auto-PAID inside the transaction above — fire the
   // UPGRADED notification immediately. Paid upgrades are notified later from

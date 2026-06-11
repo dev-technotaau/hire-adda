@@ -327,6 +327,14 @@ export async function getUsersWithFeature(
 // =====================================================================
 
 /**
+ * Units that describe HOW a plan works rather than a spendable credit
+ * pool — multi-quantity orders do NOT multiply these. JOB_DAYS_LIVE is
+ * each job's listing lifetime; SEAT is the licence count of the plan;
+ * FEATURE_FLAG is boolean by nature.
+ */
+const NON_MULTIPLIABLE_UNITS = new Set<ResourceUnit>(['JOB_DAYS_LIVE', 'SEAT', 'FEATURE_FLAG']);
+
+/**
  * Idempotent on (userId, sourceOrderId). If an entitlement already exists
  * for this order, it's returned unchanged.
  */
@@ -383,9 +391,16 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   //     paid purchase even though the upgrade flow can't see it.
   //   - repurchasing the SAME plan stacks deliberately (quota top-up).
   //
-  // Unused units from every superseded entitlement carry forward into
+  // Unused units from superseded PAID entitlements carry forward into
   // the new one, clamped per-unit by the new plan's carryForwardCap.
+  // FREE plans are cancelled with NO carry — their bundled units are a
+  // trial allowance, not purchased credit (owner decision, June 2026).
   const carryForwardMap = new Map<ResourceUnit, number>();
+  // Per-unit carry allowance. Caps are sized for ONE unit of a plan, so a
+  // multi-quantity predecessor earns cap × its purchased quantity —
+  // otherwise upgrading away from a 3× purchase would clamp 3 units' worth
+  // of paid credits to a single-unit cap and silently destroy the rest.
+  const capBudgetMap = new Map<ResourceUnit, number>();
   const sameCategoryActive = await prisma.entitlement.findMany({
     where: {
       userId: order.userId,
@@ -393,7 +408,11 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       planId: { not: order.planId },
       plan: { category: order.plan.category },
     },
-    include: { resources: true, plan: { include: { resources: true } } },
+    include: {
+      resources: true,
+      plan: { include: { resources: true } },
+      sourceOrder: { select: { quantity: true } },
+    },
   });
   const toSupersede = sameCategoryActive.filter(
     (prev) =>
@@ -401,18 +420,25 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       prev.plan.basePricePaise <= order.plan.basePricePaise
   );
   for (const prevEnt of toSupersede) {
-    for (const oldRes of prevEnt.resources) {
-      const newPlanRes = order.plan.resources.find((r) => r.unit === oldRes.unit);
-      const oldPlanRes = prevEnt.plan.resources.find((r) => r.unit === oldRes.unit);
-      if (!newPlanRes) continue;
-      const remaining = Math.max(0, oldRes.allocated + oldRes.carriedForward - oldRes.consumed);
-      const cap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
-      const already = carryForwardMap.get(oldRes.unit) ?? 0;
-      const carried =
-        cap === null || cap === undefined
-          ? already + remaining
-          : Math.min(already + remaining, cap);
-      if (carried > 0) carryForwardMap.set(oldRes.unit, carried);
+    if (prevEnt.plan.basePricePaise > 0) {
+      const prevQty = Math.max(1, prevEnt.sourceOrder?.quantity ?? 1);
+      for (const oldRes of prevEnt.resources) {
+        const newPlanRes = order.plan.resources.find((r) => r.unit === oldRes.unit);
+        const oldPlanRes = prevEnt.plan.resources.find((r) => r.unit === oldRes.unit);
+        if (!newPlanRes) continue;
+        const remaining = Math.max(0, oldRes.allocated + oldRes.carriedForward - oldRes.consumed);
+        const cap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
+        const already = carryForwardMap.get(oldRes.unit) ?? 0;
+        let carried: number;
+        if (cap === null || cap === undefined) {
+          carried = already + remaining;
+        } else {
+          const budget = (capBudgetMap.get(oldRes.unit) ?? 0) + cap * prevQty;
+          capBudgetMap.set(oldRes.unit, budget);
+          carried = Math.min(already + remaining, budget);
+        }
+        if (carried > 0) carryForwardMap.set(oldRes.unit, carried);
+      }
     }
     // Soft-cancel so the superseded plan can't be double-spent.
     await prisma.entitlement.update({
@@ -447,7 +473,10 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
         data: order.plan.resources.map((r) => ({
           entitlementId: ent.id,
           unit: r.unit,
-          allocated: r.quantity,
+          // Multi-quantity orders multiply countable credits. Durations
+          // (JOB_DAYS_LIVE is per-job listing life) and licences (SEAT)
+          // describe HOW the plan works, not how much — never multiplied.
+          allocated: r.quantity * (NON_MULTIPLIABLE_UNITS.has(r.unit) ? 1 : (order.quantity ?? 1)),
           consumed: 0,
           carriedForward: carryForwardMap.get(r.unit) ?? 0,
         })),
@@ -761,6 +790,102 @@ export async function releaseResource(args: ConsumeArgs): Promise<void> {
     });
   });
   void emitEntitlementChange(args.userId, 'restored');
+}
+
+/**
+ * Proportional resource clawback for PARTIAL refunds.
+ *
+ * When a fraction of an order's money comes back, the same fraction of the
+ * entitlement's purchased credits goes away — "refund 1 of 3 units" must
+ * not leave all 3 units' credits spendable. Rules:
+ *
+ *   - The clawback target is CUMULATIVE: round(originalAllocated ×
+ *     refundedFraction), where originalAllocated reconstructs the
+ *     pre-clawback allocation from the REFUND_CLAWBACK ledger trail. Each
+ *     call applies only the delta, so repeated webhook deliveries and
+ *     successive partial refunds converge instead of double-clawing.
+ *   - Consumed units are never clawed (can't un-spend) — the allocation
+ *     floors at consumed − carriedForward so remaining never goes negative.
+ *   - carriedForward credits are untouched: they were paid for by a
+ *     PREVIOUS order, not the one being refunded.
+ *   - Full refunds don't come here — onRefundProcessed cancels the whole
+ *     entitlement instead.
+ */
+export async function clawbackResourcesForRefund(args: {
+  orderId: string;
+  /** Cumulative PROCESSED refund total for the order, paise. */
+  refundedTotalPaise: number;
+  orderTotalPaise: number;
+  refundId?: string;
+  receiptNumber?: string;
+}): Promise<void> {
+  if (args.orderTotalPaise <= 0) return;
+  const fraction = Math.min(1, Math.max(0, args.refundedTotalPaise / args.orderTotalPaise));
+  if (fraction <= 0) return;
+
+  const ent = await prisma.entitlement.findFirst({
+    where: { sourceOrderId: args.orderId },
+    include: { resources: true },
+  });
+  if (!ent || ent.status !== EntitlementStatus.ACTIVE) return;
+
+  let clawedAnything = false;
+  await prisma.$transaction(async (tx) => {
+    for (const res of ent.resources) {
+      const prior = await tx.resourceLedger.aggregate({
+        where: {
+          entitlementResourceId: res.id,
+          reason: ResourceLedgerReason.ADJUSTMENT,
+          refType: 'REFUND_CLAWBACK',
+        },
+        _sum: { delta: true },
+      });
+      const alreadyClawed = Math.abs(prior._sum.delta ?? 0);
+      const originalAllocated = res.allocated + alreadyClawed;
+      const target = Math.round(originalAllocated * fraction);
+      const deltaUnits = Math.max(0, target - alreadyClawed);
+      if (deltaUnits === 0) continue;
+
+      const floorAllocated = Math.max(0, res.consumed - res.carriedForward);
+      const newAllocated = Math.max(floorAllocated, res.allocated - deltaUnits);
+      const clawed = res.allocated - newAllocated;
+      if (clawed <= 0) continue;
+
+      // Optimistic lock on the current allocation — a concurrent consume
+      // or second refund event loses cleanly; the next call reconciles
+      // against the cumulative target.
+      const updated = await tx.entitlementResource.updateMany({
+        where: { id: res.id, allocated: res.allocated },
+        data: { allocated: newAllocated },
+      });
+      if (updated.count === 0) continue;
+
+      await tx.resourceLedger.create({
+        data: {
+          entitlementResourceId: res.id,
+          userId: ent.userId,
+          delta: -clawed,
+          reason: ResourceLedgerReason.ADJUSTMENT,
+          refType: 'REFUND_CLAWBACK',
+          refId: args.refundId ?? args.orderId,
+          notes: `Partial refund clawback — ${Math.round(fraction * 100)}% of order ${
+            args.receiptNumber ?? args.orderId
+          } refunded`,
+        },
+      });
+      clawedAnything = true;
+    }
+  });
+
+  if (clawedAnything) {
+    void emitEntitlementChange(ent.userId, 'revoked');
+    logger.info('entitlement.refund_clawback', {
+      orderId: args.orderId,
+      entitlementId: ent.id,
+      refundedFraction: fraction,
+      refundId: args.refundId,
+    });
+  }
 }
 
 // =====================================================================

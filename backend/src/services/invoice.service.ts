@@ -109,15 +109,24 @@ export async function issueInvoiceForOrder(orderId: string): Promise<Invoice> {
       },
     });
 
+    // Multi-quantity orders: one line with quantity N and a true per-unit
+    // price. The taxable amount may not divide evenly by N, so the per-unit
+    // price is rounded UP and the few leftover paise go into the line
+    // discount — keeping the e-invoice identity AssAmt = (Qty × UnitPrice)
+    // − Discount exact, which the IRP validates.
+    const lineQuantity = order.quantity ?? 1;
+    const unitPricePaise = Math.ceil(order.taxableAmountPaise / lineQuantity);
+    const roundingDiscountPaise = unitPricePaise * lineQuantity - order.taxableAmountPaise;
+
     await tx.invoiceLine.create({
       data: {
         invoiceId: created.id,
         description: lineDescription,
         hsnCode: order.plan.hsnCode ?? '998314',
         sacCode: '998314',
-        quantity: 1,
-        unitPricePaise: order.taxableAmountPaise,
-        discountPaise: 0,
+        quantity: lineQuantity,
+        unitPricePaise,
+        discountPaise: roundingDiscountPaise,
         taxableAmountPaise: order.taxableAmountPaise,
         gstPercent: order.plan.gstRatePercent,
         cgstPaise: order.cgstPaise,
@@ -334,7 +343,14 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
     invoice.user.email;
 
   const lines = invoice.lines.map((line) => ({
-    description: line.description,
+    // Multi-quantity lines carry a few paise of rounding adjustment as a
+    // line discount (so Qty × Rate − discount = Taxable exactly). The PDF
+    // template has no discount column, so surface it in the description —
+    // CGST Rule 46 wants discounts visible on the document.
+    description:
+      line.discountPaise > 0
+        ? `${line.description} (rounding adj. −${formatINR(line.discountPaise, invoice.currency)})`
+        : line.description,
     hsnSac: line.hsnCode || line.sacCode || invoice.hsnCode,
     quantity: line.quantity,
     rateFormatted: formatINR(line.unitPricePaise, invoice.currency),

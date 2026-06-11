@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ShieldCheck, Sparkles, Lock, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Sparkles, Lock, CheckCircle2, Minus, Plus } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -17,6 +17,7 @@ import { usePricingHref } from '@/lib/pricing-href';
 import CouponInput from '@/components/billing/CouponInput';
 import { openRazorpayCheckout, type RazorpayCheckoutFailure } from '@/lib/razorpay-checkout';
 import { formatPaise, type Plan } from '@/types/billing';
+import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
 import type { ApiError } from '@/types/api';
 
 type CheckoutPhase =
@@ -38,7 +39,25 @@ export default function CheckoutPage() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [phase, setPhase] = useState<CheckoutPhase>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [coupon, setCoupon] = useState<ValidatedCouponDTO | null>(null);
+  // The coupon is tagged with the quantity it was validated against —
+  // an in-flight validation resolving AFTER a quantity change would
+  // otherwise re-apply a discount computed for the old amount.
+  const [coupon, setCoupon] = useState<(ValidatedCouponDTO & { forQuantity: number }) | null>(null);
+  const [quantity, setQuantity] = useState(1);
+
+  // Hoisted above startCheckout (which closes over it) so the gate can
+  // never be read before initialization.
+  const canMultiQty = !!plan && isMultiQuantityPlan(plan.code) && plan.billingCycle === 'ONE_TIME';
+
+  // A coupon only counts if it was validated for the current quantity.
+  const activeCoupon = coupon && coupon.forQuantity === quantity ? coupon : null;
+
+  // Changing quantity changes the order amount, so any coupon validated
+  // against the old amount must be re-applied.
+  function changeQuantity(next: number) {
+    setQuantity(Math.min(MAX_PLAN_PURCHASE_QUANTITY, Math.max(1, next)));
+    setCoupon(null);
+  }
 
   useEffect(() => {
     let active = true;
@@ -101,9 +120,10 @@ export default function CheckoutPage() {
     try {
       response = await orderService.create({
         planCode: plan.code,
+        quantity: canMultiQty ? quantity : undefined,
         buyerEmail: user.email,
         buyerStateCode: undefined, // backend will fall back to default state
-        couponCode: coupon?.code,
+        couponCode: activeCoupon?.code,
         notes: { source: 'web_checkout' },
       });
     } catch (err) {
@@ -198,7 +218,7 @@ export default function CheckoutPage() {
     );
   }
 
-  const total = plan.basePricePaise;
+  const total = plan.basePricePaise * (canMultiQty ? quantity : 1);
   const inProgress =
     phase === 'creating' || phase === 'opening' || phase === 'verifying' || phase === 'success';
 
@@ -241,8 +261,45 @@ export default function CheckoutPage() {
                 reads as a column header, but the VALUE bumps to
                 `text-[var(--text)]` so the price the user is being
                 asked to pay is the most legible thing on the row. */}
+            {canMultiQty && (
+              <>
+                <div className="mb-3 flex items-center justify-between text-sm">
+                  <span className="text-[var(--text-secondary)]">Quantity</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => changeQuantity(quantity - 1)}
+                      disabled={quantity <= 1 || inProgress}
+                      aria-label="Decrease quantity"
+                      className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="w-8 text-center font-semibold text-[var(--text)]">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => changeQuantity(quantity + 1)}
+                      disabled={quantity >= MAX_PLAN_PURCHASE_QUANTITY || inProgress}
+                      aria-label="Increase quantity"
+                      className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <p className="mb-3 text-xs text-[var(--text-muted)]">
+                  Each unit adds the plan&apos;s full credits (
+                  {formatPaise(plan.basePricePaise, plan.currency)} per unit, max{' '}
+                  {MAX_PLAN_PURCHASE_QUANTITY} per order). You can always buy more later.
+                </p>
+              </>
+            )}
             <div className="flex items-center justify-between text-sm">
-              <span className="text-[var(--text-secondary)]">Subtotal</span>
+              <span className="text-[var(--text-secondary)]">
+                Subtotal{canMultiQty && quantity > 1 ? ` (×${quantity})` : ''}
+              </span>
               <span className="font-medium text-[var(--text)]">
                 {formatPaise(total, plan.currency)}
               </span>
@@ -253,10 +310,10 @@ export default function CheckoutPage() {
               </span>
               <span className="text-[var(--text-secondary)]">included</span>
             </div>
-            {coupon && (
+            {activeCoupon && (
               <div className="mt-1 flex items-center justify-between text-sm text-green-700">
-                <span>Coupon {coupon.code}</span>
-                <span>- {formatPaise(coupon.discountPaise, plan.currency)}</span>
+                <span>Coupon {activeCoupon.code}</span>
+                <span>- {formatPaise(activeCoupon.discountPaise, plan.currency)}</span>
               </div>
             )}
             <div className="mt-4">
@@ -264,8 +321,8 @@ export default function CheckoutPage() {
                 planCode={plan.code}
                 orderAmountPaise={total}
                 currency={plan.currency}
-                applied={coupon}
-                onApply={(c) => setCoupon(c)}
+                applied={activeCoupon}
+                onApply={(c) => setCoupon({ ...c, forQuantity: quantity })}
                 onRemove={() => setCoupon(null)}
                 disabled={inProgress}
               />
@@ -273,7 +330,10 @@ export default function CheckoutPage() {
             <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3">
               <span className="text-sm font-semibold text-[var(--text)]">Total payable</span>
               <span className="text-2xl font-bold text-[var(--text)]">
-                {formatPaise(Math.max(0, total - (coupon?.discountPaise ?? 0)), plan.currency)}
+                {formatPaise(
+                  Math.max(0, total - (activeCoupon?.discountPaise ?? 0)),
+                  plan.currency,
+                )}
               </span>
             </div>
 

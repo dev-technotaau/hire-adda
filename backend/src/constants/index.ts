@@ -295,3 +295,19 @@ export const CURRENCY_CODES = [
   'ILS',
   'RUB',
 ] as const;
+
+/**
+ * Plans purchasable in multiple units per checkout (and re-purchasable
+ * any time as a same-plan top-up). Quantity multiplies the price and the
+ * plan's countable resources; durations (JOB_DAYS_LIVE) and seat
+ * licences are NOT multiplied.
+ */
+export const MULTI_QUANTITY_PLAN_CODES = [
+  'EMP_STANDARD',
+  'EMP_PREMIUM',
+  'CVDB_LITE',
+  'CVDB_PRO',
+] as const;
+
+/** Maximum plan units in a single checkout. */
+export const MAX_PLAN_PURCHASE_QUANTITY = 3;

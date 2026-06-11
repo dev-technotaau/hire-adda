@@ -172,7 +172,10 @@ export default function ResumeCheckoutPage() {
               <CreditCard size={22} />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-bold text-[var(--text)]">{planName}</h1>
+              <h1 className="text-xl font-bold text-[var(--text)]">
+                {planName}
+                {(order.quantity ?? 1) > 1 ? ` × ${order.quantity}` : ''}
+              </h1>
               <p className="mt-1 font-mono text-xs text-[var(--text-secondary)]">
                 Order {order.receiptNumber ?? order.id.slice(-8)}
               </p>
