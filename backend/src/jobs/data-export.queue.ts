@@ -33,6 +33,8 @@ export const addDataExportJob = async (data: {
   email?: string;
   format?: 'csv' | 'xlsx' | 'json';
   candidateIds?: string[];
+  /** Requester's role — admins bypass the contact paywall in exports. */
+  requesterRole?: string;
 }) => {
   return await schedulerQueue.add(
     'export-data',

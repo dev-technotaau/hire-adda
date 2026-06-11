@@ -46,6 +46,13 @@ export type VehicleType = 'BIKE' | 'CAR' | 'SCOOTER';
 export interface CandidateProfile {
   id: string;
   userId: string;
+  /**
+   * Whether the requesting employer may see this candidate's contact
+   * details (unlocked / applicant / unlimited plan). When false the
+   * backend strips email + phone from the payload. Absent on
+   * candidate-own and legacy responses.
+   */
+  contactUnlocked?: boolean;
   headline: string | null;
   pronouns: string | null;
   gender: Gender | null;

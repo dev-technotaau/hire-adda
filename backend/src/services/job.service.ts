@@ -830,6 +830,32 @@ export class JobService {
       userId,
     });
 
+    // Decrement the poster's APPLICATIONS pool. Best-effort and never
+    // blocks a candidate's apply — the per-job cap above is the
+    // enforcement; this keeps the employer's credits page truthful.
+    const posterUserId = jobPost.company?.userId;
+    if (posterUserId) {
+      void (async () => {
+        try {
+          const { consumeResource } = await import('./entitlement.service');
+          await consumeResource({
+            userId: posterUserId,
+            unit: 'APPLICATIONS',
+            amount: 1,
+            refType: 'APPLICATION',
+            refId: application.id,
+            notes: `Application received on job ${jobId}`,
+          });
+        } catch (err) {
+          logger.warn('APPLICATIONS quota consumption skipped', {
+            jobId,
+            applicationId: application.id,
+            err: err instanceof Error ? err.message : err,
+          });
+        }
+      })();
+    }
+
     // GA4: track application_submitted
     trackEvent(getClientId(userId), {
       name: 'application_submitted',

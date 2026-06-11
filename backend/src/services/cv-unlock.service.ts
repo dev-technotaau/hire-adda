@@ -63,6 +63,29 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     };
   }
 
+  // Applicants hand over their contacts by applying — never charge an
+  // unlock for a candidate who applied to one of this employer's jobs.
+  const appliedToEmployer = await prisma.jobApplication.findFirst({
+    where: {
+      candidate: { userId: args.candidateId },
+      job: { company: { userId: args.employerUserId } },
+    },
+    select: { id: true },
+  });
+  if (appliedToEmployer) {
+    logger.info('CV unlock skipped — candidate applied to this employer (no quota consumed)', {
+      employerUserId: args.employerUserId,
+      candidateId: args.candidateId,
+    });
+    return {
+      email: candidate.email,
+      phone: candidate.candidateProfile?.phone ?? candidate.mobileNumber ?? null,
+      alternateEmail: candidate.candidateProfile?.alternateEmail ?? null,
+      alternatePhone: candidate.candidateProfile?.alternatePhone ?? null,
+      cached: true,
+    };
+  }
+
   // CV Enterprise plan — `feature.cv_unlock_unlimited` bypasses the quota
   // ledger entirely (Enterprise has empty resources, so consumeResource
   // would throw 402). We still surface the contact details and rely on the
@@ -101,6 +124,75 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     alternatePhone: candidate.candidateProfile?.alternatePhone ?? null,
     cached: false,
   };
+}
+
+/**
+ * Resolve which of `candidateUserIds` this employer may see contact
+ * details (email/phone) for. Contact visibility is the product CV-unlock
+ * paywall — a candidate's contacts are visible iff one of:
+ *   1. the employer holds `feature.cv_unlock_unlimited` (CV Enterprise),
+ *   2. the employer already spent a CV_UNLOCK on them (ledger row), or
+ *   3. the candidate applied to one of the employer's jobs (applicants
+ *      hand over their contacts by applying — no unlock needed).
+ *
+ * Returns `{ all: true }` for case 1 so bulk callers can skip per-id
+ * checks. Failures degrade CLOSED (nothing visible) — leaking contacts
+ * is a revenue bug, hiding them briefly is not.
+ */
+export async function getContactVisibilitySet(
+  employerUserId: string,
+  candidateUserIds: string[]
+): Promise<{ all: boolean; visible: Set<string> }> {
+  try {
+    const snapshot = await getActiveEntitlementsForUser(employerUserId);
+    if (snapshot.features['feature.cv_unlock_unlimited']) {
+      return { all: true, visible: new Set(candidateUserIds) };
+    }
+  } catch {
+    /* fall through to per-id checks */
+  }
+
+  const visible = new Set<string>();
+  if (candidateUserIds.length === 0) return { all: false, visible };
+
+  try {
+    const [unlocked, applicants] = await Promise.all([
+      prisma.resourceLedger.findMany({
+        where: {
+          userId: employerUserId,
+          refType: 'CV_UNLOCK',
+          refId: { in: candidateUserIds },
+          reason: ResourceLedgerReason.CONSUME,
+        },
+        select: { refId: true },
+      }),
+      prisma.jobApplication.findMany({
+        where: {
+          candidate: { userId: { in: candidateUserIds } },
+          job: { company: { userId: employerUserId } },
+        },
+        select: { candidate: { select: { userId: true } } },
+        distinct: ['candidateId'],
+      }),
+    ]);
+    for (const r of unlocked) if (r.refId) visible.add(r.refId);
+    for (const a of applicants) visible.add(a.candidate.userId);
+  } catch (err) {
+    logger.warn('Contact visibility lookup failed — defaulting to locked', {
+      employerUserId,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+  return { all: false, visible };
+}
+
+/** Single-candidate convenience wrapper around getContactVisibilitySet. */
+export async function canViewContact(
+  employerUserId: string,
+  candidateUserId: string
+): Promise<boolean> {
+  const { visible } = await getContactVisibilitySet(employerUserId, [candidateUserId]);
+  return visible.has(candidateUserId);
 }
 
 /**

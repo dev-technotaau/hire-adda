@@ -51,6 +51,11 @@ export interface ResolvedEntitlement {
   planId: string;
   planCode: string;
   planName: string;
+  /** Plan family (JOB_POST / CV_DATABASE / ...). Optional: snapshots
+   *  cached before this field shipped lack it for up to 60s. */
+  planCategory?: string;
+  /** Base price of the granting plan — 0 = free tier. Same caveat. */
+  planPricePaise?: number;
   source: EntitlementSource;
   validFrom: string;
   validUntil: string;

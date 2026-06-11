@@ -63,6 +63,7 @@ export const listSaved = async (req: Request, res: Response, next: NextFunction)
       },
       savedAt: sc.savedAt,
       notes: sc.notes,
+      contactUnlocked: sc.contactUnlocked ?? false,
     }));
 
     res.status(200).json({

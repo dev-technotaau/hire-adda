@@ -41,17 +41,36 @@ export default function PlanCard({
 }: PlanCardProps) {
   const highlight = forceHighlight ?? plan.highlight;
 
-  // Detect whether THIS plan is one the user currently holds. Match
-  // is by planCode (Prisma source of truth) against the user's active
-  // entitlements. useEntitlements is gated on isAuthenticated && auth
-  // not loading, so it returns nothing for anonymous visitors → no
-  // "current plan" UI on the public marketing page, which is correct.
-  // Logged-in users viewing /pricing from the dashboard chrome get the
-  // badge + CTA swap below.
+  // Detect whether THIS plan is the user's CURRENT plan within its
+  // category. Entitlements stack (an unexpired Free entitlement stays
+  // ACTIVE alongside a freshly bought Standard), so the old "any active
+  // entitlement matches this code" check double-badged every card the
+  // user had ever activated. The current plan per category is the
+  // ACTIVE entitlement with the most recent validFrom (latest purchase
+  // wins; ties broken by later validUntil). useEntitlements returns
+  // nothing for anonymous visitors → no badge on the marketing page.
   const { snapshot: entSnapshot } = useEntitlements();
-  const isCurrentPlan =
-    entSnapshot?.entitlements?.some((e) => e.status === 'ACTIVE' && e.planCode === plan.code) ??
-    false;
+  const sameCategoryActive = (entSnapshot?.entitlements ?? []).filter(
+    (e) => e.status === 'ACTIVE' && e.planCategory === plan.category,
+  );
+  const currentInCategory = [...sameCategoryActive].sort(
+    (a, b) =>
+      new Date(b.validFrom).getTime() - new Date(a.validFrom).getTime() ||
+      new Date(b.validUntil).getTime() - new Date(a.validUntil).getTime(),
+  )[0];
+  const isCurrentPlan = currentInCategory?.planCode === plan.code;
+
+  // Holding a DIFFERENT paid plan in this category? Route through the
+  // upgrade flow (pro-rata credit + carry-forward + supersede) instead
+  // of fresh checkout — plain Buy used to stack a second active plan
+  // next to the old one. Free-tier holders go through normal checkout,
+  // where the backend's same-category supersede rule retires the free
+  // entitlement on grant (the upgrade flow can't see order-less
+  // signup-granted plans). An explicit upgradeMode prop still wins.
+  const holdsOtherPaidInCategory = sameCategoryActive.some(
+    (e) => e.planCode !== plan.code && (e.planPricePaise ?? 0) > 0,
+  );
+  const effectiveUpgradeMode = upgradeMode || holdsOtherPaidInCategory;
 
   // Decide CTA target. When isCurrentPlan, override to a "Manage plan"
   // CTA that lands on /billing/credits — the universal active-plan
@@ -67,7 +86,7 @@ export default function PlanCard({
         ? onboardingMode
           ? '/employer'
           : '/auth/register/employer'
-        : upgradeMode
+        : effectiveUpgradeMode
           ? `/billing/upgrade/${encodeURIComponent(plan.code)}`
           : `/billing/checkout/${encodeURIComponent(plan.code)}`;
   const href = ctaHref ?? defaultHref;
@@ -81,7 +100,7 @@ export default function PlanCard({
           ? onboardingMode
             ? 'Continue with Free Plan'
             : 'Start Free'
-          : upgradeMode
+          : effectiveUpgradeMode
             ? `Upgrade to ${plan.name}`
             : `Buy ${plan.name}`);
 

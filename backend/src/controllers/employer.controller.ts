@@ -137,7 +137,12 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
     };
 
-    const result = await candidateService.searchCandidates(filters.keyword || '', filters);
+    const result = await candidateService.searchCandidates(
+      filters.keyword || '',
+      filters,
+      req.user.id,
+      req.user.role
+    );
 
     const total = result.pagination?.total ?? result.candidates.length;
     const pg = result.pagination ?? { total, page: 1, limit: total || 20, pages: 1 };
@@ -458,6 +463,7 @@ export const bulkExportCandidates = async (
       exportType: 'CANDIDATE_EXPORT',
       format,
       candidateIds,
+      requesterRole: req.user.role,
     });
 
     res.status(202).json({

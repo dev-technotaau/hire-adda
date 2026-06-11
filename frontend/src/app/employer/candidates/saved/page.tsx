@@ -706,7 +706,9 @@ function SavedCandidateCard({
                       !candidate.user?.whatsappNumber &&
                       !candidate.phone && (
                         <p className="px-3 py-2 text-xs text-[var(--text-muted)]">
-                          No contact info available
+                          {candidate.contactUnlocked === false
+                            ? 'Contact locked — open the profile to unlock'
+                            : 'No contact info available'}
                         </p>
                       )}
                   </div>

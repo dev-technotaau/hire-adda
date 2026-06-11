@@ -83,8 +83,55 @@ class SavedCandidateService {
       prisma.savedCandidate.count({ where: { employerId } }),
     ]);
 
+    // Contact paywall — same rule as search/detail. Saving a candidate is
+    // free, so the saved list must not hand out contacts (or raw resume
+    // URLs) the employer hasn't paid to unlock.
+    let visibleSet = new Set<string>();
+    let allVisible = false;
+    try {
+      const { getContactVisibilitySet } = await import('./cv-unlock.service');
+      const res = await getContactVisibilitySet(
+        employerId,
+        savedCandidates.map((s) => s.candidateId)
+      );
+      visibleSet = res.visible;
+      allVisible = res.all;
+    } catch {
+      /* fail closed — strip everything */
+    }
+
+    const sanitized = savedCandidates.map((s) => {
+      const unlocked = allVisible || visibleSet.has(s.candidateId);
+      const profile = s.candidate?.candidateProfile
+        ? {
+            ...s.candidate.candidateProfile,
+            resume: s.candidate.candidateProfile.resume ? true : null,
+            generatedResumeUrl: s.candidate.candidateProfile.generatedResumeUrl ? true : null,
+            ...(unlocked ? {} : { phone: null, alternatePhone: null, alternateEmail: null }),
+          }
+        : s.candidate?.candidateProfile;
+      return {
+        ...s,
+        candidate: s.candidate
+          ? {
+              ...s.candidate,
+              ...(unlocked ? {} : { email: null, mobileNumber: null, whatsappNumber: null }),
+              candidateProfile: profile,
+            }
+          : s.candidate,
+        contactUnlocked: unlocked,
+      };
+    });
+
     const totalPages = Math.ceil(total / limit) || 1;
-    return { savedCandidates, total, page, limit, totalPages, hasMore: page < totalPages };
+    return {
+      savedCandidates: sanitized,
+      total,
+      page,
+      limit,
+      totalPages,
+      hasMore: page < totalPages,
+    };
   }
 
   /**

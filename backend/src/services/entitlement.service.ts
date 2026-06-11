@@ -65,6 +65,12 @@ export interface ResolvedEntitlement {
   planId: string;
   planCode: string;
   planName: string;
+  /** Plan family (JOB_POST / CV_DATABASE / ...) — lets the pricing UI
+   *  scope "current plan" decisions per category instead of globally. */
+  planCategory: string;
+  /** Base price of the granting plan — 0 = free tier. Lets the pricing
+   *  UI route paid-plan holders through the upgrade flow. */
+  planPricePaise: number;
   source: EntitlementSource;
   validFrom: string;
   validUntil: string;
@@ -128,6 +134,8 @@ function mapResolved(ent: EntitlementWithRelations): ResolvedEntitlement {
     planId: ent.planId,
     planCode: ent.plan.code,
     planName: ent.plan.name,
+    planCategory: ent.plan.category,
+    planPricePaise: ent.plan.basePricePaise,
     source: ent.source,
     validFrom: ent.validFrom.toISOString(),
     validUntil: ent.validUntil.toISOString(),
@@ -356,35 +364,67 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   const validFrom = order.paidAt ?? new Date();
   const validUntil = new Date(validFrom.getTime() + validityDays * 86_400_000);
 
-  // Compute carry-forward from the previous order's still-active entitlement.
-  // Cap is read from PlanResource (not EntitlementResource — caps live on
-  // the plan definition).
+  // ── Same-category supersede + carry-forward ─────────────────────────
+  // A paid plan purchase REPLACES still-active entitlements of other
+  // plans in the same category, instead of stacking alongside them.
+  // Previously only the explicit upgrade flow (upgradeFromOrderId)
+  // superseded its predecessor — a plain "Buy" checkout stacked, so a
+  // user who bought Standard while holding Free (or CV Pro while
+  // holding CV Lite) ended up with BOTH active, double "Current plan"
+  // badges, and summed quotas.
+  //
+  // Predecessor selection:
+  //   - the explicit upgrade source (upgradeFromOrderId), always, AND
+  //   - any other ACTIVE same-category entitlement of a DIFFERENT plan
+  //     whose tier (basePricePaise) is not higher than the new plan's —
+  //     so buying a CHEAPER plan never cancels a pricier one you still
+  //     hold (that's a top-up, not a downgrade), and the order-less
+  //     signup-granted EMP_FREE (price 0) is always superseded by any
+  //     paid purchase even though the upgrade flow can't see it.
+  //   - repurchasing the SAME plan stacks deliberately (quota top-up).
+  //
+  // Unused units from every superseded entitlement carry forward into
+  // the new one, clamped per-unit by the new plan's carryForwardCap.
   const carryForwardMap = new Map<ResourceUnit, number>();
-  if (order.upgradeFromOrderId) {
-    const prevEnt = await prisma.entitlement.findFirst({
-      where: {
-        userId: order.userId,
-        sourceOrderId: order.upgradeFromOrderId,
-        status: EntitlementStatus.ACTIVE,
-      },
-      include: { resources: true, plan: { include: { resources: true } } },
-    });
-    if (prevEnt) {
-      for (const oldRes of prevEnt.resources) {
-        const newPlanRes = order.plan.resources.find((r) => r.unit === oldRes.unit);
-        const oldPlanRes = prevEnt.plan.resources.find((r) => r.unit === oldRes.unit);
-        if (!newPlanRes) continue;
-        const remaining = Math.max(0, oldRes.allocated + oldRes.carriedForward - oldRes.consumed);
-        const cap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
-        const carried = cap === null || cap === undefined ? remaining : Math.min(remaining, cap);
-        if (carried > 0) carryForwardMap.set(oldRes.unit, carried);
-      }
-      // Soft-cancel the old entitlement so users can't double-spend.
-      await prisma.entitlement.update({
-        where: { id: prevEnt.id },
-        data: { status: EntitlementStatus.CANCELLED, cancelledAt: new Date() },
-      });
+  const sameCategoryActive = await prisma.entitlement.findMany({
+    where: {
+      userId: order.userId,
+      status: EntitlementStatus.ACTIVE,
+      planId: { not: order.planId },
+      plan: { category: order.plan.category },
+    },
+    include: { resources: true, plan: { include: { resources: true } } },
+  });
+  const toSupersede = sameCategoryActive.filter(
+    (prev) =>
+      (order.upgradeFromOrderId && prev.sourceOrderId === order.upgradeFromOrderId) ||
+      prev.plan.basePricePaise <= order.plan.basePricePaise
+  );
+  for (const prevEnt of toSupersede) {
+    for (const oldRes of prevEnt.resources) {
+      const newPlanRes = order.plan.resources.find((r) => r.unit === oldRes.unit);
+      const oldPlanRes = prevEnt.plan.resources.find((r) => r.unit === oldRes.unit);
+      if (!newPlanRes) continue;
+      const remaining = Math.max(0, oldRes.allocated + oldRes.carriedForward - oldRes.consumed);
+      const cap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
+      const already = carryForwardMap.get(oldRes.unit) ?? 0;
+      const carried =
+        cap === null || cap === undefined
+          ? already + remaining
+          : Math.min(already + remaining, cap);
+      if (carried > 0) carryForwardMap.set(oldRes.unit, carried);
     }
+    // Soft-cancel so the superseded plan can't be double-spent.
+    await prisma.entitlement.update({
+      where: { id: prevEnt.id },
+      data: { status: EntitlementStatus.CANCELLED, cancelledAt: new Date() },
+    });
+    logger.info('entitlement.superseded_by_purchase', {
+      userId: order.userId,
+      superseded: prevEnt.plan.code,
+      by: order.plan.code,
+      viaUpgradeFlow: Boolean(order.upgradeFromOrderId),
+    });
   }
 
   const created = await prisma.$transaction(async (tx) => {

@@ -436,7 +436,9 @@ export class CandidateService {
      * CV Pro at 1500, CV Enterprise unlimited (`feature.search_unlimited`).
      * Optional so super-admin / internal callers stay uncapped.
      */
-    searcherUserId?: string
+    searcherUserId?: string,
+    /** Searcher's role — ADMIN/SUPER_ADMIN skip metering + contact paywall. */
+    searcherRole?: string
   ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const cappedLimit = Math.min(filters.limit || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
@@ -457,6 +459,111 @@ export class CandidateService {
       }
     }
 
+    const isPrivilegedSearcher = searcherRole === 'ADMIN' || searcherRole === 'SUPER_ADMIN';
+
+    /**
+     * Post-process a page of results before it leaves the service:
+     *
+     *  1. SEARCH_RESULT metering — plans sell a consumable pool of
+     *     viewable results (CV Lite 500, CV Pro 1500). Every row served
+     *     burns 1 unit; when the pool can't cover the page we clamp the
+     *     page to what's left. Searchers with `feature.search_unlimited`
+     *     or no SEARCH_RESULT pool at all (admins, legacy accounts) are
+     *     not metered. The route-level 60s cache means an identical
+     *     repeat search isn't double-charged.
+     *  2. Contact paywall — strip email/phone from every candidate the
+     *     searcher hasn't unlocked (and who hasn't applied to them), the
+     *     same rule as the detail endpoint. Without this, search results
+     *     hand out contacts for free and CV unlocks never get consumed.
+     */
+    const finalizeResultsPage = async (rows: any[]): Promise<any[]> => {
+      if (isPrivilegedSearcher || !searcherUserId || rows.length === 0) return rows;
+      let out = rows;
+
+      try {
+        const { getActiveEntitlementsForUser, consumeResource } =
+          await import('./entitlement.service');
+        const snap = await getActiveEntitlementsForUser(searcherUserId);
+        if (!snap.features['feature.search_unlimited']) {
+          const pool = snap.resources.SEARCH_RESULT;
+          if (pool) {
+            const remaining = Math.max(0, pool.totalRemaining);
+            if (out.length > remaining) out = out.slice(0, remaining);
+            if (out.length > 0) {
+              try {
+                await consumeResource({
+                  userId: searcherUserId,
+                  unit: 'SEARCH_RESULT',
+                  amount: out.length,
+                  refType: 'SEARCH',
+                  notes: `Candidate search — ${out.length} result(s) served (page ${page})`,
+                });
+              } catch (err) {
+                // Results already assembled — a lost race here under-counts
+                // one page rather than failing the search.
+                logger.warn('SEARCH_RESULT consumption failed', {
+                  searcherUserId,
+                  count: out.length,
+                  err: err instanceof Error ? err.message : err,
+                });
+              }
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn('SEARCH_RESULT metering skipped — snapshot read failed', {
+          searcherUserId,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+
+      try {
+        const { getContactVisibilitySet } = await import('./cv-unlock.service');
+        const ids = out.map((r) => r.userId ?? r.user?.id).filter(Boolean) as string[];
+        const { all, visible } = await getContactVisibilitySet(searcherUserId, ids);
+        out = out.map((r) => {
+          const cid: string | undefined = r.userId ?? r.user?.id;
+          const ok = all || (cid ? visible.has(cid) : false);
+          if (ok) return { ...r, contactUnlocked: true };
+          return {
+            ...r,
+            // ES hits carry flat copies of these alongside the nested user
+            email: null,
+            mobileNumber: null,
+            whatsappNumber: null,
+            phone: null,
+            alternatePhone: null,
+            alternateEmail: null,
+            user: r.user
+              ? { ...r.user, email: null, mobileNumber: null, whatsappNumber: null }
+              : r.user,
+            contactUnlocked: false,
+          };
+        });
+      } catch (err) {
+        // Fail closed — hide contacts on every row rather than leak them.
+        logger.warn('Contact visibility lookup failed — stripping all contacts', {
+          searcherUserId,
+          err: err instanceof Error ? err.message : err,
+        });
+        out = out.map((r) => ({
+          ...r,
+          email: null,
+          mobileNumber: null,
+          whatsappNumber: null,
+          phone: null,
+          alternatePhone: null,
+          alternateEmail: null,
+          user: r.user
+            ? { ...r.user, email: null, mobileNumber: null, whatsappNumber: null }
+            : r.user,
+          contactUnlocked: false,
+        }));
+      }
+
+      return out;
+    };
+
     // 1. Try Elasticsearch — only when actual search criteria exist (not just page/limit/sortBy)
     const ignoreKeys = new Set(['page', 'limit', 'sortBy']);
     const hasSearchCriteria = Object.entries(filters).some(
@@ -475,7 +582,7 @@ export class CandidateService {
 
         // Inject Premium markers for each candidate hit (single batch query).
         // ES hits include `userId` per the existing serialiser.
-        const enrichedHits = await enrichWithVerifiedBadge(hits);
+        const enrichedHits = await finalizeResultsPage(await enrichWithVerifiedBadge(hits));
 
         // Plan-level result cap — if the searcher's plan limits
         // SEARCH_RESULT, clamp total + pages so they can't paginate past it.
@@ -696,7 +803,7 @@ export class CandidateService {
         generatedResumeUrl: c.generatedResumeUrl ? true : null,
       }));
 
-      const enriched = await enrichWithVerifiedBadge(sanitized);
+      const enriched = await finalizeResultsPage(await enrichWithVerifiedBadge(sanitized));
 
       const cappedTotal = resultCap !== null ? Math.min(total, resultCap) : total;
       const totalPages = Math.ceil(cappedTotal / cappedLimit) || 1;
@@ -1022,7 +1129,7 @@ export class CandidateService {
   /**
    * Get candidate public profile (for employer viewing)
    */
-  async getCandidatePublicProfile(idOrUserId: string) {
+  async getCandidatePublicProfile(idOrUserId: string, requester?: { id: string; role: string }) {
     const profile = await prisma.candidateProfile.findFirst({
       where: { OR: [{ id: idOrUserId }, { userId: idOrUserId }] },
       include: {
@@ -1059,13 +1166,38 @@ export class CandidateService {
       /* non-critical */
     }
 
+    // Contact paywall — email/phone are what a CV_UNLOCK buys. Visible
+    // only to admins, unlimited-unlock plans, prior unlockers, or
+    // employers this candidate applied to. Everyone else gets the
+    // profile with contacts stripped + the Unlock CTA on the frontend.
+    let contactUnlocked = requester?.role === 'ADMIN' || requester?.role === 'SUPER_ADMIN';
+    if (!contactUnlocked && requester) {
+      try {
+        const { canViewContact } = await import('./cv-unlock.service');
+        contactUnlocked = await canViewContact(requester.id, profile.userId);
+      } catch {
+        contactUnlocked = false; // fail closed — never leak contacts
+      }
+    }
+
     // Strip raw R2 URLs — employers must use the signed download endpoint
     return {
       ...profile,
+      ...(contactUnlocked
+        ? {}
+        : {
+            phone: null,
+            alternatePhone: null,
+            alternateEmail: null,
+          }),
       resume: profile.resume ? true : null,
       generatedResumeUrl: profile.generatedResumeUrl ? true : null,
+      user: contactUnlocked
+        ? profile.user
+        : { ...profile.user, email: null, mobileNumber: null, whatsappNumber: null },
       hasVerifiedBadge,
       hasProfileBoost,
+      contactUnlocked,
     };
   }
 

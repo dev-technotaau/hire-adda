@@ -411,7 +411,10 @@ export const getCandidateProfile = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const candidateUserId = req.params.id as string;
-    const profile = await candidateService.getCandidatePublicProfile(candidateUserId);
+    const profile = await candidateService.getCandidatePublicProfile(candidateUserId, {
+      id: req.user.id,
+      role: req.user.role,
+    });
 
     // Track profile view
     try {
@@ -567,7 +570,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
     const result = await candidateService.searchCandidates(
       filters.keyword || '',
       filters,
-      req.user?.id
+      req.user?.id,
+      req.user?.role
     );
 
     const total = result.pagination?.total ?? result.candidates.length;

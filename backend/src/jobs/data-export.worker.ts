@@ -19,6 +19,8 @@ interface DataExportJob {
   exportType: 'USER_DATA' | 'CANDIDATE_EXPORT' | 'RESUME_EXPORT';
   format?: 'csv' | 'xlsx' | 'json';
   candidateIds?: string[];
+  /** Requester's role — admins bypass the contact paywall in exports. */
+  requesterRole?: string;
 }
 
 export async function handleDataExport(job: Job<DataExportJob>) {
@@ -87,6 +89,21 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             },
           });
 
+          // Contact paywall — same rule as search/detail. Email/phone only
+          // for candidates the exporter unlocked (or who applied to them);
+          // everyone else exports as "Locked". Admins bypass.
+          const exporterIsAdmin =
+            job.data.requesterRole === 'ADMIN' || job.data.requesterRole === 'SUPER_ADMIN';
+          let contactVisible = (_id: string) => true;
+          if (!exporterIsAdmin) {
+            const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
+            const { all, visible } = await getContactVisibilitySet(
+              userId,
+              candidates.map((c) => c.userId)
+            );
+            contactVisible = (id: string) => all || visible.has(id);
+          }
+
           const ExcelJS = (await import('exceljs')).default;
           const workbook = new ExcelJS.Workbook();
           const sheet = workbook.addWorksheet('Candidates');
@@ -114,10 +131,11 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           };
 
           for (const c of candidates) {
+            const showContact = contactVisible(c.userId);
             sheet.addRow({
               name: `${c.user?.firstName || ''} ${c.user?.lastName || ''}`.trim() || '-',
-              email: c.user?.email || '-',
-              phone: c.phone || c.user?.mobileNumber || '-',
+              email: showContact ? c.user?.email || '-' : 'Locked',
+              phone: showContact ? c.phone || c.user?.mobileNumber || '-' : 'Locked',
               location: c.currentLocation || '-',
               experience: c.experienceYears || 0,
               company: c.currentCompany || '-',

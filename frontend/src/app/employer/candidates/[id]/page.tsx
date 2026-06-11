@@ -193,6 +193,21 @@ export default function EmployerCandidateDetailPage() {
   const profile = data?.data as CandidateProfile | undefined;
   const candidateApplications = (candidateAppsData?.data?.items || []) as JobApplication[];
 
+  // Contacts already visible on the profile payload (prior unlock,
+  // applicant, unlimited plan) — feed the Contact dropdown without
+  // requiring a redundant unlock round-trip.
+  const effectiveContact =
+    unlockedContact ??
+    (profile?.contactUnlocked && (profile.user?.email || profile.phone)
+      ? {
+          email: profile.user?.email ?? '',
+          phone: profile.phone ?? profile.user?.mobileNumber ?? null,
+          alternateEmail: profile.alternateEmail ?? null,
+          alternatePhone: profile.alternatePhone ?? null,
+          cached: true,
+        }
+      : null);
+
   // Tab availability derived from candidate data — auto-hides empty tabs.
   const availableTabs = profile
     ? deriveAvailableCandidateTabs(profile)
@@ -286,29 +301,29 @@ export default function EmployerCandidateDetailPage() {
                     aria-hidden="true"
                   />
                   <div className="absolute top-full right-0 z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-lg">
-                    {unlockedContact ? (
+                    {effectiveContact ? (
                       <div className="space-y-1.5">
-                        {unlockedContact.email && (
+                        {effectiveContact.email && (
                           <a
-                            href={`mailto:${unlockedContact.email}`}
+                            href={`mailto:${effectiveContact.email}`}
                             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                             onClick={() => setContactOpen(false)}
                           >
-                            <Mail className="h-4 w-4 flex-shrink-0" /> {unlockedContact.email}
+                            <Mail className="h-4 w-4 flex-shrink-0" /> {effectiveContact.email}
                           </a>
                         )}
-                        {unlockedContact.phone && (
+                        {effectiveContact.phone && (
                           <a
-                            href={`tel:${unlockedContact.phone}`}
+                            href={`tel:${effectiveContact.phone}`}
                             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                             onClick={() => setContactOpen(false)}
                           >
-                            <Phone className="h-4 w-4 flex-shrink-0" /> {unlockedContact.phone}
+                            <Phone className="h-4 w-4 flex-shrink-0" /> {effectiveContact.phone}
                           </a>
                         )}
-                        {unlockedContact.phone && (
+                        {effectiveContact.phone && (
                           <a
-                            href={`https://wa.me/${unlockedContact.phone.replace(/\D/g, '')}`}
+                            href={`https://wa.me/${effectiveContact.phone.replace(/\D/g, '')}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
