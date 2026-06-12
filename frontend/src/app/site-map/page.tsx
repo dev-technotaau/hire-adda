@@ -213,7 +213,7 @@ const SECTIONS: Section[] = [
     title: 'Vendors / Recruitment Agencies',
     accent: 'text-info bg-info-light',
     description:
-      'Public vendor directory + per-vendor profile pages. The dashboard is private (Vendor Connect subscription).',
+      'Public vendor directory + per-vendor profile pages. Listings come from employers with the Vendor Connect add-on; their tools live in the employer dashboard.',
     links: [
       {
         label: 'Browse Vendors',
@@ -233,7 +233,7 @@ const SECTIONS: Section[] = [
     title: 'Pricing & Plans',
     accent: 'text-primary bg-primary-light',
     description:
-      'All plans across employer, candidate, and vendor audiences — start free or pick the plan that fits your stage.',
+      'All plans for employers and candidates — including the Vendor Connect employer add-on. Start free or pick the plan that fits your stage.',
     links: [
       {
         label: 'All Plans',
@@ -273,7 +273,6 @@ const SECTIONS: Section[] = [
       { label: 'Login (chooser)', href: '/auth/login', description: 'Pick your role' },
       { label: 'Candidate Login', href: '/auth/login/candidate', description: 'Job seekers' },
       { label: 'Employer Login', href: '/auth/login/employer', description: 'Companies hiring' },
-      { label: 'Vendor Login', href: '/auth/login/vendor', description: 'Recruitment agencies' },
       {
         label: 'Register (chooser)',
         href: '/auth/register',
@@ -288,11 +287,6 @@ const SECTIONS: Section[] = [
         label: 'Employer Register',
         href: '/auth/register/employer',
         description: 'Companies hiring',
-      },
-      {
-        label: 'Vendor Register',
-        href: '/auth/register/vendor',
-        description: 'Recruitment agencies',
       },
       {
         label: 'Forgot Password',
@@ -419,30 +413,27 @@ const SECTIONS: Section[] = [
         description: 'Multi-seat employer team management',
         badge: 'private',
       },
-    ],
-  },
-  {
-    icon: Globe,
-    title: 'For Vendors',
-    accent: 'text-warning bg-warning-light',
-    description:
-      'Recruitment agencies and staffing partners. The directory is public; the dashboard requires a Vendor Connect subscription.',
-    links: [
       {
-        label: 'Vendor Dashboard',
-        href: '/vendor',
-        description: 'Lead inbox, business profile and account home',
+        label: 'Vendor Connect Hub',
+        href: '/employer/vendor',
+        description: 'Vendor Connect add-on home — leads, profile and job board',
         badge: 'private',
       },
       {
-        label: 'Lead Inbox',
-        href: '/vendor/leads',
-        description: 'Hiring requirements routed to you',
+        label: 'Vendor Hiring Job Board',
+        href: '/employer/vendor/jobs',
+        description: 'Browse hiring requirements posted by other employers',
         badge: 'private',
       },
       {
-        label: 'Business Profile',
-        href: '/vendor/profile',
+        label: 'Vendor Lead Inbox',
+        href: '/employer/vendor/leads',
+        description: 'Hiring requirements routed to your agency',
+        badge: 'private',
+      },
+      {
+        label: 'Vendor Profile',
+        href: '/employer/vendor/profile',
         description: 'Edit your agency page shown in the public directory',
         badge: 'private',
       },

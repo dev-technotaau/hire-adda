@@ -80,10 +80,8 @@ interface GateOptions {
   surface?:
     | 'login-candidate'
     | 'login-employer'
-    | 'login-vendor'
     | 'register-candidate'
     | 'register-employer'
-    | 'register-vendor'
     | 'chooser-login'
     | 'chooser-register';
   /**
@@ -99,10 +97,8 @@ interface GateOptions {
 const SURFACE_HREF: Record<NonNullable<GateOptions['surface']>, string> = {
   'login-candidate': ROUTES.AUTH.LOGIN_CANDIDATE,
   'login-employer': ROUTES.AUTH.LOGIN_EMPLOYER,
-  'login-vendor': ROUTES.AUTH.LOGIN_VENDOR,
   'register-candidate': ROUTES.AUTH.REGISTER_CANDIDATE,
   'register-employer': ROUTES.AUTH.REGISTER_EMPLOYER,
-  'register-vendor': ROUTES.AUTH.REGISTER_VENDOR,
   'chooser-login': ROUTES.AUTH.LOGIN,
   'chooser-register': ROUTES.AUTH.REGISTER,
 };

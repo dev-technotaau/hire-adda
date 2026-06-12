@@ -168,12 +168,6 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.5,
   },
   {
-    path: '/auth/login/vendor',
-    source: 'src/app/auth/login/vendor/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
     path: '/auth/register',
     source: 'src/app/auth/register/page.tsx',
     changeFrequency: 'monthly',
@@ -188,12 +182,6 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   {
     path: '/auth/register/employer',
     source: 'src/app/auth/register/employer/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/register/vendor',
-    source: 'src/app/auth/register/vendor/page.tsx',
     changeFrequency: 'monthly',
     priority: 0.5,
   },
@@ -306,9 +294,10 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.7,
   },
 
-  // Public vendor directory — the index page is stable, individual vendor
-  // profile pages (/vendors/[slug]) belong in a future dynamic shard once
-  // we have enough vendors to justify the build-time backend pull.
+  // Public vendor directory — lists employers who hold the VENDOR_CONNECT
+  // plan (vendor is an employer capability, not a separate role). The index
+  // page lives here; individual /vendors/[slug] profile pages are emitted
+  // by the dynamic vendors shard below.
   {
     path: '/vendors',
     source: 'src/app/vendors/page.tsx',

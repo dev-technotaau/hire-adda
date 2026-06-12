@@ -107,6 +107,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'recent' | 'name' | 'open_jobs'>('recent');
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   // Debounce the search input — 300ms is the sweet spot between
   // responsiveness and not hammering the backend on every keystroke.
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -116,9 +117,9 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
   }, [q]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['candidate-following', 'companies', page, debouncedQ, sort],
+    queryKey: ['candidate-following', 'companies', page, pageSize, debouncedQ, sort],
     queryFn: () =>
-      companyFollowService.listFollowing(page, PAGE_SIZE, {
+      companyFollowService.listFollowing(page, pageSize, {
         q: debouncedQ || undefined,
         sort,
       }),
@@ -304,11 +305,16 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
               );
             })}
           </ul>
-          {pagination && pagination.totalPages > 1 && (
+          {pagination && (
             <Pagination
               currentPage={pagination.page}
               totalPages={pagination.totalPages}
               onPageChange={onPageChange}
+              pageSize={pageSize}
+              onPageSizeChange={(s) => {
+                setPageSize(s);
+                onPageChange(1);
+              }}
             />
           )}
         </>
@@ -321,9 +327,10 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
 // Jobs tab — aggregated job feed
 // ─────────────────────────────────────────────────────────────────────
 function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: number) => void }) {
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const { data, isLoading } = useQuery({
-    queryKey: ['candidate-following', 'jobs', page],
-    queryFn: () => companyFollowService.listFollowedJobs(page, PAGE_SIZE),
+    queryKey: ['candidate-following', 'jobs', page, pageSize],
+    queryFn: () => companyFollowService.listFollowedJobs(page, pageSize),
     staleTime: 60 * 1000,
   });
 
@@ -377,11 +384,16 @@ function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: numbe
           </li>
         ))}
       </ul>
-      {pagination && pagination.totalPages > 1 && (
+      {pagination && (
         <Pagination
           currentPage={pagination.page}
           totalPages={pagination.totalPages}
           onPageChange={onPageChange}
+          pageSize={pageSize}
+          onPageSizeChange={(s) => {
+            setPageSize(s);
+            onPageChange(1);
+          }}
         />
       )}
     </>
@@ -392,9 +404,10 @@ function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: numbe
 // Updates tab — notifications scoped to follow categories
 // ─────────────────────────────────────────────────────────────────────
 function UpdatesTab({ page, onPageChange }: { page: number; onPageChange: (n: number) => void }) {
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const { data, isLoading } = useNotifications({
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
     category: 'followed_company_new_job',
   });
   const markRead = useMarkAsRead();
@@ -464,11 +477,16 @@ function UpdatesTab({ page, onPageChange }: { page: number; onPageChange: (n: nu
           </li>
         ))}
       </ul>
-      {pagination && pagination.totalPages > 1 && (
+      {pagination && (
         <Pagination
           currentPage={pagination.page}
           totalPages={pagination.totalPages}
           onPageChange={onPageChange}
+          pageSize={pageSize}
+          onPageSizeChange={(s) => {
+            setPageSize(s);
+            onPageChange(1);
+          }}
         />
       )}
     </>

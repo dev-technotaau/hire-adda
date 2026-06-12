@@ -28,7 +28,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'forgot-password',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['login', 'login-candidate', 'login-employer', 'login-vendor'],
+    pageContexts: ['login', 'login-candidate', 'login-employer'],
     keywords: ['reset password', 'forgot password', 'lost password', 'password reset email'],
     question: 'How do I reset my password?',
     answer:
@@ -38,7 +38,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'delete-account',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['dashboard-candidate', 'dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['dashboard-candidate', 'dashboard-employer'],
     keywords: ['close account', 'remove account', 'delete profile', 'erase data'],
     question: 'How do I delete my account?',
     answer:
@@ -82,7 +82,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['who can use', 'eligibility', 'students', 'experienced', 'audiences'],
     question: 'Who is Hire Adda built for?',
     answer:
-      'Hire Adda serves three audiences end-to-end: job-seeking candidates (freshers to senior leaders, across every industry), employers and recruitment teams (from startups posting their first role to enterprises managing hundreds of openings), and recruitment-vendor agencies that source candidates on behalf of clients. Each audience has a dedicated dashboard, plan family, and support flow.',
+      'Hire Adda serves three audiences end-to-end: job-seeking candidates (freshers to senior leaders, across every industry), employers and recruitment teams (from startups posting their first role to enterprises managing hundreds of openings), and recruitment-vendor agencies that source candidates on behalf of clients (vendors run on an employer account via the Vendor Connect add-on). Each audience has a dedicated dashboard, plan family, and support flow.',
   },
   {
     id: 'about-hire-adda',
@@ -142,7 +142,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'two-factor-auth',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['login', 'dashboard-candidate', 'dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['login', 'dashboard-candidate', 'dashboard-employer'],
     keywords: ['2fa', 'mfa', 'authenticator', 'totp', 'security key', 'passkey'],
     question: 'How do I enable two-factor authentication (2FA)?',
     answer:
@@ -162,7 +162,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'sessions-revoke',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['dashboard-candidate', 'dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['dashboard-candidate', 'dashboard-employer'],
     keywords: ['active sessions', 'logout everywhere', 'revoke', 'sign out all'],
     question: 'How do I see and revoke active sessions?',
     answer:
@@ -192,7 +192,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'email-change',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['dashboard-candidate', 'dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['dashboard-candidate', 'dashboard-employer'],
     keywords: ['change email', 'update email', 'new email', 'switch email'],
     question: 'How do I change my email address?',
     answer:
@@ -222,7 +222,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'export-data',
     category: 'account-security',
     audiences: ['all'],
-    pageContexts: ['dashboard-candidate', 'dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['dashboard-candidate', 'dashboard-employer'],
     keywords: ['export data', 'download my data', 'gdpr export', 'data portability'],
     question: 'How do I export my data?',
     answer:
@@ -298,7 +298,6 @@ export const FAQS_EN: FaqEntry[] = [
       'pricing-candidate',
       'dashboard-candidate',
       'dashboard-employer',
-      'dashboard-vendor',
     ],
     keywords: [
       'whatsapp',
@@ -620,27 +619,27 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'vendor-what-is',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['login-vendor', 'register-vendor', 'pricing'],
+    pageContexts: ['register-employer', 'login-employer', 'pricing'],
     keywords: ['vendor', 'recruitment agency', 'staffing', 'consultant', 'agency'],
     question: 'What is Vendor Connect and who is it for?',
     answer:
-      'Vendor Connect is for recruitment agencies, staffing partners, and independent recruiters who source candidates on behalf of multiple client companies. For ₹199/month (auto-renewed), you get listed in our public Vendor Directory, receive routed hiring leads from companies that match your specialisations, and are surfaced as a referral option to employers. The plan is monthly and you can cancel anytime.',
+      'Vendor Connect is an employer add-on for recruitment agencies, staffing partners, and independent recruiters who source candidates on behalf of multiple client companies. Register as an employer (or sign in to your existing employer account) and subscribe to Vendor Connect for ₹199/month (auto-renewed) from the employer pricing page. You get listed in our public Vendor Directory, receive routed hiring leads from companies that match your specialisations, and unlock the vendor hub at /employer/vendor. The plan is monthly and you can cancel anytime.',
   },
   {
     id: 'vendor-receive-leads',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['register-vendor', 'dashboard-vendor'],
+    pageContexts: ['register-employer', 'dashboard-employer'],
     keywords: ['leads', 'requirements', 'inbox', 'opportunities'],
     question: 'How do I receive hiring leads?',
     answer:
-      'After subscribing, configure your "Specialisations" (e.g. IT, BFSI, healthcare), service locations, and industries. When companies search "Find Recruitment Partners" with criteria that match yours, you appear in the directory. Companies can then send you a hiring requirement directly — you see it in Dashboard → Lead Inbox with full role details and contact info to follow up.',
+      'After subscribing to Vendor Connect on your employer account, open the vendor hub at /employer/vendor and configure your "Specialisations" (e.g. IT, BFSI, healthcare), service locations, and industries. When companies search "Find Recruitment Partners" with criteria that match yours, you appear in the directory. Companies can then send you a hiring requirement directly — it lands in your lead inbox at /employer/vendor/leads with full role details and contact info to follow up. You can also browse the hiring job board at /employer/vendor/jobs, which lists other employers\' open roles with their contact details so you can pitch candidates proactively.',
   },
   {
     id: 'vendor-priority-leads',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['pricing', 'dashboard-vendor'],
+    pageContexts: ['pricing', 'dashboard-employer'],
     keywords: ['priority access', 'first dibs', 'new leads', 'ranking'],
     question: 'How does Priority Access to New Leads work?',
     answer:
@@ -650,17 +649,17 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'vendor-public-listing',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['register-vendor', 'dashboard-vendor'],
+    pageContexts: ['register-employer', 'dashboard-employer'],
     keywords: ['public profile', 'directory', 'browse vendors', 'searchable'],
     question: 'Where is my agency profile shown publicly?',
     answer:
-      'Active subscribers appear in the public /vendors directory (browsable by anyone, indexed by Google) with a dedicated profile page at /vendors/{slug} showing your specialisations, locations, team size, and (optionally) testimonials. Edit your public profile from Vendor Dashboard → Business Profile — changes are live within minutes after our content moderation review.',
+      'Active subscribers appear in the public /vendors directory (browsable by anyone, indexed by Google) with a dedicated profile page at /vendors/{slug} showing your specialisations, locations, team size, and (optionally) testimonials. Edit your public profile at /employer/vendor/profile — changes are live within minutes after our content moderation review.',
   },
   {
     id: 'vendor-cancel',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['pricing', 'dashboard-vendor'],
+    pageContexts: ['pricing', 'dashboard-employer'],
     keywords: ['cancel subscription', 'auto-renew', 'unsubscribe', 'monthly'],
     question: 'How do I cancel Vendor Connect?',
     answer:
@@ -670,17 +669,17 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'vendor-onboarding',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['register-vendor', 'login-vendor'],
+    pageContexts: ['register-employer', 'login-employer'],
     keywords: ['onboarding', 'setup', 'registration', 'getting started'],
     question: 'What does the vendor onboarding process look like?',
     answer:
-      "Sign up with your agency name + GST + PAN → complete profile (specialisations, service locations, industries, team size, sample placements) → submit for verification → Vendor Connect plan starts charging once you're approved (typically 1-2 business days). After approval, you appear in the public directory and start receiving routed leads. You can pause your listing anytime from the dashboard without cancelling the subscription.",
+      "Register as an employer (or sign in to your existing employer account) → subscribe to Vendor Connect (₹199/month) from the employer pricing page → complete your vendor profile at /employer/vendor/profile (specialisations, service locations, industries, team size, sample placements) → submit for verification — billing starts once you're approved (typically 1-2 business days). After approval, you appear in the public /vendors directory and start receiving routed leads at /employer/vendor/leads. You can pause your listing anytime from the vendor hub at /employer/vendor without cancelling the subscription.",
   },
   {
     id: 'vendor-multiple-clients',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['register-vendor', 'dashboard-vendor'],
+    pageContexts: ['register-employer', 'dashboard-employer'],
     keywords: ['multiple clients', 'companies served', 'portfolio', 'exclusive'],
     question: 'Can I serve multiple client companies?',
     answer:
@@ -690,7 +689,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'vendor-share-candidates',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['register-vendor', 'dashboard-vendor'],
+    pageContexts: ['register-employer', 'dashboard-employer'],
     keywords: ['share candidates', 'data ownership', 'platform fee', 'commission'],
     question: "Do I need to share my candidates' contact details with Hire Adda?",
     answer:
@@ -700,7 +699,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'vendor-rating',
     category: 'vendors',
     audiences: ['vendor'],
-    pageContexts: ['dashboard-vendor'],
+    pageContexts: ['dashboard-employer'],
     keywords: ['rating', 'review', 'feedback', 'reputation'],
     question: 'Are vendors rated by clients?',
     answer:
@@ -784,7 +783,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'billing-failed-payment',
     category: 'billing-payments',
     audiences: ['all'],
-    pageContexts: ['dashboard-employer', 'dashboard-vendor'],
+    pageContexts: ['dashboard-employer'],
     keywords: ['payment failed', 'declined', 'retry', 'card error'],
     question: 'My payment failed — what happens next?',
     answer:
@@ -814,7 +813,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'billing-tax-invoice-download',
     category: 'billing-payments',
     audiences: ['all'],
-    pageContexts: ['dashboard-employer', 'dashboard-vendor', 'dashboard-candidate'],
+    pageContexts: ['dashboard-employer', 'dashboard-candidate'],
     keywords: ['download invoice', 'tax invoice', 'pdf invoice', 'invoice pdf'],
     question: 'How do I download a tax invoice?',
     answer:
@@ -824,7 +823,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'billing-payment-history',
     category: 'billing-payments',
     audiences: ['all'],
-    pageContexts: ['dashboard-employer', 'dashboard-vendor', 'dashboard-candidate'],
+    pageContexts: ['dashboard-employer', 'dashboard-candidate'],
     keywords: ['payment history', 'transactions', 'past purchases', 'order history'],
     question: 'Where can I see my payment history?',
     answer:
@@ -834,7 +833,7 @@ export const FAQS_EN: FaqEntry[] = [
     id: 'billing-receipt-vs-invoice',
     category: 'billing-payments',
     audiences: ['all'],
-    pageContexts: ['dashboard-employer', 'dashboard-vendor', 'dashboard-candidate'],
+    pageContexts: ['dashboard-employer', 'dashboard-candidate'],
     keywords: ['receipt', 'invoice', 'difference', 'gst invoice', 'tax document'],
     question: "What's the difference between a receipt and a tax invoice?",
     answer:

@@ -61,6 +61,7 @@ export default function SuperAdminBillingAuditPage() {
   const [items, setItems] = useState<AuditRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [action, setAction] = useState('');
   const [entity, setEntity] = useState('');
   const [loading, setLoading] = useState(true);
@@ -75,7 +76,7 @@ export default function SuperAdminBillingAuditPage() {
     superAdminBillingService
       .listBillingAudit({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         action: action || undefined,
         entity: entity || undefined,
       })
@@ -93,7 +94,7 @@ export default function SuperAdminBillingAuditPage() {
     return () => {
       active = false;
     };
-  }, [page, action, entity]);
+  }, [page, pageSize, action, entity]);
 
   const entityHref = (e: string, id: string | null) => {
     if (!id) return null;
@@ -268,7 +269,11 @@ export default function SuperAdminBillingAuditPage() {
             <div className="mt-3">
               <Pagination
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 total={total}
                 onChange={(next) => setPage(next)}
               />

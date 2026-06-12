@@ -31,10 +31,8 @@ export type FaqPageContext =
   | 'register'
   | 'login-candidate'
   | 'login-employer'
-  | 'login-vendor'
   | 'register-candidate'
   | 'register-employer'
-  | 'register-vendor'
   | 'pricing'
   | 'pricing-employer'
   | 'pricing-candidate'
@@ -43,7 +41,6 @@ export type FaqPageContext =
   | 'onboarding-employer'
   | 'dashboard-candidate'
   | 'dashboard-employer'
-  | 'dashboard-vendor'
   // Public discovery surfaces — drive FAQPage JSON-LD on curated
   // landings + the global /jobs and /companies indexes.
   | 'public-jobs'
@@ -51,6 +48,8 @@ export type FaqPageContext =
   | 'public-job-detail'
   | 'public-company-detail';
 
+// 'vendor' = an employer using the Vendor Connect add-on (vendor is a
+// purchasable capability on an employer account, not a separate role).
 export type FaqAudience = 'all' | 'candidate' | 'employer' | 'vendor';
 
 export interface FaqEntry {
@@ -110,12 +109,12 @@ export const CATEGORY_LABELS: Record<FaqCategory, Record<LocaleCode, string>> = 
     mr: 'नियोक्त्यांसाठी',
   },
   vendors: {
-    en: 'For Vendors',
-    hi: 'वेंडर के लिए',
-    ta: 'விற்பனையாளர்களுக்கு',
-    te: 'వెండర్ల కోసం',
-    bn: 'ভেন্ডরদের জন্য',
-    mr: 'व्हेंडर्ससाठी',
+    en: 'Vendor Connect',
+    hi: 'वेंडर कनेक्ट',
+    ta: 'வெண்டர் கனெக்ட்',
+    te: 'వెండర్ కనెక్ట్',
+    bn: 'ভেন্ডর কানেক্ট',
+    mr: 'व्हेंडर कनेक्ट',
   },
   'billing-payments': {
     en: 'Billing & Payments',

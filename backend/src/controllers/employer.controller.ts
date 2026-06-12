@@ -2,7 +2,6 @@ import type { Request, Response, NextFunction } from 'express';
 import { employerService } from '../services/employer.service';
 import { candidateService } from '../services/candidate.service';
 import { AppError } from '../middleware/error';
-import { prisma } from '../config/prisma';
 
 // ... (existing imports)
 
@@ -497,35 +496,18 @@ export const bulkExportResumes = async (
       throw new AppError('Maximum 100 candidates per resume export', 400, 'LIMIT_EXCEEDED');
     }
 
-    // Verify employer has relationship with all candidates (application or saved)
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId: req.user.id },
-      select: { id: true },
-    });
-    if (!company) throw new AppError('Employer profile not found', 404);
-
-    // Verify employer has relationship with all requested candidates
-    const relatedCandidateIds = new Set<string>();
-    const applications = await prisma.jobApplication.findMany({
-      where: {
-        candidate: { user: { id: { in: candidateIds } } },
-        job: { companyId: company.id },
-      },
-      select: { candidate: { select: { userId: true } } },
-      distinct: ['candidateId'],
-    });
-    for (const a of applications) relatedCandidateIds.add(a.candidate.userId);
-
-    const saved = await prisma.savedCandidate.findMany({
-      where: { employerId: company.id, candidateId: { in: candidateIds } },
-      select: { candidateId: true },
-    });
-    for (const s of saved) relatedCandidateIds.add(s.candidateId);
-
-    const unauthorizedIds = candidateIds.filter((id: string) => !relatedCandidateIds.has(id));
+    // Resume access follows the CONTACT PAYWALL — resumes embed the
+    // candidate's phone/email, so each candidate must be an applicant of
+    // this employer, unlocked via CV_UNLOCK, or covered by an
+    // unlimited-unlock plan. (The old check also accepted free saves, and
+    // its saved lookup compared employerId against the company id while
+    // saves store the user id — a dead branch.)
+    const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
+    const { all, visible } = await getContactVisibilitySet(req.user.id, candidateIds);
+    const unauthorizedIds = all ? [] : candidateIds.filter((id: string) => !visible.has(id));
     if (unauthorizedIds.length > 0) {
       throw new AppError(
-        `Not authorized to access resumes for ${unauthorizedIds.length} candidate(s)`,
+        `Unlock ${unauthorizedIds.length} candidate(s) before exporting their resumes — resumes contain contact details.`,
         403,
         'UNAUTHORIZED_CANDIDATES'
       );

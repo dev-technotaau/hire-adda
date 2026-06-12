@@ -17,14 +17,26 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import { useAuth } from '@/hooks/use-auth';
-import { upgradeService, type UpgradePreview } from '@/services/upgrade.service';
+import {
+  upgradeService,
+  type UpgradePreview,
+  type PendingDowngrade,
+} from '@/services/upgrade.service';
 import { openRazorpayCheckout, type RazorpayCheckoutFailure } from '@/lib/razorpay-checkout';
 import { orderService } from '@/services/order.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
 import type { ApiError } from '@/types/api';
 
-type Phase = 'loading' | 'ready' | 'executing' | 'opening' | 'verifying' | 'success' | 'error';
+type Phase =
+  | 'loading'
+  | 'ready'
+  | 'executing'
+  | 'opening'
+  | 'verifying'
+  | 'success'
+  | 'scheduled'
+  | 'error';
 
 export default function UpgradePage() {
   const params = useParams();
@@ -35,6 +47,7 @@ export default function UpgradePage() {
   const [preview, setPreview] = useState<UpgradePreview | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [scheduled, setScheduled] = useState<PendingDowngrade | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -60,6 +73,22 @@ export default function UpgradePage() {
   async function confirm() {
     if (!preview || !user) return;
     setError(null);
+
+    // Downgrades are never executed immediately — they're scheduled at the
+    // end of the current period (the backend enforces this too).
+    if (preview.changeType === 'DOWNGRADE') {
+      setPhase('executing');
+      try {
+        const pending = await upgradeService.scheduleDowngrade({ toPlanCode: code });
+        setScheduled(pending);
+        setPhase('scheduled');
+      } catch (err) {
+        setError((err as unknown as ApiError)?.message ?? 'Failed to schedule downgrade');
+        setPhase('error');
+      }
+      return;
+    }
+
     setPhase('executing');
     let exec;
     try {
@@ -99,7 +128,7 @@ export default function UpgradePage() {
         theme: { color: '#1E5CAF' },
         notes: {
           receipt: exec.order.receiptNumber,
-          upgradeFromOrderId: preview.fromOrder.id,
+          upgradeFromOrderId: preview.fromOrder?.id ?? '',
         },
         retry: { enabled: true, max_count: 2 },
       });
@@ -160,8 +189,13 @@ export default function UpgradePage() {
   }
 
   const isFreeUpgrade = preview.netChargePaise === 0;
+  const isDowngrade = preview.changeType === 'DOWNGRADE';
   const inProgress =
-    phase === 'executing' || phase === 'opening' || phase === 'verifying' || phase === 'success';
+    phase === 'executing' ||
+    phase === 'opening' ||
+    phase === 'verifying' ||
+    phase === 'success' ||
+    phase === 'scheduled';
 
   return (
     <DashboardLayout>
@@ -181,7 +215,9 @@ export default function UpgradePage() {
               : 'Upgrade your plan'}
         </h1>
         <p className="mt-1 text-sm text-[var(--text-muted)]">
-          We&apos;ve calculated your unused credit + carry-forward — you only pay the difference.
+          {isDowngrade
+            ? 'Your current plan stays active until it ends — the cheaper plan starts after that.'
+            : "We've calculated your unused credit + carry-forward — you only pay the difference."}
         </p>
 
         {/* Plan transition banner */}
@@ -207,54 +243,75 @@ export default function UpgradePage() {
           </div>
         </Card>
 
-        {/* Pro-rata math */}
-        <Card padding="lg" className="mt-4">
-          <h2 className="text-base font-semibold text-[var(--text)]">Pro-rata calculation</h2>
-          <table className="mt-3 w-full text-sm">
-            <tbody>
-              <tr>
-                <td className="py-1.5 text-[var(--text-muted)]">
-                  Days remaining on {preview.fromPlan.name}
-                </td>
-                <td className="py-1.5 text-right font-medium">
-                  {Math.round(preview.remainingSeconds / 86400)} days (
-                  {Math.round(preview.remainingRatio * 100)}%)
-                </td>
-              </tr>
-              <tr>
-                <td className="py-1.5 text-[var(--text-muted)]">Pro-rata credit</td>
-                <td className="py-1.5 text-right font-medium text-green-700">
-                  - {formatPaise(preview.unusedValuePaise, preview.fromOrder.currency)}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-1.5 text-[var(--text-muted)]">{preview.toPlan.name} price</td>
-                <td className="py-1.5 text-right font-medium">
-                  {formatPaise(preview.toPlan.basePricePaise, preview.toPlan.currency)}
-                </td>
-              </tr>
-              <tr className="border-t border-[var(--border)]">
-                <td className="py-2 font-semibold text-[var(--text)]">You pay</td>
-                <td className="py-2 text-right text-2xl font-bold">
-                  {isFreeUpgrade
-                    ? 'Free'
-                    : formatPaise(preview.netChargePaise, preview.toPlan.currency)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          {!isFreeUpgrade && (
-            <p className="mt-2 text-xs text-[var(--text-muted)]">
-              Tax inclusive · CGST{' '}
-              {formatPaise(preview.newOrderPricing.cgstPaise, preview.toPlan.currency)} · SGST{' '}
-              {formatPaise(preview.newOrderPricing.sgstPaise, preview.toPlan.currency)} · IGST{' '}
-              {formatPaise(preview.newOrderPricing.igstPaise, preview.toPlan.currency)}
-            </p>
-          )}
-        </Card>
+        {/* Pro-rata math (immediate changes) / schedule explanation (downgrades) */}
+        {isDowngrade ? (
+          <Card padding="lg" className="mt-4">
+            <h2 className="text-base font-semibold text-[var(--text)]">How scheduling works</h2>
+            <ul className="mt-3 space-y-2 text-sm text-[var(--text-secondary)]">
+              <li>
+                {preview.fromPlan.name} stays fully active for the remaining{' '}
+                {Math.round(preview.remainingSeconds / 86400)} day
+                {Math.round(preview.remainingSeconds / 86400) === 1 ? '' : 's'} — nothing changes
+                today and nothing is charged today.
+              </li>
+              <li>
+                When it ends, we&apos;ll notify you with a checkout link for {preview.toPlan.name} (
+                {formatPaise(preview.toPlan.basePricePaise, preview.toPlan.currency)}, tax
+                inclusive).
+              </li>
+              <li>You can cancel the scheduled downgrade until 24h before your plan ends.</li>
+            </ul>
+          </Card>
+        ) : (
+          <Card padding="lg" className="mt-4">
+            <h2 className="text-base font-semibold text-[var(--text)]">Pro-rata calculation</h2>
+            <table className="mt-3 w-full text-sm">
+              <tbody>
+                <tr>
+                  <td className="py-1.5 text-[var(--text-muted)]">
+                    Days remaining on {preview.fromPlan.name}
+                  </td>
+                  <td className="py-1.5 text-right font-medium">
+                    {Math.round(preview.remainingSeconds / 86400)} days (
+                    {Math.round(preview.remainingRatio * 100)}%)
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 text-[var(--text-muted)]">Pro-rata credit</td>
+                  <td className="py-1.5 text-right font-medium text-green-700">
+                    - {formatPaise(preview.unusedValuePaise, preview.toPlan.currency)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 text-[var(--text-muted)]">{preview.toPlan.name} price</td>
+                  <td className="py-1.5 text-right font-medium">
+                    {formatPaise(preview.toPlan.basePricePaise, preview.toPlan.currency)}
+                  </td>
+                </tr>
+                <tr className="border-t border-[var(--border)]">
+                  <td className="py-2 font-semibold text-[var(--text)]">You pay</td>
+                  <td className="py-2 text-right text-2xl font-bold">
+                    {isFreeUpgrade
+                      ? 'Free'
+                      : formatPaise(preview.netChargePaise, preview.toPlan.currency)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            {!isFreeUpgrade && (
+              <p className="mt-2 text-xs text-[var(--text-muted)]">
+                Tax inclusive · CGST{' '}
+                {formatPaise(preview.newOrderPricing.cgstPaise, preview.toPlan.currency)} · SGST{' '}
+                {formatPaise(preview.newOrderPricing.sgstPaise, preview.toPlan.currency)} · IGST{' '}
+                {formatPaise(preview.newOrderPricing.igstPaise, preview.toPlan.currency)}
+              </p>
+            )}
+          </Card>
+        )}
 
-        {/* Carry-forward */}
-        {preview.carryForward.length > 0 && (
+        {/* Carry-forward — immediate changes only; a scheduled downgrade
+            starts fresh after the current plan expires */}
+        {!isDowngrade && preview.carryForward.length > 0 && (
           <Card padding="lg" className="mt-4">
             <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text)]">
               <Sparkles className="text-primary h-5 w-5" /> Carry-forward credits
@@ -274,8 +331,10 @@ export default function UpgradePage() {
                     </p>
                     <p className="text-xs text-[var(--text-muted)]">
                       Carrying {line.carried} unused
-                      {line.cap !== null && ` (cap ${line.cap})`} → effective{' '}
-                      {line.effectiveAllocation} units this period
+                      {line.cap !== null && ` (cap ${line.cap})`}
+                      {(line.usedDeducted ?? 0) > 0 &&
+                        `, minus ${line.usedDeducted} already used`}{' '}
+                      → effective {line.effectiveAllocation} units this period
                     </p>
                   </div>
                   <div className="text-right text-sm">
@@ -310,7 +369,7 @@ export default function UpgradePage() {
             <p className="text-sm text-[var(--text-muted)]">
               {preview.changeType === 'UPGRADE' && 'Activates immediately on payment.'}
               {preview.changeType === 'DOWNGRADE' &&
-                'New plan activates at the end of current period.'}
+                'Nothing is charged now — we notify you to complete checkout when your current plan ends.'}
               {preview.changeType === 'SAME_PRICE_SWAP' &&
                 'Same-price swap — activates immediately.'}
             </p>
@@ -321,13 +380,18 @@ export default function UpgradePage() {
               isLoading={inProgress}
               disabled={inProgress}
             >
-              {phase === 'executing' && 'Creating order...'}
+              {phase === 'executing' && (isDowngrade ? 'Scheduling...' : 'Creating order...')}
               {phase === 'opening' && 'Opening checkout...'}
               {phase === 'verifying' && 'Verifying...'}
               {phase === 'success' && 'Done'}
+              {phase === 'scheduled' && 'Scheduled'}
               {(phase === 'ready' || phase === 'error') && (
                 <span className="inline-flex items-center gap-2">
-                  {isFreeUpgrade ? (
+                  {isDowngrade ? (
+                    <>
+                      <Zap className="h-4 w-4" /> Schedule downgrade
+                    </>
+                  ) : isFreeUpgrade ? (
                     <>
                       <Zap className="h-4 w-4" /> Apply upgrade
                     </>
@@ -352,6 +416,21 @@ export default function UpgradePage() {
           <Card padding="md" className="mt-4 border-green-300 bg-green-50">
             <p className="inline-flex items-center gap-2 text-sm font-semibold text-green-900">
               <CheckCircle2 className="h-4 w-4" /> Upgrade complete — redirecting...
+            </p>
+          </Card>
+        )}
+
+        {phase === 'scheduled' && scheduled && (
+          <Card padding="md" className="mt-4 border-green-300 bg-green-50">
+            <p className="inline-flex items-start gap-2 text-sm font-semibold text-green-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none" /> Downgrade scheduled —{' '}
+              {preview.toPlan.name} takes over when your current plan ends on{' '}
+              {new Date(scheduled.effectiveAt).toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+              . You can cancel it from Billing → Credits until 24h before then.
             </p>
           </Card>
         )}

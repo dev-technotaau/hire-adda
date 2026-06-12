@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Mail, Phone, Lock, Sparkles, Crown } from 'lucide-react';
+import { Mail, Phone, Lock, Sparkles, Crown, CheckCircle2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import { showToast } from '@/components/ui/Toast';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
@@ -13,6 +14,15 @@ interface UnlockContactButtonProps {
   candidateId: string;
   /** When the button is rendered next to existing locked-state placeholders. */
   className?: string;
+  /**
+   * Compact mode for toolbars and list cards — a small inline button
+   * instead of the full-width button + caption, and a slim "Unlocked"
+   * chip after success instead of the contact reveal card (the parent
+   * displays the contacts via `onUnlocked`).
+   */
+  compact?: boolean;
+  /** Fired with the unlock result (also on cached re-unlocks). */
+  onUnlocked?: (result: UnlockResult) => void;
 }
 
 /**
@@ -26,9 +36,14 @@ interface UnlockContactButtonProps {
  *   - Else: button → backend POST → reveals contact (cached if already unlocked).
  *
  * Backend dedup: server returns `cached: true` if this employer has
- * unlocked this candidate before — no quota consumed.
+ * unlocked this candidate before (or they applied) — no quota consumed.
  */
-export default function UnlockContactButton({ candidateId, className }: UnlockContactButtonProps) {
+export default function UnlockContactButton({
+  candidateId,
+  className,
+  compact = false,
+  onUnlocked,
+}: UnlockContactButtonProps) {
   const { hasFeature, remaining, refetch } = useEntitlements();
   const upgrade = useUpgradeModal();
   const [revealed, setRevealed] = useState<UnlockResult | null>(null);
@@ -40,20 +55,49 @@ export default function UnlockContactButton({ candidateId, className }: UnlockCo
 
   if (noFeature || noQuota) {
     const featureForModal = noFeature ? 'feature.contact_details' : 'feature.cv_db_access';
+    if (compact) {
+      return (
+        <span className={className}>
+          <Button
+            variant="primary"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => upgrade.open({ feature: featureForModal })}
+            tooltip={noFeature ? 'Upgrade required' : 'Quota exhausted — top up to continue'}
+          >
+            <Crown className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock
+          </Button>
+          {upgrade.modal}
+        </span>
+      );
+    }
     return (
       <div className={className}>
-        <Button variant="primary" onClick={() => upgrade.open({ feature: featureForModal })}>
-          <Crown className="mr-2 h-4 w-4" /> Unlock contact
-          <span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-xs">
-            {noFeature ? 'Upgrade required' : 'Top up'}
-          </span>
+        <Button
+          variant="primary"
+          className="w-full whitespace-nowrap"
+          onClick={() => upgrade.open({ feature: featureForModal })}
+        >
+          <Crown className="mr-2 h-4 w-4 flex-none" /> Unlock contact
         </Button>
+        <p className="mt-1.5 text-center text-xs text-[var(--text-muted)]">
+          {noFeature ? 'Upgrade required' : 'Quota exhausted — top up to continue'}
+        </p>
         {upgrade.modal}
       </div>
     );
   }
 
   if (revealed) {
+    if (compact) {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-900 ${className ?? ''}`}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" /> Unlocked
+        </span>
+      );
+    }
     return (
       <Card padding="md" className={`border-green-300 bg-green-50 ${className ?? ''}`}>
         <div className="flex items-start gap-2">
@@ -88,24 +132,56 @@ export default function UnlockContactButton({ candidateId, className }: UnlockCo
     try {
       const result = await cvUnlockService.unlock(candidateId);
       setRevealed(result);
+      onUnlocked?.(result);
+      if (compact) {
+        showToast.success(
+          result.cached ? 'Already unlocked — no credit used' : 'Contact unlocked (1 CV unlock)',
+        );
+      }
       // Refresh entitlements snapshot so quota indicators update without waiting for socket
       void refetch();
     } catch (err) {
       const apiErr = err as unknown as ApiError;
-      setError(apiErr?.message ?? 'Failed to unlock');
+      const message = apiErr?.message ?? 'Failed to unlock';
+      setError(message);
+      if (compact) showToast.error(message);
     } finally {
       setBusy(false);
     }
   }
 
+  if (compact) {
+    return (
+      <span className={className}>
+        <Button
+          variant="primary"
+          size="sm"
+          className="whitespace-nowrap"
+          onClick={() => void unlock()}
+          isLoading={busy}
+          disabled={busy}
+          tooltip={`Uses 1 CV unlock · ${remaining('CV_UNLOCK')} left`}
+        >
+          <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock
+        </Button>
+      </span>
+    );
+  }
+
   return (
     <div className={className}>
-      <Button variant="primary" onClick={() => void unlock()} isLoading={busy} disabled={busy}>
-        <Lock className="mr-2 h-4 w-4" /> Unlock contact
-        <span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-xs">
-          1 unlock · {remaining('CV_UNLOCK')} left
-        </span>
+      <Button
+        variant="primary"
+        className="w-full whitespace-nowrap"
+        onClick={() => void unlock()}
+        isLoading={busy}
+        disabled={busy}
+      >
+        <Lock className="mr-2 h-4 w-4 flex-none" /> Unlock contact
       </Button>
+      <p className="mt-1.5 text-center text-xs text-[var(--text-muted)]">
+        Uses 1 CV unlock · {remaining('CV_UNLOCK')} left
+      </p>
       {error && (
         <p className="mt-2 text-xs text-[var(--error)]" role="alert">
           {error}

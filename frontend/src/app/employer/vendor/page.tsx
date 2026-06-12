@@ -20,9 +20,14 @@ import { vendorService } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
-import WelcomeScreen from '@/components/common/WelcomeScreen';
 
-export default function VendorDashboardPage() {
+/**
+ * Vendor Connect hub — an EMPLOYER capability page, not a separate role.
+ * Employers land here to manage their recruitment-partner presence:
+ * business profile, lead inbox, and the hiring job board (other
+ * employers' postings with direct contact details).
+ */
+export default function VendorHubPage() {
   const { hasFeature } = useEntitlements();
   const hasLeadsAccess = hasFeature('feature.vendor_leads');
 
@@ -39,7 +44,7 @@ export default function VendorDashboardPage() {
 
   if (profileLoading) {
     return (
-      <DashboardLayout requiredRole={['VENDOR']}>
+      <DashboardLayout requiredRole={['EMPLOYER']}>
         <div className="flex min-h-[40vh] items-center justify-center">
           <Spinner size="lg" />
         </div>
@@ -48,21 +53,18 @@ export default function VendorDashboardPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['VENDOR']}>
-      {/* First-login full-screen welcome — self-gating via localStorage
-          per (user, role). Auto-dismisses after 6s, fires confetti, shows
-          a time-based greeting + name. No-op on subsequent visits. */}
-      <WelcomeScreen />
+    <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">Vendor Dashboard</h1>
+          <h1 className="text-2xl font-bold text-[var(--text)]">Vendor Connect</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Manage your business profile and respond to incoming hiring leads.
+            Grow your recruitment business — manage your vendor profile, respond to hiring leads,
+            and browse hiring requirements from other companies.
           </p>
         </div>
 
         {/* WhatsApp support — Vendor Connect plan includes WhatsApp Support;
-            auto-hides for vendors who haven't subscribed yet. */}
+            auto-hides for employers who haven't subscribed yet. */}
         <WhatsappSupportCard />
 
         {!profile && (
@@ -73,13 +75,14 @@ export default function VendorDashboardPage() {
                   <Building2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-amber-900">Set up your business profile</h2>
+                  <h2 className="font-semibold text-amber-900">Set up your vendor profile</h2>
                   <p className="mt-1 text-sm text-amber-800">
-                    Add your business name, services, and locations so employers can discover you.
+                    Add your business name, services, and locations so other employers can discover
+                    you as a recruitment partner.
                   </p>
                 </div>
               </div>
-              <Link href={ROUTES.VENDOR.PROFILE}>
+              <Link href={ROUTES.EMPLOYER.VENDOR_PROFILE}>
                 <Button variant="primary">
                   Get started <ArrowRight className="ml-1.5 h-4 w-4" />
                 </Button>
@@ -88,7 +91,7 @@ export default function VendorDashboardPage() {
           </Card>
         )}
 
-        {profile && !hasLeadsAccess && (
+        {!hasLeadsAccess && (
           <Card padding="lg" className="border-blue-200 bg-blue-50/50">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
@@ -96,15 +99,40 @@ export default function VendorDashboardPage() {
                   <Inbox className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-blue-900">Subscribe to receive hiring leads</h2>
+                  <h2 className="font-semibold text-blue-900">Subscribe to unlock vendor powers</h2>
                   <p className="mt-1 text-sm text-blue-800">
-                    Hire Adda Vendor Connect (₹199/month) sends you hiring requirements from
-                    employers and lists your business in our public directory.
+                    Hire Adda Vendor Connect (₹199/month) sends you hiring requirements from other
+                    employers, unlocks their job postings with direct contact details, and lists
+                    your business in our public vendor directory.
                   </p>
                 </div>
               </div>
               <Link href="/billing/checkout/VENDOR_CONNECT">
                 <Button variant="primary">Subscribe</Button>
+              </Link>
+            </div>
+          </Card>
+        )}
+
+        {profile && hasLeadsAccess && (
+          <Card padding="lg" className="border-emerald-200 bg-emerald-50/50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-emerald-600 text-white">
+                  <Briefcase className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-emerald-900">Hiring job board</h2>
+                  <p className="mt-1 text-sm text-emerald-800">
+                    Browse open hiring requirements from other companies — with employer contact
+                    details so you can reach out directly.
+                  </p>
+                </div>
+              </div>
+              <Link href={ROUTES.EMPLOYER.VENDOR_JOBS}>
+                <Button variant="primary">
+                  Open job board <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
               </Link>
             </div>
           </Card>
@@ -154,7 +182,7 @@ export default function VendorDashboardPage() {
                 {leads?.pagination.total ?? 0}
               </p>
               <Link
-                href={ROUTES.VENDOR.LEADS}
+                href={ROUTES.EMPLOYER.VENDOR_LEADS}
                 className="text-primary mt-2 inline-flex items-center gap-1 text-sm hover:underline"
               >
                 Open inbox <ArrowRight className="h-3 w-3" />
@@ -167,7 +195,10 @@ export default function VendorDashboardPage() {
           <Card padding="lg">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text)]">Latest leads</h2>
-              <Link href={ROUTES.VENDOR.LEADS} className="text-primary text-sm hover:underline">
+              <Link
+                href={ROUTES.EMPLOYER.VENDOR_LEADS}
+                className="text-primary text-sm hover:underline"
+              >
                 See all
               </Link>
             </div>
@@ -214,6 +245,4 @@ export default function VendorDashboardPage() {
   );
 }
 
-// Vendor pages don't need the standard "needsEmployerGuard" wrapping because
-// VENDOR is a separate role — DashboardLayout's requiredRole already gates.
 export const dynamic = 'force-dynamic';

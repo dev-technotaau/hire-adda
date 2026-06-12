@@ -72,7 +72,7 @@ export default function VendorLeadsPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['VENDOR']}>
+    <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Lead inbox</h1>

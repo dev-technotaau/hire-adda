@@ -185,7 +185,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'मेरी agency प्रोफ़ाइल सार्वजनिक रूप से कहाँ दिखती है?',
     answer:
-      'Active subscribers public /vendors directory में दिखाई देते हैं (कोई भी ब्राउज़ कर सकता है, Google पर index होती है) और /vendors/{slug} पर dedicated profile पेज होती है — आपकी specialisations, स्थान, team size और (वैकल्पिक) testimonials दिखाते हुए। Vendor Dashboard → Business Profile से public profile संपादित करें — content moderation समीक्षा के बाद कुछ ही मिनटों में बदलाव लाइव हो जाते हैं।',
+      'Active subscribers public /vendors directory में दिखाई देते हैं (कोई भी ब्राउज़ कर सकता है, Google पर index होती है) और /vendors/{slug} पर dedicated profile पेज होती है — आपकी specialisations, स्थान, team size और (वैकल्पिक) testimonials दिखाते हुए। Employer Dashboard → Vendor → Business Profile से public profile संपादित करें — content moderation समीक्षा के बाद कुछ ही मिनटों में बदलाव लाइव हो जाते हैं।',
   },
   'vendor-cancel': {
     question: 'Vendor Connect कैसे रद्द करें?',
@@ -360,7 +360,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding प्रक्रिया कैसी दिखती है?',
     answer:
-      'अपनी agency name + GST + PAN के साथ sign up करें → profile पूरा करें (specialisations, service locations, industries, team size, sample placements) → verification के लिए submit करें → Vendor Connect plan एक बार आप approved होने पर charging शुरू करता है (आम तौर पर 1-2 कार्यदिवस)। Approval के बाद, आप public directory में दिखाई देते हैं और routed leads मिलना शुरू होते हैं। Subscription cancel किए बिना आप dashboard से कभी भी अपनी listing pause कर सकते हैं।',
+      'नियोक्ता (employer) के रूप में अपनी company name + GST + PAN के साथ register करें → employer dashboard से Vendor Connect plan subscribe करें → vendor profile पूरा करें (specialisations, service locations, industries, team size, sample placements) → verification के लिए submit करें → Vendor Connect plan एक बार आप approved होने पर charging शुरू करता है (आम तौर पर 1-2 कार्यदिवस)। Approval के बाद, आप public directory में दिखाई देते हैं और routed leads मिलना शुरू होते हैं। Subscription cancel किए बिना आप dashboard से कभी भी अपनी listing pause कर सकते हैं।',
   },
   'vendor-multiple-clients': {
     question: 'क्या मैं multiple client companies की सेवा कर सकता हूँ?',

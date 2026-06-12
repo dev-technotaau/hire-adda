@@ -25,6 +25,7 @@ import {
   X,
   Download,
   FileDown,
+  Lock,
   CheckSquare,
   Square,
   GitCompareArrows,
@@ -44,6 +45,8 @@ import { showToast } from '@/components/ui/Toast';
 import CompareBar from '@/components/candidates/CompareBar';
 import CompareModal from '@/components/candidates/CompareModal';
 import { employerService } from '@/services/employer.service';
+import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
+import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
@@ -56,7 +59,12 @@ import type { ApiError } from '@/types/api';
 export default function SavedCandidatesPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.CANDIDATES_PER_PAGE);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Contacts revealed THIS session (card-level / bulk unlocks) — the
+  // saved-list payload stays stripped until refetch.
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
+  const [bulkUnlocking, setBulkUnlocking] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
   const [jobPickerOpen, setJobPickerOpen] = useState(false);
@@ -68,8 +76,8 @@ export default function SavedCandidatesPage() {
   >({});
 
   const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.EMPLOYERS.SAVED_CANDIDATES, page],
-    queryFn: () => employerService.getSavedCandidates(page, PAGINATION.CANDIDATES_PER_PAGE),
+    queryKey: [...QUERY_KEYS.EMPLOYERS.SAVED_CANDIDATES, page, pageSize],
+    queryFn: () => employerService.getSavedCandidates(page, pageSize),
   });
 
   const toggleSaveMutation = useMutation({
@@ -193,6 +201,40 @@ export default function SavedCandidatesPage() {
     [compareIds, candidates],
   );
 
+  // Bulk unlock — burns 1 CV unlock per locked selected candidate
+  // (already-unlocked / applicants come back cached at no cost).
+  async function handleBulkUnlock() {
+    const targets = candidates.filter(
+      (c) => selectedIds.has(c.id) && c.contactUnlocked === false && !unlockedMap[c.id],
+    );
+    if (targets.length === 0) {
+      showToast.success('All selected candidates are already unlocked');
+      return;
+    }
+    setBulkUnlocking(true);
+    let fresh = 0;
+    let cached = 0;
+    let failed = 0;
+    for (const c of targets) {
+      try {
+        const res = await cvUnlockService.unlock(c.userId ?? c.id);
+        setUnlockedMap((prev) => ({ ...prev, [c.id]: res }));
+        if (res.cached) cached += 1;
+        else fresh += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkUnlocking(false);
+    const parts: string[] = [];
+    if (fresh) parts.push(`${fresh} unlocked (${fresh} CV unlock${fresh === 1 ? '' : 's'} used)`);
+    if (cached) parts.push(`${cached} already unlocked`);
+    if (failed) parts.push(`${failed} failed`);
+    const summary = parts.join(' · ');
+    if (failed && !fresh && !cached) showToast.error(summary);
+    else showToast.success(summary);
+  }
+
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
@@ -255,6 +297,17 @@ export default function SavedCandidatesPage() {
                     Export
                   </Button>
                 </PremiumLockBadge>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleBulkUnlock()}
+                  disabled={bulkUnlocking}
+                  isLoading={bulkUnlocking}
+                  tooltip="Unlock contacts & resumes — 1 CV unlock per locked candidate"
+                >
+                  <Lock className="mr-1.5 h-4 w-4" />
+                  Unlock
+                </Button>
                 <PremiumLockBadge feature="feature.bulk_download" variant="inline">
                   <Button
                     variant="outline"
@@ -294,6 +347,8 @@ export default function SavedCandidatesPage() {
               <SavedCandidateCard
                 key={candidate.id}
                 candidate={candidate}
+                unlockedContact={unlockedMap[candidate.id]}
+                onUnlocked={(res) => setUnlockedMap((prev) => ({ ...prev, [candidate.id]: res }))}
                 isSelected={selectedIds.has(candidate.id)}
                 onToggleSelect={() => toggleSelect(candidate.id)}
                 onRemove={() => toggleSaveMutation.mutate(candidate.id)}
@@ -323,13 +378,17 @@ export default function SavedCandidatesPage() {
           )}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
         {/* Job Picker Modal */}
@@ -443,6 +502,8 @@ function SavedCandidateCard({
   isComparing,
   onToggleCompare,
   actionedStatus,
+  unlockedContact,
+  onUnlocked,
 }: {
   candidate: CandidateProfile;
   isSelected: boolean;
@@ -454,8 +515,17 @@ function SavedCandidateCard({
   isComparing: boolean;
   onToggleCompare: () => void;
   actionedStatus?: 'shortlisted' | 'selected';
+  /** Contact revealed via a card/bulk unlock this session. */
+  unlockedContact?: UnlockResult;
+  onUnlocked?: (result: UnlockResult) => void;
 }) {
   const [contactOpen, setContactOpen] = useState(false);
+  // Prefer the freshly-unlocked contacts over the (stripped) list payload.
+  const contactEmail = unlockedContact?.email || candidate.user?.email;
+  const contactPhone = unlockedContact?.phone || candidate.user?.mobileNumber || candidate.phone;
+  const contactWhatsapp = candidate.user?.whatsappNumber || contactPhone;
+  const isContactLocked =
+    candidate.contactUnlocked === false && !unlockedContact && !contactEmail && !contactPhone;
   const name = candidate.user
     ? `${candidate.user.firstName || ''} ${candidate.user.lastName || ''}`.trim()
     : 'Anonymous';
@@ -534,7 +604,7 @@ function SavedCandidateCard({
             </div>
 
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {candidate.workStatus && (
+              {candidate.workStatus && WORK_STATUS_LABELS[candidate.workStatus] && (
                 <Badge
                   variant={candidate.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
                   size="sm"
@@ -669,30 +739,28 @@ function SavedCandidateCard({
                     onClick={() => setContactOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute top-full right-0 z-50 mt-1 w-44 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
-                    {candidate.user?.email && (
+                  <div className="absolute top-full right-0 z-50 mt-1 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                    {contactEmail && (
                       <a
-                        href={`mailto:${candidate.user.email}`}
+                        href={`mailto:${contactEmail}`}
                         onClick={() => setContactOpen(false)}
                         className="flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
                         <Mail className="h-3.5 w-3.5" /> Email
                       </a>
                     )}
-                    {(candidate.user?.mobileNumber || candidate.phone) && (
+                    {contactPhone && (
                       <a
-                        href={`tel:${candidate.user?.mobileNumber || candidate.phone}`}
+                        href={`tel:${contactPhone}`}
                         onClick={() => setContactOpen(false)}
                         className="flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
                         <Phone className="h-3.5 w-3.5" /> Call
                       </a>
                     )}
-                    {(candidate.user?.whatsappNumber ||
-                      candidate.user?.mobileNumber ||
-                      candidate.phone) && (
+                    {contactWhatsapp && (
                       <a
-                        href={`https://wa.me/${(candidate.user?.whatsappNumber || candidate.user?.mobileNumber || candidate.phone || '').replace(/\D/g, '')}`}
+                        href={`https://wa.me/${(contactWhatsapp || '').replace(/\D/g, '')}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setContactOpen(false)}
@@ -701,16 +769,23 @@ function SavedCandidateCard({
                         <BrandIcon name="whatsapp" className="h-3.5 w-3.5" /> WhatsApp
                       </a>
                     )}
-                    {!candidate.user?.email &&
-                      !candidate.user?.mobileNumber &&
-                      !candidate.user?.whatsappNumber &&
-                      !candidate.phone && (
-                        <p className="px-3 py-2 text-xs text-[var(--text-muted)]">
-                          {candidate.contactUnlocked === false
-                            ? 'Contact locked — open the profile to unlock'
-                            : 'No contact info available'}
+                    {isContactLocked && (
+                      <div className="space-y-1.5 p-2">
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Unlock contact & resume (1 CV unlock)
                         </p>
-                      )}
+                        <UnlockContactButton
+                          compact
+                          candidateId={candidate.userId ?? candidate.id}
+                          onUnlocked={onUnlocked}
+                        />
+                      </div>
+                    )}
+                    {!isContactLocked && !contactEmail && !contactPhone && !contactWhatsapp && (
+                      <p className="px-3 py-2 text-xs text-[var(--text-muted)]">
+                        No contact info available
+                      </p>
+                    )}
                   </div>
                 </>
               )}

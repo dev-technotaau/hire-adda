@@ -722,7 +722,21 @@ export const getResumeDownloadUrl = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
 
-    const candidateUserId = req.params.id as string;
+    // Accept either User.id or CandidateProfile.id — pages link with both
+    // forms, and a strict user-id comparison made valid downloads 403.
+    const rawCandidateId = req.params.id as string;
+    let candidateUserId = rawCandidateId;
+    const candidateUser = await prisma.user.findFirst({
+      where: { id: rawCandidateId, role: Role.CANDIDATE },
+      select: { id: true },
+    });
+    if (!candidateUser) {
+      const prof = await prisma.candidateProfile.findUnique({
+        where: { id: rawCandidateId },
+        select: { userId: true },
+      });
+      if (prof) candidateUserId = prof.userId;
+    }
     const isSelf = req.user.id === candidateUserId;
 
     // If not self, must be EMPLOYER or ADMIN
@@ -735,36 +749,19 @@ export const getResumeDownloadUrl = async (
       throw new AppError('Not authorized to access this resume', 403);
     }
 
-    // For employers, verify they have a relationship (received an application or saved the candidate)
+    // For employers, resume access follows the CONTACT PAYWALL — resumes
+    // embed the candidate's phone/email, so the same visibility rule
+    // applies: the candidate applied to one of your jobs, you spent a CV
+    // unlock on them, or your plan has unlimited unlocks. Saving a
+    // candidate is free and deliberately does NOT grant resume access.
     if (!isSelf && req.user.role === Role.EMPLOYER) {
-      const company = await prisma.companyProfile.findUnique({
-        where: { userId: req.user.id },
-        select: { id: true },
-      });
-      if (!company) throw new AppError('Employer profile not found', 404);
-
-      const hasRelationship = await prisma.jobApplication.findFirst({
-        where: {
-          candidate: { user: { id: candidateUserId } },
-          job: { companyId: company.id },
-        },
-        select: { id: true },
-      });
-
-      const hasSaved = !hasRelationship
-        ? await prisma.savedCandidate.findFirst({
-            where: {
-              employerId: company.id,
-              candidateId: candidateUserId,
-            },
-            select: { id: true },
-          })
-        : hasRelationship;
-
-      if (!hasSaved) {
+      const { canViewContact } = await import('../services/cv-unlock.service');
+      const allowed = await canViewContact(req.user.id, candidateUserId);
+      if (!allowed) {
         throw new AppError(
-          'You must have an application or save this candidate before accessing their resume',
-          403
+          'Unlock this candidate (1 CV unlock) to download their resume.',
+          403,
+          'RESUME_LOCKED'
         );
       }
     }

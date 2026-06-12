@@ -935,6 +935,11 @@ export default function JobSearchPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handlePageSizeChange = (size: number) => {
+    setFilters((prev) => ({ ...prev, limit: String(size), page: '1' }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleDatePosted = useCallback((days: string) => {
     setPostedDays(days);
     setFilters((prev) => ({
@@ -1567,13 +1572,14 @@ export default function JobSearchPage() {
                 )}
 
                 {/* ── Pagination ── */}
-                {pagination && pagination.totalPages > 1 && (
+                {pagination && pagination.total > 0 && (
                   <Pagination
                     currentPage={pagination.page}
                     totalPages={pagination.totalPages}
                     onPageChange={handlePageChange}
                     totalItems={pagination.total}
                     pageSize={pagination.limit}
+                    onPageSizeChange={handlePageSizeChange}
                   />
                 )}
               </>

@@ -98,6 +98,7 @@ export default function JobApplicationsPage() {
   const upgrade = useUpgradeModal();
 
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
@@ -119,14 +120,8 @@ export default function JobApplicationsPage() {
 
   const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
   const { data: appsData, isLoading } = useQuery({
-    queryKey: [
-      ...QUERY_KEYS.JOBS.APPLICATIONS(jobId),
-      page,
-      PAGINATION.APPLICATIONS_PER_PAGE,
-      serverStatus,
-    ],
-    queryFn: () =>
-      jobService.getJobApplications(jobId, page, PAGINATION.APPLICATIONS_PER_PAGE, serverStatus),
+    queryKey: [...QUERY_KEYS.JOBS.APPLICATIONS(jobId), page, pageSize, serverStatus],
+    queryFn: () => jobService.getJobApplications(jobId, page, pageSize, serverStatus),
     enabled: !!jobId,
   });
 
@@ -280,13 +275,17 @@ export default function JobApplicationsPage() {
         </div>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={handlePageChange}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

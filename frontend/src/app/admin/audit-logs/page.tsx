@@ -65,6 +65,7 @@ const entityOptions = [
 
 export default function AuditLogsPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.AUDIT_LOGS_PER_PAGE);
   const [action, setAction] = useState('');
   const [entity, setEntity] = useState('');
   const [performedBy, setPerformedBy] = useState('');
@@ -75,7 +76,7 @@ export default function AuditLogsPage() {
 
   const filters: AuditLogFilters = {
     page,
-    limit: PAGINATION.AUDIT_LOGS_PER_PAGE,
+    limit: pageSize,
     ...(action && { action }),
     ...(entity && { entity }),
     ...(performedBy && { performedBy }),
@@ -282,13 +283,17 @@ export default function AuditLogsPage() {
         </Card>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

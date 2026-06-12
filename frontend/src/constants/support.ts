@@ -4,9 +4,10 @@
  * everywhere.
  *
  * The employer helpline is a separate, dedicated number for paying
- * customers (employers and recruiters). The generic helpline + email
- * remain the primary contacts for candidates, vendors, and pre-purchase
- * inquiries.
+ * customers (employers and recruiters, including employers with the
+ * Vendor Connect add-on). The generic helpline + email remain the
+ * primary contacts for candidates, public vendor-directory inquiries,
+ * and pre-purchase questions.
  */
 
 export interface SupportPhone {
@@ -20,7 +21,7 @@ export const SUPPORT_EMAIL = 'support@hireadda.in';
 
 /**
  * Generic helpline shown on /help, /contact, and as the candidate /
- * vendor / pre-purchase support number. Toll-free.
+ * vendor-directory / pre-purchase support number. Toll-free.
  */
 export const GENERIC_HELPLINE: SupportPhone = {
   display: '+91 1800-123-4567',

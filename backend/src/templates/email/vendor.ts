@@ -24,8 +24,9 @@ const quoteBlock = (text: string): string => `
 
 /**
  * Vendor-side notification — sent when an employer sends a hiring lead
- * via the public vendor directory. Recipient clicks through to their
- * lead inbox to respond.
+ * via the public vendor directory. The recipient is another employer
+ * with the Vendor Connect add-on; they click through to the vendor lead
+ * inbox in their employer account (/employer/vendor/leads) to respond.
  */
 export const vendorNewLeadEmail = (args: {
   recipientName?: string;
@@ -48,8 +49,8 @@ export const vendorNewLeadEmail = (args: {
       ${greeting(args.recipientName ?? 'there')}
       ${paragraph(
         args.employerName
-          ? `<strong>${args.employerName}</strong> has sent you a new hiring lead via your Hire Adda Vendor profile.`
-          : 'You have a new hiring lead waiting in your Hire Adda Vendor inbox.'
+          ? `<strong>${args.employerName}</strong> has sent you a new hiring lead via your Hire Adda vendor profile.`
+          : 'You have a new hiring lead waiting in the vendor lead inbox of your Hire Adda employer account.'
       )}
       ${quoteBlock(`"${preview}"`)}
       ${button('Open lead inbox', args.inboxUrl)}

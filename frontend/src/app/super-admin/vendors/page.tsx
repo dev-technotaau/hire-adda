@@ -22,13 +22,13 @@ export default function SuperAdminVendorsPage() {
   const [pub, setPub] = useState<FilterTrio>('any');
   const [activeSub, setActiveSub] = useState<FilterTrio>('any');
   const [page, setPage] = useState(1);
-  const limit = 25;
+  const [pageSize, setPageSize] = useState(25);
 
   const trio = (v: FilterTrio): boolean | undefined =>
     v === 'yes' ? true : v === 'no' ? false : undefined;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'vendors', { query, verified, pub, activeSub, page }],
+    queryKey: ['super-admin', 'vendors', { query, verified, pub, activeSub, page, pageSize }],
     queryFn: () =>
       superAdminVendorsService.list({
         query: query || undefined,
@@ -36,7 +36,7 @@ export default function SuperAdminVendorsPage() {
         isPublic: trio(pub),
         hasActiveSub: trio(activeSub),
         page,
-        limit,
+        limit: pageSize,
       }),
   });
 
@@ -198,14 +198,18 @@ export default function SuperAdminVendorsPage() {
                 </tbody>
               </table>
             </div>
-            {data.pagination.pages > 1 && (
+            {data.pagination.pages > 0 && (
               <div className="mt-4">
                 <Pagination
                   currentPage={page}
                   totalPages={data.pagination.pages}
                   onPageChange={setPage}
                   totalItems={data.pagination.total}
-                  pageSize={limit}
+                  pageSize={pageSize}
+                  onPageSizeChange={(s) => {
+                    setPageSize(s);
+                    setPage(1);
+                  }}
                 />
               </div>
             )}

@@ -72,6 +72,14 @@ export default function PlanCard({
     (e) => e.planCode !== plan.code && (e.planPricePaise ?? 0) > 0,
   );
   const effectiveUpgradeMode = upgradeMode || holdsOtherPaidInCategory;
+  // Direction of the change — a card cheaper than the priciest plan the
+  // user holds in this category is a DOWNGRADE (scheduled at period end
+  // by the upgrade page), so label it honestly.
+  const highestHeldPaise = sameCategoryActive.reduce(
+    (max, e) => Math.max(max, e.planPricePaise ?? 0),
+    0,
+  );
+  const isDowngradeTarget = effectiveUpgradeMode && plan.basePricePaise < highestHeldPaise;
 
   // Decide CTA target. When isCurrentPlan on a STACKABLE paid plan, the
   // CTA stays a buy action ("Buy again") — repurchasing the same plan
@@ -113,7 +121,9 @@ export default function PlanCard({
             ? 'Continue with Free Plan'
             : 'Start Free'
           : effectiveUpgradeMode
-            ? `Upgrade to ${plan.name}`
+            ? isDowngradeTarget
+              ? `Downgrade to ${plan.name}`
+              : `Upgrade to ${plan.name}`
             : `Buy ${plan.name}`);
 
   // Human-readable price string (logic unchanged).

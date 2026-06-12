@@ -58,6 +58,7 @@ export default function MyJobsPage() {
   const { remaining, allocated, hasFeature } = useEntitlements();
   const upgrade = useUpgradeModal();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.JOBS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [deactivateTarget, setDeactivateTarget] = useState<string | null>(null);
 
@@ -70,8 +71,8 @@ export default function MyJobsPage() {
 
   const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
   const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.JOBS.MY_JOBS, page, PAGINATION.JOBS_PER_PAGE, serverStatus],
-    queryFn: () => jobService.getMyJobs(page, PAGINATION.JOBS_PER_PAGE, serverStatus),
+    queryKey: [...QUERY_KEYS.JOBS.MY_JOBS, page, pageSize, serverStatus],
+    queryFn: () => jobService.getMyJobs(page, pageSize, serverStatus),
   });
 
   const deactivateMutation = useMutation({
@@ -199,13 +200,17 @@ export default function MyJobsPage() {
         </div>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={handlePageChange}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

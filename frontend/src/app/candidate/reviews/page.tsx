@@ -41,11 +41,12 @@ const STATUS_VARIANT: Record<
 export default function CandidateReviewsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['candidate', 'reviews', page],
-    queryFn: () => companyReviewService.listOwn(page, PAGE_SIZE),
+    queryKey: ['candidate', 'reviews', page, pageSize],
+    queryFn: () => companyReviewService.listOwn(page, pageSize),
   });
 
   const deleteMutation = useMutation({
@@ -124,13 +125,17 @@ export default function CandidateReviewsPage() {
           </div>
         )}
 
-        {totalPages > 1 && (
+        {total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={totalPages}
             onPageChange={setPage}
             totalItems={total}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

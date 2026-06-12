@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Shared register form used by /auth/register/candidate, /auth/register/employer
- * and /auth/register/vendor. Role is locked at the page level — the form
+ * Shared register form used by /auth/register/candidate and
+ * /auth/register/employer. Role is locked at the page level — the form
  * itself has NO tab UI. Every other behaviour (info → password → verify →
  * success steps, OTP, resend timer, password strength, terms modal,
  * Turnstile, post-verify redirect) is identical to the legacy combined
@@ -41,24 +41,21 @@ import { useForm } from 'react-hook-form';
 
 type Step = 'info' | 'password' | 'verify' | 'success';
 
-export type RegisterFormRole = 'CANDIDATE' | 'EMPLOYER' | 'VENDOR';
+export type RegisterFormRole = 'CANDIDATE' | 'EMPLOYER';
 
 const LOGIN_HREF: Record<RegisterFormRole, string> = {
   CANDIDATE: ROUTES.AUTH.LOGIN_CANDIDATE,
   EMPLOYER: ROUTES.AUTH.LOGIN_EMPLOYER,
-  VENDOR: ROUTES.AUTH.LOGIN_VENDOR,
 };
 
 const FAQ_PAGE_CONTEXT: Record<RegisterFormRole, FaqPageContext> = {
   CANDIDATE: 'register-candidate',
   EMPLOYER: 'register-employer',
-  VENDOR: 'register-vendor',
 };
 
 const FAQ_AUDIENCE: Record<RegisterFormRole, FaqAudience> = {
   CANDIDATE: 'candidate',
   EMPLOYER: 'employer',
-  VENDOR: 'vendor',
 };
 
 interface RoleRegisterFormProps {
@@ -177,7 +174,7 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
 
   const handleInfoNext = async () => {
     const fields: Array<keyof RegisterFormData> = ['firstName', 'lastName', 'email'];
-    if (activeTab === 'EMPLOYER' || activeTab === 'VENDOR') fields.push('companyName');
+    if (activeTab === 'EMPLOYER') fields.push('companyName');
     const valid = await trigger(fields);
     if (valid) setStep('password');
   };
@@ -232,12 +229,8 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
     <>
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
         {/* Candidate / Employer role tabs — same pill-toggle layout the
-            pre-cutover unified /auth/register page used. Only shown when
-            the role is candidate or employer; the vendor flow has no
-            sibling tab to switch to. */}
-        {(role === 'CANDIDATE' || role === 'EMPLOYER') && (
-          <AuthRoleTabs mode="register" active={role === 'CANDIDATE' ? 'candidate' : 'employer'} />
-        )}
+            pre-cutover unified /auth/register page used. */}
+        <AuthRoleTabs mode="register" active={role === 'CANDIDATE' ? 'candidate' : 'employer'} />
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Create Account</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -295,12 +288,10 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
                 {/* <SocialButtons mode="register" role={activeTab} /> */}
                 {/* <Divider label="OR" /> */}
 
-                {(activeTab === 'EMPLOYER' || activeTab === 'VENDOR') && (
+                {activeTab === 'EMPLOYER' && (
                   <Input
-                    label={activeTab === 'VENDOR' ? 'Agency / Business Name' : 'Company Name'}
-                    placeholder={
-                      activeTab === 'VENDOR' ? 'Your recruitment agency name' : 'Your company name'
-                    }
+                    label="Company Name"
+                    placeholder="Your company or agency name"
                     leftIcon={<Building2 className="h-4 w-4" />}
                     error={errors.companyName?.message}
                     required
@@ -580,21 +571,14 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
                   href={ROUTES.AUTH.REGISTER}
                   className="hover:text-[var(--text)] hover:underline"
                 >
-                  Register as Employer or Vendor →
-                </Link>
-              ) : role === 'EMPLOYER' ? (
-                <Link
-                  href={ROUTES.AUTH.REGISTER}
-                  className="hover:text-[var(--text)] hover:underline"
-                >
-                  Register as Candidate or Vendor →
+                  Register as Employer →
                 </Link>
               ) : (
                 <Link
                   href={ROUTES.AUTH.REGISTER}
                   className="hover:text-[var(--text)] hover:underline"
                 >
-                  Register as Candidate or Employer →
+                  Register as Candidate →
                 </Link>
               )}
             </p>

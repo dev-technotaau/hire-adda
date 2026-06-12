@@ -38,9 +38,7 @@ export default function DashboardLayout({ children, requiredRole }: DashboardLay
           ? ROUTES.AUTH.LOGIN_EMPLOYER
           : pathname.startsWith('/candidate')
             ? ROUTES.AUTH.LOGIN_CANDIDATE
-            : pathname.startsWith('/vendor')
-              ? ROUTES.AUTH.LOGIN_VENDOR
-              : ROUTES.AUTH.LOGIN;
+            : ROUTES.AUTH.LOGIN;
       router.push(`${loginUrl}?redirect=${encodeURIComponent(window.location.pathname)}`);
     }
   }, [isLoading, isAuthenticated, router, pathname]);

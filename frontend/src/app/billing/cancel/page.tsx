@@ -36,7 +36,7 @@ export default function CancelSubscriptionPage() {
 
   if (!subscriptionId) {
     return (
-      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE', 'VENDOR']}>
+      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
         <div className="mx-auto max-w-2xl px-4 py-10">
           <Card className="p-6">
             <p className="text-sm text-[var(--text-secondary)]">
@@ -74,7 +74,7 @@ export default function CancelSubscriptionPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE', 'VENDOR']}>
+    <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
       <div className="mx-auto max-w-2xl px-4 py-10">
         <Link
           href={`/billing/subscriptions/${subscriptionId}`}

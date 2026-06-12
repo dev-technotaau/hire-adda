@@ -2,18 +2,20 @@
 
 /**
  * Legacy /auth/login URL — repurposed as a "choose your role" landing
- * page now that we have dedicated /auth/login/{candidate,employer,vendor}.
+ * page now that we have dedicated /auth/login/{candidate,employer}.
  *
  * Backward compat:
- *   • `?tab=employer|vendor|candidate` → auto-redirect to the matching
- *     dedicated page (preserves any existing inbound links).
+ *   • `?tab=employer|candidate` → auto-redirect to the matching
+ *     dedicated page (preserves any existing inbound links). `?tab=vendor`
+ *     routes to the employer page — vendor is an employer capability now,
+ *     not a separate account type.
  *   • `?redirect=...` is preserved through the redirect.
  */
 
 import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Building2, GraduationCap, Users, ArrowRight } from 'lucide-react';
+import { Building2, GraduationCap, ArrowRight } from 'lucide-react';
 import AuthLayout from '@/components/layout/AuthLayout';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import JsonLd from '@/components/seo/JsonLd';
@@ -52,12 +54,6 @@ const ROLE_CARDS: RoleCard[] = [
     href: ROUTES.AUTH.LOGIN_EMPLOYER,
     icon: Building2,
   },
-  {
-    title: 'Vendor',
-    description: 'Receive hiring leads from companies and grow your agency.',
-    href: ROUTES.AUTH.LOGIN_VENDOR,
-    icon: Users,
-  },
 ];
 
 function LoginChooserContent() {
@@ -65,17 +61,16 @@ function LoginChooserContent() {
   const searchParams = useSearchParams();
 
   // Backward compat: ?tab=employer|vendor|candidate auto-redirects.
+  // Vendors are employers now, so legacy vendor links land on employer login.
   useEffect(() => {
     const tab = searchParams.get('tab');
     if (!tab) return;
     const target =
-      tab === 'employer'
+      tab === 'employer' || tab === 'vendor'
         ? ROUTES.AUTH.LOGIN_EMPLOYER
-        : tab === 'vendor'
-          ? ROUTES.AUTH.LOGIN_VENDOR
-          : tab === 'candidate'
-            ? ROUTES.AUTH.LOGIN_CANDIDATE
-            : null;
+        : tab === 'candidate'
+          ? ROUTES.AUTH.LOGIN_CANDIDATE
+          : null;
     if (!target) return;
     const redirect = searchParams.get('redirect');
     const url = redirect ? `${target}?redirect=${encodeURIComponent(redirect)}` : target;

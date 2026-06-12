@@ -55,6 +55,7 @@ const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({
 export default function UsersPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -79,7 +80,7 @@ export default function UsersPage() {
 
   const filters: Record<string, string | number | undefined> = {
     page,
-    limit: PAGINATION.USERS_PER_PAGE,
+    limit: pageSize,
     ...(search && { search }),
     ...(roleFilter && { role: roleFilter }),
     ...(statusFilter && { status: statusFilter }),
@@ -383,13 +384,17 @@ export default function UsersPage() {
         </Card>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

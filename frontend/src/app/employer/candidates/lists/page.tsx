@@ -53,6 +53,7 @@ export default function CandidateListsPage() {
   const queryClient = useQueryClient();
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -79,8 +80,8 @@ export default function CandidateListsPage() {
     lists.find((l) => l.id === selectedListId) || (lists.length > 0 ? lists[0] : null);
 
   const { data: listDetailsData, isLoading: isLoadingMembers } = useQuery({
-    queryKey: ['candidate-list-members', selectedList?.id, page],
-    queryFn: () => candidateListService.getList(selectedList!.id, page, 20),
+    queryKey: ['candidate-list-members', selectedList?.id, page, pageSize],
+    queryFn: () => candidateListService.getList(selectedList!.id, page, pageSize),
     enabled: !!selectedList,
   });
 
@@ -406,14 +407,18 @@ export default function CandidateListsPage() {
                       })}
                     </div>
 
-                    {pagination && pagination.totalPages > 1 && (
+                    {pagination && pagination.total > 0 && (
                       <div className="mt-4">
                         <Pagination
                           currentPage={pagination.page}
                           totalPages={pagination.totalPages}
                           onPageChange={setPage}
                           totalItems={pagination.total}
-                          pageSize={pagination.limit}
+                          pageSize={pageSize}
+                          onPageSizeChange={(s) => {
+                            setPageSize(s);
+                            setPage(1);
+                          }}
                         />
                       </div>
                     )}

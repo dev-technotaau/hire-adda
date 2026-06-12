@@ -156,7 +156,7 @@ export default function CompareModal({ isOpen, onClose, candidates, onRemove }: 
             <CompareRow
               label="Work Status"
               values={candidates.map((c) =>
-                c.workStatus ? WORK_STATUS_LABELS[c.workStatus] : '—',
+                c.workStatus ? (WORK_STATUS_LABELS[c.workStatus] ?? '—') : '—',
               )}
             />
             <CompareRow

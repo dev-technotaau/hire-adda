@@ -140,7 +140,7 @@ export type AnalyticsEventName = AnalyticsEvent['name'];
  */
 export interface IdentifyTraits {
   userId: string;
-  role?: 'CANDIDATE' | 'EMPLOYER' | 'VENDOR' | 'ADMIN' | 'SUPER_ADMIN';
+  role?: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN' | 'SUPER_ADMIN';
   emailSha256?: string;
   phoneSha256?: string;
   /** First-name only — many providers reject full names for privacy. */

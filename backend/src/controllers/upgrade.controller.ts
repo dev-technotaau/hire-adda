@@ -88,7 +88,11 @@ export const executeUpgrade = async (
 // =====================================================================
 
 export const scheduleDowngrade = async (
-  req: Request<unknown, unknown, { fromEntitlementId: string; toPlanId: string; notes?: string }>,
+  req: Request<
+    unknown,
+    unknown,
+    { fromEntitlementId?: string; toPlanId?: string; toPlanCode?: string; notes?: string }
+  >,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
@@ -97,6 +101,7 @@ export const scheduleDowngrade = async (
       userId: req.user!.id,
       fromEntitlementId: req.body.fromEntitlementId,
       toPlanId: req.body.toPlanId,
+      toPlanCode: req.body.toPlanCode,
       notes: req.body.notes,
     });
     success(res, result, 'Downgrade scheduled — effective at end of current period');

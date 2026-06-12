@@ -82,6 +82,31 @@ export const listMyLeads = async (
   }
 };
 
+// ── Vendor job board — other employers' postings with contact details ──
+
+export const listJobBoard = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await vendorService.listJobBoard({
+      userId: req.user.id,
+      keyword: req.query.keyword as string | undefined,
+      location: req.query.location as string | undefined,
+      industry: req.query.industry as string | undefined,
+      type: req.query.type as string | undefined,
+      workMode: req.query.workMode as string | undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 20,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const respondToLead = async (
   req: Request,
   res: Response,

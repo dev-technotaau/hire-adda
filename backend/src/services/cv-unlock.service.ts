@@ -31,12 +31,30 @@ export interface UnlockResult {
 }
 
 export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResult> {
-  const candidate = await prisma.user.findFirst({
+  // Callers reach candidate pages by EITHER CandidateProfile.id or User.id
+  // (the profile endpoint accepts both), so resolve both here too — and
+  // normalise to the USER id for every ledger read/write below, or unlocks
+  // recorded under one id form would never match visibility checks done
+  // with the other.
+  let candidate = await prisma.user.findFirst({
     where: { id: args.candidateId, role: 'CANDIDATE' },
     include: { candidateProfile: true },
   });
+  if (!candidate) {
+    const prof = await prisma.candidateProfile.findUnique({
+      where: { id: args.candidateId },
+      select: { userId: true },
+    });
+    if (prof) {
+      candidate = await prisma.user.findFirst({
+        where: { id: prof.userId, role: 'CANDIDATE' },
+        include: { candidateProfile: true },
+      });
+    }
+  }
   if (!candidate) throw new NotFoundError('Candidate not found');
-  if (candidate.id === args.employerUserId) {
+  const candidateUserId = candidate.id;
+  if (candidateUserId === args.employerUserId) {
     throw new BadRequestError('Cannot unlock your own contact');
   }
 
@@ -45,14 +63,14 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     where: {
       userId: args.employerUserId,
       refType: 'CV_UNLOCK',
-      refId: args.candidateId,
+      refId: candidateUserId,
       reason: ResourceLedgerReason.CONSUME,
     },
   });
   if (prior) {
     logger.info('CV unlock cache hit — no quota consumed', {
       employerUserId: args.employerUserId,
-      candidateId: args.candidateId,
+      candidateId: candidateUserId,
     });
     return {
       email: candidate.email,
@@ -67,7 +85,7 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
   // unlock for a candidate who applied to one of this employer's jobs.
   const appliedToEmployer = await prisma.jobApplication.findFirst({
     where: {
-      candidate: { userId: args.candidateId },
+      candidate: { userId: candidateUserId },
       job: { company: { userId: args.employerUserId } },
     },
     select: { id: true },
@@ -75,7 +93,7 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
   if (appliedToEmployer) {
     logger.info('CV unlock skipped — candidate applied to this employer (no quota consumed)', {
       employerUserId: args.employerUserId,
-      candidateId: args.candidateId,
+      candidateId: candidateUserId,
     });
     return {
       email: candidate.email,
@@ -100,20 +118,20 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
       unit: 'CV_UNLOCK',
       amount: 1,
       refType: 'CV_UNLOCK',
-      refId: args.candidateId,
-      notes: `CV unlock for candidate ${args.candidateId}`,
+      refId: candidateUserId,
+      notes: `CV unlock for candidate ${candidateUserId}`,
       ipAddress: args.ipAddress,
       userAgent: args.userAgent,
     });
 
     logger.info('CV unlock — quota consumed', {
       employerUserId: args.employerUserId,
-      candidateId: args.candidateId,
+      candidateId: candidateUserId,
     });
   } else {
     logger.info('CV unlock — Enterprise unlimited (no quota consumed)', {
       employerUserId: args.employerUserId,
-      candidateId: args.candidateId,
+      candidateId: candidateUserId,
     });
   }
 

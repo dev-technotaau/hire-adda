@@ -84,6 +84,7 @@ function getAvailableActions(currentStatus: string): StatusAction[] {
 export default function EmployerApplicationsDashboard() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -92,14 +93,21 @@ export default function EmployerApplicationsDashboard() {
   const [rejectionReason, setRejectionReason] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.EMPLOYERS.APPLICATIONS, statusFilter, searchQuery, sortBy, page],
+    queryKey: [
+      ...QUERY_KEYS.EMPLOYERS.APPLICATIONS,
+      statusFilter,
+      searchQuery,
+      sortBy,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       employerService.getAllApplications({
         status: statusFilter !== 'ALL' ? (statusFilter as ApplicationStatus) : undefined,
         search: searchQuery || undefined,
         sortBy,
         page,
-        limit: PAGINATION.APPLICATIONS_PER_PAGE,
+        limit: pageSize,
       }),
   });
 
@@ -328,13 +336,17 @@ export default function EmployerApplicationsDashboard() {
         </div>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

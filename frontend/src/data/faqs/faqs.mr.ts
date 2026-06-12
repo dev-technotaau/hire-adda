@@ -299,7 +299,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'माझे agency profile public कुठे दर्शविले जाते?',
     answer:
-      'Active subscribers public /vendors directory मध्ये दिसतात (कोणीही browse करू शकतो, Google indexed) /vendors/{slug} वर एक dedicated profile page सह आपले specialisations, locations, team size आणि (पर्यायी) testimonials दाखवते. Vendor Dashboard → Business Profile वरून आपले public profile edit करा — आमच्या content moderation review नंतर बदल काही मिनिटांत live होतात.',
+      'Active subscribers public /vendors directory मध्ये दिसतात (कोणीही browse करू शकतो, Google indexed) /vendors/{slug} वर एक dedicated profile page सह आपले specialisations, locations, team size आणि (पर्यायी) testimonials दाखवते. Employer Dashboard → Vendor → Business Profile वरून आपले public profile edit करा — आमच्या content moderation review नंतर बदल काही मिनिटांत live होतात.',
   },
   'vendor-cancel': {
     question: 'मी Vendor Connect कसे cancel करू?',
@@ -309,7 +309,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding प्रक्रिया कशी दिसते?',
     answer:
-      'आपले agency name + GST + PAN सह sign up करा → profile complete करा (specialisations, service locations, industries, team size, sample placements) → verification साठी submit करा → आपण approved झाल्यावर Vendor Connect plan charging सुरू करते (सहसा 1-2 business days). Approval नंतर, आपण public directory मध्ये appear होता आणि routed leads प्राप्त करणे सुरू करता. Subscription cancel न करता आपण dashboard वरून कधीही listing pause करू शकता.',
+      'नियोक्ता (employer) म्हणून आपल्या company name + GST + PAN सह register करा → employer dashboard मधून Vendor Connect plan subscribe करा → vendor profile complete करा (specialisations, service locations, industries, team size, sample placements) → verification साठी submit करा → आपण approved झाल्यावर Vendor Connect plan charging सुरू करते (सहसा 1-2 business days). Approval नंतर, आपण public directory मध्ये appear होता आणि routed leads प्राप्त करणे सुरू करता. Subscription cancel न करता आपण dashboard वरून कधीही listing pause करू शकता.',
   },
   'vendor-multiple-clients': {
     question: 'मी multiple client companies ला serve करू शकतो का?',

@@ -2,7 +2,7 @@
 
 /**
  * Full-screen welcome experience shown once per (user, role) after the
- * candidate / employer / vendor finishes onboarding and lands on their
+ * candidate / employer finishes onboarding and lands on their
  * dashboard.
  *
  * Why a screen, not a modal:
@@ -13,10 +13,9 @@
  *   clean CTA — without competing with sidebar / header / metric tiles.
  *
  * Trigger gate (same conservative rules as before):
- *   - User present + role ∈ {CANDIDATE, EMPLOYER, VENDOR}
+ *   - User present + role ∈ {CANDIDATE, EMPLOYER}
  *   - `wasOnboardingSkipped(<role-key>)` is true (the wizard explicitly
- *     called markOnboardingComplete()). Vendors have no wizard so they
- *     pass this check by default. Defence-in-depth — the dashboard
+ *     called markOnboardingComplete()). Defence-in-depth — the dashboard
  *     already redirects to onboarding when needed, so under normal flow
  *     this gate is redundant.
  *   - `localStorage[ha_welcomed_<role>_<userId>] !== '1'` (one-time per
@@ -61,7 +60,6 @@ const ONBOARDING_STORAGE_KEY: Partial<Record<Role, string>> = {
 const ROLE_TAGLINES: Partial<Record<Role, string>> = {
   CANDIDATE: 'Your next opportunity starts here.',
   EMPLOYER: 'Hire smarter. Hire faster.',
-  VENDOR: 'Let’s grow your business together.',
 };
 
 function getTimeGreeting(): string {
@@ -153,7 +151,7 @@ export default function WelcomeScreen() {
   const shouldShow = useMemo(() => {
     if (dismissed) return false;
     if (!user) return false;
-    if (user.role !== 'CANDIDATE' && user.role !== 'EMPLOYER' && user.role !== 'VENDOR') {
+    if (user.role !== 'CANDIDATE' && user.role !== 'EMPLOYER') {
       return false;
     }
     if (typeof window === 'undefined') return false;

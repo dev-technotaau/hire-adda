@@ -13,8 +13,8 @@
  * irrelevant to them. Generic surfaces (public marketing header,
  * "back to all plans" footer links) keep linking to `/pricing`.
  *
- * Vendors don't have a dedicated pricing page yet — they fall back to
- * the catch-all.
+ * Vendor Connect is an employer add-on plan, so it lives on the
+ * employer pricing surface.
  */
 import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';

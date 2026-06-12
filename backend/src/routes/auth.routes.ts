@@ -331,7 +331,7 @@ router.post('/firebase-login', validate(firebaseLoginSchema), firebaseAuthContro
 // OAuth role allow-list — used both at init time and on the callback
 // to map the `state` query back to a Role enum value. New roles get
 // added here once.
-const OAUTH_ROLE_VALUES = ['CANDIDATE', 'EMPLOYER', 'VENDOR'] as const;
+const OAUTH_ROLE_VALUES = ['CANDIDATE', 'EMPLOYER'] as const;
 type OAuthRole = (typeof OAUTH_ROLE_VALUES)[number];
 
 function pickOAuthRole(input: unknown): OAuthRole {
@@ -342,7 +342,7 @@ function pickOAuthRole(input: unknown): OAuthRole {
   return 'CANDIDATE';
 }
 
-// Google (pass ?role=EMPLOYER or ?role=VENDOR to register accordingly).
+// Google (pass ?role=EMPLOYER to register accordingly).
 // `state` doubles as the OAuth-spec CSRF guard plus the role hint —
 // passport echoes it back to the callback unchanged.
 router.get('/google', (req, res, next) => {

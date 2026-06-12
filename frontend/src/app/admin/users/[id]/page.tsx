@@ -109,8 +109,11 @@ export default function AdminUserDetailPage() {
 
   // Pagination
   const [applicationsPage, setApplicationsPage] = useState(1);
+  const [applicationsPageSize, setApplicationsPageSize] = useState(20);
   const [jobsPage, setJobsPage] = useState(1);
+  const [jobsPageSize, setJobsPageSize] = useState(20);
   const [activityPage, setActivityPage] = useState(1);
+  const [activityPageSize, setActivityPageSize] = useState(20);
 
   const { data, isLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId),
@@ -122,23 +125,31 @@ export default function AdminUserDetailPage() {
 
   // Applications query
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
-    queryKey: ['admin', 'user-applications', userId, applicationsPage],
-    queryFn: () => adminService.getUserApplications(userId, applicationsPage, 20),
+    queryKey: ['admin', 'user-applications', userId, applicationsPage, applicationsPageSize],
+    queryFn: () => adminService.getUserApplications(userId, applicationsPage, applicationsPageSize),
     enabled: !!userId && activeTab === 'applications',
   });
 
   // Jobs query
   const { data: jobsData, isLoading: jobsLoading } = useQuery({
-    queryKey: ['admin', 'user-jobs', userId, jobsPage],
-    queryFn: () => adminService.getUserJobs(userId, jobsPage, 20),
+    queryKey: ['admin', 'user-jobs', userId, jobsPage, jobsPageSize],
+    queryFn: () => adminService.getUserJobs(userId, jobsPage, jobsPageSize),
     enabled: !!userId && activeTab === 'jobs',
   });
 
   // Activity query
   const { data: activityData, isLoading: activityLoading } = useQuery({
-    queryKey: ['admin', 'audit-logs', { performedBy: userId, page: activityPage }],
+    queryKey: [
+      'admin',
+      'audit-logs',
+      { performedBy: userId, page: activityPage, limit: activityPageSize },
+    ],
     queryFn: () =>
-      adminService.getAuditLogs({ performedBy: userId, page: activityPage, limit: 20 }),
+      adminService.getAuditLogs({
+        performedBy: userId,
+        page: activityPage,
+        limit: activityPageSize,
+      }),
     enabled: !!userId && activeTab === 'activity',
   });
 
@@ -578,15 +589,19 @@ export default function AdminUserDetailPage() {
                           </tbody>
                         </table>
                       </div>
-                      {applicationsData.data.totalPages > 1 && (
-                        <div className="mt-4">
-                          <Pagination
-                            currentPage={applicationsPage}
-                            totalPages={applicationsData.data.totalPages}
-                            onPageChange={setApplicationsPage}
-                          />
-                        </div>
-                      )}
+                      <div className="mt-4">
+                        <Pagination
+                          currentPage={applicationsPage}
+                          totalPages={applicationsData.data.totalPages}
+                          onPageChange={setApplicationsPage}
+                          totalItems={applicationsData.data.total}
+                          pageSize={applicationsPageSize}
+                          onPageSizeChange={(s) => {
+                            setApplicationsPageSize(s);
+                            setApplicationsPage(1);
+                          }}
+                        />
+                      </div>
                     </>
                   )}
                 </Card>
@@ -658,15 +673,19 @@ export default function AdminUserDetailPage() {
                           </tbody>
                         </table>
                       </div>
-                      {jobsData.data.totalPages > 1 && (
-                        <div className="mt-4">
-                          <Pagination
-                            currentPage={jobsPage}
-                            totalPages={jobsData.data.totalPages}
-                            onPageChange={setJobsPage}
-                          />
-                        </div>
-                      )}
+                      <div className="mt-4">
+                        <Pagination
+                          currentPage={jobsPage}
+                          totalPages={jobsData.data.totalPages}
+                          onPageChange={setJobsPage}
+                          totalItems={jobsData.data.total}
+                          pageSize={jobsPageSize}
+                          onPageSizeChange={(s) => {
+                            setJobsPageSize(s);
+                            setJobsPage(1);
+                          }}
+                        />
+                      </div>
                     </>
                   )}
                 </Card>
@@ -715,15 +734,19 @@ export default function AdminUserDetailPage() {
                           </div>
                         ))}
                       </div>
-                      {activityData.data.totalPages > 1 && (
-                        <div className="mt-4">
-                          <Pagination
-                            currentPage={activityPage}
-                            totalPages={activityData.data.totalPages}
-                            onPageChange={setActivityPage}
-                          />
-                        </div>
-                      )}
+                      <div className="mt-4">
+                        <Pagination
+                          currentPage={activityPage}
+                          totalPages={activityData.data.totalPages}
+                          onPageChange={setActivityPage}
+                          totalItems={activityData.data.total}
+                          pageSize={activityPageSize}
+                          onPageSizeChange={(s) => {
+                            setActivityPageSize(s);
+                            setActivityPage(1);
+                          }}
+                        />
+                      </div>
                     </>
                   )}
                 </Card>

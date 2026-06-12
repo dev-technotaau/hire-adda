@@ -39,6 +39,7 @@ import {
   Headphones,
   ListPlus,
   Star,
+  Handshake,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -146,15 +147,31 @@ const employerNav: NavItem[] = [
     requiresFeature: 'feature.assisted_hiring',
   },
   { label: 'Team', href: ROUTES.EMPLOYER.TEAM, icon: Users },
+  // Vendor Connect — an employer capability, not a separate role. The hub
+  // is always visible (it carries the subscribe upsell); the working
+  // surfaces appear once the VENDOR_CONNECT plan grants feature.vendor_leads.
+  { label: 'Vendor Connect', href: ROUTES.EMPLOYER.VENDOR_HUB, icon: Handshake },
+  {
+    label: 'Hiring Job Board',
+    href: ROUTES.EMPLOYER.VENDOR_JOBS,
+    icon: Briefcase,
+    requiresFeature: 'feature.vendor_leads',
+  },
+  {
+    label: 'Lead Inbox',
+    href: ROUTES.EMPLOYER.VENDOR_LEADS,
+    icon: Mail,
+    requiresFeature: 'feature.vendor_leads',
+  },
+  {
+    label: 'Vendor Profile',
+    href: ROUTES.EMPLOYER.VENDOR_PROFILE,
+    icon: Building2,
+    requiresFeature: 'feature.vendor_leads',
+  },
   { label: 'Verification', href: ROUTES.EMPLOYER.VERIFICATION, icon: ShieldCheck },
   { label: 'Help & Support', href: ROUTES.EMPLOYER.HELP, icon: HelpCircle },
   { label: 'Settings', href: ROUTES.EMPLOYER.SETTINGS, icon: Settings },
-];
-
-const vendorNav: NavItem[] = [
-  { label: 'Dashboard', href: '/vendor', icon: LayoutDashboard },
-  { label: 'Lead inbox', href: '/vendor/leads', icon: Mail },
-  { label: 'Business profile', href: '/vendor/profile', icon: Building2 },
 ];
 
 const adminNav: NavItem[] = [
@@ -207,21 +224,25 @@ const superAdminNav: NavItem[] = [
 //
 //   - Plans: routes to the role-scoped /pricing/{candidate,employer}
 //     page so the user doesn't land on the catch-all and have to scroll
-//     past plans that don't apply to them. Vendors fall back to
-//     /pricing since there's no dedicated vendor pricing surface yet.
+//     past plans that don't apply to them.
 //
-//   - Subscriptions: only VENDORs hold recurring plans (VENDOR_CONNECT
-//     is the only MONTHLY billing-cycle SKU; every candidate/employer
-//     plan is ONE_TIME — see backend/src/scripts/seed-plans.ts). Hide
-//     the tab for CANDIDATE/EMPLOYER so they don't navigate to an
-//     always-empty page.
+//   - Subscriptions: the only recurring SKU is VENDOR_CONNECT (MONTHLY;
+//     every other plan is ONE_TIME — see backend/src/scripts/seed-plans.ts),
+//     which employers hold. The tab is feature-gated on
+//     feature.vendor_leads so candidates / non-subscribed employers
+//     don't navigate to an always-empty page.
 function buildBillingNav(role: Role | undefined): NavItem[] {
   const items: NavItem[] = [
     { label: 'Plans', href: getRolePricingHref(role), icon: Tag },
     { label: 'Credits & quotas', href: ROUTES.BILLING.CREDITS, icon: Coins },
   ];
-  if (role === 'VENDOR') {
-    items.push({ label: 'Subscriptions', href: ROUTES.BILLING.SUBSCRIPTIONS, icon: Repeat });
+  if (role === 'EMPLOYER') {
+    items.push({
+      label: 'Subscriptions',
+      href: ROUTES.BILLING.SUBSCRIPTIONS,
+      icon: Repeat,
+      requiresFeature: 'feature.vendor_leads',
+    });
   }
   items.push(
     { label: 'Order history', href: ROUTES.BILLING.ORDERS, icon: Receipt },
@@ -251,8 +272,6 @@ export function getNavItems(role: string | undefined): NavItem[] {
       return candidateNav;
     case 'EMPLOYER':
       return employerNav;
-    case 'VENDOR':
-      return vendorNav;
     case 'ADMIN':
       return [...adminNav];
     case 'SUPER_ADMIN':
@@ -266,7 +285,6 @@ export function getBillingNavItems(role: string | undefined): NavItem[] {
   switch (role) {
     case 'CANDIDATE':
     case 'EMPLOYER':
-    case 'VENDOR':
       return buildBillingNav(role as Role);
     case 'SUPER_ADMIN':
       return superAdminBillingNav;

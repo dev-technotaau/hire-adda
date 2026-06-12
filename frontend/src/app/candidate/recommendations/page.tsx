@@ -89,6 +89,7 @@ export default function RecommendationsPage() {
   const [type, setType] = useState('');
   const [experienceLevel, setExperienceLevel] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(20);
 
   // Track applied jobs
   const { data: appliedJobsData } = useAppliedJobs(1, 500);
@@ -108,7 +109,7 @@ export default function RecommendationsPage() {
     ...(type && { type }),
     ...(experienceLevel && { experienceLevel }),
     page: String(page),
-    limit: '20',
+    limit: String(pageSize),
   };
 
   const { data, isLoading, refetch } = useQuery({
@@ -410,7 +411,7 @@ export default function RecommendationsPage() {
             </div>
 
             {/* Pagination */}
-            {totalPages > 1 && (
+            {totalPages >= 1 && (
               <Pagination
                 currentPage={page}
                 totalPages={totalPages}
@@ -419,7 +420,11 @@ export default function RecommendationsPage() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 totalItems={feedData?.total}
-                pageSize={20}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
               />
             )}
           </>

@@ -85,6 +85,58 @@ interface BackendEnvelope<T> {
   data: T;
 }
 
+/**
+ * A job posting on the vendor job board — another employer's OPEN job
+ * enriched with the poster's direct contact panel. Only served to
+ * employers with `feature.vendor_leads` (VENDOR_CONNECT plan).
+ */
+export interface VendorBoardJob {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  type: string;
+  workMode: string | null;
+  shiftType: string | null;
+  industry: string | null;
+  department: string | null;
+  location: string;
+  additionalLocations: string[];
+  isRemote: boolean;
+  salaryMin: string | number | null;
+  salaryMax: string | number | null;
+  currency: string;
+  salaryType: string | null;
+  salaryDisclosed: boolean;
+  experienceMin: number;
+  experienceMax: number | null;
+  experienceLevel: string | null;
+  skillsRequired: string[];
+  numberOfOpenings: number | null;
+  urgencyLevel: string | null;
+  isFeatured: boolean;
+  isWalkIn: boolean;
+  applicationDeadline: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  company: {
+    id: string;
+    slug: string | null;
+    companyName: string;
+    logo: string | null;
+    industry: string | null;
+    companyType: string | null;
+    companySize: string | null;
+    isVerified: boolean;
+    city: string | null;
+    state: string | null;
+    contactEmail: string | null;
+    contactPhone: string | null;
+    contactPersonName: string | null;
+    contactPersonDesignation: string | null;
+  };
+}
+
 export interface UpsertVendorInput {
   businessName: string;
   description?: string;
@@ -153,6 +205,30 @@ export const vendorService = {
       `/vendor/me/leads/${encodeURIComponent(input.leadId)}`,
       { status: input.status, responseText: input.responseText },
     );
+    return data.data;
+  },
+
+  // Vendor job board — other employers' postings with contact details
+  async listJobBoard(
+    args: {
+      keyword?: string;
+      location?: string;
+      industry?: string;
+      type?: string;
+      workMode?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+  ): Promise<{
+    items: VendorBoardJob[];
+    pagination: { total: number; page: number; limit: number; pages: number };
+  }> {
+    const { data } = await api.get<
+      BackendEnvelope<{
+        items: VendorBoardJob[];
+        pagination: { total: number; page: number; limit: number; pages: number };
+      }>
+    >('/vendor/jobs', { params: args });
     return data.data;
   },
 

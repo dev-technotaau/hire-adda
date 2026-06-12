@@ -7,6 +7,8 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { ROUTES } from '@/constants/routes';
 import { usePricingHref } from '@/lib/pricing-href';
+import { PLAN_CODE_CATEGORY } from '@/constants/billing';
+import { useEntitlements } from '@/hooks/use-entitlements';
 
 /**
  * Feature → recommended plan + benefit copy. Drives the upgrade modal so
@@ -395,9 +397,29 @@ function UpgradeModalContent({
   planCode,
   onClose,
 }: UpgradeModalContentProps) {
-  // CV Enterprise → quote flow, others → checkout
+  // CV Enterprise → quote flow. Holders of a DIFFERENT paid plan in the
+  // target's category → the pro-rata upgrade flow (full-price checkout
+  // would silently forfeit their remaining credit — the same transition
+  // from a pricing PlanCard already routes via /billing/upgrade). Everyone
+  // else → plain checkout.
+  const { snapshot: entSnapshot } = useEntitlements();
+  const targetCategory = PLAN_CODE_CATEGORY[planCode];
+  const holdsOtherPaidInCategory = Boolean(
+    targetCategory &&
+    entSnapshot?.entitlements?.some(
+      (e) =>
+        e.status === 'ACTIVE' &&
+        e.planCategory === targetCategory &&
+        e.planCode !== planCode &&
+        (e.planPricePaise ?? 0) > 0,
+    ),
+  );
   const checkoutHref =
-    planCode === 'CVDB_ENTERPRISE' ? ROUTES.BILLING.QUOTE : ROUTES.BILLING.CHECKOUT(planCode);
+    planCode === 'CVDB_ENTERPRISE'
+      ? ROUTES.BILLING.QUOTE
+      : holdsOtherPaidInCategory
+        ? `/billing/upgrade/${encodeURIComponent(planCode)}`
+        : ROUTES.BILLING.CHECKOUT(planCode);
   // "View all plans" → role-scoped pricing surface
   // (/pricing/candidate or /pricing/employer based on the logged-in
   // user's role; vendors / unauthenticated fall back to /pricing).

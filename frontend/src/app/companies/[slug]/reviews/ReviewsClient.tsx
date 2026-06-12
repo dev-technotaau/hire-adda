@@ -79,6 +79,7 @@ export default function ReviewsClient({
   const chip = parseChip(searchParams?.get('chip'));
   const sort = parseSort(searchParams?.get('sort'));
   const page = Math.max(1, Number(searchParams?.get('page') ?? 1));
+  const pageSize = Math.max(1, Number(searchParams?.get('limit') ?? PAGE_SIZE) || PAGE_SIZE);
   const designation = searchParams?.get('designation') ?? undefined;
   const focusId = searchParams?.get('focus') ?? undefined;
   const isNew = searchParams?.get('new') === '1';
@@ -117,11 +118,11 @@ export default function ReviewsClient({
 
   // Reviews list
   const { data: list, isLoading } = useQuery({
-    queryKey: ['reviews', 'list', slug, page, sort, chip, designation, sidebarFilters],
+    queryKey: ['reviews', 'list', slug, page, pageSize, sort, chip, designation, sidebarFilters],
     queryFn: () =>
       companyReviewService.list(slug, {
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         sort,
         chip,
         designation,
@@ -279,13 +280,14 @@ export default function ReviewsClient({
               ))}
             </div>
           )}
-          {totalPages > 1 && (
+          {total > 0 && (
             <Pagination
               currentPage={page}
               totalPages={totalPages}
               onPageChange={(p) => setUrlState({ page: String(p) })}
               totalItems={total}
-              pageSize={PAGE_SIZE}
+              pageSize={pageSize}
+              onPageSizeChange={(s) => setUrlState({ limit: String(s), page: '1' })}
             />
           )}
         </div>

@@ -64,6 +64,7 @@ const getStatusBadgeVariant = (status: string): BadgeVariant => {
 export default function JobModerationPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -82,7 +83,7 @@ export default function JobModerationPage() {
     dateFrom: dateFrom || undefined,
     dateTo: dateTo || undefined,
     page,
-    limit: PAGINATION.DEFAULT_LIMIT,
+    limit: pageSize,
   };
 
   const { data, isLoading } = useQuery({
@@ -338,13 +339,17 @@ export default function JobModerationPage() {
         </div>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

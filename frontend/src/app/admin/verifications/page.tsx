@@ -79,6 +79,7 @@ const typeFilterOptions = [
 export default function AdminVerificationsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
 
@@ -108,7 +109,7 @@ export default function AdminVerificationsPage() {
 
   const filters: VerificationFilters = {
     page,
-    limit: PAGINATION.USERS_PER_PAGE,
+    limit: pageSize,
     ...(statusFilter && { status: statusFilter as VerificationStatus }),
     ...(typeFilter && { type: typeFilter as VerificationFilters['type'] }),
   };
@@ -525,13 +526,17 @@ export default function AdminVerificationsPage() {
           )}
         </Card>
 
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

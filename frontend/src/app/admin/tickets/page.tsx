@@ -61,6 +61,7 @@ function getRoleBadgeVariant(role: string): BadgeVariant {
 export default function AdminTicketsPage() {
   const router = useRouter();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -86,7 +87,7 @@ export default function AdminTicketsPage() {
   // ── Ticket list ──
   const filters: Record<string, string | number | undefined> = {
     page,
-    limit: PAGINATION.DEFAULT_LIMIT,
+    limit: pageSize,
     ...(search && { search }),
     ...(statusFilter && { status: statusFilter }),
     ...(priorityFilter && { priority: priorityFilter }),
@@ -361,13 +362,17 @@ export default function AdminTicketsPage() {
         </Card>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

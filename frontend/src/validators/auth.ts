@@ -24,7 +24,7 @@ export const registerSchema = z
     email: emailSchema,
     password: passwordSchema,
     confirmPassword: z.string().min(1, 'Please confirm your password'),
-    role: z.enum(['CANDIDATE', 'EMPLOYER', 'VENDOR']),
+    role: z.enum(['CANDIDATE', 'EMPLOYER']),
     mobileNumber: phoneSchema.optional().or(z.literal('')),
     companyName: z.string().optional(),
     acceptTerms: z.boolean().refine((val) => val === true, {
@@ -37,7 +37,7 @@ export const registerSchema = z
   })
   .refine(
     (data) => {
-      if (data.role === 'EMPLOYER' || data.role === 'VENDOR') {
+      if (data.role === 'EMPLOYER') {
         return !!data.companyName && data.companyName.length >= 2;
       }
       return true;
@@ -57,7 +57,7 @@ export function createRegisterSchema(rules: PasswordRules) {
       email: emailSchema,
       password: createPasswordSchema(rules),
       confirmPassword: z.string().min(1, 'Please confirm your password'),
-      role: z.enum(['CANDIDATE', 'EMPLOYER', 'VENDOR']),
+      role: z.enum(['CANDIDATE', 'EMPLOYER']),
       mobileNumber: phoneSchema.optional().or(z.literal('')),
       companyName: z.string().optional(),
       acceptTerms: z.boolean().refine((val) => val === true, {
@@ -70,7 +70,7 @@ export function createRegisterSchema(rules: PasswordRules) {
     })
     .refine(
       (data) => {
-        if (data.role === 'EMPLOYER' || data.role === 'VENDOR') {
+        if (data.role === 'EMPLOYER') {
           return !!data.companyName && data.companyName.length >= 2;
         }
         return true;

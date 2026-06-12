@@ -86,6 +86,7 @@ const SUPER_ADMIN_CATEGORY_TABS: TabDef[] = [
 export default function NotificationsPage() {
   const [filter, setFilter] = useState('ALL');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.NOTIFICATIONS_PER_PAGE);
   const role = useAuthStore((s) => s.user?.role);
 
   // Role-aware tab list — candidates see follow-related categories;
@@ -103,7 +104,7 @@ export default function NotificationsPage() {
   const isCategoryFilter = filter.startsWith('CAT:');
   const queryFilters = {
     page,
-    limit: PAGINATION.NOTIFICATIONS_PER_PAGE,
+    limit: pageSize,
     ...(filter === 'UNREAD' ? { isRead: false } : {}),
     ...(isCategoryFilter ? { category: filter.slice(4) } : {}),
     ...(!['ALL', 'UNREAD'].includes(filter) && !isCategoryFilter
@@ -177,13 +178,17 @@ export default function NotificationsPage() {
           )}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

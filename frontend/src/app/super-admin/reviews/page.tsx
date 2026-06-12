@@ -65,6 +65,7 @@ export default function SuperAdminReviewsPage() {
   const initialTab = (searchParams?.get('tab') as TabKey | null) ?? 'flagged';
   const [tab, setTab] = useState<TabKey>(initialTab);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [q, setQ] = useState('');
   const [moderateTarget, setModerateTarget] = useState<{
     id: string;
@@ -72,12 +73,12 @@ export default function SuperAdminReviewsPage() {
   } | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'reviews', tab, page, q],
+    queryKey: ['super-admin', 'reviews', tab, page, q, pageSize],
     queryFn: () =>
       companyReviewService.listAdmin({
         tab,
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         q: q || undefined,
       }),
   });
@@ -162,13 +163,17 @@ export default function SuperAdminReviewsPage() {
           </div>
         )}
 
-        {totalPages > 1 && (
+        {totalPages > 0 && (
           <Pagination
             currentPage={page}
             totalPages={totalPages}
             onPageChange={setPage}
             totalItems={total}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

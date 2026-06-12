@@ -14,6 +14,8 @@ export interface CarryForwardLine {
   newPeriodAllocation: number;
   cap: number | null;
   carried: number;
+  /** Units consumed on the old plan(s), deducted from the new allocation. */
+  usedDeducted?: number;
   effectiveAllocation: number;
 }
 
@@ -33,12 +35,13 @@ export interface UpgradePreview {
     | 'gstRatePercent'
     | 'gstInclusive'
   >;
+  /** Null when the source entitlement has no backing order (admin grants). */
   fromOrder: {
     id: string;
     totalPaise: number;
     paidAt: string | null;
     currency: string;
-  };
+  } | null;
   changeType: 'UPGRADE' | 'DOWNGRADE' | 'SAME_PRICE_SWAP';
   totalSeconds: number;
   elapsedSeconds: number;
@@ -100,6 +103,7 @@ export interface PendingDowngrade {
   fromPlanId: string;
   toPlanId: string;
   toPlanCode: string;
+  toPlanName?: string;
   scheduledAt: string;
   effectiveAt: string;
   scheduledBy: string;
@@ -133,8 +137,10 @@ export const upgradeService = {
    * The user keeps the higher-tier features until then.
    */
   async scheduleDowngrade(args: {
-    fromEntitlementId: string;
-    toPlanId: string;
+    /** Omit to let the backend resolve the highest-tier active paid plan in the target's category. */
+    fromEntitlementId?: string;
+    toPlanId?: string;
+    toPlanCode?: string;
     notes?: string;
   }): Promise<PendingDowngrade> {
     const { data } = await api.post<BackendEnvelope<PendingDowngrade>>(

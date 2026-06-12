@@ -1,21 +1,24 @@
 /**
- * Vendor Connect — recruitment-partner role.
+ * Vendor Connect — an EMPLOYER capability, not a separate role.
  *
- * A "vendor" is a staffing agency / recruiter who pays for the
- * `VENDOR_CONNECT` plan (₹199/mo) to receive hiring requirements from
- * employers and appear in our public vendor directory.
+ * Any employer who pays for the `VENDOR_CONNECT` plan (₹199/mo) gains
+ * vendor powers on top of their employer account: they receive hiring
+ * requirements from other employers, appear in the public vendor
+ * directory, and can browse other employers' job postings with direct
+ * employer contact details (the vendor job board).
  *
  * Models:
  *   - VendorProfile : business profile, services, locations, public flag
+ *                     (one per user — keyed on the employer's userId)
  *   - VendorLead    : a lead routed from an employer (or scraped from a
  *                     JobPost). Vendor responds → status RESPONDED.
  *
- * Plan-gating: receiving leads requires `feature.vendor_leads`. Public
- * listing only shows vendors who have an active VENDOR_CONNECT
- * entitlement (we filter at query time).
+ * Plan-gating: receiving leads + the job board require
+ * `feature.vendor_leads`. Public listing only shows vendors who have an
+ * active VENDOR_CONNECT entitlement (we filter at query time).
  */
 import { prisma } from '../config/prisma';
-import { VendorLeadStatus, type VendorProfile, type VendorLead } from '@prisma/client';
+import { JobStatus, VendorLeadStatus, type VendorProfile, type VendorLead } from '@prisma/client';
 import { AppError, NotFoundError, BadRequestError, ConflictError } from '../exceptions';
 import logger from '../config/logger';
 
@@ -370,6 +373,9 @@ export async function sendLeadToVendor(args: {
   }
   const vendor = await prisma.vendorProfile.findUnique({ where: { slug: args.vendorSlug } });
   if (!vendor || !vendor.isPublic) throw new NotFoundError('Vendor not found');
+  if (vendor.userId === args.employerUserId) {
+    throw new BadRequestError('You cannot send a hiring lead to your own vendor profile');
+  }
   const lead = await prisma.vendorLead.create({
     data: {
       vendorProfileId: vendor.id,
@@ -408,7 +414,7 @@ async function notifyVendorOfNewLead(vendorProfileId: string, leadId: string): P
   const { emailQueue } = await import('../jobs/email.queue');
   const { env } = await import('../config/env');
   const { vendorNewLeadEmail } = await import('../templates/email/vendor');
-  const inboxUrl = `${env.FRONTEND_URL ?? 'https://hireadda.in'}/vendor/leads`;
+  const inboxUrl = `${env.FRONTEND_URL ?? 'https://hireadda.in'}/employer/vendor/leads`;
   const employerName =
     [lead.employer?.firstName, lead.employer?.lastName].filter(Boolean).join(' ').trim() ||
     undefined;
@@ -493,9 +499,14 @@ export async function previewMatches(args: {
   industries?: string[];
   locations?: string[];
   limit?: number;
+  /** Requesting employer — their own vendor profile is never matched. */
+  excludeUserId?: string;
 }): Promise<{ matches: VendorMatchPreview[] }> {
   const limit = Math.min(10, Math.max(1, Math.floor(args.limit ?? 3)));
-  const eligibleUserIds = await getUsersWithActiveVendorListing();
+  let eligibleUserIds = await getUsersWithActiveVendorListing();
+  if (args.excludeUserId) {
+    eligibleUserIds = eligibleUserIds.filter((id) => id !== args.excludeUserId);
+  }
   if (eligibleUserIds.length === 0) {
     return { matches: [] };
   }
@@ -568,7 +579,7 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
       where: {
         id: { in: args.vendorIds },
         isPublic: true,
-        userId: { in: eligibleUserIds },
+        userId: { in: eligibleUserIds, not: args.employerUserId },
       },
       select: { id: true, slug: true, businessName: true },
     });
@@ -582,6 +593,7 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
       industries: args.industries,
       locations: args.locations,
       limit: args.limit,
+      excludeUserId: args.employerUserId,
     });
     if (matches.length === 0) return { matched: 0, vendors: [] };
     scored = matches.map((m) => ({
@@ -762,6 +774,135 @@ export async function getRatingStats(
     });
   }
   return map;
+}
+
+// =====================================================================
+// Vendor job board — other employers' open postings with direct
+// employer contact details (the core VENDOR_CONNECT promise: "Receive
+// Hiring Requirements from Companies").
+// =====================================================================
+
+export interface VendorJobBoardArgs {
+  /** Requesting employer — their own postings are excluded. */
+  userId: string;
+  keyword?: string;
+  location?: string;
+  industry?: string;
+  type?: string;
+  workMode?: string;
+  page?: number;
+  limit?: number;
+}
+
+/**
+ * List OPEN job postings from OTHER employers, enriched with the
+ * poster's CompanyProfile contact fields (contactEmail / contactPhone /
+ * contactPersonName / contactPersonDesignation).
+ *
+ * These four fields are stripped from every public payload by
+ * public-sanitiser.ts — this endpoint is the deliberate exception and
+ * MUST stay behind `feature.vendor_leads` (route-level planGate).
+ *
+ * Confidential postings are excluded entirely: the employer asked to
+ * hide their identity, so leaking their contact panel here would defeat
+ * that.
+ */
+export async function listJobBoard(args: VendorJobBoardArgs) {
+  const page = Math.max(1, Math.floor(args.page ?? 1));
+  const limit = Math.min(50, Math.max(1, Math.floor(args.limit ?? 20)));
+  const skip = (page - 1) * limit;
+
+  const ownCompany = await prisma.companyProfile.findUnique({
+    where: { userId: args.userId },
+    select: { id: true },
+  });
+
+  const where: Record<string, unknown> = {
+    status: JobStatus.OPEN,
+    postingVisibility: { in: ['PUBLIC', 'BOTH'] },
+    isConfidential: false,
+    ...(ownCompany ? { companyId: { not: ownCompany.id } } : {}),
+  };
+  if (args.keyword?.trim()) {
+    const kw = args.keyword.trim();
+    where.OR = [
+      { title: { contains: kw, mode: 'insensitive' } },
+      { description: { contains: kw, mode: 'insensitive' } },
+      { company: { companyName: { contains: kw, mode: 'insensitive' } } },
+    ];
+  }
+  if (args.location?.trim()) {
+    where.location = { contains: args.location.trim(), mode: 'insensitive' };
+  }
+  if (args.industry?.trim()) {
+    where.industry = { contains: args.industry.trim(), mode: 'insensitive' };
+  }
+  if (args.type?.trim()) where.type = args.type.trim();
+  if (args.workMode?.trim()) where.workMode = args.workMode.trim();
+
+  const [items, total] = await prisma.$transaction([
+    prisma.jobPost.findMany({
+      where,
+      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        description: true,
+        type: true,
+        workMode: true,
+        shiftType: true,
+        industry: true,
+        department: true,
+        location: true,
+        additionalLocations: true,
+        isRemote: true,
+        salaryMin: true,
+        salaryMax: true,
+        currency: true,
+        salaryType: true,
+        salaryDisclosed: true,
+        experienceMin: true,
+        experienceMax: true,
+        experienceLevel: true,
+        skillsRequired: true,
+        numberOfOpenings: true,
+        urgencyLevel: true,
+        isFeatured: true,
+        isWalkIn: true,
+        applicationDeadline: true,
+        expiresAt: true,
+        createdAt: true,
+        company: {
+          select: {
+            id: true,
+            slug: true,
+            companyName: true,
+            logo: true,
+            industry: true,
+            companyType: true,
+            companySize: true,
+            isVerified: true,
+            city: true,
+            state: true,
+            // Vendor-only contact panel — never expose outside this gate.
+            contactEmail: true,
+            contactPhone: true,
+            contactPersonName: true,
+            contactPersonDesignation: true,
+          },
+        },
+      },
+    }),
+    prisma.jobPost.count({ where }),
+  ]);
+
+  return {
+    items,
+    pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  };
 }
 
 // Re-exports for controllers

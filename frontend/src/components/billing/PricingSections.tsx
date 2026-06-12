@@ -34,7 +34,8 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   {
     category: 'VENDOR_CONNECT',
     icon: Users,
-    description: 'Recruitment partners — receive hiring requirements monthly.',
+    description:
+      'Add vendor powers to your employer account — receive hiring requirements from other companies.',
   },
   {
     category: 'CANDIDATE_PREMIUM',
@@ -43,13 +44,15 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   },
 ];
 
-/** Employer-only subset (excludes Vendor Connect + Candidate Premium). */
+/** Employer-only subset (excludes Candidate Premium). Vendor Connect is
+ *  an employer add-on plan, so it belongs to the employer surface. */
 export const EMPLOYER_PRICING_SECTIONS: PricingSectionConfig[] = ALL_PRICING_SECTIONS.filter(
   (s) =>
     s.category === 'EMPLOYER_JOB_POST' ||
     s.category === 'EMPLOYER_CV_DATABASE' ||
     s.category === 'EMPLOYER_CV_ENTERPRISE_CUSTOM' ||
-    s.category === 'EMPLOYER_ASSISTED_HIRING',
+    s.category === 'EMPLOYER_ASSISTED_HIRING' ||
+    s.category === 'VENDOR_CONNECT',
 );
 
 /** Candidate-only subset. */

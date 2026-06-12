@@ -569,7 +569,11 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
             data-lenis-prevent
             aria-multiselectable={multiple}
             className={cn(
-              'absolute right-0 left-0 z-50 max-h-60 overflow-y-auto overscroll-contain',
+              // Anchored left, at least as wide as the trigger, but free to grow
+              // to fit option labels (narrow sidebar fields would otherwise
+              // clamp the list to an unreadable sliver). CSS min-width beats
+              // max-width, so wide triggers keep their full-width dropdown.
+              'absolute left-0 z-50 max-h-60 w-max max-w-[22rem] min-w-full overflow-y-auto overscroll-contain',
               'rounded-lg border border-[var(--border)] bg-white shadow-lg',
               'animate-in fade-in-0 slide-in-from-top-1 duration-150',
               dropdownPlacement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',

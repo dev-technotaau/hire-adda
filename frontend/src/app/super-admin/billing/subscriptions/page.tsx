@@ -57,6 +57,7 @@ export default function SuperAdminSubscriptionsPage() {
   const [items, setItems] = useState<AdminSubscriptionRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -76,7 +77,7 @@ export default function SuperAdminSubscriptionsPage() {
     superAdminBillingService
       .listSubscriptions({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         status: status || undefined,
       })
       .then((res) => {
@@ -102,7 +103,7 @@ export default function SuperAdminSubscriptionsPage() {
     return () => {
       active = false;
     };
-  }, [page, status, debounced]);
+  }, [page, pageSize, status, debounced]);
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>
@@ -250,7 +251,11 @@ export default function SuperAdminSubscriptionsPage() {
             <div className="mt-3">
               <Pagination
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 total={total}
                 onChange={(next) => setPage(next)}
               />

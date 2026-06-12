@@ -37,6 +37,7 @@ import {
   Map,
   Bell,
   FileDown,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import PlanGate from '@/components/billing/PlanGate';
@@ -60,6 +61,8 @@ import AdvancedFilters, {
 } from '@/components/ui/AdvancedFilters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { candidateService } from '@/services/candidate.service';
+import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
+import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import { employerService } from '@/services/employer.service';
 import { jobService } from '@/services/job.service';
 import { savedSearchService } from '@/services/saved-search.service';
@@ -457,6 +460,11 @@ export default function CandidateSearchPage() {
   });
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Contacts revealed THIS session (card-level / bulk unlocks). Keyed by
+  // row id — the search route's 60s cache would otherwise keep returning
+  // the stripped payload after an unlock.
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
+  const [bulkUnlocking, setBulkUnlocking] = useState(false);
   const [bulkActionOpen, setBulkActionOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
@@ -834,6 +842,11 @@ export default function CandidateSearchPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handlePageSizeChange = (size: number) => {
+    setFilters((prev) => ({ ...prev, limit: String(size), page: '1' }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSearchArea = useCallback((lat: number, lng: number, radiusKm: number) => {
     setFilters((prev) => ({
       ...prev,
@@ -1131,10 +1144,47 @@ export default function CandidateSearchPage() {
       if (res.data?.url) {
         window.open(res.data.url, '_blank', 'noopener,noreferrer');
       }
-    } catch {
-      showToast.error('Failed to download resume');
+    } catch (err) {
+      // Surface the backend's reason — e.g. the contact-paywall nudge
+      // "Unlock this candidate (1 CV unlock) to download their resume."
+      const apiErr = err as unknown as ApiError;
+      showToast.error(apiErr?.message ?? 'Failed to download resume');
     }
   }, []);
+
+  // Bulk unlock — burns 1 CV unlock per locked selected candidate
+  // (already-unlocked / applicants come back cached at no cost).
+  async function handleBulkUnlock() {
+    const targets = candidates.filter(
+      (c) => selectedIds.has(c.id) && c.contactUnlocked === false && !unlockedMap[c.id],
+    );
+    if (targets.length === 0) {
+      showToast.success('All selected candidates are already unlocked');
+      return;
+    }
+    setBulkUnlocking(true);
+    let fresh = 0;
+    let cached = 0;
+    let failed = 0;
+    for (const c of targets) {
+      try {
+        const res = await cvUnlockService.unlock(c.userId ?? c.id);
+        setUnlockedMap((prev) => ({ ...prev, [c.id]: res }));
+        if (res.cached) cached += 1;
+        else fresh += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkUnlocking(false);
+    const parts: string[] = [];
+    if (fresh) parts.push(`${fresh} unlocked (${fresh} CV unlock${fresh === 1 ? '' : 's'} used)`);
+    if (cached) parts.push(`${cached} already unlocked`);
+    if (failed) parts.push(`${failed} failed`);
+    const summary = parts.join(' · ');
+    if (failed && !fresh && !cached) showToast.error(summary);
+    else showToast.success(summary);
+  }
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
@@ -1275,7 +1325,7 @@ export default function CandidateSearchPage() {
             >
               {/* Inline skill/company/designation/IT skill autosuggests */}
               <Card>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
                   <AutoSuggest
                     label="Skills"
                     placeholder="e.g. React, Node.js"
@@ -1347,7 +1397,7 @@ export default function CandidateSearchPage() {
                 <p className="mb-3 text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
                   Exclude from results
                 </p>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
                   <Input
                     label="Exclude Keywords"
                     placeholder="e.g. intern, fresher"
@@ -1414,7 +1464,7 @@ export default function CandidateSearchPage() {
                 <p className="mb-4 text-sm text-[var(--text-muted)]">
                   Search for specific education, skills, or designations
                 </p>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
                   <Input
                     label="Education"
                     placeholder="e.g. B.Tech, MBA"
@@ -1442,7 +1492,7 @@ export default function CandidateSearchPage() {
               {/* Activity Dates */}
               <Card>
                 <h3 className="mb-3 text-base font-semibold text-[var(--text)]">Activity Dates</h3>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-[var(--text)]">
                       Registered After
@@ -1472,7 +1522,7 @@ export default function CandidateSearchPage() {
                 <p className="mb-4 text-sm text-[var(--text-muted)]">
                   Search candidates within a specific radius of a location
                 </p>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
                   <Input
                     label="Latitude"
                     type="number"
@@ -1584,7 +1634,7 @@ export default function CandidateSearchPage() {
 
               {/* Education, certifications, department, industry, work permit */}
               <Card>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
                   <ServerAutoSuggest
                     category="field_of_study"
                     label="Education"
@@ -1701,7 +1751,7 @@ export default function CandidateSearchPage() {
                     );
                   })}
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
                   <DatePicker
                     label="Registered After"
                     value={filters.registeredAfter || ''}
@@ -1729,7 +1779,7 @@ export default function CandidateSearchPage() {
                     Proximity Search
                   </p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
                   <div className="sm:col-span-2">
                     <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
                       Search near location
@@ -2044,7 +2094,7 @@ export default function CandidateSearchPage() {
                   </div>
                   {/* Sort Dropdown */}
                   <div className="flex items-center gap-2">
-                    <label className="hidden text-sm text-[var(--text-muted)] sm:inline">
+                    <label className="hidden shrink-0 text-sm whitespace-nowrap text-[var(--text-muted)] sm:inline">
                       Sort by:
                     </label>
                     <Select
@@ -2184,6 +2234,17 @@ export default function CandidateSearchPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        onClick={() => void handleBulkUnlock()}
+                        disabled={bulkUnlocking}
+                        isLoading={bulkUnlocking}
+                        tooltip="Unlock contacts & resumes — 1 CV unlock per locked candidate"
+                      >
+                        <Lock className="mr-1.5 h-4 w-4" />
+                        Unlock
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => bulkExportResumesMutation.mutate(Array.from(selectedIds))}
                         disabled={bulkExportResumesMutation.isPending}
                         isLoading={bulkExportResumesMutation.isPending}
@@ -2248,6 +2309,10 @@ export default function CandidateSearchPage() {
                           <CandidateCard
                             key={candidate.id}
                             candidate={candidate}
+                            unlockedContact={unlockedMap[candidate.id]}
+                            onUnlocked={(res) =>
+                              setUnlockedMap((prev) => ({ ...prev, [candidate.id]: res }))
+                            }
                             searchKeyword={keyword}
                             requiredSkills={requiredSkills}
                             isSaved={savedCandidateIds.has(candidate.userId)}
@@ -2341,6 +2406,10 @@ export default function CandidateSearchPage() {
                           <CandidateCard
                             key={candidate.id}
                             candidate={candidate as CandidateProfile}
+                            unlockedContact={unlockedMap[candidate.id]}
+                            onUnlocked={(res) =>
+                              setUnlockedMap((prev) => ({ ...prev, [candidate.id]: res }))
+                            }
                             searchKeyword={keyword}
                             requiredSkills={requiredSkills}
                             isSaved={savedCandidateIds.has(candidate.userId)}
@@ -2365,13 +2434,14 @@ export default function CandidateSearchPage() {
                 </div>
               )}
 
-              {pagination && pagination.totalPages > 1 && (
+              {pagination && pagination.total > 0 && (
                 <Pagination
                   currentPage={pagination.page}
                   totalPages={pagination.totalPages}
                   onPageChange={handlePageChange}
                   totalItems={pagination.total}
-                  pageSize={pagination.limit}
+                  pageSize={Number(filters.limit) || PAGINATION.CANDIDATES_PER_PAGE}
+                  onPageSizeChange={handlePageSizeChange}
                 />
               )}
               {/* Job Picker Modal */}
@@ -2496,6 +2566,8 @@ function CandidateCard({
   onToggleSelect,
   isComparing,
   onToggleCompare,
+  unlockedContact,
+  onUnlocked,
 }: {
   candidate: CandidateProfile;
   searchKeyword?: string;
@@ -2511,8 +2583,18 @@ function CandidateCard({
   onToggleSelect?: () => void;
   isComparing?: boolean;
   onToggleCompare?: () => void;
+  /** Contact revealed via a card/bulk unlock this session. */
+  unlockedContact?: UnlockResult;
+  onUnlocked?: (result: UnlockResult) => void;
 }) {
   const [contactOpen, setContactOpen] = useState(false);
+  // Prefer the freshly-unlocked contacts — the cached search payload
+  // still carries stripped fields for up to 60s after an unlock.
+  const contactEmail = unlockedContact?.email || candidate.user?.email;
+  const contactPhone = unlockedContact?.phone || candidate.user?.mobileNumber || candidate.phone;
+  const contactWhatsapp = candidate.user?.whatsappNumber || contactPhone;
+  const isContactLocked =
+    candidate.contactUnlocked === false && !unlockedContact && !contactEmail && !contactPhone;
   const name = candidate.user
     ? `${candidate.user.firstName || ''} ${candidate.user.lastName || ''}`.trim()
     : 'Anonymous';
@@ -2639,7 +2721,7 @@ function CandidateCard({
             </div>
 
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {candidate.workStatus && (
+              {candidate.workStatus && WORK_STATUS_LABELS[candidate.workStatus] && (
                 <Badge
                   variant={candidate.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
                   size="sm"
@@ -2774,30 +2856,28 @@ function CandidateCard({
                     onClick={() => setContactOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute top-full right-0 z-50 mt-1 w-44 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
-                    {candidate.user?.email && (
+                  <div className="absolute top-full right-0 z-50 mt-1 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                    {contactEmail && (
                       <a
-                        href={`mailto:${candidate.user.email}`}
+                        href={`mailto:${contactEmail}`}
                         onClick={() => setContactOpen(false)}
                         className="flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
                         <Mail className="h-3.5 w-3.5" /> Email
                       </a>
                     )}
-                    {(candidate.user?.mobileNumber || candidate.phone) && (
+                    {contactPhone && (
                       <a
-                        href={`tel:${candidate.user?.mobileNumber || candidate.phone}`}
+                        href={`tel:${contactPhone}`}
                         onClick={() => setContactOpen(false)}
                         className="flex items-center gap-2 rounded-md px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
                         <Phone className="h-3.5 w-3.5" /> Call
                       </a>
                     )}
-                    {(candidate.user?.whatsappNumber ||
-                      candidate.user?.mobileNumber ||
-                      candidate.phone) && (
+                    {contactWhatsapp && (
                       <a
-                        href={`https://wa.me/${(candidate.user?.whatsappNumber || candidate.user?.mobileNumber || candidate.phone || '').replace(/\D/g, '')}`}
+                        href={`https://wa.me/${(contactWhatsapp || '').replace(/\D/g, '')}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setContactOpen(false)}
@@ -2806,16 +2886,23 @@ function CandidateCard({
                         <BrandIcon name="whatsapp" className="h-3.5 w-3.5" /> WhatsApp
                       </a>
                     )}
-                    {!candidate.user?.email &&
-                      !candidate.user?.mobileNumber &&
-                      !candidate.user?.whatsappNumber &&
-                      !candidate.phone && (
-                        <p className="px-3 py-2 text-xs text-[var(--text-muted)]">
-                          {candidate.contactUnlocked === false
-                            ? 'Contact locked — open the profile to unlock'
-                            : 'No contact info available'}
+                    {isContactLocked && (
+                      <div className="space-y-1.5 p-2">
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Unlock contact & resume (1 CV unlock)
                         </p>
-                      )}
+                        <UnlockContactButton
+                          compact
+                          candidateId={candidate.userId ?? candidate.id}
+                          onUnlocked={onUnlocked}
+                        />
+                      </div>
+                    )}
+                    {!isContactLocked && !contactEmail && !contactPhone && !contactWhatsapp && (
+                      <p className="px-3 py-2 text-xs text-[var(--text-muted)]">
+                        No contact info available
+                      </p>
+                    )}
                   </div>
                 </>
               )}
@@ -3049,7 +3136,7 @@ function CompactCandidateCard({
                 )}
                 size="sm"
               />
-              {candidate.workStatus && (
+              {candidate.workStatus && WORK_STATUS_LABELS[candidate.workStatus] && (
                 <Badge
                   variant={candidate.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
                   size="sm"

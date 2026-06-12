@@ -2,18 +2,20 @@
 
 /**
  * Legacy /auth/register URL — repurposed as a "choose your role" landing
- * page now that we have dedicated /auth/register/{candidate,employer,vendor}.
+ * page now that we have dedicated /auth/register/{candidate,employer}.
  *
  * Backward compat:
- *   • `?role=employer|vendor|candidate` → auto-redirect to the matching
- *     dedicated page.
+ *   • `?role=employer|candidate` → auto-redirect to the matching
+ *     dedicated page. `?role=vendor` routes to employer registration —
+ *     vendor is an employer capability (VENDOR_CONNECT plan), not a
+ *     separate account type.
  *   • `?redirect=...` is preserved through the redirect.
  */
 
 import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Building2, GraduationCap, Users, ArrowRight } from 'lucide-react';
+import { Building2, GraduationCap, ArrowRight } from 'lucide-react';
 import AuthLayout from '@/components/layout/AuthLayout';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import JsonLd from '@/components/seo/JsonLd';
@@ -48,15 +50,10 @@ const ROLE_CARDS: RoleCard[] = [
   },
   {
     title: 'Employer',
-    description: 'Post jobs, search candidates and manage your hiring.',
+    description:
+      'Post jobs, search candidates and manage your hiring. Recruitment agencies register here too.',
     href: ROUTES.AUTH.REGISTER_EMPLOYER,
     icon: Building2,
-  },
-  {
-    title: 'Vendor',
-    description: 'Recruitment agency? Receive hiring leads from companies.',
-    href: ROUTES.AUTH.REGISTER_VENDOR,
-    icon: Users,
   },
 ];
 
@@ -65,17 +62,16 @@ function RegisterChooserContent() {
   const searchParams = useSearchParams();
 
   // Backward compat: ?role=employer|vendor|candidate auto-redirects.
+  // Vendors are employers now, so legacy vendor links land on employer signup.
   useEffect(() => {
     const role = searchParams.get('role');
     if (!role) return;
     const target =
-      role === 'employer'
+      role === 'employer' || role === 'vendor'
         ? ROUTES.AUTH.REGISTER_EMPLOYER
-        : role === 'vendor'
-          ? ROUTES.AUTH.REGISTER_VENDOR
-          : role === 'candidate'
-            ? ROUTES.AUTH.REGISTER_CANDIDATE
-            : null;
+        : role === 'candidate'
+          ? ROUTES.AUTH.REGISTER_CANDIDATE
+          : null;
     if (!target) return;
     const redirect = searchParams.get('redirect');
     const url = redirect ? `${target}?redirect=${encodeURIComponent(redirect)}` : target;

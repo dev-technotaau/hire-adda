@@ -47,6 +47,7 @@ export default function SuperAdminLedgerPage() {
   const [items, setItems] = useState<LedgerRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [type, setType] = useState('');
   const [userId, setUserId] = useState('');
   const [search, setSearch] = useState('');
@@ -69,7 +70,7 @@ export default function SuperAdminLedgerPage() {
     superAdminBillingService
       .listLedger({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         type: type || undefined,
         userId: uuidRe.test(debounced.trim()) ? debounced.trim() : undefined,
       })
@@ -87,7 +88,7 @@ export default function SuperAdminLedgerPage() {
     return () => {
       active = false;
     };
-  }, [page, type, debounced]);
+  }, [page, pageSize, type, debounced]);
 
   const totals = useMemo(() => {
     let inflow = 0;
@@ -277,7 +278,11 @@ export default function SuperAdminLedgerPage() {
             <div className="mt-3">
               <Pagination
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 total={total}
                 onChange={(next) => setPage(next)}
               />

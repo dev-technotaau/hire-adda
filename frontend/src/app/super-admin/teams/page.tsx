@@ -16,11 +16,12 @@ import { superAdminTeamsService } from '@/services/super-admin-teams.service';
 export default function SuperAdminTeamsPage() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const limit = 25;
+  const [pageSize, setPageSize] = useState(25);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'teams', { query, page }],
-    queryFn: () => superAdminTeamsService.list({ query: query || undefined, page, limit }),
+    queryKey: ['super-admin', 'teams', { query, page, pageSize }],
+    queryFn: () =>
+      superAdminTeamsService.list({ query: query || undefined, page, limit: pageSize }),
   });
 
   return (
@@ -149,14 +150,18 @@ export default function SuperAdminTeamsPage() {
                 </tbody>
               </table>
             </div>
-            {data.pagination.pages > 1 && (
+            {data.pagination.pages > 0 && (
               <div className="mt-4">
                 <Pagination
                   currentPage={page}
                   totalPages={data.pagination.pages}
                   onPageChange={setPage}
                   totalItems={data.pagination.total}
-                  pageSize={limit}
+                  pageSize={pageSize}
+                  onPageSizeChange={(s) => {
+                    setPageSize(s);
+                    setPage(1);
+                  }}
                 />
               </div>
             )}

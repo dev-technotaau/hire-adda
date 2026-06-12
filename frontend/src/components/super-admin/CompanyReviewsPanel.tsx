@@ -43,13 +43,14 @@ interface Props {
 export default function CompanyReviewsPanel({ companyId }: Props) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'company-reviews', companyId, page],
+    queryKey: ['super-admin', 'company-reviews', companyId, page, pageSize],
     queryFn: () =>
       companyReviewService.listAdminForCompany(companyId, {
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         status: 'ALL',
         sort: 'latest',
       }),
@@ -182,14 +183,18 @@ export default function CompanyReviewsPanel({ companyId }: Props) {
         </div>
       )}
 
-      {totalPages > 1 && (
+      {totalPages > 0 && (
         <div className="mt-4">
           <Pagination
             currentPage={page}
             totalPages={totalPages}
             onPageChange={setPage}
             totalItems={total}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         </div>
       )}

@@ -50,6 +50,7 @@ export default function SuperAdminOrdersPage() {
   const [items, setItems] = useState<AdminOrderRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [status, setStatus] = useState<OrderStatus | ''>('');
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -70,7 +71,7 @@ export default function SuperAdminOrdersPage() {
     superAdminBillingService
       .listOrders({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         status: status || undefined,
         search: debounced.trim() || undefined,
       })
@@ -88,7 +89,7 @@ export default function SuperAdminOrdersPage() {
     return () => {
       active = false;
     };
-  }, [page, status, debounced]);
+  }, [page, pageSize, status, debounced]);
 
   const exportCsv = useMemo(() => {
     const rows = [
@@ -273,7 +274,11 @@ export default function SuperAdminOrdersPage() {
             <div className="mt-3">
               <Pagination
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 total={total}
                 onChange={(next) => setPage(next)}
               />

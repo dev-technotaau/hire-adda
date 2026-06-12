@@ -2,13 +2,25 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Sparkles, Calendar, AlertCircle, CheckCircle2, Repeat } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowDownCircle,
+  Sparkles,
+  Calendar,
+  AlertCircle,
+  CheckCircle2,
+  Repeat,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
+import { upgradeService } from '@/services/upgrade.service';
+import { showToast } from '@/components/ui/Toast';
+import type { ApiError } from '@/types/api';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 
 const UNIT_LABELS: Partial<Record<ResourceUnit, string>> = {
@@ -163,10 +175,33 @@ export default function CreditsDashboardPage() {
 
 function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }) {
   const pricingHref = usePricingHref();
+  const queryClient = useQueryClient();
   const expiry = new Date(ent.validUntil);
   const daysLeft = Math.max(0, Math.ceil((expiry.getTime() - now) / 86_400_000));
   const expiringSoon = daysLeft <= 7;
   const features = ent.features.filter((f) => f.included && f.kind === 'BOOLEAN').slice(0, 6);
+
+  // Scheduled downgrade on this plan (if any) — visible + cancellable here.
+  const { data: pendingDowngrade } = useQuery({
+    queryKey: ['billing', 'pending-downgrade', ent.id],
+    queryFn: () => upgradeService.getPendingDowngrade(ent.id),
+    staleTime: 60_000,
+  });
+  const cancelDowngrade = useMutation({
+    mutationFn: () => upgradeService.cancelPendingDowngrade(ent.id),
+    onSuccess: () => {
+      showToast.success('Scheduled downgrade cancelled');
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'pending-downgrade', ent.id] });
+    },
+    onError: (err) => {
+      showToast.error(
+        (err as unknown as ApiError)?.message ?? 'Could not cancel the scheduled downgrade',
+      );
+    },
+  });
+  const downgradeLocked = pendingDowngrade
+    ? new Date(pendingDowngrade.lockAfter).getTime() < now
+    : false;
 
   return (
     <Card padding="lg">
@@ -198,6 +233,36 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
           <CheckCircle2 className="h-3 w-3" /> active
         </span>
       </div>
+
+      {pendingDowngrade && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-900">
+          <p className="flex items-start gap-2">
+            <ArrowDownCircle className="mt-0.5 h-4 w-4 flex-none" />
+            <span>
+              Downgrades to{' '}
+              <strong>{pendingDowngrade.toPlanName ?? pendingDowngrade.toPlanCode}</strong> when
+              this plan ends on{' '}
+              {new Date(pendingDowngrade.effectiveAt).toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}{' '}
+              — we&apos;ll send a checkout link then.
+            </span>
+          </p>
+          {!downgradeLocked && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => cancelDowngrade.mutate()}
+              isLoading={cancelDowngrade.isPending}
+              disabled={cancelDowngrade.isPending}
+            >
+              Cancel downgrade
+            </Button>
+          )}
+        </div>
+      )}
 
       {ent.resources.length > 0 && (
         <div className="mt-4 space-y-3">

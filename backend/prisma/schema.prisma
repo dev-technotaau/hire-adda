@@ -14,7 +14,6 @@ enum Role {
   EMPLOYER
   ADMIN
   SUPER_ADMIN
-  VENDOR
 }
 
 model User {

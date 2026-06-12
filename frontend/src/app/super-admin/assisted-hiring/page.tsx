@@ -41,15 +41,15 @@ export default function SuperAdminAssistedHiringPage() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<AssistedHiringStatus | ''>('');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [pageSize, setPageSize] = useState(20);
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['super-admin', 'assisted-hiring', { status, page, limit }],
+    queryKey: ['super-admin', 'assisted-hiring', { status, page, pageSize }],
     queryFn: () =>
       assistedHiringService.superAdmin.list({
         status: status || undefined,
         page,
-        limit,
+        limit: pageSize,
       }),
   });
 
@@ -176,9 +176,18 @@ export default function SuperAdminAssistedHiringPage() {
             </ul>
           )}
 
-          {totalPages > 1 && (
+          {(data?.items?.length ?? 0) > 0 && (
             <div className="mt-4 flex justify-end">
-              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
+              />
             </div>
           )}
         </Card>

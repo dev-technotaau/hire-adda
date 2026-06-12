@@ -85,12 +85,7 @@ if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
           // initiation). Allow-list match is defensive — anything else falls
           // back to CANDIDATE.
           const stateValue = typeof req.query?.state === 'string' ? req.query.state : '';
-          const requestedRole =
-            stateValue === 'EMPLOYER'
-              ? Role.EMPLOYER
-              : stateValue === 'VENDOR'
-                ? Role.VENDOR
-                : Role.CANDIDATE;
+          const requestedRole = stateValue === 'EMPLOYER' ? Role.EMPLOYER : Role.CANDIDATE;
 
           // Upsert user: Update if exists (link googleId), create if not
           const user = await prisma.user.upsert({
@@ -146,12 +141,7 @@ if (env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET) {
           // CANDIDATE when state is missing or doesn't match the allow-list.
           const rawState = typeof req.query?.state === 'string' ? req.query.state : '';
           const stateRole = rawState.split(':')[0]?.toUpperCase();
-          const requestedRole =
-            stateRole === 'EMPLOYER'
-              ? Role.EMPLOYER
-              : stateRole === 'VENDOR'
-                ? Role.VENDOR
-                : Role.CANDIDATE;
+          const requestedRole = stateRole === 'EMPLOYER' ? Role.EMPLOYER : Role.CANDIDATE;
 
           const user = await prisma.user.upsert({
             where: { email: email.toLowerCase() },

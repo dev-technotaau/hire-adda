@@ -58,8 +58,8 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
   const categoryLabel = PLAN_CATEGORY_LABELS[plan.category] ?? plan.category;
 
   // Derive support audience from plan category — employer-side categories
-  // surface the dedicated employer helpline; candidate / vendor get the
-  // generic support channel.
+  // surface the dedicated employer helpline; candidate / Vendor Connect
+  // (the vendor add-on for employers) get the generic support channel.
   const audience: FaqAudience =
     plan.category === 'CANDIDATE_PREMIUM'
       ? 'candidate'

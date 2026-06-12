@@ -400,7 +400,15 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   // multi-quantity predecessor earns cap × its purchased quantity —
   // otherwise upgrading away from a 3× purchase would clamp 3 units' worth
   // of paid credits to a single-unit cap and silently destroy the rest.
+  // The effective per-unit cap is the LOWER of the plan cap and the
+  // super-admin SystemConfig ceiling (billing.carryforward.cap.<unit>),
+  // matching what previewUpgrade promises.
   const capBudgetMap = new Map<ResourceUnit, number>();
+  // Units consumed on superseded plans — deducted from the new plan's
+  // allocation on UPGRADE-flow grants only (the pro-rata credit assumes
+  // unused time, so used resources are charged back in units; plain buys
+  // give no money credit and therefore deduct nothing).
+  const usedMap = new Map<ResourceUnit, number>();
   const sameCategoryActive = await prisma.entitlement.findMany({
     where: {
       userId: order.userId,
@@ -419,6 +427,20 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       (order.upgradeFromOrderId && prev.sourceOrderId === order.upgradeFromOrderId) ||
       prev.plan.basePricePaise <= order.plan.basePricePaise
   );
+
+  const sysCaps = new Map<string, number>();
+  if (toSupersede.length > 0) {
+    const sysCapRows = await prisma.systemConfig.findMany({
+      where: { key: { startsWith: 'billing.carryforward.cap.' } },
+    });
+    for (const row of sysCapRows) {
+      const unit = row.key.replace('billing.carryforward.cap.', '');
+      const v = row.value as unknown as number | { cap?: number };
+      const cap = typeof v === 'number' ? v : (v?.cap ?? 0);
+      if (Number.isFinite(cap) && cap > 0) sysCaps.set(unit, cap);
+    }
+  }
+
   for (const prevEnt of toSupersede) {
     if (prevEnt.plan.basePricePaise > 0) {
       const prevQty = Math.max(1, prevEnt.sourceOrder?.quantity ?? 1);
@@ -427,7 +449,11 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
         const oldPlanRes = prevEnt.plan.resources.find((r) => r.unit === oldRes.unit);
         if (!newPlanRes) continue;
         const remaining = Math.max(0, oldRes.allocated + oldRes.carriedForward - oldRes.consumed);
-        const cap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
+        usedMap.set(oldRes.unit, (usedMap.get(oldRes.unit) ?? 0) + oldRes.consumed);
+        const planCap = newPlanRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
+        const sysCap = sysCaps.get(oldRes.unit) ?? null;
+        const cap =
+          planCap !== null && sysCap !== null ? Math.min(planCap, sysCap) : (planCap ?? sysCap);
         const already = carryForwardMap.get(oldRes.unit) ?? 0;
         let carried: number;
         if (cap === null || cap === undefined) {
@@ -445,6 +471,14 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       where: { id: prevEnt.id },
       data: { status: EntitlementStatus.CANCELLED, cancelledAt: new Date() },
     });
+    // A pending scheduled downgrade on the superseded entitlement is now
+    // moot — clear it so it can't fire later or linger un-cancellable.
+    try {
+      const { clearPendingDowngrade } = await import('./downgrade.service');
+      await clearPendingDowngrade(prevEnt.id);
+    } catch {
+      /* best-effort cleanup */
+    }
     logger.info('entitlement.superseded_by_purchase', {
       userId: order.userId,
       superseded: prevEnt.plan.code,
@@ -452,6 +486,9 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       viaUpgradeFlow: Boolean(order.upgradeFromOrderId),
     });
   }
+
+  // Used-resource deduction applies only to upgrade-flow grants (see above).
+  const isUpgradeFlow = Boolean(order.upgradeFromOrderId);
 
   const created = await prisma.$transaction(async (tx) => {
     const ent = await tx.entitlement.create({
@@ -470,16 +507,27 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
 
     if (order.plan.resources.length > 0) {
       await tx.entitlementResource.createMany({
-        data: order.plan.resources.map((r) => ({
-          entitlementId: ent.id,
-          unit: r.unit,
+        data: order.plan.resources.map((r) => {
           // Multi-quantity orders multiply countable credits. Durations
           // (JOB_DAYS_LIVE is per-job listing life) and licences (SEAT)
           // describe HOW the plan works, not how much — never multiplied.
-          allocated: r.quantity * (NON_MULTIPLIABLE_UNITS.has(r.unit) ? 1 : (order.quantity ?? 1)),
-          consumed: 0,
-          carriedForward: carryForwardMap.get(r.unit) ?? 0,
-        })),
+          const base =
+            r.quantity * (NON_MULTIPLIABLE_UNITS.has(r.unit) ? 1 : (order.quantity ?? 1));
+          // Upgrade-flow grants deduct units already consumed on the
+          // superseded plans (the pro-rata money credit assumed unused
+          // time). Never below zero; durations/licences untouched.
+          const deducted =
+            isUpgradeFlow && !NON_MULTIPLIABLE_UNITS.has(r.unit)
+              ? Math.min(usedMap.get(r.unit) ?? 0, base)
+              : 0;
+          return {
+            entitlementId: ent.id,
+            unit: r.unit,
+            allocated: base - deducted,
+            consumed: 0,
+            carriedForward: carryForwardMap.get(r.unit) ?? 0,
+          };
+        }),
       });
 
       // Record GRANT ledger entries
@@ -917,24 +965,18 @@ export async function expireOverdueEntitlements(): Promise<{
   }
 
   // Apply any scheduled downgrades (§5.4)
+  // Matured scheduled downgrades: send the "complete your switch" checkout
+  // notification (one-time plans can't be auto-charged, so nothing is
+  // granted here — see downgrade.service).
   let downgrades = 0;
+  const { applyPendingDowngradeOnExpiry, sweepOrphanedPendingDowngrades } =
+    await import('./downgrade.service');
   if (expiring.length > 0) {
-    const { applyPendingDowngradeOnExpiry } = await import('./downgrade.service');
     for (const ent of expiring) {
       try {
-        const newEntId = await applyPendingDowngradeOnExpiry(ent.id);
-        if (newEntId) {
-          downgrades += 1;
-          void emitEntitlementChange(ent.userId, 'granted');
-          void notifyDowngradeApplied(ent.userId, ent.planId, newEntId).catch((err) =>
-            logger.warn('DOWNGRADED notification failed', {
-              entitlementId: ent.id,
-              err: err instanceof Error ? err.message : err,
-            })
-          );
-        } else {
-          void emitEntitlementChange(ent.userId, 'expired');
-        }
+        const toPlanCode = await applyPendingDowngradeOnExpiry(ent.id);
+        if (toPlanCode) downgrades += 1;
+        void emitEntitlementChange(ent.userId, 'expired');
       } catch (err) {
         logger.error('applyPendingDowngradeOnExpiry failed', {
           entitlementId: ent.id,
@@ -944,38 +986,17 @@ export async function expireOverdueEntitlements(): Promise<{
     }
   }
 
-  return { expired: result.count, downgrades };
-}
+  // Catch-up: pending changes whose source entitlement already left ACTIVE
+  // (crash between the EXPIRED flip and the loop above, supersede races).
+  try {
+    await sweepOrphanedPendingDowngrades();
+  } catch (err) {
+    logger.warn('sweepOrphanedPendingDowngrades failed', {
+      err: err instanceof Error ? err.message : err,
+    });
+  }
 
-async function notifyDowngradeApplied(
-  userId: string,
-  fromPlanId: string,
-  toEntitlementId: string
-): Promise<void> {
-  const [fromPlan, toEnt] = await Promise.all([
-    prisma.plan.findUnique({ where: { id: fromPlanId }, select: { name: true, code: true } }),
-    prisma.entitlement.findUnique({
-      where: { id: toEntitlementId },
-      include: { plan: { select: { name: true, code: true } } },
-    }),
-  ]);
-  if (!toEnt) return;
-  const { sendBillingNotification } = await import('./billing-notification.service');
-  await sendBillingNotification({
-    userId,
-    kind: 'DOWNGRADED',
-    refType: 'ENTITLEMENT',
-    refId: toEnt.id,
-    title: `Switched to ${toEnt.plan.name}`,
-    message: `Your scheduled switch from ${fromPlan?.name ?? 'previous plan'} to ${toEnt.plan.name} has been applied.`,
-    link: `/billing/subscriptions`,
-    metadata: {
-      planCode: toEnt.plan.code,
-      planName: toEnt.plan.name,
-      fromPlanName: fromPlan?.name ?? null,
-      validUntil: toEnt.validUntil.toISOString(),
-    },
-  });
+  return { expired: result.count, downgrades };
 }
 
 export async function revokeEntitlement(args: {
@@ -997,6 +1018,13 @@ export async function revokeEntitlement(args: {
       } as Prisma.InputJsonValue,
     },
   });
+  // A pending scheduled downgrade on a revoked entitlement is moot.
+  try {
+    const { clearPendingDowngrade } = await import('./downgrade.service');
+    await clearPendingDowngrade(ent.id);
+  } catch {
+    /* best-effort cleanup */
+  }
   void emitEntitlementChange(ent.userId, 'revoked');
   return updated;
 }

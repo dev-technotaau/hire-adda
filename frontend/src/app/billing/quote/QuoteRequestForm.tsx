@@ -14,10 +14,12 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
+import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Spinner from '@/components/ui/Spinner';
 import Turnstile from '@/components/auth/Turnstile';
 import { quoteService, type MyQuoteRequest } from '@/services/quote.service';
+import { employerService } from '@/services/employer.service';
 import { useAuth } from '@/hooks/use-auth';
 import { usePricingHref } from '@/lib/pricing-href';
 import type { ApiError } from '@/types/api';
@@ -43,6 +45,19 @@ type FormInput = z.input<typeof schema>;
 
 const EMPLOYEE_RANGES = ['1-50', '51-200', '201-500', '501-1000', '1000+'];
 
+// CompanyProfile.companySize buckets (onboarding selector) → the coarser
+// quote-form ranges, so the saved profile value can pre-select here.
+const COMPANY_SIZE_TO_RANGE: Record<string, string> = {
+  '1-10': '1-50',
+  '11-50': '1-50',
+  '51-200': '51-200',
+  '201-500': '201-500',
+  '501-1000': '501-1000',
+  '1001-5000': '1000+',
+  '5001-10000': '1000+',
+  '10000+': '1000+',
+};
+
 export default function QuoteRequestForm() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
@@ -63,12 +78,57 @@ export default function QuoteRequestForm() {
     register,
     handleSubmit,
     setValue,
+    getValues,
     watch,
     formState: { errors },
   } = useForm<FormInput, unknown, FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { email: user?.email ?? '' },
   });
+
+  // Pre-fill from the employer's company profile + account, so the sales
+  // team gets accurate contact data without the user retyping it:
+  // company name, contact person name/designation (the CompanyProfile
+  // contact fields), phone (account mobile first, company contact phone
+  // as fallback) and company size. Only fills fields still empty so a
+  // user mid-typing is never clobbered.
+  useEffect(() => {
+    if (isAuthLoading || !isAuthenticated || user?.role !== 'EMPLOYER') return;
+    let active = true;
+    employerService
+      .getCompany()
+      .then((res) => {
+        if (!active) return;
+        const company = res?.data;
+        if (!company) return;
+        const fill = (
+          field:
+            | 'companyName'
+            | 'contactPerson'
+            | 'designation'
+            | 'email'
+            | 'phone'
+            | 'employeeRange',
+          value?: string | null,
+        ) => {
+          if (value && !getValues(field)) setValue(field, value);
+        };
+        fill('companyName', company.companyName);
+        fill('contactPerson', company.contactPersonName);
+        fill('designation', company.contactPersonDesignation);
+        fill('email', user?.email);
+        fill('phone', user?.mobileNumber || company.contactPhone);
+        if (company.companySize) {
+          fill('employeeRange', COMPANY_SIZE_TO_RANGE[company.companySize]);
+        }
+      })
+      .catch(() => {
+        // No company profile yet (fresh employer) — leave the form blank.
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthLoading, isAuthenticated, user, getValues, setValue]);
 
   // Existing-quotes list is per-user — only fetch when authenticated.
   useEffect(() => {
@@ -137,6 +197,7 @@ export default function QuoteRequestForm() {
       handleSubmit={handleSubmit}
       setValue={setValue}
       phoneValue={watch('phone') || ''}
+      employeeRangeValue={watch('employeeRange') || ''}
       onSubmit={onSubmit}
       submitting={submitting}
       error={error}
@@ -180,11 +241,13 @@ interface QuoteFormBodyProps {
   register: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['register'];
   errors: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['formState']['errors'];
   handleSubmit: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['handleSubmit'];
-  // Phone field is wired through PhoneInput (country-code picker) so
-  // it needs setValue + a live `watch`'d value rather than the usual
-  // `register` spread.
+  // Phone + company-size fields are wired through controlled components
+  // (PhoneInput country-code picker, custom Select) so they need
+  // setValue + a live `watch`'d value rather than the usual `register`
+  // spread.
   setValue: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['setValue'];
   phoneValue: string;
+  employeeRangeValue: string;
   onSubmit: (values: FormValues) => Promise<void>;
   submitting: boolean;
   error: string | null;
@@ -204,6 +267,7 @@ function QuoteFormBody({
   handleSubmit,
   setValue,
   phoneValue,
+  employeeRangeValue,
   onSubmit,
   submitting,
   error,
@@ -295,20 +359,14 @@ function QuoteFormBody({
               onValueChange={(val) => setValue('phone', val, { shouldValidate: true })}
               error={errors.phone?.message}
             />
-            <div>
-              <label className="text-xs font-medium text-[var(--text-muted)]">Company size</label>
-              <select
-                {...register('employeeRange')}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm focus:border-[var(--primary)]"
-              >
-                <option value="">Select…</option>
-                {employeeRanges.map((r) => (
-                  <option key={r} value={r}>
-                    {r} employees
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Company size"
+              placeholder="Select…"
+              options={employeeRanges.map((r) => ({ value: r, label: `${r} employees` }))}
+              value={employeeRangeValue}
+              onChange={(val) => setValue('employeeRange', val, { shouldValidate: true })}
+              error={errors.employeeRange?.message}
+            />
             <Input
               label="CV access needed"
               type="number"

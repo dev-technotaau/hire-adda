@@ -102,9 +102,9 @@ const pricingMenuItems: PricingMenuChild[] = [
     icon: GraduationCap,
   },
   {
-    label: 'For Vendors',
-    sublabel: 'Receive hiring leads & connect with clients (₹199/mo)',
-    href: '/pricing#vendor_connect',
+    label: 'Vendor Connect',
+    sublabel: 'Employer add-on — receive hiring leads & connect with clients (₹199/mo)',
+    href: '/pricing/employer#vendor_connect',
     icon: Users,
   },
 ];

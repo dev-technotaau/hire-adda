@@ -31,6 +31,7 @@ const PAGE_SIZE = 10;
 
 export default function EmployerReviewsPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [chip, setChip] = useState<ReviewChip | undefined>(undefined);
   const [sort, setSort] = useState<ReviewSort>('latest');
   const [reportTarget, setReportTarget] = useState<string | null>(null);
@@ -41,11 +42,11 @@ export default function EmployerReviewsPage() {
   });
 
   const { data: list, isLoading: listLoading } = useQuery({
-    queryKey: ['employer', 'reviews', 'list', page, sort, chip],
+    queryKey: ['employer', 'reviews', 'list', page, sort, chip, pageSize],
     queryFn: () =>
       companyReviewService.listEmployer({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         sort,
         chip,
       }),
@@ -190,13 +191,17 @@ export default function EmployerReviewsPage() {
           </div>
         )}
 
-        {totalPages > 1 && (
+        {total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={totalPages}
             onPageChange={setPage}
             totalItems={total}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

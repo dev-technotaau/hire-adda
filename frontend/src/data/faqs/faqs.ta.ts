@@ -299,7 +299,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'என் agency profile public-ஆக எங்கே காண்பிக்கப்படுகிறது?',
     answer:
-      'Active subscribers public /vendors directory-இல் தோன்றுகிறார்கள் (யாரும் browse செய்யலாம், Google indexed) மற்றும் /vendors/{slug}-இல் dedicated profile page உள்ளது — specialisations, locations, team size மற்றும் (optional) testimonials காண்பிக்கின்றன. Vendor Dashboard → Business Profile-இலிருந்து public profile edit செய்யவும் — content moderation review பின் சில நிமிடங்களில் changes live ஆகின்றன.',
+      'Active subscribers public /vendors directory-இல் தோன்றுகிறார்கள் (யாரும் browse செய்யலாம், Google indexed) மற்றும் /vendors/{slug}-இல் dedicated profile page உள்ளது — specialisations, locations, team size மற்றும் (optional) testimonials காண்பிக்கின்றன. Employer Dashboard → Vendor → Business Profile-இலிருந்து public profile edit செய்யவும் — content moderation review பின் சில நிமிடங்களில் changes live ஆகின்றன.',
   },
   'vendor-cancel': {
     question: 'Vendor Connect-ஐ எப்படி cancel செய்வது?',
@@ -309,7 +309,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding process எப்படி தோன்றுகிறது?',
     answer:
-      'Agency name + GST + PAN-உடன் sign up செய்யுங்கள் → profile complete செய்யுங்கள் (specialisations, service locations, industries, team size, sample placements) → verification-க்கு submit செய்யுங்கள் → approve ஆனால் Vendor Connect plan charge ஆரம்பிக்கிறது (வழக்கமாக 1-2 working days). Approval பின், public directory-இல் தோன்றுகிறீர்கள் மற்றும் routed leads ஆரம்பிக்கின்றன.',
+      'Employer-ஆக உங்கள் company name + GST + PAN-உடன் register செய்யுங்கள் → employer dashboard-இலிருந்து Vendor Connect plan-ஐ subscribe செய்யுங்கள் → vendor profile complete செய்யுங்கள் (specialisations, service locations, industries, team size, sample placements) → verification-க்கு submit செய்யுங்கள் → approve ஆனால் Vendor Connect plan charge ஆரம்பிக்கிறது (வழக்கமாக 1-2 working days). Approval பின், public directory-இல் தோன்றுகிறீர்கள் மற்றும் routed leads ஆரம்பிக்கின்றன.',
   },
   'vendor-multiple-clients': {
     question: 'பல client companies-க்கு serve செய்ய முடியுமா?',

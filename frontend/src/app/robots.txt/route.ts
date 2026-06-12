@@ -50,8 +50,8 @@ const PUBLIC_ALLOW_PATHS = [
   '/billing/quote',
   '/billing/quote/',
   // Public vendor directory — `/vendors/*` is the public browse + profile
-  // pages. The `/vendor/*` prefix (no `s`) is the private dashboard and
-  // is disallowed below.
+  // pages (employers holding the VENDOR_CONNECT plan). The `/vendor/*`
+  // prefix (no `s`) is legacy-redirect-only and is disallowed below.
   '/vendors',
   '/vendors/',
   '/privacy',
@@ -63,11 +63,9 @@ const PUBLIC_ALLOW_PATHS = [
   '/auth/login',
   '/auth/login/candidate',
   '/auth/login/employer',
-  '/auth/login/vendor',
   '/auth/register',
   '/auth/register/candidate',
   '/auth/register/employer',
-  '/auth/register/vendor',
 ];
 
 const PRIVATE_DISALLOW_PATHS = [
@@ -76,9 +74,11 @@ const PRIVATE_DISALLOW_PATHS = [
   '/admin/',
   '/super-admin/',
   '/portal/',
-  // Vendor dashboard — singular `/vendor/*` prefix (DO NOT confuse with
-  // `/vendors/*` which is the PUBLIC vendor directory; the trailing slash
-  // ensures we don't accidentally disallow the public prefix).
+  // Legacy `/vendor/*` prefix — the vendor dashboard moved to
+  // /employer/vendor (already covered by the `/employer/` disallow above);
+  // these URLs are now just 308 redirects and shouldn't be crawled.
+  // DO NOT confuse with `/vendors/*` which is the PUBLIC vendor directory;
+  // the trailing slash ensures we don't disallow the public prefix.
   '/vendor/',
   // Billing / payment / subscription pages — all auth-required user flows.
   '/billing/',
@@ -305,11 +305,9 @@ function buildRobotsTxt(): string {
         '/auth/login',
         '/auth/login/candidate',
         '/auth/login/employer',
-        '/auth/login/vendor',
         '/auth/register',
         '/auth/register/candidate',
         '/auth/register/employer',
-        '/auth/register/vendor',
         '/privacy',
         '/terms',
         '/cookie-policy',

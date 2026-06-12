@@ -30,6 +30,7 @@ const PAGE_SIZE = 20;
 
 export default function EmployerFollowersPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -39,9 +40,9 @@ export default function EmployerFollowersPage() {
   }, [q]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['employer-followers', page, debouncedQ, sort],
+    queryKey: ['employer-followers', page, debouncedQ, sort, pageSize],
     queryFn: () =>
-      companyFollowService.listFollowers(page, PAGE_SIZE, {
+      companyFollowService.listFollowers(page, pageSize, {
         q: debouncedQ || undefined,
         sort,
       }),
@@ -214,11 +215,17 @@ export default function EmployerFollowersPage() {
                 );
               })}
             </ul>
-            {pagination && pagination.totalPages > 1 && (
+            {pagination && pagination.total > 0 && (
               <Pagination
                 currentPage={pagination.page}
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
+                totalItems={pagination.total}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
               />
             )}
           </>

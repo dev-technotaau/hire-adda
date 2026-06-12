@@ -21,10 +21,12 @@ const imageUpload = multer({
 
 const router = Router();
 
-// ── Vendor's authenticated routes ──
+// ── Vendor capability routes (employers with the VENDOR_CONNECT plan) ──
+// Vendor is no longer a separate role: any employer can manage a vendor
+// profile, while the lead inbox + job board are plan-gated.
 
 router.use(protect);
-router.use(restrictTo(Role.VENDOR));
+router.use(restrictTo(Role.EMPLOYER, Role.SUPER_ADMIN));
 
 router.get('/me', vendorController.getMyProfile);
 router.put('/me', vendorController.upsertMyProfile);
@@ -41,6 +43,15 @@ router.patch(
   '/me/leads/:id',
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
   vendorController.respondToLead
+);
+
+// Job board — other employers' open postings WITH employer contact
+// details. Same gate as the lead inbox: this is the "Receive Hiring
+// Requirements from Companies" plan promise.
+router.get(
+  '/jobs',
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  vendorController.listJobBoard
 );
 
 export default router;

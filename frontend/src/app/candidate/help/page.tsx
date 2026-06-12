@@ -102,6 +102,7 @@ export default function CandidateHelpPage() {
   // ── Tabs / pagination state ──
   const [activeTab, setActiveTab] = useState<TabKey>('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(TICKETS_PER_PAGE);
 
   // ── New ticket form state ──
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -117,8 +118,8 @@ export default function CandidateHelpPage() {
 
   // ── Fetch tickets ──
   const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.TICKETS.MY_LIST, activeTab, page],
-    queryFn: () => ticketService.getMyTickets(page, TICKETS_PER_PAGE, statusFilter),
+    queryKey: [...QUERY_KEYS.TICKETS.MY_LIST, activeTab, page, pageSize],
+    queryFn: () => ticketService.getMyTickets(page, pageSize, statusFilter),
   });
 
   const tickets: SupportTicket[] = data?.data?.items ?? [];
@@ -372,14 +373,18 @@ export default function CandidateHelpPage() {
           )}
 
           {/* ── Pagination ── */}
-          {totalPages > 1 && (
+          {totalItems > 0 && (
             <div className="mt-6">
               <Pagination
                 currentPage={page}
                 totalPages={totalPages}
                 onPageChange={setPage}
                 totalItems={totalItems}
-                pageSize={TICKETS_PER_PAGE}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
               />
             </div>
           )}

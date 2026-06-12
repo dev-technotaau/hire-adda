@@ -129,7 +129,7 @@ export default function ResumeCheckoutPage() {
 
   if (phase === 'loading') {
     return (
-      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE', 'VENDOR']}>
+      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -138,7 +138,7 @@ export default function ResumeCheckoutPage() {
   }
   if (phase === 'error' || !order) {
     return (
-      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE', 'VENDOR']}>
+      <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
         <div className="mx-auto max-w-2xl px-4 py-10">
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Order not found.'}</p>
@@ -157,7 +157,7 @@ export default function ResumeCheckoutPage() {
   const planName = order.plan?.name ?? 'Plan';
 
   return (
-    <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE', 'VENDOR']}>
+    <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
       <div className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6">
         <Link
           href="/billing/orders"

@@ -31,9 +31,10 @@ const PAGE_SIZE = 10;
 
 export function UserFollowingPanel({ userId }: { userId: string }) {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin-user-following', userId, page],
-    queryFn: () => superAdminFollowsService.userFollowing(userId, page, PAGE_SIZE),
+    queryKey: ['super-admin-user-following', userId, page, pageSize],
+    queryFn: () => superAdminFollowsService.userFollowing(userId, page, pageSize),
     staleTime: 60 * 1000,
   });
 
@@ -111,12 +112,18 @@ export function UserFollowingPanel({ userId }: { userId: string }) {
               );
             })}
           </ul>
-          {data.pagination.totalPages > 1 && (
+          {data.pagination.totalPages > 0 && (
             <div className="mt-3">
               <Pagination
                 currentPage={data.pagination.page}
                 totalPages={data.pagination.totalPages}
                 onPageChange={setPage}
+                totalItems={data.pagination.total}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
               />
             </div>
           )}
@@ -128,9 +135,10 @@ export function UserFollowingPanel({ userId }: { userId: string }) {
 
 export function CompanyFollowersPanel({ companyId }: { companyId: string }) {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin-company-followers', companyId, page],
-    queryFn: () => superAdminFollowsService.companyFollowers(companyId, page, PAGE_SIZE),
+    queryKey: ['super-admin-company-followers', companyId, page, pageSize],
+    queryFn: () => superAdminFollowsService.companyFollowers(companyId, page, pageSize),
     staleTime: 60 * 1000,
   });
 
@@ -192,12 +200,18 @@ export function CompanyFollowersPanel({ companyId }: { companyId: string }) {
               );
             })}
           </ul>
-          {data.pagination.totalPages > 1 && (
+          {data.pagination.totalPages > 0 && (
             <div className="mt-3">
               <Pagination
                 currentPage={data.pagination.page}
                 totalPages={data.pagination.totalPages}
                 onPageChange={setPage}
+                totalItems={data.pagination.total}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
               />
             </div>
           )}

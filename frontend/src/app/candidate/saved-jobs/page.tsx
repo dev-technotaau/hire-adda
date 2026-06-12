@@ -30,7 +30,8 @@ import { PAGINATION } from '@/constants/config';
 
 export default function SavedJobsPage() {
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useSavedJobs(page, PAGINATION.JOBS_PER_PAGE);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.JOBS_PER_PAGE);
+  const { data, isLoading } = useSavedJobs(page, pageSize);
   const toggleSave = useToggleSaveJob();
 
   // Track applied jobs
@@ -212,13 +213,17 @@ export default function SavedJobsPage() {
           )}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
       </div>

@@ -299,7 +299,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'আমার agency profile কোথায় public-ভাবে দেখানো হয়?',
     answer:
-      'Active subscribers public /vendors directory-তে প্রদর্শিত হন (যে কেউ browse করতে পারে, Google indexed) /vendors/{slug}-এ একটি dedicated profile page সহ আপনার specialisations, locations, team size, এবং (ঐচ্ছিকভাবে) testimonials দেখাচ্ছে। Vendor Dashboard → Business Profile থেকে আপনার public profile edit করুন — আমাদের content moderation review-এর পরে পরিবর্তনগুলি minutes-এর মধ্যে live হয়।',
+      'Active subscribers public /vendors directory-তে প্রদর্শিত হন (যে কেউ browse করতে পারে, Google indexed) /vendors/{slug}-এ একটি dedicated profile page সহ আপনার specialisations, locations, team size, এবং (ঐচ্ছিকভাবে) testimonials দেখাচ্ছে। Employer Dashboard → Vendor → Business Profile থেকে আপনার public profile edit করুন — আমাদের content moderation review-এর পরে পরিবর্তনগুলি minutes-এর মধ্যে live হয়।',
   },
   'vendor-cancel': {
     question: 'Vendor Connect কীভাবে cancel করব?',
@@ -309,7 +309,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding process দেখতে কেমন?',
     answer:
-      'আপনার agency name + GST + PAN দিয়ে sign up করুন → profile complete করুন (specialisations, service locations, industries, team size, sample placements) → verification-এর জন্য submit করুন → আপনি approved হলে Vendor Connect plan charging শুরু করে (সাধারণত 1-2 business days)। Approval-এর পরে, আপনি public directory-তে appear হন এবং routed leads receive করা শুরু করেন। Subscription cancel না করেই dashboard থেকে যেকোনো সময় listing pause করতে পারেন।',
+      'Employer হিসাবে আপনার company name + GST + PAN দিয়ে register করুন → employer dashboard থেকে Vendor Connect plan subscribe করুন → vendor profile complete করুন (specialisations, service locations, industries, team size, sample placements) → verification-এর জন্য submit করুন → আপনি approved হলে Vendor Connect plan charging শুরু করে (সাধারণত 1-2 business days)। Approval-এর পরে, আপনি public directory-তে appear হন এবং routed leads receive করা শুরু করেন। Subscription cancel না করেই dashboard থেকে যেকোনো সময় listing pause করতে পারেন।',
   },
   'vendor-multiple-clients': {
     question: 'আমি কি multiple client companies-কে serve করতে পারি?',

@@ -46,11 +46,12 @@ const statusTabs = [
 
 export default function ApplicationsPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
 
   const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
-  const { data, isLoading } = useAppliedJobs(page, PAGINATION.APPLICATIONS_PER_PAGE, serverStatus);
+  const { data, isLoading } = useAppliedJobs(page, pageSize, serverStatus);
   const withdrawMutation = useWithdrawApplication();
 
   const applications = data?.data?.items || [];
@@ -127,13 +128,17 @@ export default function ApplicationsPage() {
           )}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

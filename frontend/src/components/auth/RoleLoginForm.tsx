@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Shared login form used by /auth/login/candidate, /auth/login/employer and
- * /auth/login/vendor. The role is locked at the page level — the form
+ * Shared login form used by /auth/login/candidate and /auth/login/employer.
+ * The role is locked at the page level — the form
  * itself has NO tab UI. Every other behaviour (steps, MFA, passkey, MFA
  * recovery, trusted device cookie, Turnstile, rememberMe, forgot-password,
  * resend timer, post-login redirect) is identical to the legacy combined
@@ -59,24 +59,21 @@ function setTrustedDeviceCookie(token: string) {
   document.cookie = `${TRUSTED_DEVICE_COOKIE}=${encodeURIComponent(token)}; expires=${expires}; path=/; SameSite=Strict; Secure`;
 }
 
-export type LoginFormRole = 'candidate' | 'employer' | 'vendor';
+export type LoginFormRole = 'candidate' | 'employer';
 
 const REGISTER_HREF: Record<LoginFormRole, string> = {
   candidate: ROUTES.AUTH.REGISTER_CANDIDATE,
   employer: ROUTES.AUTH.REGISTER_EMPLOYER,
-  vendor: ROUTES.AUTH.REGISTER_VENDOR,
 };
 
 const FAQ_PAGE_CONTEXT: Record<LoginFormRole, FaqPageContext> = {
   candidate: 'login-candidate',
   employer: 'login-employer',
-  vendor: 'login-vendor',
 };
 
 const FAQ_AUDIENCE: Record<LoginFormRole, FaqAudience> = {
   candidate: 'candidate',
   employer: 'employer',
-  vendor: 'vendor',
 };
 
 interface RoleLoginFormProps {
@@ -300,12 +297,8 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
     <>
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
         {/* Candidate / Employer role tabs — same pill-toggle layout the
-            pre-cutover unified /auth/login page used. Only shown when
-            the role is candidate or employer; the vendor flow has no
-            sibling tab to switch to. */}
-        {(role === 'candidate' || role === 'employer') && (
-          <AuthRoleTabs mode="login" active={role} />
-        )}
+            pre-cutover unified /auth/login page used. */}
+        <AuthRoleTabs mode="login" active={role} />
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Welcome Back</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -314,7 +307,7 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
         </div>
 
         {/* Social Login — temporarily disabled, uncomment when OAuth is configured */}
-        {/* <SocialButtons mode="login" role={role === 'employer' ? 'EMPLOYER' : role === 'vendor' ? 'VENDOR' : 'CANDIDATE'} /> */}
+        {/* <SocialButtons mode="login" role={role === 'employer' ? 'EMPLOYER' : 'CANDIDATE'} /> */}
         {/* <Divider label="OR" className="my-6" /> */}
 
         {/* Step-wise Form */}
@@ -658,20 +651,16 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
         </p>
 
         {/* Switch role — fallback to chooser for users on the wrong page. The
-          three other roles are always reachable from here, regardless of
-          which dedicated page is currently rendered. */}
+          other role is always reachable from here, regardless of which
+          dedicated page is currently rendered. */}
         <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
           {role === 'candidate' ? (
             <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
-              Sign in as Employer or Vendor →
-            </Link>
-          ) : role === 'employer' ? (
-            <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
-              Sign in as Candidate or Vendor →
+              Sign in as Employer →
             </Link>
           ) : (
             <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
-              Sign in as Candidate or Employer →
+              Sign in as Candidate →
             </Link>
           )}
         </p>

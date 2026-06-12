@@ -165,6 +165,7 @@ function TicketsSection() {
 
   const [activeTab, setActiveTab] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
   const [showCreateForm, setShowCreateForm] = useState(false);
 
   // ── Create ticket form state ──
@@ -175,8 +176,8 @@ function TicketsSection() {
   const statusFilter = activeTab === 'all' ? undefined : (activeTab as TicketStatus);
 
   const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.TICKETS.MY_LIST, statusFilter, page],
-    queryFn: () => ticketService.getMyTickets(page, PAGINATION.DEFAULT_LIMIT, statusFilter),
+    queryKey: [...QUERY_KEYS.TICKETS.MY_LIST, statusFilter, page, pageSize],
+    queryFn: () => ticketService.getMyTickets(page, pageSize, statusFilter),
   });
 
   const tickets = data?.data?.items ?? [];
@@ -368,14 +369,18 @@ function TicketsSection() {
       </div>
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {totalItems > 0 && (
         <div className="mt-6">
           <Pagination
             currentPage={page}
             totalPages={totalPages}
             onPageChange={setPage}
             totalItems={totalItems}
-            pageSize={PAGINATION.DEFAULT_LIMIT}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         </div>
       )}

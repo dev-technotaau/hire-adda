@@ -16,10 +16,6 @@
  *   - container: rounded-lg bg-[var(--bg-tertiary)] p-1, two flex-1 cells
  *   - active: bg-white text-[var(--text)] shadow-sm
  *   - inactive: text-[var(--text-muted)] hover:text-[var(--text-secondary)]
- *
- * Vendor role intentionally skipped — vendor signup is a separate flow
- * with its own onboarding wizard and shouldn't toggle into the
- * candidate/employer pair.
  */
 
 import Link from 'next/link';

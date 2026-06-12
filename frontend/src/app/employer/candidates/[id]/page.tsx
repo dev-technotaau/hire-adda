@@ -217,19 +217,23 @@ export default function EmployerCandidateDetailPage() {
     ? `${profile.user.firstName || ''} ${profile.user.lastName || ''}`.trim()
     : 'Candidate';
 
+  const resumeOwnerId = profile?.userId ?? id;
   const handleResumeDownload = useCallback(
     async (applicationId?: string) => {
-      if (!id) return;
+      if (!resumeOwnerId) return;
       try {
-        const res = await candidateService.getResumeDownloadUrl(id, applicationId);
+        const res = await candidateService.getResumeDownloadUrl(resumeOwnerId, applicationId);
         if (res.data?.url) {
           window.open(res.data.url, '_blank', 'noopener,noreferrer');
         }
-      } catch {
-        showToast.error('Failed to download resume');
+      } catch (err) {
+        // Surface the backend's reason — e.g. the contact-paywall nudge
+        // "Unlock this candidate (1 CV unlock) to download their resume."
+        const apiErr = err as unknown as ApiError;
+        showToast.error(apiErr?.message ?? 'Failed to download resume');
       }
     },
-    [id],
+    [resumeOwnerId],
   );
 
   return (
@@ -281,6 +285,17 @@ export default function EmployerCandidateDetailPage() {
             >
               <UserCheck className="mr-1.5 h-4 w-4" /> Select
             </Button>
+
+            {/* Direct unlock — contacts + resume sit behind 1 CV unlock,
+                so surface the action right in the toolbar instead of
+                burying it inside the Contact dropdown. */}
+            {profile && profile.contactUnlocked === false && !effectiveContact && (
+              <UnlockContactButton
+                compact
+                candidateId={profile.userId}
+                onUnlocked={(res) => setUnlockedContact(res)}
+              />
+            )}
 
             {/* Contact dropdown */}
             <div className="relative">
@@ -339,13 +354,15 @@ export default function EmployerCandidateDetailPage() {
                           Unlock this candidate&apos;s contact details using 1 CV unlock from your
                           plan.
                         </p>
-                        <UnlockContactButton candidateId={String(id)} />
+                        <UnlockContactButton candidateId={profile?.userId ?? String(id)} />
                         {hasFeature('feature.cv_db_access') ? (
                           <button
                             type="button"
                             onClick={async () => {
                               try {
-                                const res = await cvUnlockService.unlock(String(id));
+                                const res = await cvUnlockService.unlock(
+                                  profile?.userId ?? String(id),
+                                );
                                 setUnlockedContact(res);
                               } catch {
                                 /* error surfaced by UnlockContactButton retry */
@@ -485,7 +502,7 @@ export default function EmployerCandidateDetailPage() {
                         {OPEN_TO_WORK_LABELS[profile.openToWork]}
                       </Badge>
                     )}
-                    {profile.workStatus && (
+                    {profile.workStatus && WORK_STATUS_LABELS[profile.workStatus] && (
                       <Badge
                         variant={profile.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
                         size="sm"
@@ -577,6 +594,58 @@ export default function EmployerCandidateDetailPage() {
                     )}
                   </div>
                 </div>
+
+                {/* At-a-glance hiring facts — fills the header's right side
+                    on desktop with what a recruiter checks first. Hidden on
+                    small screens (the same facts live in Work Details /
+                    Preferences cards below). */}
+                {(profile.expectedSalaryMin ||
+                  profile.expectedSalaryMax ||
+                  (profile.noticePeriod && NOTICE_PERIOD_LABELS[profile.noticePeriod]) ||
+                  profile.preferredWorkMode.length > 0 ||
+                  profile.willingToRelocate) && (
+                  <div className="hidden w-60 shrink-0 flex-col justify-center gap-2.5 border-l border-[var(--border)] pl-6 lg:flex">
+                    {(profile.expectedSalaryMin || profile.expectedSalaryMax) && (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-[var(--text-muted)]">Expected CTC</span>
+                        <span className="font-semibold text-[var(--text)]">
+                          {(profile.salaryCurrency || 'INR').toUpperCase() === 'INR'
+                            ? formatSalaryAsLPA(
+                                profile.expectedSalaryMin,
+                                profile.expectedSalaryMax,
+                              )
+                            : `${profile.expectedSalaryMin?.toLocaleString() || ''} - ${profile.expectedSalaryMax?.toLocaleString() || ''} ${profile.salaryCurrency}`}
+                        </span>
+                      </div>
+                    )}
+                    {profile.noticePeriod && NOTICE_PERIOD_LABELS[profile.noticePeriod] && (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-[var(--text-muted)]">Notice Period</span>
+                        <span className="font-medium text-[var(--text)]">
+                          {NOTICE_PERIOD_LABELS[profile.noticePeriod]}
+                        </span>
+                      </div>
+                    )}
+                    {profile.preferredWorkMode.length > 0 && (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-[var(--text-muted)]">Work Mode</span>
+                        <span className="font-medium text-[var(--text)]">
+                          {profile.preferredWorkMode
+                            .map((wm) => WORK_MODE_LABELS[wm] || wm)
+                            .join(', ')}
+                        </span>
+                      </div>
+                    )}
+                    {profile.willingToRelocate && (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-[var(--text-muted)]">Relocation</span>
+                        <span className="flex items-center gap-1 font-medium text-[var(--success)]">
+                          <CheckCircle className="h-3.5 w-3.5" /> Open
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </Card>
 
@@ -1253,6 +1322,221 @@ export default function EmployerCandidateDetailPage() {
                       </div>
                     </Card>
                   )}
+
+                {/* Work facts — wide row-style cards live in the main
+                    column (they looked cramped and unbalanced squeezed
+                    into the sidebar; chip-style cards stay there). */}
+                {(profile.currentIndustry ||
+                  profile.currentDepartment ||
+                  profile.functionalArea ||
+                  profile.expectedSalaryMin ||
+                  profile.expectedSalaryMax ||
+                  profile.dateOfAvailability) && (
+                  <Card>
+                    <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
+                      Work Details
+                    </h2>
+                    <div className="space-y-2.5 text-sm">
+                      {profile.currentIndustry && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Industry</span>
+                          <span className="text-[var(--text)]">{profile.currentIndustry}</span>
+                        </div>
+                      )}
+                      {profile.currentDepartment && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Department</span>
+                          <span className="text-[var(--text)]">{profile.currentDepartment}</span>
+                        </div>
+                      )}
+                      {profile.functionalArea && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Functional Area</span>
+                          <span className="text-[var(--text)]">{profile.functionalArea}</span>
+                        </div>
+                      )}
+                      {(profile.expectedSalaryMin || profile.expectedSalaryMax) && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Expected CTC</span>
+                          <span className="font-medium text-[var(--text)]">
+                            {(profile.salaryCurrency || 'INR').toUpperCase() === 'INR'
+                              ? formatSalaryAsLPA(
+                                  profile.expectedSalaryMin,
+                                  profile.expectedSalaryMax,
+                                )
+                              : `${profile.expectedSalaryMin?.toLocaleString() || ''} - ${profile.expectedSalaryMax?.toLocaleString() || ''} ${profile.salaryCurrency}`}
+                          </span>
+                        </div>
+                      )}
+                      {profile.dateOfAvailability && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Available From</span>
+                          <span className="text-[var(--text)]">
+                            {formatFullDate(profile.dateOfAvailability)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                )}
+
+                {/* Preferences — hidden entirely when the candidate set none */}
+                {(profile.preferredJobType.length > 0 ||
+                  profile.preferredWorkMode.length > 0 ||
+                  !!profile.preferredShift ||
+                  profile.preferredLocations.length > 0 ||
+                  profile.preferredIndustries.length > 0 ||
+                  profile.preferredRoleCategories.length > 0 ||
+                  !!profile.willingToRelocate ||
+                  (profile.travelWillingnessPercent != null &&
+                    profile.travelWillingnessPercent > 0)) && (
+                  <Card>
+                    <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Preferences</h2>
+                    <div className="space-y-3">
+                      {profile.preferredJobType.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-xs text-[var(--text-muted)]">Job Types</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {profile.preferredJobType.map((jt) => (
+                              <Badge key={jt} variant="info" size="sm">
+                                {JOB_TYPE_LABELS[jt] || jt}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {profile.preferredWorkMode.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-xs text-[var(--text-muted)]">Work Modes</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {profile.preferredWorkMode.map((wm) => (
+                              <Badge key={wm} variant="neutral" size="sm">
+                                {WORK_MODE_LABELS[wm] || wm}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {profile.preferredShift && (
+                        <div className="flex justify-between text-sm">
+                          <span className="text-[var(--text-muted)]">Shift</span>
+                          <span className="text-[var(--text)]">
+                            {SHIFT_TYPE_LABELS[profile.preferredShift]}
+                          </span>
+                        </div>
+                      )}
+                      {profile.preferredLocations.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-xs text-[var(--text-muted)]">
+                            Preferred Locations
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {profile.preferredLocations.map((loc) => (
+                              <Tag key={loc} label={loc} size="sm" />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {profile.preferredIndustries.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-xs text-[var(--text-muted)]">
+                            Preferred Industries
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {profile.preferredIndustries.map((ind) => (
+                              <Tag key={ind} label={ind} size="sm" />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {profile.preferredRoleCategories.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-xs text-[var(--text-muted)]">Preferred Roles</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {profile.preferredRoleCategories.map((rc) => (
+                              <Tag key={rc} label={rc} size="sm" />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="space-y-1.5 text-sm">
+                        {profile.willingToRelocate && (
+                          <p className="flex items-center gap-1 text-[var(--success)]">
+                            <CheckCircle className="h-3.5 w-3.5" /> Willing to relocate
+                          </p>
+                        )}
+                        {profile.travelWillingnessPercent != null &&
+                          profile.travelWillingnessPercent > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-[var(--text-muted)]">Travel</span>
+                              <span className="text-[var(--text)]">
+                                {profile.travelWillingnessPercent}%
+                              </span>
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                  </Card>
+                )}
+
+                {/* Additional Info */}
+                {(profile.visaStatus ||
+                  profile.workPermitStatus ||
+                  profile.hasDrivingLicense ||
+                  (profile.drivingLicenseType && profile.drivingLicenseType !== 'NONE') ||
+                  profile.ownVehicle ||
+                  profile.isPhysicallyChallenged) && (
+                  <Card>
+                    <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
+                      Additional Info
+                    </h2>
+                    <div className="space-y-2 text-sm">
+                      {profile.visaStatus && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Visa Status</span>
+                          <span className="text-[var(--text)]">{profile.visaStatus}</span>
+                        </div>
+                      )}
+                      {profile.workPermitStatus && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Work Permit</span>
+                          <span className="text-[var(--text)]">{profile.workPermitStatus}</span>
+                        </div>
+                      )}
+                      {profile.drivingLicenseType && profile.drivingLicenseType !== 'NONE' ? (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Driving License</span>
+                          <span className="text-[var(--text)]">
+                            {DRIVING_LICENSE_TYPE_LABELS[profile.drivingLicenseType]}
+                          </span>
+                        </div>
+                      ) : profile.hasDrivingLicense ? (
+                        <p className="flex items-center gap-1 text-[var(--success)]">
+                          <Car className="h-3.5 w-3.5" /> Has driving license
+                        </p>
+                      ) : null}
+                      {profile.ownVehicle && (
+                        <p className="flex items-center gap-1 text-[var(--text)]">
+                          <Car className="h-3.5 w-3.5" /> Owns vehicle
+                        </p>
+                      )}
+                      {profile.isPhysicallyChallenged && (
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-muted)]">Disability</span>
+                          <span className="text-[var(--text)]">
+                            {profile.disabilityType
+                              ? DISABILITY_TYPE_LABELS[profile.disabilityType] ||
+                                profile.disabilityType
+                              : 'Yes'}
+                            {profile.disabilityPercentage
+                              ? ` (${profile.disabilityPercentage}%)`
+                              : ''}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                )}
               </div>
 
               {/* Sidebar (right 1/3) */}
@@ -1348,215 +1632,6 @@ export default function EmployerCandidateDetailPage() {
                             )}
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  </Card>
-                )}
-
-                {/* Work Details */}
-                <Card>
-                  <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Work Details</h2>
-                  <div className="space-y-2.5 text-sm">
-                    {profile.currentIndustry && (
-                      <div className="flex justify-between">
-                        <span className="text-[var(--text-muted)]">Industry</span>
-                        <span className="text-[var(--text)]">{profile.currentIndustry}</span>
-                      </div>
-                    )}
-                    {profile.currentDepartment && (
-                      <div className="flex justify-between">
-                        <span className="text-[var(--text-muted)]">Department</span>
-                        <span className="text-[var(--text)]">{profile.currentDepartment}</span>
-                      </div>
-                    )}
-                    {profile.functionalArea && (
-                      <div className="flex justify-between">
-                        <span className="text-[var(--text-muted)]">Functional Area</span>
-                        <span className="text-[var(--text)]">{profile.functionalArea}</span>
-                      </div>
-                    )}
-                    {(profile.expectedSalaryMin || profile.expectedSalaryMax) && (
-                      <div className="flex justify-between">
-                        <span className="text-[var(--text-muted)]">Expected CTC</span>
-                        <span className="font-medium text-[var(--text)]">
-                          {(profile.salaryCurrency || 'INR').toUpperCase() === 'INR'
-                            ? formatSalaryAsLPA(
-                                profile.expectedSalaryMin,
-                                profile.expectedSalaryMax,
-                              )
-                            : `${profile.expectedSalaryMin?.toLocaleString() || ''} - ${profile.expectedSalaryMax?.toLocaleString() || ''} ${profile.salaryCurrency}`}
-                        </span>
-                      </div>
-                    )}
-                    {profile.dateOfAvailability && (
-                      <div className="flex justify-between">
-                        <span className="text-[var(--text-muted)]">Available From</span>
-                        <span className="text-[var(--text)]">
-                          {formatFullDate(profile.dateOfAvailability)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </Card>
-
-                {/* Preferences */}
-                <Card>
-                  <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Preferences</h2>
-                  <div className="space-y-3">
-                    {profile.preferredJobType.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs text-[var(--text-muted)]">Job Types</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {profile.preferredJobType.map((jt) => (
-                            <Badge key={jt} variant="info" size="sm">
-                              {JOB_TYPE_LABELS[jt] || jt}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {profile.preferredWorkMode.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs text-[var(--text-muted)]">Work Modes</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {profile.preferredWorkMode.map((wm) => (
-                            <Badge key={wm} variant="neutral" size="sm">
-                              {WORK_MODE_LABELS[wm] || wm}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {profile.preferredShift && (
-                      <div className="flex justify-between text-sm">
-                        <span className="text-[var(--text-muted)]">Shift</span>
-                        <span className="text-[var(--text)]">
-                          {SHIFT_TYPE_LABELS[profile.preferredShift]}
-                        </span>
-                      </div>
-                    )}
-                    {profile.preferredLocations.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs text-[var(--text-muted)]">Preferred Locations</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {profile.preferredLocations.map((loc) => (
-                            <Tag key={loc} label={loc} size="sm" />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {profile.preferredIndustries.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs text-[var(--text-muted)]">
-                          Preferred Industries
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {profile.preferredIndustries.map((ind) => (
-                            <Tag key={ind} label={ind} size="sm" />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {profile.preferredRoleCategories.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs text-[var(--text-muted)]">Preferred Roles</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {profile.preferredRoleCategories.map((rc) => (
-                            <Tag key={rc} label={rc} size="sm" />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <div className="space-y-1.5 text-sm">
-                      {profile.willingToRelocate && (
-                        <p className="flex items-center gap-1 text-[var(--success)]">
-                          <CheckCircle className="h-3.5 w-3.5" /> Willing to relocate
-                        </p>
-                      )}
-                      {profile.travelWillingnessPercent != null &&
-                        profile.travelWillingnessPercent > 0 && (
-                          <div className="flex justify-between">
-                            <span className="text-[var(--text-muted)]">Travel</span>
-                            <span className="text-[var(--text)]">
-                              {profile.travelWillingnessPercent}%
-                            </span>
-                          </div>
-                        )}
-                    </div>
-                  </div>
-                </Card>
-
-                {/* Additional Info */}
-                {(profile.visaStatus ||
-                  profile.workPermitStatus ||
-                  profile.hasDrivingLicense ||
-                  profile.drivingLicenseType ||
-                  profile.ownVehicle ||
-                  profile.isPhysicallyChallenged) && (
-                  <Card>
-                    <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
-                      Additional Info
-                    </h2>
-                    <div className="space-y-2 text-sm">
-                      {profile.visaStatus && (
-                        <div className="flex justify-between">
-                          <span className="text-[var(--text-muted)]">Visa Status</span>
-                          <span className="text-[var(--text)]">{profile.visaStatus}</span>
-                        </div>
-                      )}
-                      {profile.workPermitStatus && (
-                        <div className="flex justify-between">
-                          <span className="text-[var(--text-muted)]">Work Permit</span>
-                          <span className="text-[var(--text)]">{profile.workPermitStatus}</span>
-                        </div>
-                      )}
-                      {profile.drivingLicenseType && profile.drivingLicenseType !== 'NONE' ? (
-                        <div className="flex justify-between">
-                          <span className="text-[var(--text-muted)]">Driving License</span>
-                          <span className="text-[var(--text)]">
-                            {DRIVING_LICENSE_TYPE_LABELS[profile.drivingLicenseType]}
-                          </span>
-                        </div>
-                      ) : profile.hasDrivingLicense ? (
-                        <p className="flex items-center gap-1 text-[var(--success)]">
-                          <Car className="h-3.5 w-3.5" /> Has driving license
-                        </p>
-                      ) : null}
-                      {profile.ownVehicle && (
-                        <p className="flex items-center gap-1 text-[var(--text)]">
-                          <Car className="h-3.5 w-3.5" /> Owns vehicle
-                        </p>
-                      )}
-                      {profile.isPhysicallyChallenged && (
-                        <div className="flex justify-between">
-                          <span className="text-[var(--text-muted)]">Disability</span>
-                          <span className="text-[var(--text)]">
-                            {profile.disabilityType
-                              ? DISABILITY_TYPE_LABELS[profile.disabilityType] ||
-                                profile.disabilityType
-                              : 'Yes'}
-                            {profile.disabilityPercentage
-                              ? ` (${profile.disabilityPercentage}%)`
-                              : ''}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </Card>
-                )}
-
-                {/* Languages (simple array) */}
-                {profile.languages && profile.languages.length > 0 && (
-                  <Card>
-                    <div className="mb-3 flex items-center gap-2">
-                      <Languages className="h-5 w-5 text-[var(--info)]" />
-                      <h2 className="text-base font-semibold text-[var(--text)]">Languages</h2>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {profile.languages.map((lang, i) => (
-                        <Badge key={i} variant="neutral" size="sm">
-                          {lang}
-                        </Badge>
                       ))}
                     </div>
                   </Card>

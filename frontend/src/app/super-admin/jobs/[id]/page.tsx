@@ -93,7 +93,9 @@ export default function SuperAdminJobDetailPage() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [applicationsPage, setApplicationsPage] = useState(1);
+  const [applicationsPageSize, setApplicationsPageSize] = useState(20);
   const [activityPage, setActivityPage] = useState(1);
+  const [activityPageSize, setActivityPageSize] = useState(20);
 
   // Modals
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -110,14 +112,23 @@ export default function SuperAdminJobDetailPage() {
   });
 
   const { data: applicationsData, isLoading: appsLoading } = useQuery({
-    queryKey: ['admin', 'job-applications', id, applicationsPage],
-    queryFn: () => jobService.getJobApplications(id, applicationsPage, 20),
+    queryKey: ['admin', 'job-applications', id, applicationsPage, applicationsPageSize],
+    queryFn: () => jobService.getJobApplications(id, applicationsPage, applicationsPageSize),
     enabled: !!id && activeTab === 'applications',
   });
 
   const { data: activityData, isLoading: activityLoading } = useQuery({
-    queryKey: ['admin', 'audit-logs', { entity: 'JobPost', page: activityPage }],
-    queryFn: () => adminService.getAuditLogs({ entity: 'JobPost', page: activityPage, limit: 20 }),
+    queryKey: [
+      'admin',
+      'audit-logs',
+      { entity: 'JobPost', page: activityPage, limit: activityPageSize },
+    ],
+    queryFn: () =>
+      adminService.getAuditLogs({
+        entity: 'JobPost',
+        page: activityPage,
+        limit: activityPageSize,
+      }),
     enabled: !!id && activeTab === 'activity',
   });
 
@@ -408,6 +419,11 @@ export default function SuperAdminJobDetailPage() {
               pagination={applicationsPagination}
               page={applicationsPage}
               onPageChange={setApplicationsPage}
+              pageSize={applicationsPageSize}
+              onPageSizeChange={(s) => {
+                setApplicationsPageSize(s);
+                setApplicationsPage(1);
+              }}
             />
           )}
 
@@ -419,6 +435,11 @@ export default function SuperAdminJobDetailPage() {
               pagination={activityPagination}
               page={activityPage}
               onPageChange={setActivityPage}
+              pageSize={activityPageSize}
+              onPageSizeChange={(s) => {
+                setActivityPageSize(s);
+                setActivityPage(1);
+              }}
             />
           )}
         </div>
@@ -1032,12 +1053,16 @@ function ApplicationsTab({
   pagination,
   page,
   onPageChange,
+  pageSize,
+  onPageSizeChange,
 }: {
   applications: JobApplication[];
   isLoading: boolean;
   pagination: PaginatedData<JobApplication> | undefined;
   page: number;
   onPageChange: (page: number) => void;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
 }) {
   if (isLoading) {
     return (
@@ -1122,13 +1147,14 @@ function ApplicationsTab({
         </div>
       </Card>
 
-      {pagination && pagination.totalPages > 1 && (
+      {pagination && pagination.totalPages > 0 && (
         <Pagination
           currentPage={page}
           totalPages={pagination.totalPages}
           onPageChange={onPageChange}
           totalItems={pagination.total}
-          pageSize={pagination.limit}
+          pageSize={pageSize}
+          onPageSizeChange={onPageSizeChange}
         />
       )}
     </div>
@@ -1145,12 +1171,16 @@ function ActivityTab({
   pagination,
   page,
   onPageChange,
+  pageSize,
+  onPageSizeChange,
 }: {
   logs: AuditLog[];
   isLoading: boolean;
   pagination: PaginatedData<AuditLog> | undefined;
   page: number;
   onPageChange: (page: number) => void;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
 }) {
   if (isLoading) {
     return (
@@ -1209,13 +1239,14 @@ function ActivityTab({
         </div>
       </Card>
 
-      {pagination && pagination.totalPages > 1 && (
+      {pagination && pagination.totalPages > 0 && (
         <Pagination
           currentPage={page}
           totalPages={pagination.totalPages}
           onPageChange={onPageChange}
           totalItems={pagination.total}
-          pageSize={pagination.limit}
+          pageSize={pageSize}
+          onPageSizeChange={onPageSizeChange}
         />
       )}
     </div>

@@ -589,6 +589,15 @@ export async function retryOrder(args: {
     );
   }
 
+  // Upgrade orders freeze a pro-rata credit computed at execute time — the
+  // credit decays as the source plan's window elapses, so an expired
+  // upgrade quote must NOT be resurrectable at the frozen price days later.
+  if (order.upgradeFromOrderId && order.expiresAt && order.expiresAt.getTime() < Date.now()) {
+    throw new BadRequestError(
+      'This upgrade quote has expired — re-run the upgrade to get current pro-rata pricing.'
+    );
+  }
+
   // If razorpay order still has time, just hand it back
   const reuse =
     order.status !== OrderStatus.EXPIRED &&

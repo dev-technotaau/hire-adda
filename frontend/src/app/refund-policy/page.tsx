@@ -46,7 +46,7 @@ const sections = [
   {
     title: 'Eligible plans',
     content:
-      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (₹1,499 / 7 days); and each monthly auto-renewal of the Vendor Connect subscription (₹199 / month). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
+      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (₹1,499 / 7 days); and each monthly auto-renewal of the Vendor Connect employer add-on subscription (₹199 / month). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
   },
   {
     title: 'Cancellation is different from a refund',

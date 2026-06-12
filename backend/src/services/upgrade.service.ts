@@ -8,10 +8,12 @@
  *                  to the new entitlement, capped per-resource by SystemConfig
  *                  or PlanResource.carryForwardCap.
  *
- * Phase 5 implementation works off the most-recent PAID Order on the same
- * plan (since Entitlement is finalised in Phase 8). Once Phase 8 wires
- * EntitlementResource consumption tracking, the carry-forward branch
- * switches from "full plan quantity" to "allocated - consumed".
+ * Resolution is ENTITLEMENT-driven: the credit sums the remaining
+ * time-value of EVERY active same-category entitlement the grant will
+ * supersede (stacked top-ups included), carry-forward uses live
+ * allocated + carried − consumed, and consumed units are deducted from
+ * the new plan's allocation on upgrade-flow grants. Downgrades are never
+ * executed here — they are scheduled at period end (downgrade.service).
  */
 import { prisma } from '../config/prisma';
 import {
@@ -20,7 +22,6 @@ import {
   PlanBillingCycle,
   type Order,
   type Plan,
-  type PlanResource,
   type Prisma,
 } from '@prisma/client';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
@@ -46,15 +47,21 @@ export interface UpgradePreviewArgs {
 
 export interface CarryForwardLine {
   unit: string;
-  /** Unused units on current plan (Phase 8 will subtract `consumed`). */
+  /** Unused units remaining across ALL plans this upgrade supersedes. */
   unused: number;
   /** Units in the new plan (per period). */
   newPeriodAllocation: number;
   /** Cap (config-driven). */
   cap: number | null;
-  /** Final addition to new entitlement = min(unused, cap). */
+  /** Final addition to new entitlement = min(unused, cap budget). */
   carried: number;
-  /** Effective allocation after carry. */
+  /**
+   * Units already consumed on the superseded plans, deducted from the new
+   * plan's allocation (owner spec: the pro-rata credit assumes unused
+   * time, so used resources are charged back in units).
+   */
+  usedDeducted: number;
+  /** Effective allocation after deduction + carry. */
   effectiveAllocation: number;
 }
 
@@ -75,7 +82,12 @@ export interface UpgradePreview {
     | 'gstRatePercent'
     | 'gstInclusive'
   >;
-  fromOrder: Pick<Order, 'id' | 'totalPaise' | 'paidAt' | 'currency' | 'placeOfSupplyState'>;
+  /**
+   * The order behind the highest-tier plan being upgraded from. Null when
+   * that entitlement has no backing order (admin/manual grants) — the
+   * upgrade still works, it just contributes no monetary credit.
+   */
+  fromOrder: Pick<Order, 'id' | 'totalPaise' | 'paidAt' | 'currency' | 'placeOfSupplyState'> | null;
   /** Type of plan change. */
   changeType: 'UPGRADE' | 'DOWNGRADE' | 'SAME_PRICE_SWAP';
   /** Total seconds in the active period of the old plan. */
@@ -100,39 +112,79 @@ export interface UpgradePreview {
 }
 
 // =====================================================================
-// Find current active order for a plan/category combo
+// Resolve what an upgrade supersedes — ENTITLEMENT-driven
 // =====================================================================
 
+const SOURCE_ORDER_SELECT = {
+  id: true,
+  totalPaise: true,
+  prorationPaise: true,
+  paidAt: true,
+  quantity: true,
+  currency: true,
+  placeOfSupplyState: true,
+  buyerCountry: true,
+} as const;
+
+type UpgradeSourceEntitlement = Prisma.EntitlementGetPayload<{
+  include: {
+    resources: true;
+    plan: { include: { resources: true } };
+    sourceOrder: { select: typeof SOURCE_ORDER_SELECT };
+  };
+}>;
+
 /**
- * Returns the most recent PAID Order belonging to the user that hasn't yet
- * expired. We pick the latest one ordered by paidAt DESC. Phase 8 will
- * replace this with `prisma.entitlement.findFirst({ where: status=ACTIVE })`.
+ * Resolves the upgrade context from live ENTITLEMENTS (not orders):
+ *
+ *   - `fromEnt`: the highest-tier ACTIVE paid entitlement in the target
+ *     category (tie: latest validFrom) — what the user is "on".
+ *   - `superseded`: every ACTIVE paid entitlement the grant WILL cancel
+ *     (different plan, tier <= new plan) — the exact mirror of
+ *     grantEntitlementForOrder's supersede filter, so the credit the
+ *     preview promises matches what the grant destroys.
+ *
+ * Entitlement-driven (vs the old latest-PAID-order shim) so that stacked
+ * same-plan top-ups each contribute their remaining monetary value,
+ * order-less grants (admin/manual) can still upgrade (zero credit), and
+ * revoked/cancelled entitlements can't launder credit from their old
+ * still-unexpired orders.
  */
-async function findCurrentActiveOrder(
+async function resolveUpgradeContext(
   userId: string,
-  forCategory: string
-): Promise<(Order & { plan: Plan; resources?: PlanResource[] }) | null> {
-  const candidates = await prisma.order.findMany({
+  newPlan: Plan
+): Promise<{ fromEnt: UpgradeSourceEntitlement | null; superseded: UpgradeSourceEntitlement[] }> {
+  const activeEnts = await prisma.entitlement.findMany({
     where: {
       userId,
-      status: OrderStatus.PAID,
-      plan: { category: forCategory as Plan['category'] },
+      status: 'ACTIVE',
+      validUntil: { gt: new Date() },
+      plan: { category: newPlan.category },
     },
-    orderBy: { paidAt: 'desc' },
-    take: 5,
-    include: { plan: true },
+    include: {
+      resources: true,
+      plan: { include: { resources: true } },
+      sourceOrder: { select: SOURCE_ORDER_SELECT },
+    },
   });
+  const paid = activeEnts.filter((e) => e.plan.basePricePaise > 0);
+  const fromEnt =
+    [...paid].sort(
+      (a, b) =>
+        b.plan.basePricePaise - a.plan.basePricePaise ||
+        b.validFrom.getTime() - a.validFrom.getTime()
+    )[0] ?? null;
+  const superseded = paid.filter(
+    (e) => e.planId !== newPlan.id && e.plan.basePricePaise <= newPlan.basePricePaise
+  );
+  return { fromEnt, superseded };
+}
 
-  const now = Date.now();
-  for (const order of candidates) {
-    if (!order.paidAt || !order.plan.validityDays) continue;
-    const end = order.paidAt.getTime() + order.plan.validityDays * 86_400_000;
-    if (end > now) {
-      const resources = await prisma.planResource.findMany({ where: { planId: order.planId } });
-      return { ...order, resources };
-    }
-  }
-  return null;
+/** Remaining fraction of an entitlement's validity window, clamped 0..1. */
+function remainingRatioOf(ent: { validFrom: Date; validUntil: Date }, nowMs: number): number {
+  const total = ent.validUntil.getTime() - ent.validFrom.getTime();
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(1, (ent.validUntil.getTime() - nowMs) / total));
 }
 
 // =====================================================================
@@ -151,34 +203,47 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
     );
   }
 
-  const currentOrder = await findCurrentActiveOrder(args.userId, newPlan.category);
-  if (!currentOrder) {
+  const { fromEnt, superseded } = await resolveUpgradeContext(args.userId, newPlan);
+  if (!fromEnt) {
     throw new BadRequestError(
-      `No active plan found in category ${newPlan.category} to upgrade from. Buy the plan directly via /billing/orders.`
+      `No active paid plan found in category ${newPlan.category} to upgrade from. Buy the plan directly via /billing/orders.`
     );
   }
-  if (currentOrder.planId === newPlan.id) {
-    throw new BadRequestError(`Already on plan ${newPlan.code}.`);
+  if (fromEnt.planId === newPlan.id) {
+    throw new BadRequestError(
+      `Already on plan ${newPlan.code} — buy it again to top up credits instead.`
+    );
   }
   if (newPlan.billingCycle !== PlanBillingCycle.ONE_TIME) {
     throw new BadRequestError(
       `Plan ${newPlan.code} is a subscription. Cancel current order and subscribe via /billing/subscriptions.`
     );
   }
-  if (!currentOrder.paidAt || !currentOrder.plan.validityDays) {
-    throw new BadRequestError('Current plan has no validity window — upgrade not supported.');
+
+  const nowMs = Date.now();
+
+  // ----- Pro-rata math (display window = the highest-tier plan) -----
+  const total = fromEnt.validUntil.getTime() - fromEnt.validFrom.getTime();
+  const elapsed = Math.max(0, Math.min(total, nowMs - fromEnt.validFrom.getTime()));
+  const remaining = Math.max(0, total - elapsed);
+  const remainingRatio = total <= 0 ? 0 : remaining / total;
+
+  // Monetary credit = Σ remaining time-value of EVERY entitlement this
+  // upgrade supersedes (stacked top-ups included), not just the latest
+  // order. Value basis per order is totalPaise + prorationPaise — the
+  // gross worth of the order — so chained upgrades don't decay the credit
+  // (a ₹666-net upgrade order still represents ₹999 of plan value).
+  let unusedValue = 0;
+  for (const e of superseded) {
+    if (!e.sourceOrder) continue;
+    const grossValue = e.sourceOrder.totalPaise + (e.sourceOrder.prorationPaise ?? 0);
+    unusedValue += Math.round(grossValue * remainingRatioOf(e, nowMs));
   }
 
-  // ----- Pro-rata math -----
-  const total = currentOrder.plan.validityDays * 86_400_000;
-  const elapsed = Math.max(0, Math.min(total, Date.now() - currentOrder.paidAt.getTime()));
-  const remaining = Math.max(0, total - elapsed);
-  const remainingRatio = total === 0 ? 0 : remaining / total;
-  const unusedValue = Math.round(currentOrder.totalPaise * remainingRatio);
-
+  const fromOrder = fromEnt.sourceOrder;
   const placeOfSupply =
-    args.buyerStateCode ?? currentOrder.placeOfSupplyState ?? env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
-  const buyerIsIndian = args.buyerIsIndian ?? (currentOrder.buyerCountry === null ? false : true);
+    args.buyerStateCode ?? fromOrder?.placeOfSupplyState ?? env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
+  const buyerIsIndian = args.buyerIsIndian ?? (fromOrder ? fromOrder.buyerCountry !== null : true);
 
   const newOrderPricing = computePricing({
     plan: newPlan,
@@ -187,30 +252,13 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
     prorationCreditPaise: unusedValue,
   });
 
-  // ----- Carry-forward — uses live EntitlementResource state when available -----
-  // Caps come from two sources (lower wins, per §5.3):
+  // ----- Carry-forward + used-deduction, aggregated across EVERY plan
+  // this upgrade supersedes (mirrors the grant exactly). Caps: lower of
   //   1. PlanResource.carryForwardCap (per-plan-per-unit, from seed)
-  //   2. SystemConfig billing.carryforward.cap.<unit> (global ceiling, super-admin tunable)
-  const oldResources = currentOrder.resources ?? [];
+  //   2. SystemConfig billing.carryforward.cap.<unit> (super-admin ceiling)
+  // accumulated as cap × the superseded order's quantity per entitlement.
   const newResources = newPlan.resources;
 
-  // Pull the user's live EntitlementResource state so we can compute
-  // remaining = allocated + carriedForward - consumed (instead of approximating
-  // by ratio of the plan's nominal quantity).
-  const entitlement = await prisma.entitlement.findFirst({
-    where: {
-      userId: args.userId,
-      planId: currentOrder.plan.id,
-      sourceOrderId: currentOrder.id,
-      status: 'ACTIVE',
-    },
-    include: { resources: true },
-  });
-  const liveResources = new Map(
-    (entitlement?.resources ?? []).map((r) => [r.unit as string, r] as const)
-  );
-
-  // Read SystemConfig caps (single query, then dictionary lookup per unit).
   const sysCapRows = await prisma.systemConfig.findMany({
     where: { key: { startsWith: 'billing.carryforward.cap.' } },
   });
@@ -222,41 +270,56 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
     if (Number.isFinite(cap) && cap > 0) sysCaps.set(unit, cap);
   }
 
-  const carryForward: CarryForwardLine[] = [];
-  for (const oldRes of oldResources) {
-    const newRes = newResources.find((r) => r.unit === oldRes.unit);
-    if (!newRes) continue;
+  const remainingSum = new Map<string, number>();
+  const usedSum = new Map<string, number>();
+  const capBudget = new Map<string, number | null>(); // null = uncapped
+  for (const e of superseded) {
+    const qty = Math.max(1, e.sourceOrder?.quantity ?? 1);
+    for (const res of e.resources) {
+      const newRes = newResources.find((r) => r.unit === res.unit);
+      if (!newRes) continue;
+      const oldPlanRes = e.plan.resources.find((r) => r.unit === res.unit);
+      const planCap = newRes.carryForwardCap ?? oldPlanRes?.carryForwardCap ?? null;
+      const sysCap = sysCaps.get(res.unit) ?? null;
+      const cap =
+        planCap !== null && sysCap !== null ? Math.min(planCap, sysCap) : (planCap ?? sysCap);
 
-    const planCap = newRes.carryForwardCap ?? oldRes.carryForwardCap ?? null;
-    const sysCap = sysCaps.get(oldRes.unit) ?? null;
-    const cap =
-      planCap !== null && sysCap !== null ? Math.min(planCap, sysCap) : (planCap ?? sysCap);
-
-    let unused: number;
-    const live = liveResources.get(oldRes.unit);
-    if (live) {
-      // True remaining from EntitlementResource — preferred (Phase 8 path).
-      unused = Math.max(0, live.allocated + live.carriedForward - live.consumed);
-    } else {
-      // Approximation when entitlement isn't yet wired (older orders, edge
-      // cases) — scaled by the order's purchased quantity to match what the
-      // grant would have allocated.
-      unused = Math.round(oldRes.quantity * (currentOrder.quantity ?? 1) * remainingRatio);
+      remainingSum.set(
+        res.unit,
+        (remainingSum.get(res.unit) ?? 0) +
+          Math.max(0, res.allocated + res.carriedForward - res.consumed)
+      );
+      usedSum.set(res.unit, (usedSum.get(res.unit) ?? 0) + res.consumed);
+      if (cap === null || cap === undefined) {
+        if (!capBudget.has(res.unit)) capBudget.set(res.unit, null);
+      } else {
+        const prev = capBudget.get(res.unit);
+        capBudget.set(res.unit, prev === null ? null : (prev ?? 0) + cap * qty);
+      }
     }
-    const carried = cap === null || cap === undefined ? unused : Math.min(unused, cap);
+  }
+
+  const carryForward: CarryForwardLine[] = [];
+  for (const newRes of newResources) {
+    if (!remainingSum.has(newRes.unit) && !usedSum.has(newRes.unit)) continue;
+    const unused = remainingSum.get(newRes.unit) ?? 0;
+    const budget = capBudget.get(newRes.unit) ?? null;
+    const carried = budget === null ? unused : Math.min(unused, budget);
+    const usedDeducted = Math.min(usedSum.get(newRes.unit) ?? 0, newRes.quantity);
     carryForward.push({
-      unit: oldRes.unit,
+      unit: newRes.unit,
       unused,
       newPeriodAllocation: newRes.quantity,
-      cap: cap ?? null,
+      cap: budget,
       carried,
-      effectiveAllocation: newRes.quantity + carried,
+      usedDeducted,
+      effectiveAllocation: Math.max(0, newRes.quantity - usedDeducted) + carried,
     });
   }
 
   let changeType: UpgradePreview['changeType'];
-  if (newPlan.basePricePaise > currentOrder.plan.basePricePaise) changeType = 'UPGRADE';
-  else if (newPlan.basePricePaise < currentOrder.plan.basePricePaise) changeType = 'DOWNGRADE';
+  if (newPlan.basePricePaise > fromEnt.plan.basePricePaise) changeType = 'UPGRADE';
+  else if (newPlan.basePricePaise < fromEnt.plan.basePricePaise) changeType = 'DOWNGRADE';
   else changeType = 'SAME_PRICE_SWAP';
 
   const warnings: string[] = [];
@@ -277,16 +340,24 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
       `Your remaining credit (${(unusedValue / 100).toFixed(2)} ${newOrderPricing.currency}) exceeds the new plan price — ${(forfeited / 100).toFixed(2)} ${newOrderPricing.currency} of it cannot be applied and will be forfeited.`
     );
   }
+  // Multiple plans being retired? Spell it out — the user may not realise
+  // a stacked top-up or second plan is part of this change.
+  if (superseded.length > 1) {
+    const names = [...new Set(superseded.map((e) => e.plan.name))].join(', ');
+    warnings.push(
+      `All your active ${names} plans will be retired by this change — their remaining value is included in the pro-rata credit above and unused credits carry forward (caps apply).`
+    );
+  }
 
   return {
     fromPlan: {
-      id: currentOrder.plan.id,
-      code: currentOrder.plan.code,
-      name: currentOrder.plan.name,
-      billingCycle: currentOrder.plan.billingCycle,
-      basePricePaise: currentOrder.plan.basePricePaise,
-      validityDays: currentOrder.plan.validityDays,
-      currency: currentOrder.plan.currency,
+      id: fromEnt.plan.id,
+      code: fromEnt.plan.code,
+      name: fromEnt.plan.name,
+      billingCycle: fromEnt.plan.billingCycle,
+      basePricePaise: fromEnt.plan.basePricePaise,
+      validityDays: fromEnt.plan.validityDays,
+      currency: fromEnt.plan.currency,
     },
     toPlan: {
       id: newPlan.id,
@@ -299,13 +370,15 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
       gstRatePercent: newPlan.gstRatePercent,
       gstInclusive: newPlan.gstInclusive,
     },
-    fromOrder: {
-      id: currentOrder.id,
-      totalPaise: currentOrder.totalPaise,
-      paidAt: currentOrder.paidAt,
-      currency: currentOrder.currency,
-      placeOfSupplyState: currentOrder.placeOfSupplyState,
-    },
+    fromOrder: fromOrder
+      ? {
+          id: fromOrder.id,
+          totalPaise: fromOrder.totalPaise,
+          paidAt: fromOrder.paidAt,
+          currency: fromOrder.currency,
+          placeOfSupplyState: fromOrder.placeOfSupplyState,
+        }
+      : null,
     changeType,
     totalSeconds: Math.floor(total / 1000),
     elapsedSeconds: Math.floor(elapsed / 1000),
@@ -350,6 +423,17 @@ export interface ExecuteUpgradeResult {
 export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteUpgradeResult> {
   const preview = await previewUpgrade(args);
 
+  // Downgrades are NEVER executed immediately — they are scheduled at the
+  // end of the current period (owner decision). Executing one here would
+  // cancel the pricier plan today and forfeit its remaining credit.
+  if (preview.changeType === 'DOWNGRADE') {
+    throw new AppError(
+      'Downgrades take effect at the end of your current period — schedule it via /billing/upgrade/downgrade/schedule instead.',
+      400,
+      'DOWNGRADE_NOT_IMMEDIATE'
+    );
+  }
+
   // Reject double-execute on same idempotency key
   const existing = await prisma.order.findUnique({
     where: { idempotencyKey: args.idempotencyKey },
@@ -364,6 +448,27 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
 
   const newPlan = await prisma.plan.findUnique({ where: { id: preview.toPlan.id } });
   if (!newPlan) throw new NotFoundError('Plan disappeared between preview and execute');
+
+  // An earlier abandoned/expired upgrade attempt may still hold the
+  // upgradeFromOrderId pointer (it's @unique) — release it so this fresh
+  // attempt can link to the source order. Pending attempts are cancelled;
+  // terminal ones just lose the stale pointer.
+  if (preview.fromOrder) {
+    await prisma.order.updateMany({
+      where: {
+        upgradeFromOrderId: preview.fromOrder.id,
+        status: { in: [OrderStatus.CREATED, OrderStatus.ATTEMPTED] },
+      },
+      data: { status: OrderStatus.CANCELLED, upgradeFromOrderId: null },
+    });
+    await prisma.order.updateMany({
+      where: {
+        upgradeFromOrderId: preview.fromOrder.id,
+        status: { in: [OrderStatus.EXPIRED, OrderStatus.CANCELLED, OrderStatus.FAILED] },
+      },
+      data: { upgradeFromOrderId: null },
+    });
+  }
 
   // Use the order receipt prefix — invoice prefix is reserved for GST invoices.
   const receipt = await nextReceiptNumber('HA-ORD');
@@ -381,11 +486,11 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
           currency: preview.newOrderPricing.currency,
           receipt: receipt.formatted.slice(0, 40),
           notes: {
+            ...(args.notes ?? {}),
             userId: args.userId,
             planCode: newPlan.code,
             planName: newPlan.name,
-            upgradeFromOrderId: preview.fromOrder.id,
-            ...(args.notes ?? {}),
+            upgradeFromOrderId: preview.fromOrder?.id ?? '',
           },
         }),
       { plan: newPlan.code, amount: preview.netChargePaise, type: 'upgrade' }
@@ -438,8 +543,8 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
         idempotencyKey: args.idempotencyKey,
         receiptNumber: receipt.formatted,
         razorpayOrderId,
-        placeOfSupplyState: preview.fromOrder.placeOfSupplyState ?? null,
-        upgradeFromOrderId: preview.fromOrder.id,
+        placeOfSupplyState: preview.fromOrder?.placeOfSupplyState ?? null,
+        upgradeFromOrderId: preview.fromOrder?.id ?? null,
         notes: (args.notes ?? null) as Prisma.InputJsonValue,
         ipAddress: args.ipAddress ?? null,
         userAgent: args.userAgent ?? null,
@@ -454,10 +559,10 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
         orderId: newOrder.id,
         reason: 'PRORATION',
         amountPaise: -preview.newOrderPricing.prorationPaise,
-        narration: `Pro-rata credit from order ${preview.fromOrder.id}`,
+        narration: `Pro-rata credit from ${preview.fromOrder ? `order ${preview.fromOrder.id}` : 'superseded plans'}`,
         createdById: args.userId,
         metadata: {
-          fromOrderId: preview.fromOrder.id,
+          fromOrderId: preview.fromOrder?.id ?? null,
           remainingRatio: preview.remainingRatio,
         } as Prisma.InputJsonValue,
       },
@@ -468,7 +573,7 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
         userId: args.userId,
         fromPlanId: preview.fromPlan.id,
         toPlanId: preview.toPlan.id,
-        fromOrderId: preview.fromOrder.id,
+        fromOrderId: preview.fromOrder?.id ?? null,
         toOrderId: newOrder.id,
         prorationPaise: preview.unusedValuePaise,
         carryForward: preview.carryForward as unknown as Prisma.InputJsonValue,
@@ -489,7 +594,7 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
   logger.info('Upgrade order created', {
     upgradeChangeId: result.upgradeChange.id,
     newOrderId: result.newOrder.id,
-    fromOrderId: preview.fromOrder.id,
+    fromOrderId: preview.fromOrder?.id ?? null,
     netChargePaise: preview.netChargePaise,
   });
 

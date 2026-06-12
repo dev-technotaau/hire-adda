@@ -299,7 +299,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'నా agency profile public గా ఎక్కడ చూపించబడుతుంది?',
     answer:
-      'Active subscribers public /vendors directory లో కనిపిస్తారు (ఎవరైనా browse చేయవచ్చు, Google indexed) /vendors/{slug} వద్ద dedicated profile page తో — మీ specialisations, locations, team size, మరియు (optional) testimonials చూపుతుంది. Vendor Dashboard → Business Profile నుండి public profile edit చేయండి — content moderation review తర్వాత minutes లో changes live.',
+      'Active subscribers public /vendors directory లో కనిపిస్తారు (ఎవరైనా browse చేయవచ్చు, Google indexed) /vendors/{slug} వద్ద dedicated profile page తో — మీ specialisations, locations, team size, మరియు (optional) testimonials చూపుతుంది. Employer Dashboard → Vendor → Business Profile నుండి public profile edit చేయండి — content moderation review తర్వాత minutes లో changes live.',
   },
   'vendor-cancel': {
     question: 'Vendor Connect ను ఎలా cancel చేయాలి?',
@@ -309,7 +309,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding process ఎలా ఉంటుంది?',
     answer:
-      'మీ agency name + GST + PAN తో sign up → profile complete (specialisations, service locations, industries, team size, sample placements) → verification కు submit → approved అయితే Vendor Connect plan charging start అవుతుంది (సాధారణంగా 1-2 business days). Approval తర్వాత, public directory లో కనిపిస్తారు మరియు routed leads start. Subscription cancel చేయకుండా dashboard నుండి listing pause చేయవచ్చు ఎప్పుడైనా.',
+      'Employer గా మీ company name + GST + PAN తో register అవ్వండి → employer dashboard నుండి Vendor Connect plan subscribe చేయండి → vendor profile complete (specialisations, service locations, industries, team size, sample placements) → verification కు submit → approved అయితే Vendor Connect plan charging start అవుతుంది (సాధారణంగా 1-2 business days). Approval తర్వాత, public directory లో కనిపిస్తారు మరియు routed leads start. Subscription cancel చేయకుండా dashboard నుండి listing pause చేయవచ్చు ఎప్పుడైనా.',
   },
   'vendor-multiple-clients': {
     question: 'Multiple client companies కు serve చేయగలనా?',

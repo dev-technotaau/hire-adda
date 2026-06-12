@@ -273,7 +273,15 @@ function Select({
                       position: 'fixed',
                       top: dropdownPos.top,
                       left: dropdownPos.left,
-                      width: dropdownPos.width,
+                      // At least trigger-width, but free to grow to fit
+                      // option labels (narrow sidebar selects would
+                      // otherwise clamp the list), capped to the viewport.
+                      minWidth: dropdownPos.width,
+                      width: 'max-content',
+                      maxWidth: Math.max(
+                        dropdownPos.width,
+                        Math.min(352, window.innerWidth - dropdownPos.left - 8),
+                      ),
                     }
                   : { position: 'fixed', top: -9999, left: -9999 }
               }

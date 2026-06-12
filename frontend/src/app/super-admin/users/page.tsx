@@ -73,6 +73,7 @@ export default function SuperAdminUsersPage() {
   const otpConfig = useOtpConfig();
   const passwordRules = usePasswordRules();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -189,7 +190,7 @@ export default function SuperAdminUsersPage() {
 
   const filters: Record<string, string | number | string[] | undefined> = {
     page,
-    limit: PAGINATION.USERS_PER_PAGE,
+    limit: pageSize,
     ...(search && { search }),
     ...(roleFilter && { role: roleFilter }),
     ...(statusFilter && { status: statusFilter }),
@@ -860,13 +861,17 @@ export default function SuperAdminUsersPage() {
         </Card>
 
         {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
+        {pagination && pagination.totalPages > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             totalItems={pagination.total}
-            pageSize={pagination.limit}
+            pageSize={pageSize}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPage(1);
+            }}
           />
         )}
 

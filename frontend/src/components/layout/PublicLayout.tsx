@@ -2,7 +2,7 @@
 
 /**
  * Public marketing layout — also acts as the "in-app pricing" chrome
- * adapter so the sidebar's Plans tab on candidate/employer/vendor
+ * adapter so the sidebar's Plans tab on candidate/employer
  * dashboards lands logged-in users inside dashboard chrome instead of
  * the public marketing layout.
  *
@@ -115,9 +115,8 @@ export default function PublicLayout({ children, inAppForLoggedIn }: PublicLayou
   );
   const wantsInApp = isPricingRoute || isCompanyDetailRoute || Boolean(inAppForLoggedIn);
   // ADMIN / SUPER_ADMIN have their own portals — they shouldn't see the
-  // candidate/employer/vendor sidebar chrome on these surfaces.
-  const isInAppRole =
-    user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER' || user?.role === 'VENDOR';
+  // candidate/employer sidebar chrome on these surfaces.
+  const isInAppRole = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
 
   if (wantsInApp && isInAppRole) {
     return <InAppChrome>{children}</InAppChrome>;

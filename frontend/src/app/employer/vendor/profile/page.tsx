@@ -20,7 +20,6 @@ import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Switch from '@/components/ui/Switch';
 import Spinner from '@/components/ui/Spinner';
-import Button from '@/components/ui/Button';
 import ImageCropper from '@/components/ui/ImageCropper';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService, type UpsertVendorInput } from '@/services/vendor.service';
@@ -214,7 +213,7 @@ export default function VendorProfileWizardPage() {
         await visibility.mutateAsync(true);
       }
       showToast.success('Vendor profile published');
-      router.push('/vendor');
+      router.push('/employer/vendor');
     } catch {
       /* toast shown by mutation */
     }
@@ -236,7 +235,7 @@ export default function VendorProfileWizardPage() {
       isLastStep={step === STEPS.length - 1}
       onPrev={() => setStep((s) => Math.max(0, s - 1))}
       onNext={step === STEPS.length - 1 ? handleFinish : handleNext}
-      onSkip={() => router.push('/vendor')}
+      onSkip={() => router.push('/employer/vendor')}
       onGoToStep={(i) => {
         if (i <= highest) setStep(i);
       }}
@@ -244,7 +243,7 @@ export default function VendorProfileWizardPage() {
       isSubmitting={upsert.isPending || visibility.isPending}
       nextLabel={step === STEPS.length - 1 ? 'Publish & finish' : undefined}
       nextDisabled={!isStepValid(step)}
-      dashboardPath="/vendor"
+      dashboardPath="/employer/vendor"
       title="Set up your vendor profile"
       subtitle="Three quick steps and you're listed in the Hire Adda directory."
     >

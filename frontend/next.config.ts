@@ -130,13 +130,12 @@ const nextConfig: NextConfig = {
         //   - src/app/admin/layout.tsx
         //   - src/app/super-admin/layout.tsx
         //   - src/app/notifications/layout.tsx
-        // …plus `/vendor` (vendor dashboard — no layout file but
-        // it's an authenticated-only surface that mirrors the others).
-        //
         // The HTTP header signal lets crawlers drop these out of the
         // queue without spending HTML-parse budget on the response.
         // The public `/vendors` directory is NOT caught here because
-        // its path token is `vendors`, not `vendor`.
+        // its path token is `vendors`, not `vendor`. The legacy
+        // `/vendor` prefix stays so the 308 redirects to
+        // /employer/vendor are never indexed.
         source: '/(auth|portal|candidate|employer|admin|super-admin|notifications|vendor)/:path*',
         headers: [
           {
@@ -249,6 +248,31 @@ const nextConfig: NextConfig = {
       // When content moves, add a 308 (permanent) entry here. Google
       // transfers PageRank through 308s; keep entries forever so
       // deep-linked old URLs never break.
+
+      // Vendor role merged into employer (June 2026): the vendor
+      // dashboard moved under /employer/vendor and the dedicated vendor
+      // auth pages were retired. Keep these so old emails / bookmarks
+      // (e.g. lead-notification "/vendor/leads" links) keep working.
+      {
+        source: '/vendor/:path*',
+        destination: '/employer/vendor/:path*',
+        permanent: true,
+      },
+      {
+        source: '/vendor',
+        destination: '/employer/vendor',
+        permanent: true,
+      },
+      {
+        source: '/auth/login/vendor',
+        destination: '/auth/login/employer',
+        permanent: true,
+      },
+      {
+        source: '/auth/register/vendor',
+        destination: '/auth/register/employer',
+        permanent: true,
+      },
       //
       // Example patterns (uncomment + adapt when needed):
       //

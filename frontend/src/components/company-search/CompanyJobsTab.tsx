@@ -63,7 +63,7 @@ interface CompanyJobsTabProps {
    * /employer/profile/preview where the host knows the auth state.
    */
   isGuest?: boolean;
-  /** Page size — defaults to 10. */
+  /** Default page size — defaults to 10. Users can override via the per-page selector (`?limit=`). */
   limit?: number;
 }
 
@@ -119,14 +119,15 @@ export default function CompanyJobsTab({
     return out;
   }, [searchParams]);
   const page = Math.max(1, Number(searchParams?.get('page') ?? '1') || 1);
+  const pageSize = Math.max(1, Number(searchParams?.get('limit') ?? '') || limit);
 
   const { data, isLoading, isFetching } = useQuery<CompanyJobsResult>({
-    queryKey: ['company-jobs', slug, filters, page, limit],
+    queryKey: ['company-jobs', slug, filters, page, pageSize],
     queryFn: () =>
       publicCompaniesService.companyJobs(slug, {
         ...filters,
         page,
-        limit,
+        limit: pageSize,
       }),
     staleTime: 60 * 1000,
   });
@@ -136,7 +137,9 @@ export default function CompanyJobsTab({
   const pagination = data?.pagination;
 
   // Build the next URL preserving non-filter query params (like ?tab=jobs).
-  const buildHref = (next: Partial<Record<FilterKey | 'page', string | undefined>>): string => {
+  const buildHref = (
+    next: Partial<Record<FilterKey | 'page' | 'limit', string | undefined>>,
+  ): string => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     for (const [k, v] of Object.entries(next)) {
       if (v == null || v === '') params.delete(k);
@@ -172,6 +175,14 @@ export default function CompanyJobsTab({
     router.replace(buildHref({ page: next > 1 ? String(next) : undefined }), {
       scroll: false,
     });
+  };
+
+  // Per-page selector — same URL mechanism as setPage; resets to page 1.
+  const setPageSize = (size: number) => {
+    router.replace(
+      buildHref({ limit: size === limit ? undefined : String(size), page: undefined }),
+      { scroll: false },
+    );
   };
 
   const hasAnyFilter = Object.values(filters).some((v) => v);
@@ -292,13 +303,17 @@ export default function CompanyJobsTab({
         </ul>
       )}
 
-      {/* Pagination — only visible when total exceeds one page. */}
-      {pagination && pagination.totalPages > 1 && (
+      {/* Pagination + per-page selector — visible whenever jobs exist so
+          the selector never vanishes when a large size yields one page. */}
+      {pagination && pagination.total > 0 && (
         <div className="mt-6">
           <Pagination
             currentPage={pagination.page}
             totalPages={pagination.totalPages}
             onPageChange={setPage}
+            totalItems={pagination.total}
+            pageSize={pageSize}
+            onPageSizeChange={setPageSize}
           />
         </div>
       )}

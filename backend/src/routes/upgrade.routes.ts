@@ -38,11 +38,16 @@ router.post(
 );
 
 // ───── Downgrade scheduling (§5.4) ─────
-const scheduleDowngradeSchema = z.object({
-  fromEntitlementId: z.string().uuid(),
-  toPlanId: z.string().uuid(),
-  notes: z.string().max(500).optional(),
-});
+const scheduleDowngradeSchema = z
+  .object({
+    fromEntitlementId: z.string().uuid().optional(),
+    toPlanId: z.string().uuid().optional(),
+    toPlanCode: z.string().min(2).max(64).optional(),
+    notes: z.string().max(500).optional(),
+  })
+  .refine((b) => Boolean(b.toPlanId || b.toPlanCode), {
+    message: 'toPlanId or toPlanCode is required',
+  });
 
 const entIdParamsSchema = z.object({ entitlementId: z.string().uuid() });
 

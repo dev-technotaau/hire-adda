@@ -59,6 +59,7 @@ export default function SuperAdminWebhooksPage() {
   const [items, setItems] = useState<WebhookRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [status, setStatus] = useState('');
   const [event, setEvent] = useState('');
   const [loading, setLoading] = useState(true);
@@ -70,7 +71,7 @@ export default function SuperAdminWebhooksPage() {
     try {
       const res = await superAdminBillingService.listWebhookEvents({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         status: status || undefined,
         event: event || undefined,
       });
@@ -86,7 +87,7 @@ export default function SuperAdminWebhooksPage() {
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, status, event]);
+  }, [page, pageSize, status, event]);
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>
@@ -210,7 +211,11 @@ export default function SuperAdminWebhooksPage() {
             <div className="mt-3">
               <Pagination
                 page={page}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 total={total}
                 onChange={(next) => setPage(next)}
               />
