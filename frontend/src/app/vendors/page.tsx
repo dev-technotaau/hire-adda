@@ -33,6 +33,9 @@ export default function VendorsDirectoryPage() {
   const { user } = useAuth();
   const isEmployer =
     user?.role === 'EMPLOYER' || user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  // Authenticated candidates/employers get the dashboard chrome here (see
+  // PublicLayout); the breadcrumb belongs only to the public marketing shell.
+  const inDashboardChrome = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
 
   const [q, setQ] = useState('');
   const [service, setService] = useState('');
@@ -426,14 +429,16 @@ export default function VendorsDirectoryPage() {
         </Modal>
       )}
 
-      {/* Breadcrumbs — bottom placement. No `breadcrumbSchema` is
-          declared at page level, so the component emits its own
+      {/* Breadcrumbs — public marketing shell only. No `breadcrumbSchema`
+          is declared at page level, so the component emits its own
           BreadcrumbList JSON-LD via the href on every item. */}
-      <div className="border-t border-[var(--border)] bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <Breadcrumbs items={[{ name: 'Vendors', href: '/vendors' }]} />
+      {!inDashboardChrome && (
+        <div className="border-t border-[var(--border)] bg-white">
+          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+            <Breadcrumbs items={[{ name: 'Vendors', href: '/vendors' }]} />
+          </div>
         </div>
-      </div>
+      )}
     </PublicLayout>
   );
 }
