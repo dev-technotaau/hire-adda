@@ -2939,17 +2939,32 @@ function CandidateCard({
                 <GitCompareArrows className="h-4 w-4" />
               </button>
             )}
-            {candidate.resume && (
-              <button
-                type="button"
-                onClick={onResumeDownload}
-                title="Download resume"
-                className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-              >
-                <FileText className="h-4 w-4" />
-                Resume
-              </button>
-            )}
+            {candidate.resume &&
+              (isContactLocked ? (
+                // Resume downloads follow the same contact paywall (resumes
+                // embed contacts). When locked, surface the unlock prompt
+                // instead of a download that would 403 — same dropdown the
+                // Contact button opens (it reads "Unlock contact & resume").
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(true)}
+                  title="Unlock this candidate (1 CV unlock) to download their resume"
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <Lock className="h-4 w-4" />
+                  Resume
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onResumeDownload}
+                  title="Download resume"
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <FileText className="h-4 w-4" />
+                  Resume
+                </button>
+              ))}
           </div>
           {candidate.expectedSalaryMin && (
             <p className="text-sm font-semibold text-[var(--text)]">

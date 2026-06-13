@@ -797,18 +797,33 @@ function SavedCandidateCard({
                 View Profile
               </Button>
             </Link>
-            {candidate.resume && (
-              <a
-                href={candidate.resume}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Download resume"
-                className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-              >
-                <FileText className="h-4 w-4" />
-                Resume
-              </a>
-            )}
+            {candidate.resume &&
+              (isContactLocked ? (
+                // Resume embeds contacts, so it's behind the same paywall.
+                // When locked, open the unlock prompt (the Contact dropdown
+                // reads "Unlock contact & resume") rather than linking
+                // straight to the file.
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(true)}
+                  title="Unlock this candidate (1 CV unlock) to download their resume"
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <Lock className="h-4 w-4" />
+                  Resume
+                </button>
+              ) : (
+                <a
+                  href={candidate.resume}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Download resume"
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <FileText className="h-4 w-4" />
+                  Resume
+                </a>
+              ))}
             <button
               type="button"
               onClick={onRemove}

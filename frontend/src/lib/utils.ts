@@ -6,6 +6,25 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/**
+ * Resolve which nav href is "active" for the current pathname using
+ * longest-prefix matching. A parent route (e.g. `/employer/vendor`) is NOT
+ * highlighted when a more specific child (e.g. `/employer/vendor/requests`)
+ * is open — the longest matching href wins. Returns that href, or null.
+ *
+ * Subsumes the old Dashboard exact-match special case: on `/employer` only
+ * the dashboard href matches; on `/employer/jobs` the longer Jobs href wins.
+ */
+export function resolveActiveNavHref(hrefs: string[], pathname: string): string | null {
+  let best: string | null = null;
+  for (const href of hrefs) {
+    if (pathname === href || pathname.startsWith(href + '/')) {
+      if (best === null || href.length > best.length) best = href;
+    }
+  }
+  return best;
+}
+
 export function formatDate(date: string | Date, pattern: string = 'MMM dd, yyyy'): string {
   const d = typeof date === 'string' ? parseISO(date) : date;
   return format(d, pattern);

@@ -113,7 +113,13 @@ export default function PublicLayout({ children, inAppForLoggedIn }: PublicLayou
   const isCompanyDetailRoute = /^\/companies\/(?!$|category\/|collection\/|in\/|industry\/)/.test(
     pathname ?? '',
   );
-  const wantsInApp = isPricingRoute || isCompanyDetailRoute || Boolean(inAppForLoggedIn);
+  // The public recruitment-partner directory (/vendors and /vendors/<slug>)
+  // is a marketing surface for guests, but an authenticated employer reaches
+  // it from their dashboard ("Recruitment Partners" nav) to hire a vendor —
+  // so they keep the dashboard chrome, same treatment as /pricing.
+  const isVendorsRoute = pathname?.startsWith('/vendors') ?? false;
+  const wantsInApp =
+    isPricingRoute || isCompanyDetailRoute || isVendorsRoute || Boolean(inAppForLoggedIn);
   // ADMIN / SUPER_ADMIN have their own portals — they shouldn't see the
   // candidate/employer sidebar chrome on these surfaces.
   const isInAppRole = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';

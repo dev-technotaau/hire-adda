@@ -1,8 +1,19 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Inbox, CheckCircle, XCircle, Send, Mail, Phone, Briefcase } from 'lucide-react';
+import {
+  Inbox,
+  CheckCircle,
+  XCircle,
+  Send,
+  Mail,
+  Phone,
+  Briefcase,
+  Building2,
+  Crown,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -14,6 +25,8 @@ import Badge from '@/components/ui/Badge';
 import Modal from '@/components/ui/Modal';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService, type VendorLead, type VendorLeadStatus } from '@/services/vendor.service';
+import { useEntitlements } from '@/hooks/use-entitlements';
+import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 
 const TABS: { key: VendorLeadStatus | 'ALL'; label: string }[] = [
@@ -26,6 +39,8 @@ const TABS: { key: VendorLeadStatus | 'ALL'; label: string }[] = [
 
 export default function VendorLeadsPage() {
   const queryClient = useQueryClient();
+  const { hasFeature, isLoading: entLoading } = useEntitlements();
+  const hasAccess = hasFeature('feature.vendor_leads');
   const [filter, setFilter] = useState<VendorLeadStatus | 'ALL'>('ALL');
   const [responding, setResponding] = useState<VendorLead | null>(null);
   const [responseText, setResponseText] = useState('');
@@ -33,7 +48,7 @@ export default function VendorLeadsPage() {
     null,
   );
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['vendor', 'leads', filter],
     queryFn: () =>
       vendorService.listMyLeads({
@@ -41,7 +56,15 @@ export default function VendorLeadsPage() {
         page: 1,
         limit: 50,
       }),
+    enabled: hasAccess,
+    // The endpoint 404s until a vendor profile exists ("Set up your vendor
+    // profile first") — that's an expected state, not a transient error,
+    // so don't retry it.
+    retry: false,
   });
+  // No vendor profile yet → the backend 404s; surface a setup prompt
+  // instead of a blank page.
+  const needsProfile = hasAccess && isError;
 
   const respond = useMutation({
     mutationFn: (input: {
@@ -81,39 +104,85 @@ export default function VendorLeadsPage() {
           </p>
         </div>
 
-        <Tabs
-          tabs={TABS.map((t) => ({ key: t.key, label: t.label }))}
-          activeTab={filter}
-          onChange={(k) => setFilter(k as VendorLeadStatus | 'ALL')}
-        />
-
-        {isLoading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
+        {!entLoading && !hasAccess ? (
+          <Card padding="lg" className="border-blue-200 bg-blue-50/50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-blue-600 text-white">
+                  <Crown className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-blue-900">
+                    Vendor Connect subscription required
+                  </h2>
+                  <p className="mt-1 text-sm text-blue-800">
+                    Subscribe to Hire Adda Vendor Connect (₹199/month) to receive hiring
+                    requirements from companies in your lead inbox.
+                  </p>
+                </div>
+              </div>
+              <Link href="/billing/checkout/VENDOR_CONNECT">
+                <Button variant="primary">Subscribe</Button>
+              </Link>
+            </div>
           </Card>
-        )}
-        {!isLoading && data && data.items.length === 0 && (
-          <Card padding="lg">
-            <EmptyState
-              icon={Inbox}
-              title="No leads here"
-              description="Make sure your profile is public and complete so employers can find you in the directory."
+        ) : needsProfile ? (
+          <Card padding="lg" className="border-amber-200 bg-amber-50/50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-amber-500 text-white">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-amber-900">Set up your vendor profile first</h2>
+                  <p className="mt-1 text-sm text-amber-800">
+                    Complete and publish your vendor profile so employers can discover you in the
+                    directory and route hiring requirements to your inbox.
+                  </p>
+                </div>
+              </div>
+              <Link href={ROUTES.EMPLOYER.VENDOR_PROFILE}>
+                <Button variant="primary">Set up profile</Button>
+              </Link>
+            </div>
+          </Card>
+        ) : (
+          <>
+            <Tabs
+              tabs={TABS.map((t) => ({ key: t.key, label: t.label }))}
+              activeTab={filter}
+              onChange={(k) => setFilter(k as VendorLeadStatus | 'ALL')}
             />
-          </Card>
-        )}
-        {!isLoading && data && data.items.length > 0 && (
-          <div className="space-y-3">
-            {data.items.map((lead) => (
-              <LeadCard
-                key={lead.id}
-                lead={lead}
-                onRespond={() => {
-                  setResponding(lead);
-                  setResponseText(lead.responseText ?? '');
-                }}
-              />
-            ))}
-          </div>
+
+            {isLoading && (
+              <Card padding="lg" className="flex items-center justify-center">
+                <Spinner />
+              </Card>
+            )}
+            {!isLoading && data && data.items.length === 0 && (
+              <Card padding="lg">
+                <EmptyState
+                  icon={Inbox}
+                  title="No leads here"
+                  description="Make sure your profile is public and complete so employers can find you in the directory."
+                />
+              </Card>
+            )}
+            {!isLoading && data && data.items.length > 0 && (
+              <div className="space-y-3">
+                {data.items.map((lead) => (
+                  <LeadCard
+                    key={lead.id}
+                    lead={lead}
+                    onRespond={() => {
+                      setResponding(lead);
+                      setResponseText(lead.responseText ?? '');
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
 

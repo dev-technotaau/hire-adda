@@ -489,6 +489,26 @@ export async function sendLeadToVendor(args: {
   if (vendor.userId === args.employerUserId) {
     throw new BadRequestError('You cannot send a hiring lead to your own vendor profile');
   }
+  // The receiving vendor must currently hold the Vendor Connect capability,
+  // else the lead would land in an inbox they can't open (the directory
+  // already hides lapsed vendors, but a stale link could still reach here).
+  const vendorEnt = await getActiveEntitlementsForUser(vendor.userId);
+  if (!vendorEnt.features['feature.vendor_leads']) {
+    throw new BadRequestError('This vendor isn’t accepting hiring requests right now');
+  }
+  // One open request per (employer, vendor) at a time — prevents spamming
+  // the same vendor with duplicate pending requests.
+  const existingPending = await prisma.vendorLead.findFirst({
+    where: {
+      vendorProfileId: vendor.id,
+      employerId: args.employerUserId,
+      status: VendorLeadStatus.PENDING,
+    },
+    select: { id: true },
+  });
+  if (existingPending) {
+    throw new ConflictError('You already have a pending request with this vendor');
+  }
   const lead = await prisma.vendorLead.create({
     data: {
       vendorProfileId: vendor.id,
@@ -728,6 +748,22 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
       businessName: m.businessName,
       score: m.score,
     }));
+  }
+
+  // Skip vendors that already have an open request from this employer so a
+  // re-run of auto-match doesn't pile up duplicate pending leads.
+  if (scored.length > 0) {
+    const existing = await prisma.vendorLead.findMany({
+      where: {
+        employerId: args.employerUserId,
+        status: VendorLeadStatus.PENDING,
+        vendorProfileId: { in: scored.map((v) => v.id) },
+      },
+      select: { vendorProfileId: true },
+    });
+    const already = new Set(existing.map((e) => e.vendorProfileId));
+    scored = scored.filter((v) => !already.has(v.id));
+    if (scored.length === 0) return { matched: 0, vendors: [] };
   }
 
   // Create one VendorLead per matched vendor, then fire notification emails.

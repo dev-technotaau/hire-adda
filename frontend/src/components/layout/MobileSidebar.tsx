@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { X, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { cn } from '@/lib/utils';
+import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useUIStore } from '@/store/ui.store';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
@@ -50,6 +50,12 @@ export default function MobileSidebar() {
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
   const navItems = getNavItems(user?.role).filter(
     (it) => !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature),
+  );
+  // Longest-prefix match so a parent route doesn't stay highlighted next to
+  // its open child (mirrors the desktop Sidebar's NavList).
+  const activeNavHref = resolveActiveNavHref(
+    navItems.map((i) => i.href),
+    pathname,
   );
 
   // Close on route change
@@ -177,10 +183,7 @@ export default function MobileSidebar() {
         >
           <ul className="space-y-1">
             {navItems.map((item) => {
-              const isDashboard = item.label === 'Dashboard';
-              const isActive = isDashboard
-                ? pathname === item.href
-                : pathname === item.href || pathname.startsWith(item.href + '/');
+              const isActive = item.href === activeNavHref;
               const Icon = item.icon;
 
               return (

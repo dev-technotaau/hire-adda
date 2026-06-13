@@ -41,8 +41,9 @@ import {
   Star,
   Handshake,
   Send,
+  Network,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import { ROUTES } from '@/constants/routes';
@@ -173,6 +174,9 @@ const employerNav: NavItem[] = [
     icon: Building2,
     requiresFeature: 'feature.vendor_leads',
   },
+  // Browse the public recruitment-partner directory (hire a vendor). Open
+  // to any employer — finding/hiring a partner isn't plan-gated.
+  { label: 'Recruitment Partners', href: ROUTES.VENDORS_PUBLIC.LIST, icon: Network },
   { label: 'Verification', href: ROUTES.EMPLOYER.VERIFICATION, icon: ShieldCheck },
   { label: 'Help & Support', href: ROUTES.EMPLOYER.HELP, icon: HelpCircle },
   { label: 'Settings', href: ROUTES.EMPLOYER.SETTINGS, icon: Settings },
@@ -309,6 +313,12 @@ function NavList({
   groupLabel?: string;
 }) {
   if (items.length === 0) return null;
+  // Longest-prefix match so a parent (e.g. /employer/vendor) doesn't stay
+  // highlighted alongside its open child (e.g. /employer/vendor/requests).
+  const activeHref = resolveActiveNavHref(
+    items.map((i) => i.href),
+    pathname,
+  );
   return (
     <>
       {groupLabel && !collapsed && (
@@ -319,10 +329,7 @@ function NavList({
       {groupLabel && collapsed && <div className="my-3 border-t border-[var(--border)]" />}
       <ul className="space-y-1">
         {items.map((item) => {
-          const isDashboard = item.label === 'Dashboard';
-          const isActive = isDashboard
-            ? pathname === item.href
-            : pathname === item.href || pathname.startsWith(item.href + '/');
+          const isActive = item.href === activeHref;
           const Icon = item.icon;
           return (
             <li key={item.href}>

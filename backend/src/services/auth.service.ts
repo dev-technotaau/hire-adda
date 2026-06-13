@@ -467,12 +467,10 @@ export const login = async (
   // GA4: track login
   trackEvent(getClientId(user.id), { name: 'login', params: { method: 'email' } }).catch(() => {});
 
-  // Set online presence (fire-and-forget)
-  void import('../services/presence.service')
-    .then(({ presenceService }) => {
-      return presenceService.setOnline(user.id);
-    })
-    .catch(() => {});
+  // Presence is owned entirely by the live client connection (Firebase
+  // RTDB onDisconnect) — the server no longer writes online on login.
+  // A one-time server write had no disconnect cleanup, so it could leave
+  // a permanent "online" ghost if the browser tracker never started.
 
   // Post-login security checks: device fingerprint, geolocation anomaly (fire-and-forget)
   void import('../services/device-security.service')
@@ -518,14 +516,10 @@ export const logout = async (
     sessionService.revokeSession(userId, sessionId).catch(() => {});
   }
 
-  // Set offline presence (fire-and-forget)
-  if (userId) {
-    void import('../services/presence.service')
-      .then(({ presenceService }) => {
-        return presenceService.setOffline(userId);
-      })
-      .catch(() => {});
-  }
+  // No server-side presence write on logout: the logging-out tab's
+  // tracker removes its own connection child on unmount, and other live
+  // devices stay correctly online. Forcing the whole user offline here
+  // would wrongly hide their other sessions.
   logger.debug('User logged out');
 };
 

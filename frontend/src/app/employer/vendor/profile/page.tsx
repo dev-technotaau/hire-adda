@@ -23,6 +23,7 @@ import Spinner from '@/components/ui/Spinner';
 import ImageCropper from '@/components/ui/ImageCropper';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService, type UpsertVendorInput } from '@/services/vendor.service';
+import { employerService } from '@/services/employer.service';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 
@@ -102,6 +103,44 @@ export default function VendorProfileWizardPage() {
       }
     }
   }, [profile]);
+
+  // First-time setup (no existing vendor profile yet): pre-fill the shared
+  // fields from the employer's company profile so they don't re-enter
+  // name / logo / description / website / contact. Vendor-specific fields
+  // (services, coverage locations) are still chosen by the user. Only fills
+  // blanks, so it never clobbers anything typed.
+  useEffect(() => {
+    if (isLoading || profile) return;
+    let active = true;
+    employerService
+      .getCompany()
+      .then((res) => {
+        if (!active) return;
+        const c = res?.data;
+        if (!c) return;
+        setForm((prev) => ({
+          ...prev,
+          businessName: prev.businessName || c.companyName || '',
+          description: prev.description || c.description || '',
+          logo: prev.logo || c.logo || undefined,
+          website: prev.website || c.website || '',
+          contactEmail: prev.contactEmail || c.contactEmail || '',
+          contactPhone: prev.contactPhone || c.contactPhone || '',
+          industries:
+            prev.industries && prev.industries.length
+              ? prev.industries
+              : c.industry
+                ? [c.industry]
+                : [],
+        }));
+      })
+      .catch(() => {
+        // No company profile yet — leave the form blank.
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoading, profile]);
 
   const upsert = useMutation({
     mutationFn: (input: UpsertVendorInput) => vendorService.upsertMyProfile(input),
