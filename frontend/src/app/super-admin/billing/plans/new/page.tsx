@@ -8,6 +8,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { Plan, AdminPlan } from '@/types/billing';
 
@@ -98,32 +99,25 @@ export default function NewPlanPage() {
               />
             </Field>
             <Field label="Category">
-              <select
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value as Plan['category'] })}
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c.replace(/_/g, ' ').toLowerCase()}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={form.category ?? ''}
+                onChange={(val) => setForm({ ...form, category: val as Plan['category'] })}
+                options={CATEGORIES.map((c) => ({
+                  value: c,
+                  label: c.replace(/_/g, ' ').toLowerCase(),
+                }))}
+                clearable={false}
+                className="w-full"
+              />
             </Field>
             <Field label="Billing cycle">
-              <select
-                value={form.billingCycle}
-                onChange={(e) =>
-                  setForm({ ...form, billingCycle: e.target.value as Plan['billingCycle'] })
-                }
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                {CYCLES.map((c) => (
-                  <option key={c} value={c}>
-                    {c.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={form.billingCycle ?? ''}
+                onChange={(val) => setForm({ ...form, billingCycle: val as Plan['billingCycle'] })}
+                options={CYCLES.map((c) => ({ value: c, label: c.toLowerCase() }))}
+                clearable={false}
+                className="w-full"
+              />
             </Field>
             <Field label="Base price (₹, tax-inclusive)">
               <input

@@ -1,4 +1,5 @@
 import { Search, X } from 'lucide-react';
+import Select from '@/components/ui/Select';
 
 interface FilterOption {
   label: string;
@@ -59,20 +60,19 @@ export default function AdminFilterBar({ search, filters, rightSlot }: Props) {
       {(filters ?? []).map((f) => (
         <label
           key={f.key}
+          htmlFor={`admin-filter-${f.key}`}
           className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
         >
           <span>{f.label}:</span>
-          <select
+          <Select
+            id={`admin-filter-${f.key}`}
             value={f.value}
-            onChange={(e) => f.onChange(e.target.value)}
-            className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm text-[var(--text)] focus:border-blue-500 focus:outline-none"
-          >
-            {f.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => f.onChange(val)}
+            options={f.options}
+            size="sm"
+            clearable={false}
+            className="min-w-[10rem]"
+          />
         </label>
       ))}
 

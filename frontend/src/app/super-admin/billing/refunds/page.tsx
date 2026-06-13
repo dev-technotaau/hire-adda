@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -129,30 +130,29 @@ export default function SuperAdminRefunds() {
               </div>
               <div>
                 <label className="text-xs text-[var(--text-muted)]">Reason</label>
-                <select
+                <Select
                   value={form.reason}
-                  onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                >
-                  {REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r.replace(/_/g, ' ').toLowerCase()}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm({ ...form, reason: val })}
+                  options={REASONS.map((r) => ({
+                    value: r,
+                    label: r.replace(/_/g, ' ').toLowerCase(),
+                  }))}
+                  clearable={false}
+                  className="mt-1 w-full"
+                />
               </div>
               <div>
                 <label className="text-xs text-[var(--text-muted)]">Speed</label>
-                <select
+                <Select
                   value={form.speed}
-                  onChange={(e) =>
-                    setForm({ ...form, speed: e.target.value as 'normal' | 'optimum' })
-                  }
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                >
-                  <option value="normal">normal (3-5 days, free)</option>
-                  <option value="optimum">optimum (instant, fees apply)</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, speed: val as 'normal' | 'optimum' })}
+                  options={[
+                    { value: 'normal', label: 'normal (3-5 days, free)' },
+                    { value: 'optimum', label: 'optimum (instant, fees apply)' },
+                  ]}
+                  clearable={false}
+                  className="mt-1 w-full"
+                />
               </div>
               <div className="md:col-span-2">
                 <label className="text-xs text-[var(--text-muted)]">Notes</label>

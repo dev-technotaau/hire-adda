@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChevronRight, Building2, Clock, AlertCircle, CheckCircle2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
@@ -60,21 +61,26 @@ export default function SuperAdminQuotes() {
         <Card padding="md" className="mb-4">
           <div className="flex gap-3">
             <div>
-              <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <select
+              <label htmlFor="quote-status" className="text-xs text-[var(--text-muted)]">
+                Status
+              </label>
+              <Select
+                id="quote-status"
                 value={status}
-                onChange={(e) => setStatus(e.target.value as Status | '')}
-                className="mt-1 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">All</option>
-                <option value="NEW">New</option>
-                <option value="IN_REVIEW">In review</option>
-                <option value="CONTACTED">Contacted</option>
-                <option value="NEGOTIATING">Negotiating</option>
-                <option value="ACCEPTED">Accepted</option>
-                <option value="REJECTED">Rejected</option>
-                <option value="CONVERTED">Converted</option>
-              </select>
+                onChange={(val) => setStatus(val as Status | '')}
+                options={[
+                  { value: '', label: 'All' },
+                  { value: 'NEW', label: 'New' },
+                  { value: 'IN_REVIEW', label: 'In review' },
+                  { value: 'CONTACTED', label: 'Contacted' },
+                  { value: 'NEGOTIATING', label: 'Negotiating' },
+                  { value: 'ACCEPTED', label: 'Accepted' },
+                  { value: 'REJECTED', label: 'Rejected' },
+                  { value: 'CONVERTED', label: 'Converted' },
+                ]}
+                clearable={false}
+                className="mt-1 w-44"
+              />
             </div>
           </div>
         </Card>

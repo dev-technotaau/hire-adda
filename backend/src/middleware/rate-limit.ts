@@ -150,3 +150,18 @@ export const reviewReportLimiter = rateLimit({
   store: createRedisStore('review-report'),
   message: { status: 'fail', message: 'Too many reports. Please slow down.' },
 });
+
+/**
+ * Vendor contact-reveal limiter — anti-scraping burst guard on the
+ * vendor job board's "reveal employer contact" action. The VENDOR_LEAD
+ * quota ledger + per-job dedup are the real controls; this just caps
+ * rapid enumeration. 60 reveals per IP per minute.
+ */
+export const vendorRevealLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('vendor-reveal'),
+  message: { status: 'fail', message: 'Too many contact reveals. Please slow down.' },
+});

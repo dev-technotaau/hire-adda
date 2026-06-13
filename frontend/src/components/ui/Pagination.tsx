@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Tooltip from './Tooltip';
+import Select from './Select';
 
 interface PaginationProps {
   currentPage: number;
@@ -90,22 +91,18 @@ function Pagination({
           </p>
         )}
         {onPageSizeChange && pageSize && (
-          <label className="flex items-center gap-1.5 text-sm whitespace-nowrap text-[var(--text-muted)]">
+          <div className="flex items-center gap-1.5 text-sm whitespace-nowrap text-[var(--text-muted)]">
             Show
-            <select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="focus:border-primary h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-sm text-[var(--text)] transition-colors outline-none"
-              aria-label="Items per page"
-            >
-              {sizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            <Select
+              size="sm"
+              clearable={false}
+              className="w-18"
+              value={String(pageSize)}
+              onChange={(val) => onPageSizeChange(Number(val))}
+              options={sizeOptions.map((size) => ({ value: String(size), label: String(size) }))}
+            />
             per page
-          </label>
+          </div>
         )}
       </div>
       {totalPages > 1 && (

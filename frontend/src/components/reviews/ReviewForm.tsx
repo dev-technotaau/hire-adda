@@ -30,6 +30,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Loader2, AlertCircle, Lock, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Select from '@/components/ui/Select';
 import StarRating from './StarRating';
 import CompanyAutocomplete from './CompanyAutocomplete';
 import { companyReviewService } from '@/services/company-review.service';
@@ -725,18 +726,14 @@ function SelectField({
   options: { value: string; label: string }[];
 }) {
   return (
-    <select
+    <Select
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)] focus:outline-none"
-    >
-      <option value="">{placeholder}</option>
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      placeholder={placeholder}
+      options={options}
+      clearable={false}
+      className="w-full"
+    />
   );
 }
 

@@ -101,6 +101,18 @@ export interface SaVendorDetail {
     validUntil: string;
     plan: { name: string; code: string };
   } | null;
+  /** Job-board employer contacts this vendor revealed (each spent 1 lead). */
+  contactReveals: SaVendorContactReveal[];
+  revealCount: number;
+  savedCount: number;
+}
+
+export interface SaVendorContactReveal {
+  jobPostId: string | null;
+  jobTitle: string | null;
+  jobSlug: string | null;
+  companyName: string | null;
+  revealedAt: string;
 }
 
 export interface SaTeamVendorAnalytics {
@@ -123,6 +135,7 @@ export interface SaTeamVendorAnalytics {
     activeSubscriptions: number;
     avgRating: number | null;
     reviewCount: number;
+    totalLeadReveals: number;
     leadsByStatus: Record<string, number>;
     topByLeads: Array<{
       vendorProfileId: string;

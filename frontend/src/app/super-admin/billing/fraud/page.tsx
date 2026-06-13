@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -103,14 +104,17 @@ function FlagsPanel() {
   return (
     <>
       <Card padding="md" className="mb-4">
-        <select
+        <Select
           value={reviewedFilter}
-          onChange={(e) => setReviewedFilter(e.target.value as 'all' | 'unreviewed')}
-          className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-        >
-          <option value="unreviewed">Unreviewed only</option>
-          <option value="all">All flags</option>
-        </select>
+          onChange={(val) => setReviewedFilter(val as 'all' | 'unreviewed')}
+          options={[
+            { value: 'unreviewed', label: 'Unreviewed only' },
+            { value: 'all', label: 'All flags' },
+          ]}
+          size="sm"
+          clearable={false}
+          className="w-48"
+        />
       </Card>
 
       {loading && (
@@ -306,30 +310,30 @@ function RulesPanel() {
             </div>
             <div>
               <label className="text-xs text-[var(--text-muted)]">Action</label>
-              <select
+              <Select
                 value={r.action}
-                onChange={(e) => void patch(r, { action: e.target.value as FraudAction })}
-                className="mt-1 w-full rounded border border-[var(--border)] px-2 py-1 text-sm"
-              >
-                {ACTIONS.map((a) => (
-                  <option key={a} value={a}>
-                    {a.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => void patch(r, { action: val as FraudAction })}
+                options={ACTIONS.map((a) => ({ value: a, label: a.toLowerCase() }))}
+                size="sm"
+                clearable={false}
+                className="mt-1 w-full"
+              />
             </div>
             <div>
               <label className="text-xs text-[var(--text-muted)]">Severity</label>
-              <select
+              <Select
                 value={r.severity}
-                onChange={(e) => void patch(r, { severity: e.target.value as FraudSeverity })}
-                className="mt-1 w-full rounded border border-[var(--border)] px-2 py-1 text-sm"
-              >
-                <option value="LOW">low</option>
-                <option value="MEDIUM">medium</option>
-                <option value="HIGH">high</option>
-                <option value="CRITICAL">critical</option>
-              </select>
+                onChange={(val) => void patch(r, { severity: val as FraudSeverity })}
+                options={[
+                  { value: 'LOW', label: 'low' },
+                  { value: 'MEDIUM', label: 'medium' },
+                  { value: 'HIGH', label: 'high' },
+                  { value: 'CRITICAL', label: 'critical' },
+                ]}
+                size="sm"
+                clearable={false}
+                className="mt-1 w-full"
+              />
             </div>
           </div>
         </Card>

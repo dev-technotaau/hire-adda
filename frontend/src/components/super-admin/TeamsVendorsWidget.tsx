@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Users, Building2, ArrowRight, Star, Crown, CheckCircle } from 'lucide-react';
+import { Users, Building2, ArrowRight, Star, Crown, CheckCircle, MailOpen } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
@@ -49,7 +49,7 @@ export default function TeamsVendorsWidget() {
             </Link>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <StatCard
             icon={Users}
             label="Companies w/ multi-seat"
@@ -75,6 +75,12 @@ export default function TeamsVendorsWidget() {
             label="Vendor rating"
             value={v.avgRating != null ? v.avgRating.toFixed(1) : '—'}
             sub={`${v.reviewCount} review${v.reviewCount === 1 ? '' : 's'} · ${totalLeads} leads`}
+          />
+          <StatCard
+            icon={MailOpen}
+            label="Contact reveals"
+            value={v.totalLeadReveals}
+            sub="Job board employer contacts"
           />
         </div>
       </div>

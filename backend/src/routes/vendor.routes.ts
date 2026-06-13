@@ -4,6 +4,7 @@ import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { planGate } from '../middleware/plan-gate';
+import { vendorRevealLimiter } from '../middleware/rate-limit';
 import * as vendorController from '../controllers/vendor.controller';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
@@ -45,13 +46,36 @@ router.patch(
   vendorController.respondToLead
 );
 
-// Job board — other employers' open postings WITH employer contact
-// details. Same gate as the lead inbox: this is the "Receive Hiring
-// Requirements from Companies" plan promise.
+// Job board — other employers' open postings. The listing shows jobs +
+// reveal/saved state; employer contacts are only embedded once revealed.
+// Same gate as the lead inbox: the "Receive Hiring Requirements from
+// Companies" plan promise.
 router.get(
   '/jobs',
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
   vendorController.listJobBoard
+);
+
+// Reveal a posting employer's contact details — consumes 1 VENDOR_LEAD
+// (deduped per job) and writes an audit-log entry. Rate-limited to blunt
+// scraping bursts on top of the quota ledger.
+router.post(
+  '/jobs/:jobId/reveal',
+  vendorRevealLimiter,
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  vendorController.revealJobContact
+);
+
+// Bookmark / un-bookmark a posting to pitch later (free, no contact access).
+router.post(
+  '/jobs/:jobId/save',
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  vendorController.saveJob
+);
+router.delete(
+  '/jobs/:jobId/save',
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  vendorController.unsaveJob
 );
 
 export default router;

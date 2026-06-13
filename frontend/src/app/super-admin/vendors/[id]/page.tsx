@@ -24,6 +24,7 @@ import Spinner from '@/components/ui/Spinner';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
+import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 
 export default function SuperAdminVendorDetailPage() {
@@ -101,7 +102,17 @@ export default function SuperAdminVendorDetailPage() {
     );
   }
 
-  const { vendor, leads, reviews, leadCounts, ratingStats, activeSubscription } = data;
+  const {
+    vendor,
+    leads,
+    reviews,
+    leadCounts,
+    ratingStats,
+    activeSubscription,
+    contactReveals,
+    revealCount,
+    savedCount,
+  } = data;
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>
@@ -257,6 +268,59 @@ export default function SuperAdminVendorDetailPage() {
                     >
                       {lead.status.toLowerCase()}
                     </Badge>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {/* Job board activity */}
+        <Card padding="lg">
+          <h2 className="text-lg font-semibold text-[var(--text)]">Job board activity</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-[var(--border)] p-3">
+              <p className="text-xs tracking-wider text-[var(--text-muted)] uppercase">
+                Employer contacts revealed
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[var(--text)]">{revealCount}</p>
+            </div>
+            <div className="rounded-lg border border-[var(--border)] p-3">
+              <p className="text-xs tracking-wider text-[var(--text-muted)] uppercase">
+                Postings saved
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[var(--text)]">{savedCount}</p>
+            </div>
+          </div>
+          {revealCount === 0 ? (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">
+              No employer contacts revealed yet.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--border)]">
+              {contactReveals.map((reveal, i) => (
+                <li key={`${reveal.jobPostId ?? 'na'}-${i}`} className="py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      {reveal.jobSlug ? (
+                        <Link
+                          href={ROUTES.PUBLIC.JOB_DETAIL(reveal.jobSlug)}
+                          className="text-primary text-sm font-medium hover:underline"
+                        >
+                          {reveal.jobTitle ?? 'Untitled posting'}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-medium text-[var(--text)]">
+                          {reveal.jobTitle ?? 'Untitled posting'}
+                        </p>
+                      )}
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        {reveal.companyName ?? '—'}
+                      </p>
+                    </div>
+                    <span className="flex-none text-xs text-[var(--text-muted)]">
+                      {new Date(reveal.revealedAt).toLocaleString('en-IN')}
+                    </span>
                   </div>
                 </li>
               ))}

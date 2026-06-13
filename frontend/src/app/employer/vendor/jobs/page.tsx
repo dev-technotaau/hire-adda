@@ -4,10 +4,14 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
+  Bookmark,
+  BookmarkCheck,
   Briefcase,
   Building2,
+  CheckCircle2,
   Crown,
   ExternalLink,
+  Lock,
   Mail,
   MapPin,
   Phone,
@@ -21,22 +25,68 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import BrandIcon from '@/components/common/BrandIcon';
-import { vendorService, type VendorBoardJob } from '@/services/vendor.service';
+import { showToast } from '@/components/ui/Toast';
+import {
+  vendorService,
+  type VendorBoardJob,
+  type VendorJobContact,
+} from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
+import type { ApiError } from '@/types/api';
 
 /**
- * Vendor job board — hiring requirements from OTHER employers, shown
- * with the poster's direct contact panel (contact person, designation,
- * email, phone). This is the core "Receive Hiring Requirements from
- * Companies" promise of the VENDOR_CONNECT plan; the backend gates the
- * endpoint on `feature.vendor_leads` and this page mirrors that gate
- * with an upsell card.
+ * Vendor job board — hiring requirements from OTHER employers. Each
+ * posting's contact panel is hidden until the vendor reveals it (spends
+ * 1 lead); reveals are deduped + audited server-side. Vendors can also
+ * bookmark postings and filter by engagement (new / contacted / saved).
+ * The backend gates everything on `feature.vendor_leads`; this page
+ * mirrors that gate with an upsell card.
  */
 
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+
+const TYPE_OPTIONS = [
+  { value: '', label: 'Any type' },
+  { value: 'FULL_TIME', label: 'Full time' },
+  { value: 'PART_TIME', label: 'Part time' },
+  { value: 'CONTRACT', label: 'Contract' },
+  { value: 'INTERNSHIP', label: 'Internship' },
+  { value: 'FREELANCE', label: 'Freelance' },
+];
+
+const WORK_MODE_OPTIONS = [
+  { value: '', label: 'Any mode' },
+  { value: 'ON_SITE', label: 'On-site' },
+  { value: 'REMOTE', label: 'Remote' },
+  { value: 'HYBRID', label: 'Hybrid' },
+];
+
+const EXPERIENCE_OPTIONS = [
+  { value: '', label: 'Any experience' },
+  { value: 'FRESHER', label: 'Fresher' },
+  { value: 'ENTRY', label: 'Entry' },
+  { value: 'MID', label: 'Mid' },
+  { value: 'SENIOR', label: 'Senior' },
+  { value: 'LEAD', label: 'Lead' },
+  { value: 'EXECUTIVE', label: 'Executive' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Featured first' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'salary', label: 'Highest salary' },
+];
+
+const ENGAGEMENT_TABS: { value: 'all' | 'new' | 'contacted' | 'saved'; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'new', label: 'New' },
+  { value: 'contacted', label: 'Contacted' },
+  { value: 'saved', label: 'Saved' },
+];
 
 function formatSalary(job: VendorBoardJob): string | null {
   if (!job.salaryDisclosed) return null;
@@ -57,48 +107,54 @@ function formatExperience(job: VendorBoardJob): string {
   return 'Fresher friendly';
 }
 
-function ContactPanel({ company }: { company: VendorBoardJob['company'] }) {
+function ContactPanel({
+  contact,
+  companyName,
+}: {
+  contact: VendorJobContact;
+  companyName: string;
+}) {
   const hasAny =
-    company.contactEmail ||
-    company.contactPhone ||
-    company.contactPersonName ||
-    company.contactPersonDesignation;
+    contact.contactEmail ||
+    contact.contactPhone ||
+    contact.contactPersonName ||
+    contact.contactPersonDesignation;
   if (!hasAny) {
     return (
       <p className="text-xs text-[var(--text-muted)]">
-        This employer hasn&apos;t added contact details yet — reach them via their company page.
+        {companyName} hasn&apos;t added contact details yet — reach them via their company page.
       </p>
     );
   }
   return (
     <div className="space-y-1.5">
-      {company.contactPersonName && (
+      {contact.contactPersonName && (
         <p className="flex items-center gap-2 text-sm text-[var(--text)]">
           <UserRound className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <span className="font-medium">{company.contactPersonName}</span>
-          {company.contactPersonDesignation && (
+          <span className="font-medium">{contact.contactPersonName}</span>
+          {contact.contactPersonDesignation && (
             <span className="text-xs text-[var(--text-muted)]">
-              · {company.contactPersonDesignation}
+              · {contact.contactPersonDesignation}
             </span>
           )}
         </p>
       )}
-      {company.contactEmail && (
+      {contact.contactEmail && (
         <p className="flex items-center gap-2 text-sm">
           <Mail className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <a href={`mailto:${company.contactEmail}`} className="text-primary hover:underline">
-            {company.contactEmail}
+          <a href={`mailto:${contact.contactEmail}`} className="text-primary hover:underline">
+            {contact.contactEmail}
           </a>
         </p>
       )}
-      {company.contactPhone && (
+      {contact.contactPhone && (
         <p className="flex items-center gap-2 text-sm">
           <Phone className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <a href={`tel:${company.contactPhone}`} className="text-primary hover:underline">
-            {company.contactPhone}
+          <a href={`tel:${contact.contactPhone}`} className="text-primary hover:underline">
+            {contact.contactPhone}
           </a>
           <a
-            href={`https://wa.me/${company.contactPhone.replace(/\D/g, '')}`}
+            href={`https://wa.me/${contact.contactPhone.replace(/\D/g, '')}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:underline"
@@ -112,21 +168,56 @@ function ContactPanel({ company }: { company: VendorBoardJob['company'] }) {
 }
 
 export default function VendorJobBoardPage() {
-  const { hasFeature, isLoading: entLoading } = useEntitlements();
+  const {
+    hasFeature,
+    remaining,
+    refetch: refetchEntitlements,
+    isLoading: entLoading,
+  } = useEntitlements();
   const hasAccess = hasFeature('feature.vendor_leads');
 
+  // Filters that apply on submit (text) vs immediately (dropdowns/tabs).
   const [keyword, setKeyword] = useState('');
   const [location, setLocation] = useState('');
   const [applied, setApplied] = useState({ keyword: '', location: '' });
+  const [type, setType] = useState('');
+  const [workMode, setWorkMode] = useState('');
+  const [experienceLevel, setExperienceLevel] = useState('');
+  const [sortBy, setSortBy] = useState<'relevance' | 'newest' | 'salary'>('relevance');
+  const [engagement, setEngagement] = useState<'all' | 'new' | 'contacted' | 'saved'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(20);
 
+  // Local overrides so a reveal/save reflects instantly without refetch.
+  const [revealMap, setRevealMap] = useState<Record<string, VendorJobContact>>({});
+  const [savedMap, setSavedMap] = useState<Record<string, boolean>>({});
+  const [revealing, setRevealing] = useState<Record<string, boolean>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const queryKey = [
+    'vendor',
+    'job-board',
+    applied,
+    type,
+    workMode,
+    experienceLevel,
+    sortBy,
+    engagement,
+    page,
+    pageSize,
+  ];
+
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['vendor', 'job-board', applied, page, pageSize],
+    queryKey,
     queryFn: () =>
       vendorService.listJobBoard({
         keyword: applied.keyword || undefined,
         location: applied.location || undefined,
+        type: type || undefined,
+        workMode: workMode || undefined,
+        experienceLevel: experienceLevel || undefined,
+        engagement,
+        sortBy,
         page,
         limit: pageSize,
       }),
@@ -134,21 +225,76 @@ export default function VendorJobBoardPage() {
     placeholderData: keepPreviousData,
   });
 
-  function applyFilters(e?: React.FormEvent) {
+  function applyTextFilters(e?: React.FormEvent) {
     e?.preventDefault();
     setApplied({ keyword: keyword.trim(), location: location.trim() });
     setPage(1);
   }
 
+  function changeFilter(setter: (v: string) => void, value: string) {
+    setter(value);
+    setPage(1);
+  }
+
+  async function handleReveal(job: VendorBoardJob) {
+    setRevealing((m) => ({ ...m, [job.id]: true }));
+    try {
+      const res = await vendorService.revealJobContact(job.id);
+      setRevealMap((m) => ({
+        ...m,
+        [job.id]: {
+          contactEmail: res.contactEmail,
+          contactPhone: res.contactPhone,
+          contactPersonName: res.contactPersonName,
+          contactPersonDesignation: res.contactPersonDesignation,
+        },
+      }));
+      showToast.success(
+        res.cached ? 'Already revealed — no lead used' : 'Contact revealed (1 lead)',
+      );
+      if (!res.cached) void refetchEntitlements();
+    } catch (err) {
+      showToast.error((err as unknown as ApiError)?.message ?? 'Failed to reveal contact');
+    } finally {
+      setRevealing((m) => ({ ...m, [job.id]: false }));
+    }
+  }
+
+  async function handleToggleSave(job: VendorBoardJob, currentlySaved: boolean) {
+    setSavingId(job.id);
+    try {
+      if (currentlySaved) {
+        await vendorService.unsaveBoardJob(job.id);
+        setSavedMap((m) => ({ ...m, [job.id]: false }));
+        showToast.success('Removed from saved');
+      } else {
+        await vendorService.saveBoardJob(job.id);
+        setSavedMap((m) => ({ ...m, [job.id]: true }));
+        showToast.success('Saved to pitch later');
+      }
+    } catch (err) {
+      showToast.error((err as unknown as ApiError)?.message ?? 'Failed to update saved');
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">Hiring job board</h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Open hiring requirements from other companies — with direct employer contact details so
-            you can pitch your candidates.
-          </p>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text)]">Hiring job board</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Open hiring requirements from other companies. Reveal the employer&apos;s contact to
+              pitch your candidates directly.
+            </p>
+          </div>
+          {hasAccess && (
+            <Badge variant="neutral" className="shrink-0">
+              {remaining('VENDOR_LEAD')} leads left
+            </Badge>
+          )}
         </div>
 
         {!entLoading && !hasAccess && (
@@ -164,7 +310,7 @@ export default function VendorJobBoardPage() {
                   </h2>
                   <p className="mt-1 text-sm text-blue-800">
                     Subscribe to Hire Adda Vendor Connect (₹199/month) to browse hiring requirements
-                    from other employers with their direct contact details.
+                    from other employers and reveal their contact details.
                   </p>
                 </div>
               </div>
@@ -177,32 +323,85 @@ export default function VendorJobBoardPage() {
 
         {hasAccess && (
           <>
-            <form
-              onSubmit={applyFilters}
-              className="flex flex-col gap-3 sm:flex-row sm:items-end"
-              role="search"
-            >
-              <div className="flex-1">
-                <Input
-                  label="Keyword"
-                  placeholder="Job title, skill or company"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  leftIcon={<Search className="h-4 w-4" />}
+            {/* Engagement tabs */}
+            <div className="flex flex-wrap gap-1.5">
+              {ENGAGEMENT_TABS.map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => {
+                    setEngagement(tab.value);
+                    setPage(1);
+                  }}
+                  className={
+                    engagement === tab.value
+                      ? 'bg-primary rounded-full px-4 py-1.5 text-sm font-medium text-white'
+                      : 'rounded-full border border-[var(--border)] px-4 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Filters */}
+            <form onSubmit={applyTextFilters} className="space-y-3" role="search">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <Input
+                    label="Keyword"
+                    placeholder="Job title, skill or company"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    leftIcon={<Search className="h-4 w-4" />}
+                  />
+                </div>
+                <div className="flex-1">
+                  <Input
+                    label="Location"
+                    placeholder="City or region"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    leftIcon={<MapPin className="h-4 w-4" />}
+                  />
+                </div>
+                <Button type="submit" variant="primary" isLoading={isFetching && !isLoading}>
+                  Search
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Select
+                  size="sm"
+                  clearable={false}
+                  options={TYPE_OPTIONS}
+                  value={type}
+                  onChange={(v) => changeFilter(setType, v)}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  options={WORK_MODE_OPTIONS}
+                  value={workMode}
+                  onChange={(v) => changeFilter(setWorkMode, v)}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  options={EXPERIENCE_OPTIONS}
+                  value={experienceLevel}
+                  onChange={(v) => changeFilter(setExperienceLevel, v)}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  options={SORT_OPTIONS}
+                  value={sortBy}
+                  onChange={(v) => {
+                    setSortBy(v as 'relevance' | 'newest' | 'salary');
+                    setPage(1);
+                  }}
                 />
               </div>
-              <div className="flex-1">
-                <Input
-                  label="Location"
-                  placeholder="City or region"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  leftIcon={<MapPin className="h-4 w-4" />}
-                />
-              </div>
-              <Button type="submit" variant="primary" isLoading={isFetching && !isLoading}>
-                Search
-              </Button>
             </form>
 
             {isLoading ? (
@@ -212,16 +411,22 @@ export default function VendorJobBoardPage() {
             ) : (data?.items.length ?? 0) === 0 ? (
               <Card padding="lg" className="text-center">
                 <Briefcase className="mx-auto h-10 w-10 text-[var(--text-muted)]" />
-                <p className="mt-3 font-medium text-[var(--text)]">No open postings found</p>
+                <p className="mt-3 font-medium text-[var(--text)]">No postings found</p>
                 <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Try clearing your filters — new hiring requirements appear here as soon as other
-                  employers post jobs.
+                  {engagement === 'saved'
+                    ? "You haven't saved any postings yet."
+                    : engagement === 'contacted'
+                      ? "You haven't revealed any employer contacts yet."
+                      : 'Try clearing your filters — new hiring requirements appear here as other employers post jobs.'}
                 </p>
               </Card>
             ) : (
               <div className="space-y-4">
                 {data?.items.map((job) => {
                   const salary = formatSalary(job);
+                  const revealedContact = revealMap[job.id] ?? job.contact;
+                  const isRevealed = Boolean(revealedContact) || job.contactRevealed;
+                  const isSaved = savedMap[job.id] ?? job.saved;
                   return (
                     <Card key={job.id} padding="lg">
                       <div className="flex flex-col gap-4 lg:flex-row">
@@ -236,6 +441,11 @@ export default function VendorJobBoardPage() {
                               <Badge variant="error">Urgent hiring</Badge>
                             )}
                             {job.isWalkIn && <Badge variant="warning">Walk-in</Badge>}
+                            {isRevealed && (
+                              <Badge variant="success" className="inline-flex items-center gap-1">
+                                <CheckCircle2 className="h-3 w-3" /> Contacted
+                              </Badge>
+                            )}
                           </div>
                           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-muted)]">
                             <span className="inline-flex items-center gap-1">
@@ -284,12 +494,53 @@ export default function VendorJobBoardPage() {
                           </p>
                         </div>
 
-                        {/* Employer contact panel — the vendor-plan value-add */}
+                        {/* Employer contact panel — revealed on demand */}
                         <div className="w-full flex-none rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4 lg:w-80">
-                          <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-                            Employer contact
-                          </h3>
-                          <ContactPanel company={job.company} />
+                          <div className="mb-2 flex items-center justify-between">
+                            <h3 className="text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                              Employer contact
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleSave(job, isSaved)}
+                              disabled={savingId === job.id}
+                              title={isSaved ? 'Remove from saved' : 'Save to pitch later'}
+                              className="hover:text-primary text-[var(--text-muted)] disabled:opacity-50"
+                            >
+                              {isSaved ? (
+                                <BookmarkCheck className="text-primary h-4 w-4" />
+                              ) : (
+                                <Bookmark className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
+
+                          {isRevealed && revealedContact ? (
+                            <ContactPanel
+                              contact={revealedContact}
+                              companyName={job.company.companyName}
+                            />
+                          ) : (
+                            <div className="space-y-2">
+                              <p className="text-xs text-[var(--text-muted)]">
+                                Reveal the employer&apos;s contact person, email and phone to reach
+                                out directly.
+                              </p>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                className="w-full"
+                                onClick={() => void handleReveal(job)}
+                                isLoading={Boolean(revealing[job.id])}
+                                disabled={Boolean(revealing[job.id])}
+                                tooltip={`Uses 1 lead · ${remaining('VENDOR_LEAD')} left`}
+                              >
+                                <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Reveal contact (1
+                                lead)
+                              </Button>
+                            </div>
+                          )}
+
                           <div className="mt-3 flex items-center gap-3 border-t border-[var(--border)] pt-3">
                             <Link
                               href={ROUTES.PUBLIC.JOB_DETAIL(job.slug)}

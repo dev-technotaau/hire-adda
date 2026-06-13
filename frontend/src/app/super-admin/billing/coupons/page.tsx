@@ -6,6 +6,7 @@ import { Plus, Archive } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
@@ -86,18 +87,23 @@ export default function SuperAdminCoupons() {
               />
             </div>
             <div>
-              <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <select
+              <label htmlFor="coupon-status" className="text-xs text-[var(--text-muted)]">
+                Status
+              </label>
+              <Select
+                id="coupon-status"
                 value={status}
-                onChange={(e) => setStatus(e.target.value as CouponStatus | '')}
-                className="mt-1 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">All</option>
-                <option value="ACTIVE">Active</option>
-                <option value="PAUSED">Paused</option>
-                <option value="EXPIRED">Expired</option>
-                <option value="ARCHIVED">Archived</option>
-              </select>
+                onChange={(val) => setStatus(val as CouponStatus | '')}
+                options={[
+                  { value: '', label: 'All' },
+                  { value: 'ACTIVE', label: 'Active' },
+                  { value: 'PAUSED', label: 'Paused' },
+                  { value: 'EXPIRED', label: 'Expired' },
+                  { value: 'ARCHIVED', label: 'Archived' },
+                ]}
+                clearable={false}
+                className="mt-1 w-44"
+              />
             </div>
           </div>
         </Card>

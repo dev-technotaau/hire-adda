@@ -19,6 +19,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Pagination from '@/components/ui/Pagination';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
 import RatingDistributionBar from '@/components/reviews/RatingDistributionBar';
 import CriteriaBars from '@/components/reviews/CriteriaBars';
@@ -239,19 +240,27 @@ function ReportReviewModal({ reviewId, onClose }: { reviewId: string; onClose: (
           </span>
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium text-[var(--text)]">Reason</label>
-          <select
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+          <label
+            htmlFor="report-reason"
+            className="mb-1 block text-sm font-medium text-[var(--text)]"
           >
-            <option value="">Select a reason</option>
-            <option value="false_employment">False or fabricated employment</option>
-            <option value="defamation">Defamation / personal attacks</option>
-            <option value="confidential_info">Discloses confidential information</option>
-            <option value="spam">Spam or promotional content</option>
-            <option value="other">Other</option>
-          </select>
+            Reason
+          </label>
+          <Select
+            id="report-reason"
+            value={reason}
+            onChange={(val) => setReason(val)}
+            placeholder="Select a reason"
+            clearable={false}
+            options={[
+              { value: 'false_employment', label: 'False or fabricated employment' },
+              { value: 'defamation', label: 'Defamation / personal attacks' },
+              { value: 'confidential_info', label: 'Discloses confidential information' },
+              { value: 'spam', label: 'Spam or promotional content' },
+              { value: 'other', label: 'Other' },
+            ]}
+            className="w-full"
+          />
         </div>
         <div>
           <label className="mb-1 block text-sm font-medium text-[var(--text)]">

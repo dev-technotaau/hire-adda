@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -107,39 +108,37 @@ export default function SuperAdminTransactions() {
             </div>
             <div>
               <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <select
+              <Select
                 value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as PaymentStatus | '');
+                onChange={(val) => {
+                  setStatus(val as PaymentStatus | '');
                   setPage(1);
                 }}
-                className="mt-1 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">All</option>
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'All' },
+                  ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() })),
+                ]}
+                clearable={false}
+                size="sm"
+                className="mt-1 w-44"
+              />
             </div>
             <div>
               <label className="text-xs text-[var(--text-muted)]">Method</label>
-              <select
+              <Select
                 value={method}
-                onChange={(e) => {
-                  setMethod(e.target.value as PaymentMethod | '');
+                onChange={(val) => {
+                  setMethod(val as PaymentMethod | '');
                   setPage(1);
                 }}
-                className="mt-1 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">All</option>
-                {METHODS.map((m) => (
-                  <option key={m} value={m}>
-                    {m.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'All' },
+                  ...METHODS.map((m) => ({ value: m, label: m.toLowerCase() })),
+                ]}
+                clearable={false}
+                size="sm"
+                className="mt-1 w-44"
+              />
             </div>
           </div>
         </Card>

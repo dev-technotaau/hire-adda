@@ -12,13 +12,13 @@ import {
   Banknote,
   ShieldAlert,
   Gift,
-  ExternalLink,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Modal from '@/components/ui/Modal';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
@@ -504,18 +504,15 @@ function GrantPlanModal({
           {loadingPlans ? (
             <Spinner />
           ) : (
-            <select
+            <Select
               value={planId}
-              onChange={(e) => setPlanId(e.target.value)}
-              className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-            >
-              <option value="">— Pick a plan —</option>
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setPlanId(val)}
+              options={plans.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))}
+              placeholder="— Pick a plan —"
+              searchable
+              clearable={false}
+              className="w-full"
+            />
           )}
         </label>
 

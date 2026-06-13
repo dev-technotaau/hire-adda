@@ -22,7 +22,6 @@ import {
   Building2,
   Briefcase,
   Bell,
-  Users,
   ShieldCheck,
   MapPin,
   X,
@@ -36,6 +35,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import Pagination from '@/components/ui/Pagination';
 import Badge from '@/components/ui/Badge';
+import Select from '@/components/ui/Select';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { isOptimisableImageHost } from '@/lib/image-host';
@@ -170,18 +170,21 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
             placeholder="Search by name or industry"
             className="flex-1 rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm placeholder:text-[var(--text-muted)] focus:border-[var(--primary)] focus:outline-none"
           />
-          <select
+          <Select
             value={sort}
-            onChange={(e) => {
-              setSort(e.target.value as typeof sort);
+            onChange={(val) => {
+              setSort(val as typeof sort);
               onPageChange(1);
             }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-          >
-            <option value="recent">Recently followed</option>
-            <option value="name">Name (A → Z)</option>
-            <option value="open_jobs">Most open jobs</option>
-          </select>
+            options={[
+              { value: 'recent', label: 'Recently followed' },
+              { value: 'name', label: 'Name (A → Z)' },
+              { value: 'open_jobs', label: 'Most open jobs' },
+            ]}
+            size="sm"
+            clearable={false}
+            className="w-52 sm:shrink-0"
+          />
         </div>
       )}
 

@@ -10,6 +10,7 @@ import {
   CheckCircle,
   AlertTriangle,
   ArrowRight,
+  Send,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -137,6 +138,32 @@ export default function VendorHubPage() {
             </div>
           </Card>
         )}
+
+        {/* Requests this employer sent OUT to recruitment partners — the
+            return leg of the round-trip. No plan gate: any employer can
+            send hiring requirements to vendors, so any employer can track
+            the responses here. */}
+        <Card padding="lg">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+                <Send className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-semibold text-[var(--text)]">Requests you&apos;ve sent</h2>
+                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                  Track responses from recruitment partners to the hiring requirements you sent
+                  them.
+                </p>
+              </div>
+            </div>
+            <Link href={ROUTES.EMPLOYER.VENDOR_REQUESTS}>
+              <Button variant="outline">
+                View requests <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Button>
+            </Link>
+          </div>
+        </Card>
 
         {profile && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

@@ -6,6 +6,16 @@ import * as vendorController from '../controllers/vendor.controller';
 
 const router = Router();
 
+// Employer's own sent-requests view (must precede the `/:slug` routes so
+// "me" isn't captured as a vendor slug). Any employer can send leads, so
+// this is NOT behind the vendor-capability plan gate.
+router.get(
+  '/me/sent-leads',
+  protect,
+  restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  vendorController.listSentLeads
+);
+
 // Public read endpoints — anyone can browse the directory.
 router.get('/', optionalAuth, vendorController.listPublic);
 router.get('/:slug', optionalAuth, vendorController.getPublicBySlug);

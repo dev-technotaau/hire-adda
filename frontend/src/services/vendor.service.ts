@@ -85,10 +85,40 @@ interface BackendEnvelope<T> {
   data: T;
 }
 
+/** A hiring request THIS employer sent to a vendor, with the vendor's reply. */
+export interface SentVendorLead {
+  id: string;
+  status: VendorLeadStatus;
+  requirementText: string;
+  contactEmail: string;
+  contactPhone: string | null;
+  responseText: string | null;
+  respondedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  jobPost?: { id: string; title: string; slug: string } | null;
+  vendorProfile?: {
+    id: string;
+    slug: string;
+    businessName: string;
+    logo: string | null;
+    isVerified: boolean;
+  } | null;
+}
+
+/** The poster's contact panel — only present on REVEALED job-board rows. */
+export interface VendorJobContact {
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactPersonName: string | null;
+  contactPersonDesignation: string | null;
+}
+
 /**
- * A job posting on the vendor job board — another employer's OPEN job
- * enriched with the poster's direct contact panel. Only served to
- * employers with `feature.vendor_leads` (VENDOR_CONNECT plan).
+ * A job posting on the vendor job board — another employer's OPEN job.
+ * The poster's contact panel is hidden until revealed (`contactRevealed`
+ * + `contact`); `saved` marks a bookmark. Only served to employers with
+ * `feature.vendor_leads` (VENDOR_CONNECT plan).
  */
 export interface VendorBoardJob {
   id: string;
@@ -119,6 +149,12 @@ export interface VendorBoardJob {
   applicationDeadline: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** True once this vendor has revealed (spent a lead on) this posting. */
+  contactRevealed: boolean;
+  /** True if this vendor has bookmarked the posting. */
+  saved: boolean;
+  /** Poster contact details — non-null only when `contactRevealed`. */
+  contact: VendorJobContact | null;
   company: {
     id: string;
     slug: string | null;
@@ -130,11 +166,28 @@ export interface VendorBoardJob {
     isVerified: boolean;
     city: string | null;
     state: string | null;
-    contactEmail: string | null;
-    contactPhone: string | null;
-    contactPersonName: string | null;
-    contactPersonDesignation: string | null;
   };
+}
+
+export interface VendorJobBoardFilters {
+  keyword?: string;
+  location?: string;
+  industry?: string;
+  type?: string;
+  workMode?: string;
+  experienceLevel?: string;
+  salaryMin?: number;
+  urgentOnly?: boolean;
+  walkInOnly?: boolean;
+  engagement?: 'all' | 'new' | 'contacted' | 'saved';
+  sortBy?: 'relevance' | 'newest' | 'salary';
+  page?: number;
+  limit?: number;
+}
+
+export interface VendorRevealResult extends VendorJobContact {
+  companyName: string;
+  cached: boolean;
 }
 
 export interface UpsertVendorInput {
@@ -208,18 +261,26 @@ export const vendorService = {
     return data.data;
   },
 
-  // Vendor job board — other employers' postings with contact details
-  async listJobBoard(
-    args: {
-      keyword?: string;
-      location?: string;
-      industry?: string;
-      type?: string;
-      workMode?: string;
-      page?: number;
-      limit?: number;
-    } = {},
+  // Employer-side: requests this employer sent to vendors + their responses
+  async listSentLeads(
+    args: { status?: VendorLeadStatus; page?: number; limit?: number } = {},
   ): Promise<{
+    items: SentVendorLead[];
+    counts: Record<string, number>;
+    pagination: { total: number; page: number; limit: number; pages: number };
+  }> {
+    const { data } = await api.get<
+      BackendEnvelope<{
+        items: SentVendorLead[];
+        counts: Record<string, number>;
+        pagination: { total: number; page: number; limit: number; pages: number };
+      }>
+    >('/vendors/me/sent-leads', { params: args });
+    return data.data;
+  },
+
+  // Vendor job board — other employers' postings (contacts revealed on demand)
+  async listJobBoard(args: VendorJobBoardFilters = {}): Promise<{
     items: VendorBoardJob[];
     pagination: { total: number; page: number; limit: number; pages: number };
   }> {
@@ -229,6 +290,30 @@ export const vendorService = {
         pagination: { total: number; page: number; limit: number; pages: number };
       }>
     >('/vendor/jobs', { params: args });
+    return data.data;
+  },
+
+  /** Reveal a posting employer's contact details — consumes 1 lead. */
+  async revealJobContact(jobId: string): Promise<VendorRevealResult> {
+    const { data } = await api.post<BackendEnvelope<VendorRevealResult>>(
+      `/vendor/jobs/${encodeURIComponent(jobId)}/reveal`,
+    );
+    return data.data;
+  },
+
+  /** Bookmark a posting to pitch later (free). */
+  async saveBoardJob(jobId: string): Promise<{ saved: true }> {
+    const { data } = await api.post<BackendEnvelope<{ saved: true }>>(
+      `/vendor/jobs/${encodeURIComponent(jobId)}/save`,
+    );
+    return data.data;
+  },
+
+  /** Remove a job-board bookmark. */
+  async unsaveBoardJob(jobId: string): Promise<{ saved: false }> {
+    const { data } = await api.delete<BackendEnvelope<{ saved: false }>>(
+      `/vendor/jobs/${encodeURIComponent(jobId)}/save`,
+    );
     return data.data;
   },
 

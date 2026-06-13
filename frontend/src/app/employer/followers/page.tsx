@@ -21,6 +21,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import Pagination from '@/components/ui/Pagination';
 import Avatar from '@/components/ui/Avatar';
+import Select from '@/components/ui/Select';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import { companyFollowService } from '@/services/company-follow.service';
 import { ROUTES } from '@/constants/routes';
@@ -106,17 +107,20 @@ export default function EmployerFollowersPage() {
               placeholder="Search by name, email, or headline"
               className="flex-1 rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm placeholder:text-[var(--text-muted)] focus:border-[var(--primary)] focus:outline-none"
             />
-            <select
+            <Select
               value={sort}
-              onChange={(e) => {
-                setSort(e.target.value as typeof sort);
+              onChange={(val) => {
+                setSort(val as typeof sort);
                 setPage(1);
               }}
-              className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-            >
-              <option value="recent">Recently followed</option>
-              <option value="name">Name (A → Z)</option>
-            </select>
+              options={[
+                { value: 'recent', label: 'Recently followed' },
+                { value: 'name', label: 'Name (A → Z)' },
+              ]}
+              size="sm"
+              clearable={false}
+              className="w-52 sm:shrink-0"
+            />
           </div>
         )}
 

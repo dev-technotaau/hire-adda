@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -163,29 +164,33 @@ export default function NewCouponPage() {
               />
             </Field>
             <Field label="Type">
-              <select
+              <Select
                 value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value as CouponType })}
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="PERCENT">Percent off</option>
-                <option value="FLAT">Flat off</option>
-                <option value="TRIAL_EXTEND">Trial extend</option>
-                <option value="FREE_PLAN">Free plan</option>
-                <option value="FIRST_MONTH_FREE">First month free</option>
-              </select>
+                onChange={(val) => setForm({ ...form, type: val as CouponType })}
+                options={[
+                  { value: 'PERCENT', label: 'Percent off' },
+                  { value: 'FLAT', label: 'Flat off' },
+                  { value: 'TRIAL_EXTEND', label: 'Trial extend' },
+                  { value: 'FREE_PLAN', label: 'Free plan' },
+                  { value: 'FIRST_MONTH_FREE', label: 'First month free' },
+                ]}
+                clearable={false}
+                className="w-full"
+              />
             </Field>
             <Field label="Scope">
-              <select
+              <Select
                 value={form.scope}
-                onChange={(e) => setForm({ ...form, scope: e.target.value as CouponScope })}
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="GLOBAL">Global</option>
-                <option value="ROLE_TARGETED">Role-targeted</option>
-                <option value="USER_TARGETED">User-targeted</option>
-                <option value="PLAN_TARGETED">Plan-targeted</option>
-              </select>
+                onChange={(val) => setForm({ ...form, scope: val as CouponScope })}
+                options={[
+                  { value: 'GLOBAL', label: 'Global' },
+                  { value: 'ROLE_TARGETED', label: 'Role-targeted' },
+                  { value: 'USER_TARGETED', label: 'User-targeted' },
+                  { value: 'PLAN_TARGETED', label: 'Plan-targeted' },
+                ]}
+                clearable={false}
+                className="w-full"
+              />
             </Field>
             {form.type === 'PERCENT' && (
               <>

@@ -19,6 +19,7 @@ import Fuse from 'fuse.js';
 import { ChevronDown, Search, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import JsonLd from '@/components/seo/JsonLd';
+import Select from '@/components/ui/Select';
 import { faqPageSchema } from '@/lib/json-ld';
 import {
   CATEGORY_LABELS,
@@ -111,18 +112,20 @@ export default function PageFaqSection({
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{subheading}</p>
             )}
           </div>
-          <select
-            value={locale}
-            onChange={(e) => setLocale(e.target.value as LocaleCode)}
-            aria-label="Language"
-            className="focus:border-primary focus:ring-primary/20 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text)] focus:ring-2 focus:outline-none"
-          >
-            {SUPPORTED_LOCALES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.nativeLabel}
-              </option>
-            ))}
-          </select>
+          <div>
+            <label htmlFor="faq-language" className="sr-only">
+              Language
+            </label>
+            <Select
+              id="faq-language"
+              value={locale}
+              onChange={(val) => setLocale(val as LocaleCode)}
+              options={SUPPORTED_LOCALES.map((l) => ({ value: l.code, label: l.nativeLabel }))}
+              clearable={false}
+              size="sm"
+              className="w-40"
+            />
+          </div>
         </div>
 
         <div className="relative mb-4">

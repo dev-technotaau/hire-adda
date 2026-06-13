@@ -40,6 +40,7 @@ import {
   ListPlus,
   Star,
   Handshake,
+  Send,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -151,6 +152,9 @@ const employerNav: NavItem[] = [
   // is always visible (it carries the subscribe upsell); the working
   // surfaces appear once the VENDOR_CONNECT plan grants feature.vendor_leads.
   { label: 'Vendor Connect', href: ROUTES.EMPLOYER.VENDOR_HUB, icon: Handshake },
+  // Requests sent to recruitment partners — available to any employer
+  // (sending a lead from the public /vendors directory isn't plan-gated).
+  { label: 'My Vendor Requests', href: ROUTES.EMPLOYER.VENDOR_REQUESTS, icon: Send },
   {
     label: 'Hiring Job Board',
     href: ROUTES.EMPLOYER.VENDOR_JOBS,

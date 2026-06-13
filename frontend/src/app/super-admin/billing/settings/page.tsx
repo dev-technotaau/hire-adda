@@ -9,6 +9,7 @@ import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
+import Select from '@/components/ui/Select';
 import {
   superAdminBillingService,
   type AdminFraudRule,
@@ -237,32 +238,34 @@ export default function SuperAdminBillingSettingsPage() {
                         />
                       </Field>
                       <Field label="Severity">
-                        <select
+                        <Select
                           value={severity}
-                          onChange={(e) =>
-                            updateDraft(r.id, { severity: e.target.value as FraudSeverity })
-                          }
-                          className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-sm"
-                        >
-                          <option>LOW</option>
-                          <option>MEDIUM</option>
-                          <option>HIGH</option>
-                          <option>CRITICAL</option>
-                        </select>
+                          onChange={(val) => updateDraft(r.id, { severity: val as FraudSeverity })}
+                          options={[
+                            { value: 'LOW', label: 'LOW' },
+                            { value: 'MEDIUM', label: 'MEDIUM' },
+                            { value: 'HIGH', label: 'HIGH' },
+                            { value: 'CRITICAL', label: 'CRITICAL' },
+                          ]}
+                          size="sm"
+                          clearable={false}
+                          className="w-full"
+                        />
                       </Field>
                       <Field label="Action">
-                        <select
+                        <Select
                           value={action}
-                          onChange={(e) =>
-                            updateDraft(r.id, { action: e.target.value as FraudAction })
-                          }
-                          className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-sm"
-                        >
-                          <option>NONE</option>
-                          <option>REVIEW</option>
-                          <option>BLOCK</option>
-                          <option>REFUND_AND_BLOCK</option>
-                        </select>
+                          onChange={(val) => updateDraft(r.id, { action: val as FraudAction })}
+                          options={[
+                            { value: 'NONE', label: 'NONE' },
+                            { value: 'REVIEW', label: 'REVIEW' },
+                            { value: 'BLOCK', label: 'BLOCK' },
+                            { value: 'REFUND_AND_BLOCK', label: 'REFUND_AND_BLOCK' },
+                          ]}
+                          size="sm"
+                          clearable={false}
+                          className="w-full"
+                        />
                       </Field>
                     </div>
                   </div>

@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import Select from '@/components/ui/Select';
 
 interface Props {
   page: number;
@@ -34,22 +35,18 @@ export default function Pagination({
           Showing <strong>{start}</strong>–<strong>{end}</strong> of <strong>{total}</strong>
         </p>
         {onPageSizeChange && (
-          <label className="flex items-center gap-1.5 text-xs whitespace-nowrap text-[var(--text-secondary)]">
+          <div className="flex items-center gap-1.5 text-xs whitespace-nowrap text-[var(--text-secondary)]">
             Show
-            <select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="focus:border-primary h-7 rounded-md border border-[var(--border)] bg-[var(--bg)] px-1.5 text-xs text-[var(--text)] transition-colors outline-none"
-              aria-label="Items per page"
-            >
-              {sizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            <Select
+              size="sm"
+              clearable={false}
+              className="w-16"
+              value={String(pageSize)}
+              onChange={(val) => onPageSizeChange(Number(val))}
+              options={sizeOptions.map((size) => ({ value: String(size), label: String(size) }))}
+            />
             per page
-          </label>
+          </div>
         )}
       </div>
       <div className="flex items-center gap-1">

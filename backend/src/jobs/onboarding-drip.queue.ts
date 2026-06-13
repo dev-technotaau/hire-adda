@@ -42,8 +42,11 @@ export async function scheduleOnboardingDrip(userId: string, role: string): Prom
       'send-drip',
       { userId, role, step, _traceContext: injectTraceContext() },
       {
+        // Role is part of the key so a capability-activation drip (e.g.
+        // VENDOR_CONNECT) doesn't collide with the role-signup drip the
+        // same user already received as an EMPLOYER.
+        jobId: `drip:${userId}:${role}:${step}`, // Prevent duplicates
         delay,
-        jobId: `drip:${userId}:${step}`, // Prevent duplicates
       }
     );
   }

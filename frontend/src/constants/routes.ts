@@ -93,6 +93,8 @@ export const ROUTES = {
     VENDOR_PROFILE: '/employer/vendor/profile',
     VENDOR_LEADS: '/employer/vendor/leads',
     VENDOR_JOBS: '/employer/vendor/jobs',
+    // Requests this employer SENT to recruitment partners (any employer).
+    VENDOR_REQUESTS: '/employer/vendor/requests',
   },
   ADMIN: {
     DASHBOARD: '/admin',

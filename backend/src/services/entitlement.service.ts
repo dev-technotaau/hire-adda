@@ -655,6 +655,24 @@ export async function grantEntitlementForSubscriptionCycle(args: {
     subscriptionId: sub.id,
     userId: sub.userId,
   });
+
+  // First-cycle Vendor Connect activation → tailored onboarding drip
+  // (set up vendor profile → browse the job board → respond to leads).
+  // `!prevCycle` ensures it fires once per activation, not every renewal.
+  if (!prevCycle && sub.plan.code === 'VENDOR_CONNECT') {
+    void (async () => {
+      try {
+        const { scheduleOnboardingDrip } = await import('../jobs/onboarding-drip.queue');
+        await scheduleOnboardingDrip(sub.userId, 'VENDOR_CONNECT');
+      } catch (err) {
+        logger.warn('vendor onboarding drip schedule failed', {
+          userId: sub.userId,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    })();
+  }
+
   void emitEntitlementChange(sub.userId, 'granted');
   return created;
 }

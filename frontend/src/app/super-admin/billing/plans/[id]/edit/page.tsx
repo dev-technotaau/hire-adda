@@ -9,6 +9,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
 
@@ -165,18 +166,18 @@ export default function EditPlanPage() {
               />
             </Field>
             <Field label="Status">
-              <select
+              <Select
                 value={form.status ?? plan.status}
-                onChange={(e) =>
-                  setForm({ ...form, status: e.target.value as AdminPlan['status'] })
-                }
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="DRAFT">DRAFT</option>
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="HIDDEN">HIDDEN</option>
-                <option value="ARCHIVED">ARCHIVED</option>
-              </select>
+                onChange={(val) => setForm({ ...form, status: val as AdminPlan['status'] })}
+                options={[
+                  { value: 'DRAFT', label: 'DRAFT' },
+                  { value: 'ACTIVE', label: 'ACTIVE' },
+                  { value: 'HIDDEN', label: 'HIDDEN' },
+                  { value: 'ARCHIVED', label: 'ARCHIVED' },
+                ]}
+                clearable={false}
+                className="w-full"
+              />
             </Field>
             <Field label="Badge text">
               <input

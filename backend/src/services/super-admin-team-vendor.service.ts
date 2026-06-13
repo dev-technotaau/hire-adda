@@ -469,7 +469,51 @@ export async function getVendorDetail(vendorProfileId: string) {
       }
     : { avg: null, count: 0 };
 
-  return { vendor: v, leads, reviews, leadCounts, ratingStats, activeSubscription: sub };
+  // Job-board activity by this vendor: contact reveals (VENDOR_LEAD spends,
+  // each audited) + saved postings. Surfaces the new capability for
+  // super-admin oversight alongside received leads + reviews.
+  const [revealRows, revealCount, savedCount] = await Promise.all([
+    prisma.resourceLedger.findMany({
+      where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { refId: true, createdAt: true },
+    }),
+    prisma.resourceLedger.count({
+      where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
+    }),
+    prisma.savedVendorJob.count({ where: { vendorUserId: v.userId } }),
+  ]);
+  const revealJobIds = revealRows.map((r) => r.refId).filter((id): id is string => Boolean(id));
+  const revealJobs = revealJobIds.length
+    ? await prisma.jobPost.findMany({
+        where: { id: { in: revealJobIds } },
+        select: { id: true, title: true, slug: true, company: { select: { companyName: true } } },
+      })
+    : [];
+  const revealJobMap = new Map(revealJobs.map((j) => [j.id, j]));
+  const contactReveals = revealRows.map((r) => {
+    const j = r.refId ? revealJobMap.get(r.refId) : undefined;
+    return {
+      jobPostId: r.refId,
+      jobTitle: j?.title ?? null,
+      jobSlug: j?.slug ?? null,
+      companyName: j?.company?.companyName ?? null,
+      revealedAt: r.createdAt,
+    };
+  });
+
+  return {
+    vendor: v,
+    leads,
+    reviews,
+    leadCounts,
+    ratingStats,
+    activeSubscription: sub,
+    contactReveals,
+    revealCount,
+    savedCount,
+  };
 }
 
 export async function setVendorVerified(args: {
@@ -558,6 +602,7 @@ export async function getAnalytics() {
     activeVendorListingUsers,
     topTeams,
     topVendors,
+    totalLeadReveals,
   ] = await Promise.all([
     prisma.companyProfile.count(),
     prisma.companyProfile.count({
@@ -604,6 +649,8 @@ export async function getAnalytics() {
       orderBy: { _count: { vendorProfileId: 'desc' } },
       take: 10,
     }),
+    // Total job-board contact reveals (VENDOR_LEAD spends) platform-wide.
+    prisma.resourceLedger.count({ where: { refType: 'VENDOR_LEAD', reason: 'CONSUME' } }),
   ]);
 
   // Hydrate the top-10 lists with names/emails for nice display.
@@ -650,6 +697,7 @@ export async function getAnalytics() {
       activeSubscriptions: activeVendorListingUsers.length,
       avgRating: reviewsAgg._avg.rating ?? null,
       reviewCount: reviewsAgg._count._all,
+      totalLeadReveals,
       leadsByStatus: Object.fromEntries(
         leadsByStatus.map((r) => [r.status, r._count._all])
       ) as Record<string, number>,

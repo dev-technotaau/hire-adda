@@ -82,6 +82,30 @@ export const listMyLeads = async (
   }
 };
 
+// ── Employer-side: requests this employer sent to vendors ──
+
+export const listSentLeads = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const statusRaw = String(req.query.status ?? '').toUpperCase();
+    const status = ['PENDING', 'RESPONDED', 'ACCEPTED', 'DECLINED', 'EXPIRED'].includes(statusRaw)
+      ? (statusRaw as VendorLeadStatus)
+      : undefined;
+    const result = await vendorService.listSentLeads(req.user.id, {
+      status,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 20,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // ── Vendor job board — other employers' postings with contact details ──
 
 export const listJobBoard = async (
@@ -91,6 +115,14 @@ export const listJobBoard = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
+    const engagementRaw = String(req.query.engagement ?? '');
+    const engagement = ['new', 'contacted', 'saved'].includes(engagementRaw)
+      ? (engagementRaw as 'new' | 'contacted' | 'saved')
+      : 'all';
+    const sortRaw = String(req.query.sortBy ?? '');
+    const sortBy = ['newest', 'salary'].includes(sortRaw)
+      ? (sortRaw as 'newest' | 'salary')
+      : 'relevance';
     const result = await vendorService.listJobBoard({
       userId: req.user.id,
       keyword: req.query.keyword as string | undefined,
@@ -98,9 +130,60 @@ export const listJobBoard = async (
       industry: req.query.industry as string | undefined,
       type: req.query.type as string | undefined,
       workMode: req.query.workMode as string | undefined,
+      experienceLevel: req.query.experienceLevel as string | undefined,
+      salaryMin: req.query.salaryMin ? Number(req.query.salaryMin) : undefined,
+      urgentOnly: req.query.urgentOnly === 'true',
+      walkInOnly: req.query.walkInOnly === 'true',
+      engagement,
+      sortBy,
       page: req.query.page ? Number(req.query.page) : 1,
       limit: req.query.limit ? Number(req.query.limit) : 20,
     });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const revealJobContact = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const jobId = String(req.params.jobId ?? '');
+    if (!jobId) throw new BadRequestError('jobId is required');
+    const result = await vendorService.revealJobContact({
+      userId: req.user.id,
+      jobPostId: jobId,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const saveJob = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const jobId = String(req.params.jobId ?? '');
+    if (!jobId) throw new BadRequestError('jobId is required');
+    const result = await vendorService.saveJobToBoard(req.user.id, jobId);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const unsaveJob = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const jobId = String(req.params.jobId ?? '');
+    if (!jobId) throw new BadRequestError('jobId is required');
+    const result = await vendorService.unsaveJobFromBoard(req.user.id, jobId);
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
     next(err);

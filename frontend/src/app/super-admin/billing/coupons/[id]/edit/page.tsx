@@ -7,6 +7,7 @@ import { ArrowLeft, Save } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
@@ -280,29 +281,33 @@ export default function EditCouponPage() {
                 />
               </Field>
               <Field label="Status">
-                <select
+                <Select
                   value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value as CouponStatus })}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                >
-                  <option>ACTIVE</option>
-                  <option>PAUSED</option>
-                  <option>EXPIRED</option>
-                  <option>ARCHIVED</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, status: val as CouponStatus })}
+                  options={[
+                    { value: 'ACTIVE', label: 'ACTIVE' },
+                    { value: 'PAUSED', label: 'PAUSED' },
+                    { value: 'EXPIRED', label: 'EXPIRED' },
+                    { value: 'ARCHIVED', label: 'ARCHIVED' },
+                  ]}
+                  clearable={false}
+                  className="w-full"
+                />
               </Field>
               <Field label="Scope">
-                <select
+                <Select
                   value={form.scope}
-                  onChange={(e) => setForm({ ...form, scope: e.target.value as CouponScope })}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                >
-                  <option>GLOBAL</option>
-                  <option>ROLE_TARGETED</option>
-                  <option>USER_TARGETED</option>
-                  <option>PLAN_TARGETED</option>
-                  <option>COMBO</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, scope: val as CouponScope })}
+                  options={[
+                    { value: 'GLOBAL', label: 'GLOBAL' },
+                    { value: 'ROLE_TARGETED', label: 'ROLE_TARGETED' },
+                    { value: 'USER_TARGETED', label: 'USER_TARGETED' },
+                    { value: 'PLAN_TARGETED', label: 'PLAN_TARGETED' },
+                    { value: 'COMBO', label: 'COMBO' },
+                  ]}
+                  clearable={false}
+                  className="w-full"
+                />
               </Field>
               <Field label="Starts at">
                 <input

@@ -8,6 +8,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Select from '@/components/ui/Select';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
@@ -128,17 +129,19 @@ export default function SuperAdminFraudFlagDetailPage() {
 
           {!flag.reviewedAt ? (
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
                 value={reviewAction}
-                onChange={(e) => setReviewAction(e.target.value as FraudAction | '')}
-                className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-              >
-                <option value="">— Pick action —</option>
-                <option value="NONE">NONE — clear flag, allow user</option>
-                <option value="REVIEW">REVIEW — keep flagged, watch</option>
-                <option value="BLOCK">BLOCK — deny new orders</option>
-                <option value="REFUND_AND_BLOCK">REFUND_AND_BLOCK</option>
-              </select>
+                onChange={(val) => setReviewAction(val as FraudAction | '')}
+                options={[
+                  { value: 'NONE', label: 'NONE — clear flag, allow user' },
+                  { value: 'REVIEW', label: 'REVIEW — keep flagged, watch' },
+                  { value: 'BLOCK', label: 'BLOCK — deny new orders' },
+                  { value: 'REFUND_AND_BLOCK', label: 'REFUND_AND_BLOCK' },
+                ]}
+                placeholder="— Pick action —"
+                size="sm"
+                className="min-w-[16rem]"
+              />
               <Button
                 variant="primary"
                 onClick={() => setReviewOpen(true)}

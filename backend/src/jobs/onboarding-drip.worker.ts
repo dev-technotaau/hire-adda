@@ -88,6 +88,25 @@ export function createOnboardingDripWorker(): Worker<OnboardingDripData> {
                 link: `${appUrl}/employer/candidates`,
               },
             },
+            // Capability-activation drip — fired when an employer subscribes
+            // to Vendor Connect (keyed by role='VENDOR_CONNECT' on enqueue).
+            VENDOR_CONNECT: {
+              day1: {
+                subject: 'Set up your Vendor Connect profile',
+                message: `Hi ${name}, you're now a Hire Adda recruitment partner! Complete your vendor business profile so other companies can discover you.`,
+                link: `${appUrl}/employer/vendor/profile`,
+              },
+              day3: {
+                subject: 'Browse the hiring job board',
+                message: `Hi ${name}, publish your vendor profile and start browsing live hiring requirements from companies — reveal their contact details to pitch your candidates first.`,
+                link: `${appUrl}/employer/vendor/jobs`,
+              },
+              day7: {
+                subject: 'Win more clients with Vendor Connect',
+                message: `Hi ${name}, respond fast to incoming leads and keep an eye on the job board — quick recruitment partners close the most placements.`,
+                link: `${appUrl}/employer/vendor`,
+              },
+            },
           };
 
           const roleTemplates = templates[role] || templates.CANDIDATE;

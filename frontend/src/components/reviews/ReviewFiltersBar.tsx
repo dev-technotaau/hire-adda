@@ -14,8 +14,8 @@
  * via the `sort` param. Parent owns the URL state — we expose
  * `activeChip` / `activeSort` + `onChipClick` / `onSortChange`.
  */
-import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Select from '@/components/ui/Select';
 import type { ReviewChip, ReviewSort } from '@/types/review';
 
 interface Props {
@@ -66,24 +66,15 @@ export default function ReviewFiltersBar({
           <label htmlFor="review-sort" className="text-[var(--text-secondary)]">
             Sort:
           </label>
-          <div className="relative">
-            <select
-              id="review-sort"
-              value={activeSort}
-              onChange={(e) => onSortChange(e.target.value as ReviewSort)}
-              className="appearance-none rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 pr-8 pl-3 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)] focus:outline-none"
-            >
-              {SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute top-1/2 right-2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-              aria-hidden="true"
-            />
-          </div>
+          <Select
+            id="review-sort"
+            value={activeSort}
+            onChange={(val) => onSortChange(val as ReviewSort)}
+            options={SORTS.map((s) => ({ value: s.value, label: s.label }))}
+            clearable={false}
+            size="sm"
+            className="w-44"
+          />
         </div>
       </div>
 

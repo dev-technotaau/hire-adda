@@ -30,10 +30,15 @@ const UNIT_LABELS: Partial<Record<ResourceUnit, string>> = {
   SEARCH_RESULT: 'search results',
   SEAT: 'seats',
   BOOST_DAYS: 'boost days',
-  VENDOR_LEAD: 'leads',
+  VENDOR_LEAD: 'lead reveals',
   MATCHED_PROFILE_EMAIL: 'matched CVs',
   JOB_DAYS_LIVE: 'job listing days',
 };
+
+// Some units (e.g. VENDOR_LEAD) are seeded with a very large allocation as
+// an "unlimited" proxy. Show them as Unlimited rather than a raw 1,000,000,
+// while still surfacing the consumed count as the meter.
+const UNLIMITED_THRESHOLD = 1_000_000;
 
 export default function CreditsDashboardPage() {
   const { snapshot, isLoading, isError, error, refetch } = useEntitlements();
@@ -112,8 +117,9 @@ export default function CreditsDashboardPage() {
                     if (!r) return null;
                     const label =
                       UNIT_LABELS[unit as ResourceUnit] ?? unit.toLowerCase().replace(/_/g, ' ');
+                    const isUnlimited = r.totalAllocated >= UNLIMITED_THRESHOLD;
                     const pct =
-                      r.totalAllocated === 0
+                      isUnlimited || r.totalAllocated === 0
                         ? 0
                         : Math.round((r.totalConsumed / r.totalAllocated) * 100);
                     const tone = pct >= 90 ? 'red' : pct >= 70 ? 'yellow' : 'primary';
@@ -124,11 +130,13 @@ export default function CreditsDashboardPage() {
                             {label}
                           </span>
                           <span className="text-2xl font-bold text-[var(--text)]">
-                            {r.totalRemaining}
+                            {isUnlimited ? 'Unlimited' : r.totalRemaining}
                           </span>
                         </div>
                         <p className="text-xs text-[var(--text-muted)]">
-                          of {r.totalAllocated} ({r.totalConsumed} used)
+                          {isUnlimited
+                            ? `${r.totalConsumed} used`
+                            : `of ${r.totalAllocated} (${r.totalConsumed} used)`}
                         </p>
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">
                           <div
@@ -269,18 +277,28 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
           {ent.resources.map((r) => {
             const label = UNIT_LABELS[r.unit] ?? r.unit.toLowerCase().replace(/_/g, ' ');
             const total = r.allocated + r.carriedForward;
-            const pct = total === 0 ? 0 : Math.round((r.consumed / total) * 100);
+            const isUnlimited = total >= UNLIMITED_THRESHOLD;
+            const pct = isUnlimited || total === 0 ? 0 : Math.round((r.consumed / total) * 100);
             const tone = pct >= 90 ? 'red' : pct >= 70 ? 'yellow' : 'primary';
             return (
               <div key={r.unit}>
                 <div className="flex justify-between text-sm">
                   <span className="text-[var(--text-muted)]">{label}</span>
                   <span className="font-medium text-[var(--text)]">
-                    {r.remaining}{' '}
-                    <span className="text-[var(--text-muted)]">
-                      of {total}
-                      {r.carriedForward > 0 ? ` (incl. +${r.carriedForward} carried)` : ''}
-                    </span>
+                    {isUnlimited ? (
+                      <>
+                        Unlimited{' '}
+                        <span className="text-[var(--text-muted)]">({r.consumed} used)</span>
+                      </>
+                    ) : (
+                      <>
+                        {r.remaining}{' '}
+                        <span className="text-[var(--text-muted)]">
+                          of {total}
+                          {r.carriedForward > 0 ? ` (incl. +${r.carriedForward} carried)` : ''}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">

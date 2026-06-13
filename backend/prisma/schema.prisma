@@ -128,6 +128,7 @@ model User {
   vendorProfile        VendorProfile?        @relation("VendorOwner")
   vendorLeadsAsEmployer VendorLead[]         @relation("VendorLeadEmployer")
   vendorReviewsLeft    VendorReview[]        @relation("VendorReviewer")
+  savedVendorJobs      SavedVendorJob[]      @relation("VendorJobSaver")
 
   // Assisted Hiring
   assistedHiringRequests        AssistedHiringRequest[]        @relation("AssistedHiringEmployer")
@@ -1026,6 +1027,7 @@ model JobPost {
   dismissedBy     DismissedRecommendation[]
   candidateMatches JobCandidateMatch[]
   vendorLeads     VendorLead[]
+  savedByVendors  SavedVendorJob[]
   assistedHiringRequests AssistedHiringRequest[] @relation("AssistedHiringJob")
 
   @@index([companyId])
@@ -1224,6 +1226,25 @@ model SavedCandidate {
   @@unique([employerId, candidateId])
   @@index([employerId])
   @@index([candidateId])
+}
+
+// --- Vendor job board bookmarks ---
+// An employer with the VENDOR_CONNECT capability bookmarks ANOTHER
+// employer's open posting to pitch later. Distinct from a contact reveal
+// (which consumes a VENDOR_LEAD unit and is tracked in ResourceLedger);
+// saving is free and grants no contact access.
+model SavedVendorJob {
+  id           String   @id @default(uuid())
+  vendorUserId String
+  jobPostId    String
+  createdAt    DateTime @default(now())
+
+  vendorUser User    @relation("VendorJobSaver", fields: [vendorUserId], references: [id], onDelete: Cascade)
+  jobPost    JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorUserId, jobPostId])
+  @@index([vendorUserId])
+  @@index([jobPostId])
 }
 
 // --- Employer team / multi-seat (CV Enterprise feature.multi_seat) ---
