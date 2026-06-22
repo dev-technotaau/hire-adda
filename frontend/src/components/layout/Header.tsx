@@ -60,13 +60,13 @@ interface ResourcesMenuChild {
 
 const resourcesMenuItems: ResourcesMenuChild[] = [
   {
-    label: 'About',
+    label: 'About Us',
     sublabel: 'Our story, mission and the team behind Hire Adda',
     href: ROUTES.PUBLIC.ABOUT,
     icon: Info,
   },
   {
-    label: 'Contact',
+    label: 'Contact Us',
     sublabel: 'Reach out to sales, support or the partnerships team',
     href: ROUTES.PUBLIC.CONTACT,
     icon: Mail,

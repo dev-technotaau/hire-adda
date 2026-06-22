@@ -52,6 +52,40 @@ function getTemplate(name: TemplateName = 'tax-invoice'): HandlebarsTemplateDele
 }
 
 /**
+ * Bundled square brand-mark, embedded as a base64 `data:` URI so the PDF
+ * renderer NEVER fetches it over the network.
+ *
+ * The old approach pointed the template `<img src>` at
+ * `FRONTEND_URL/icons/logo_square.svg`, which silently produced a logo-less
+ * invoice whenever that fetch failed — and it does in production:
+ *   - `FRONTEND_URL` Zod-defaults to `http://localhost:3000`, unreachable
+ *     from the backend pod (the intended `?? 'https://hireadda.in'` fallback
+ *     in invoice.service was dead code, shadowed by that default); and
+ *   - even with the public URL, Puppeteer reaching `hireadda.in` from inside
+ *     the cluster is fragile (egress / hairpin DNS).
+ *
+ * The SVG is self-contained (its raster art is inline base64), so a
+ * `data:image/svg+xml` URI renders identically with zero network I/O. Read +
+ * encoded once, then memoised. The asset is copied to dist/ at build time
+ * (the build's copyfiles step copies the templates' .svg assets alongside
+ * the .hbs files); `__dirname` resolves to the `utils` dir under src in dev
+ * and dist in prod, exactly like the .hbs templates.
+ */
+let _logoDataUri: string | null | undefined;
+export function getInvoiceLogoDataUri(): string | null {
+  if (_logoDataUri !== undefined) return _logoDataUri;
+  try {
+    const p = path.resolve(__dirname, '..', 'templates', 'invoice', 'logo_square.svg');
+    const svg = fs.readFileSync(p);
+    _logoDataUri = `data:image/svg+xml;base64,${svg.toString('base64')}`;
+  } catch (err) {
+    logger.error('Invoice logo asset read failed — invoices will render without a logo', err);
+    _logoDataUri = null;
+  }
+  return _logoDataUri;
+}
+
+/**
  * Map an `InvoiceType` value to the corresponding template variant.
  * Unknown values silently degrade to `tax-invoice` (the universal layout).
  */

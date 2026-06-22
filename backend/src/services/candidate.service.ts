@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { redis } from '../config/redis';
 import { AppError } from '../middleware/error';
 import type { CandidateProfile } from '@prisma/client';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
@@ -11,6 +12,16 @@ import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { moderationService } from './moderation.service';
 import { addReindexJob } from '../jobs/es-reindex.queue';
+
+/**
+ * How long a candidate stays "already charged" against a searcher's
+ * SEARCH_RESULT pool. Re-viewing within this window is free; once it lapses
+ * (after inactivity) the dedup set expires and a fresh view re-bills. The
+ * window is refreshed on every new charge, so an actively-searching
+ * employer keeps their dedup history for the life of their plan. 60 days
+ * comfortably covers monthly / quarterly plan periods.
+ */
+const SEARCH_RESULT_DEDUP_TTL_SECONDS = 60 * 24 * 60 * 60;
 
 export class CandidateService {
   /**
@@ -488,22 +499,79 @@ export class CandidateService {
           const pool = snap.resources.SEARCH_RESULT;
           if (pool) {
             const remaining = Math.max(0, pool.totalRemaining);
-            if (out.length > remaining) out = out.slice(0, remaining);
-            if (out.length > 0) {
+
+            // Per-candidate dedup. The SEARCH_RESULT pool reflects the
+            // UNIQUE candidates this searcher has accessed — NOT raw row
+            // impressions. Re-viewing the same candidate across pages,
+            // filter tweaks, refetches, or repeat searches must not
+            // re-consume; without dedup the pool drains far faster than the
+            // distinct candidates actually viewed (which reads as "the whole
+            // result set got consumed"). Within a single forward-paginated
+            // search every row is unique, so this still bills ~per page.
+            const dedupKey = `search:charged:${searcherUserId}`;
+            const pageIds = out
+              .map((r) => (r.userId ?? r.user?.id) as string | undefined)
+              .filter((id): id is string => Boolean(id));
+            let alreadyCharged = new Set<string>();
+            try {
+              if (pageIds.length > 0) {
+                // ioredis auto-pipelines these into a single round-trip.
+                const flags = await Promise.all(pageIds.map((id) => redis.sismember(dedupKey, id)));
+                alreadyCharged = new Set(pageIds.filter((_, i) => Number(flags[i]) === 1));
+              }
+            } catch {
+              // Redis unavailable — degrade to "nothing pre-charged" so the
+              // page is billed as before rather than served free.
+              alreadyCharged = new Set();
+            }
+
+            // Walk the page in order: already-charged rows are free to
+            // re-view; each NEW candidate spends 1 unit until the pool budget
+            // runs out; new candidates past the budget are dropped so the
+            // pool can never be over-spent (replaces the old blanket page
+            // truncation, while still letting paid-for rows stay visible).
+            let budget = remaining;
+            const toCharge: string[] = [];
+            const kept: any[] = [];
+            for (const row of out) {
+              const cid: string | undefined = row.userId ?? row.user?.id;
+              if (cid && alreadyCharged.has(cid)) {
+                kept.push(row);
+                continue;
+              }
+              if (budget > 0) {
+                kept.push(row);
+                budget -= 1;
+                if (cid) toCharge.push(cid);
+              }
+              // else: new candidate but pool exhausted — drop from this page
+            }
+            out = kept;
+
+            if (toCharge.length > 0) {
               try {
                 await consumeResource({
                   userId: searcherUserId,
                   unit: 'SEARCH_RESULT',
-                  amount: out.length,
+                  amount: toCharge.length,
                   refType: 'SEARCH',
-                  notes: `Candidate search — ${out.length} result(s) served (page ${page})`,
+                  notes: `Candidate search — ${toCharge.length} new result(s) charged (page ${page})`,
                 });
+                // Mark as charged only AFTER a successful consume, so a lost
+                // race doesn't hand out free future views. Best-effort — a
+                // missed marker just risks re-charging that candidate later.
+                try {
+                  await redis.sadd(dedupKey, ...toCharge);
+                  await redis.expire(dedupKey, SEARCH_RESULT_DEDUP_TTL_SECONDS);
+                } catch {
+                  /* dedup marker is best-effort */
+                }
               } catch (err) {
                 // Results already assembled — a lost race here under-counts
                 // one page rather than failing the search.
                 logger.warn('SEARCH_RESULT consumption failed', {
                   searcherUserId,
-                  count: out.length,
+                  count: toCharge.length,
                   err: err instanceof Error ? err.message : err,
                 });
               }

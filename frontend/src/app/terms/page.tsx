@@ -56,12 +56,12 @@ const sections = [
   {
     title: 'Intellectual Property',
     content:
-      'All content, features, and functionality of the Hire Adda platform, including but not limited to text, graphics, logos, icons, images, audio clips, software, and the overall design, are the exclusive property of Hire Adda Technologies Pvt. Ltd. and are protected by Indian and international copyright, trademark, and other intellectual property laws. You may not reproduce, distribute, modify, create derivative works of, publicly display, or otherwise use any of our intellectual property without our express written permission. By posting content on Hire Adda, you grant us a non-exclusive, worldwide, royalty-free license to use, display, and distribute such content in connection with providing our services. You retain all ownership rights to the content you submit.',
+      'All content, features, and functionality of the Hire Adda platform, including but not limited to text, graphics, logos, icons, images, audio clips, software, and the overall design, are the exclusive property of Opportunity Makers Group and are protected by Indian and international copyright, trademark, and other intellectual property laws. You may not reproduce, distribute, modify, create derivative works of, publicly display, or otherwise use any of our intellectual property without our express written permission. By posting content on Hire Adda, you grant us a non-exclusive, worldwide, royalty-free license to use, display, and distribute such content in connection with providing our services. You retain all ownership rights to the content you submit.',
   },
   {
     title: 'Limitation of Liability',
     content:
-      'To the maximum extent permitted by applicable law, Hire Adda Technologies Pvt. Ltd., its directors, employees, partners, and affiliates shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, use, or goodwill, arising out of or in connection with your use of the platform. Hire Adda does not guarantee employment outcomes or the accuracy of information provided by employers or candidates. We are not responsible for hiring decisions made by employers or employment outcomes. Our total liability for any claims arising from these terms or your use of the platform shall not exceed the amount you paid to Hire Adda in the twelve months preceding the claim, or INR 10,000, whichever is greater.',
+      'To the maximum extent permitted by applicable law, Opportunity Makers Group, its directors, employees, partners, and affiliates shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, use, or goodwill, arising out of or in connection with your use of the platform. Hire Adda does not guarantee employment outcomes or the accuracy of information provided by employers or candidates. We are not responsible for hiring decisions made by employers or employment outcomes. Our total liability for any claims arising from these terms or your use of the platform shall not exceed the amount you paid to Hire Adda in the twelve months preceding the claim, or INR 10,000, whichever is greater.',
   },
   {
     title: 'Termination',
@@ -71,12 +71,12 @@ const sections = [
   {
     title: 'Governing Law',
     content:
-      'These Terms of Service shall be governed by and construed in accordance with the laws of India, without regard to conflict of law principles. Any disputes arising out of or relating to these terms or the use of Hire Adda shall be subject to the exclusive jurisdiction of the courts in Bangalore, Karnataka, India. Notwithstanding the foregoing, Hire Adda may seek injunctive or other equitable relief in any court of competent jurisdiction to prevent the actual or threatened infringement or misappropriation of our intellectual property rights. If any provision of these terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.',
+      'These Terms of Service shall be governed by and construed in accordance with the laws of India, without regard to conflict of law principles. Any disputes arising out of or relating to these terms or the use of Hire Adda shall be subject to the exclusive jurisdiction of the courts in Chandigarh, India. Notwithstanding the foregoing, Hire Adda may seek injunctive or other equitable relief in any court of competent jurisdiction to prevent the actual or threatened infringement or misappropriation of our intellectual property rights. If any provision of these terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.',
   },
   {
     title: 'Contact Information',
     content:
-      'If you have questions or concerns about these Terms of Service, please contact us at legal@Hire Adda.in. For general inquiries, reach out to support@Hire Adda.in or call +91 1800-123-4567. You may also write to us at Hire Adda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India. We aim to address all inquiries within 7 business days.',
+      'If you have questions or concerns about these Terms of Service, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1800-123-4567. You may also write to us at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. We aim to address all inquiries within 7 business days.',
   },
 ];
 
@@ -111,9 +111,10 @@ export default function TermsPage() {
             <p className="leading-relaxed text-[var(--text-secondary)]">
               Welcome to Hire Adda. These Terms of Service (&quot;Terms&quot;) govern your access to
               and use of the Hire Adda website, applications, and services (collectively, the
-              &quot;Platform&quot;) operated by Hire Adda Technologies Pvt. Ltd. (&quot;Hire
-              Adda,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), a company registered
-              under the laws of India. Please read these terms carefully before using our platform.
+              &quot;Platform&quot;) operated by Opportunity Makers Group (&quot;Hire Adda,&quot;
+              &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), a sole proprietorship
+              (proprietor: Harpreet Kaur) registered under the laws of India. Please read these
+              terms carefully before using our platform.
             </p>
 
             <div className="mt-10 space-y-10">
@@ -131,10 +132,10 @@ export default function TermsPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                These Terms of Service are effective as of February 1, 2026. Hire Adda Technologies
-                Pvt. Ltd. is registered under the laws of India with its registered office in
-                Bangalore, Karnataka. By using our platform, you confirm that you accept these terms
-                and agree to comply with them.
+                These Terms of Service are effective as of February 1, 2026. Opportunity Makers
+                Group is registered under the laws of India with its registered office in
+                Chandigarh. By using our platform, you confirm that you accept these terms and agree
+                to comply with them.
               </p>
             </div>
           </div>

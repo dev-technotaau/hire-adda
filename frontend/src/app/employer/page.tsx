@@ -10,8 +10,6 @@ import {
   Eye,
   UserCheck,
   ArrowRight,
-  Clock,
-  Building2,
   TrendingUp,
   Plus,
   HelpCircle,
@@ -23,7 +21,6 @@ import {
   BarChart3,
   Settings,
   FileText,
-  Award,
   ArrowUpRight,
   ArrowDownRight,
   Trophy,
@@ -260,6 +257,19 @@ export default function EmployerDashboard() {
       href: ROUTES.EMPLOYER.PROFILE,
       deltaKey: 'profileViews' as const,
     },
+    {
+      // Total all-time job postings — relocated here from the former
+      // "KPI Insights" row (removed along with the Avg Time to Hire /
+      // Hire Rate / Hiring Velocity cards) so the dashboard shows a
+      // single balanced row of stat cards. Sourced from analytics (not
+      // the dashboard stats payload), so it fills in once analytics
+      // resolves.
+      label: 'Total Jobs Posted',
+      value: analytics?.summary?.totalJobsPosted ?? 0,
+      icon: FileText,
+      color: 'text-[var(--info)] bg-[var(--info-light)]',
+      href: ROUTES.EMPLOYER.MY_JOBS,
+    },
   ];
 
   // Sparkline points from trends data
@@ -274,44 +284,6 @@ export default function EmployerDashboard() {
     };
     return { applications: toPoints(appValues, 60, 20), views: toPoints(viewValues, 60, 20) };
   }, [analytics?.trends]);
-
-  // KPI insight cards
-  const kpiCards = useMemo(() => {
-    if (!analytics?.summary) return [];
-    return [
-      {
-        label: 'Total Jobs Posted',
-        value: `${analytics.summary.totalJobsPosted ?? 0}`,
-        icon: Briefcase,
-        color: 'text-primary bg-primary-light',
-        description: 'jobs posted on platform',
-      },
-      {
-        label: 'Avg Time to Hire',
-        value:
-          analytics.summary.avgTimeToHireDays != null
-            ? `${analytics.summary.avgTimeToHireDays}d`
-            : '—',
-        icon: Clock,
-        color: 'text-secondary bg-secondary-light',
-        description: 'average days from post to hire',
-      },
-      {
-        label: 'Hire Rate',
-        value: `${analytics.summary.overallHireRate ?? 0}%`,
-        icon: Award,
-        color: 'text-[var(--success)] bg-[var(--success-light)]',
-        description: 'of applications result in hires',
-      },
-      {
-        label: 'Hiring Velocity',
-        value: `${analytics.summary.hiringVelocity ?? 0}/mo`,
-        icon: Zap,
-        color: 'text-accent bg-accent-light',
-        description: 'hires per month',
-      },
-    ];
-  }, [analytics?.summary]);
 
   // Source distribution pie
   const sourcePieData = useMemo(() => {
@@ -490,10 +462,11 @@ export default function EmployerDashboard() {
           </Card>
         )}
 
-        {/* Stats */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Stats — single balanced row of 5 cards (4 core stats + Total
+            Jobs Posted, relocated from the removed KPI Insights row). */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {isLoading
-            ? Array.from({ length: 4 }).map((_, i) => (
+            ? Array.from({ length: 5 }).map((_, i) => (
                 <Card key={i}>
                   <Skeleton variant="card" />
                 </Card>
@@ -549,28 +522,6 @@ export default function EmployerDashboard() {
                 </Link>
               ))}
         </div>
-
-        {/* KPI Insights Row */}
-        {analytics?.summary && kpiCards.length > 0 && (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {kpiCards.map((kpi) => (
-              <Card key={kpi.label} className="relative overflow-hidden">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${kpi.color}`}
-                  >
-                    <kpi.icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xl font-bold text-[var(--text)]">{kpi.value}</p>
-                    <p className="text-xs text-[var(--text-muted)]">{kpi.label}</p>
-                  </div>
-                </div>
-                <p className="mt-2 text-[10px] text-[var(--text-muted)]">{kpi.description}</p>
-              </Card>
-            ))}
-          </div>
-        )}
 
         {/* Top Performing Job Highlight */}
         {topJob && (

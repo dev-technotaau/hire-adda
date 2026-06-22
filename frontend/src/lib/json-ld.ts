@@ -81,7 +81,7 @@ export function organizationSchema(): JsonLd {
     '@type': 'Organization',
     '@id': ORGANIZATION_ID,
     name: 'Hire Adda',
-    legalName: 'Hire Adda',
+    legalName: 'Opportunity Makers Group',
     alternateName: ['HireAdda', 'Hire-Adda', 'hireadda.in'],
     url: BASE_URL,
     logo: {
@@ -114,8 +114,11 @@ export function organizationSchema(): JsonLd {
     },
     address: {
       '@type': 'PostalAddress',
+      streetAddress: 'Tricity Plaza, Peer Muchalla',
+      addressLocality: 'Chandigarh',
+      addressRegion: 'Chandigarh',
+      postalCode: '160104',
       addressCountry: 'IN',
-      addressRegion: 'India',
     },
     contactPoint: [
       {

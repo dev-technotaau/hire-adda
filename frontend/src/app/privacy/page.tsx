@@ -76,7 +76,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Hire Adda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1800-123-4567. We aim to respond to all privacy-related inquiries within 7 business days.',
+      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1800-123-4567. We aim to respond to all privacy-related inquiries within 7 business days.',
   },
 ];
 
@@ -109,12 +109,12 @@ export default function PrivacyPage() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
             <p className="leading-relaxed text-[var(--text-secondary)]">
-              At Hire Adda Technologies Pvt. Ltd. (&quot;Hire Adda,&quot; &quot;we,&quot;
-              &quot;us,&quot; or &quot;our&quot;), we are committed to protecting the privacy and
-              security of your personal information. This Privacy Policy describes how we collect,
-              use, share, and protect information when you use our website, mobile applications, and
-              related services (collectively, the &quot;Platform&quot;). By using Hire Adda, you
-              agree to the collection and use of information in accordance with this policy.
+              At Opportunity Makers Group (&quot;Hire Adda,&quot; &quot;we,&quot; &quot;us,&quot; or
+              &quot;our&quot;), we are committed to protecting the privacy and security of your
+              personal information. This Privacy Policy describes how we collect, use, share, and
+              protect information when you use our website, mobile applications, and related
+              services (collectively, the &quot;Platform&quot;). By using Hire Adda, you agree to
+              the collection and use of information in accordance with this policy.
             </p>
 
             <div className="mt-10 space-y-10">
@@ -132,9 +132,9 @@ export default function PrivacyPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                This Privacy Policy is effective as of February 1, 2026. Hire Adda Technologies Pvt.
-                Ltd. is registered under the laws of India with its registered office in Bangalore,
-                Karnataka.
+                This Privacy Policy is effective as of February 1, 2026. Opportunity Makers Group is
+                a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India
+                with its registered office in Chandigarh.
               </p>
             </div>
           </div>

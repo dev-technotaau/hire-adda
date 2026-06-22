@@ -44,12 +44,12 @@ const termsSections = [
   {
     title: 'Intellectual Property',
     content:
-      'All content, features, and functionality of the HireAdda platform, including but not limited to text, graphics, logos, icons, images, audio clips, software, and the overall design, are the exclusive property of HireAdda Technologies Pvt. Ltd. and are protected by Indian and international copyright, trademark, and other intellectual property laws. You may not reproduce, distribute, modify, create derivative works of, publicly display, or otherwise use any of our intellectual property without our express written permission. By posting content on HireAdda, you grant us a non-exclusive, worldwide, royalty-free license to use, display, and distribute such content in connection with providing our services. You retain all ownership rights to the content you submit.',
+      'All content, features, and functionality of the HireAdda platform, including but not limited to text, graphics, logos, icons, images, audio clips, software, and the overall design, are the exclusive property of Opportunity Makers Group and are protected by Indian and international copyright, trademark, and other intellectual property laws. You may not reproduce, distribute, modify, create derivative works of, publicly display, or otherwise use any of our intellectual property without our express written permission. By posting content on HireAdda, you grant us a non-exclusive, worldwide, royalty-free license to use, display, and distribute such content in connection with providing our services. You retain all ownership rights to the content you submit.',
   },
   {
     title: 'Limitation of Liability',
     content:
-      'To the maximum extent permitted by applicable law, HireAdda Technologies Pvt. Ltd., its directors, employees, partners, and affiliates shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, use, or goodwill, arising out of or in connection with your use of the platform. HireAdda does not guarantee employment outcomes or the accuracy of information provided by employers or candidates. We are not responsible for hiring decisions made by employers or employment outcomes. Our total liability for any claims arising from these terms or your use of the platform shall not exceed the amount you paid to HireAdda in the twelve months preceding the claim, or INR 10,000, whichever is greater.',
+      'To the maximum extent permitted by applicable law, Opportunity Makers Group, its directors, employees, partners, and affiliates shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, use, or goodwill, arising out of or in connection with your use of the platform. HireAdda does not guarantee employment outcomes or the accuracy of information provided by employers or candidates. We are not responsible for hiring decisions made by employers or employment outcomes. Our total liability for any claims arising from these terms or your use of the platform shall not exceed the amount you paid to HireAdda in the twelve months preceding the claim, or INR 10,000, whichever is greater.',
   },
   {
     title: 'Termination',
@@ -59,12 +59,12 @@ const termsSections = [
   {
     title: 'Governing Law',
     content:
-      'These Terms of Service shall be governed by and construed in accordance with the laws of India, without regard to conflict of law principles. Any disputes arising out of or relating to these terms or the use of HireAdda shall be subject to the exclusive jurisdiction of the courts in Bangalore, Karnataka, India. Notwithstanding the foregoing, HireAdda may seek injunctive or other equitable relief in any court of competent jurisdiction to prevent the actual or threatened infringement or misappropriation of our intellectual property rights. If any provision of these terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.',
+      'These Terms of Service shall be governed by and construed in accordance with the laws of India, without regard to conflict of law principles. Any disputes arising out of or relating to these terms or the use of HireAdda shall be subject to the exclusive jurisdiction of the courts in Chandigarh, India. Notwithstanding the foregoing, HireAdda may seek injunctive or other equitable relief in any court of competent jurisdiction to prevent the actual or threatened infringement or misappropriation of our intellectual property rights. If any provision of these terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.',
   },
   {
     title: 'Contact Information',
     content:
-      'If you have questions or concerns about these Terms of Service, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1800-123-4567. You may also write to us at HireAdda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India. We aim to address all inquiries within 7 business days.',
+      'If you have questions or concerns about these Terms of Service, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1800-123-4567. You may also write to us at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. We aim to address all inquiries within 7 business days.',
   },
 ];
 
@@ -117,7 +117,7 @@ const privacySections = [
   {
     title: 'Contact Us',
     content:
-      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at HireAdda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1800-123-4567. We aim to respond to all privacy-related inquiries within 7 business days.',
+      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1800-123-4567. We aim to respond to all privacy-related inquiries within 7 business days.',
   },
 ];
 
@@ -127,20 +127,20 @@ const config = {
     subtitle: 'Last updated: February 2026',
     icon: FileText,
     intro:
-      'Welcome to HireAdda. These Terms of Service ("Terms") govern your access to and use of the HireAdda website, applications, and services (collectively, the "Platform") operated by HireAdda Technologies Pvt. Ltd. ("HireAdda," "we," "us," or "our"), a company registered under the laws of India. Please read these terms carefully before using our platform.',
+      'Welcome to HireAdda. These Terms of Service ("Terms") govern your access to and use of the HireAdda website, applications, and services (collectively, the "Platform") operated by Opportunity Makers Group ("HireAdda," "we," "us," or "our"), a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India. Please read these terms carefully before using our platform.',
     sections: termsSections,
     footer:
-      'These Terms of Service are effective as of February 1, 2026. HireAdda Technologies Pvt. Ltd. is registered under the laws of India with its registered office in Bangalore, Karnataka. By using our platform, you confirm that you accept these terms and agree to comply with them.',
+      'These Terms of Service are effective as of February 1, 2026. Opportunity Makers Group is registered under the laws of India with its registered office in Chandigarh. By using our platform, you confirm that you accept these terms and agree to comply with them.',
   },
   privacy: {
     title: 'Privacy Policy',
     subtitle: 'Last updated: February 2026',
     icon: Shield,
     intro:
-      'At HireAdda Technologies Pvt. Ltd. ("HireAdda," "we," "us," or "our"), we are committed to protecting the privacy and security of your personal information. This Privacy Policy describes how we collect, use, share, and protect information when you use our website, mobile applications, and related services (collectively, the "Platform"). By using HireAdda, you agree to the collection and use of information in accordance with this policy.',
+      'At Opportunity Makers Group ("HireAdda," "we," "us," or "our"), we are committed to protecting the privacy and security of your personal information. This Privacy Policy describes how we collect, use, share, and protect information when you use our website, mobile applications, and related services (collectively, the "Platform"). By using HireAdda, you agree to the collection and use of information in accordance with this policy.',
     sections: privacySections,
     footer:
-      'This Privacy Policy is effective as of February 1, 2026. HireAdda Technologies Pvt. Ltd. is registered under the laws of India with its registered office in Bangalore, Karnataka.',
+      'This Privacy Policy is effective as of February 1, 2026. Opportunity Makers Group is registered under the laws of India with its registered office in Chandigarh.',
   },
 } as const;
 

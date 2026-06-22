@@ -9,19 +9,24 @@ interface LogoProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-// Mobile heights kept identical to the prior values (current sizing on
-// phones reads well next to the rest of the chrome). The `sm:` prefix
-// kicks in at the 640 px tablet/desktop breakpoint and bumps each tier
-// to a substantially larger height — desktop visitors get a more
-// prominent brand mark in the header, footer, dashboard chrome, and
-// auth flow without crowding small screens.
-//   sm: 40 px → 56 px  (header on dense surfaces, mobile sidebar)
-//   md: 48 px → 64 px  (public header, dashboard header, footer)
-//   lg: 56 px → 80 px  (auth pages, portal login, MFA gates)
+// The logo grows on every device, but mobile bumps are tuned to the
+// surface each tier lands on so nothing overflows the chrome:
+//   - `md` is the header/footer tier and lands in the DENSEST surface,
+//     the mobile dashboard header (hamburger + logo on the left; search
+//     icon, billing badge, bell and avatar menu on the right, all
+//     shrink-0). The logo SVG is 205×48, so each +1 px of height adds
+//     ~4.3 px of width — the mobile `md` is therefore raised only
+//     modestly. Desktop (`sm:`) headers are a roomy 80 px (h-20) with
+//     no hamburger past `lg`, so `md` grows to a prominent 70 px there.
+//   - `sm` lands in the mobile sidebar header (logo + close only) and
+//     `lg` on centered, unconstrained auth cards — both can grow more.
+//   sm: 48 px → 64 px  (mobile sidebar)
+//   md: 52 px → 70 px  (public header, dashboard header, footer, onboarding, MFA gates)
+//   lg: 64 px → 96 px  (auth pages, portal login)
 const sizeStyles = {
-  sm: 'h-10 sm:h-14',
-  md: 'h-12 sm:h-16',
-  lg: 'h-14 sm:h-20',
+  sm: 'h-12 sm:h-16',
+  md: 'h-[52px] sm:h-[70px]',
+  lg: 'h-16 sm:h-24',
 } as const;
 
 export default function Logo({ href = '/', className, size = 'md' }: LogoProps) {

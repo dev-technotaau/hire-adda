@@ -120,6 +120,7 @@ export const ROUTES = {
     USERS: '/super-admin/users',
     USER_DETAIL: (id: string) => `/super-admin/users/${id}`,
     JOBS: '/super-admin/jobs',
+    JOB_NEW: '/super-admin/jobs/new',
     JOB_DETAIL: (id: string) => `/super-admin/jobs/${id}`,
     JOB_EDIT: (id: string) => `/super-admin/jobs/${id}/edit`,
     ANALYTICS: '/super-admin/analytics',

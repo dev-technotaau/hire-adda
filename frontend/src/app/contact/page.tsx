@@ -31,8 +31,8 @@ const contactInfo = [
   {
     icon: MapPin,
     title: 'Visit Us',
-    detail: 'Bangalore, Karnataka, India',
-    description: 'Koramangala, 4th Block, Bangalore 560034',
+    detail: 'Chandigarh, India',
+    description: 'Tricity Plaza, Peer Muchalla, Chandigarh, India 160104',
   },
   {
     icon: Clock,

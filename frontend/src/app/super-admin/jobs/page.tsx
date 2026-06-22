@@ -19,6 +19,7 @@ import {
   DollarSign,
   Zap,
   Star,
+  Pencil,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -573,6 +574,18 @@ export default function SuperAdminJobsPage() {
                             tooltip="View job details"
                           >
                             View
+                          </Button>
+                        </Link>
+                      </Tooltip>
+                      <Tooltip content="Edit this job">
+                        <Link href={`/super-admin/jobs/${job.id}/edit`}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                            tooltip="Edit this job"
+                          >
+                            Edit
                           </Button>
                         </Link>
                       </Tooltip>

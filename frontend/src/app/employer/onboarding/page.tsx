@@ -84,7 +84,6 @@ import type {
   LeadershipEntry,
   EmployeeTestimonialEntry,
 } from '@/types/employer';
-import type { FundingStage } from '@/types/employer';
 import type { ApiError } from '@/types/api';
 
 // ---------------------------------------------------------------------------
@@ -210,7 +209,6 @@ const STEPS: OnboardingStep[] = [
   { key: 'contact', label: 'Contact Info' },
   { key: 'address', label: 'Address & Locations' },
   { key: 'social', label: 'Social Profiles', optional: true },
-  { key: 'funding', label: 'Funding', optional: true },
   { key: 'review', label: 'Review' },
 ];
 
@@ -697,14 +695,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       llpinNumber: data.llpinNumber || undefined,
       tanNumber: data.tanNumber || undefined,
       annualRevenueRange: data.annualRevenueRange || undefined,
-      fundingStage: (data.fundingStage || undefined) as FundingStage | undefined,
-      totalFundingRaised:
-        data.totalFundingRaisedAmount != null
-          ? formatCompactCurrency(data.totalFundingRaisedAmount, data.fundingCurrency || 'INR')
-          : data.totalFundingRaised || undefined,
-      totalFundingRaisedAmount: data.totalFundingRaisedAmount ?? undefined,
-      fundingCurrency: data.fundingCurrency || undefined,
-      investors: data.investors.length > 0 ? data.investors : undefined,
+      // Funding & investors are intentionally NOT collected in the
+      // onboarding wizard (the step was removed to keep onboarding short).
+      // These fields remain fully editable from the company profile page,
+      // so they're simply omitted from the onboarding payload rather than
+      // sent as empty values.
       leadershipTeam: data.leadershipTeam.length > 0 ? data.leadershipTeam : undefined,
       employeeTestimonials:
         data.employeeTestimonials.length > 0 ? data.employeeTestimonials : undefined,
@@ -1208,7 +1203,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           { icon: MapPin, text: 'Address and office locations' },
           { icon: Globe, text: 'Social media profiles' },
           { icon: Shield, text: 'Legal and financial info (optional)' },
-          { icon: TrendingUp, text: 'Funding and investor details (optional)' },
         ].map(({ icon: Icon, text }) => (
           <div
             key={text}
@@ -2956,35 +2950,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           { label: 'TAN Number', value: data.tanNumber },
         ],
       },
-      ...(!isIndividual
-        ? [
-            {
-              title: 'Funding & Investors',
-              stepIndex: stepIndexOf('funding'),
-              icon: TrendingUp,
-              items: [
-                {
-                  label: 'Funding Stage',
-                  value: data.fundingStage ? FUNDING_STAGE_LABELS[data.fundingStage] : undefined,
-                },
-                {
-                  label: 'Total Funding',
-                  value:
-                    data.totalFundingRaisedAmount != null
-                      ? formatCompactCurrency(
-                          data.totalFundingRaisedAmount,
-                          data.fundingCurrency || 'INR',
-                        )
-                      : data.totalFundingRaised,
-                },
-                {
-                  label: 'Investors',
-                  value: data.investors.length > 0 ? data.investors.join(', ') : undefined,
-                },
-              ],
-            },
-          ]
-        : []),
     ];
 
     return (
@@ -3027,26 +2992,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             </div>
           );
         })}
-
-        {/* Investors tags in review */}
-        {data.investors.length > 0 && (
-          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(7)}
-              className="text-primary mb-3 flex items-center gap-2 text-sm font-semibold hover:underline"
-            >
-              <TrendingUp className="h-4 w-4" />
-              Investors
-              <Pencil className="h-3 w-3" />
-            </button>
-            <div className="flex flex-wrap gap-2">
-              {data.investors.map((i) => (
-                <Tag key={i} label={i} variant="primary" size="sm" />
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Specialties tags in review */}
         {data.specialties.length > 0 && (

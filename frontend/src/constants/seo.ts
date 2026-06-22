@@ -30,7 +30,7 @@ export function realOrUndef(value: string | undefined | null): string | undefine
 export const SEO_CONFIG = {
   // ── Brand ───────────────────────────────────────────────────────────
   siteName: 'Hire Adda',
-  legalName: 'Hire Adda',
+  legalName: 'Opportunity Makers Group',
   siteSlogan: 'Where Talent Meets Opportunity',
   description:
     "India's leading job portal and recruitment platform. Find top jobs, hire the best talent, and build your career with Hire Adda.",

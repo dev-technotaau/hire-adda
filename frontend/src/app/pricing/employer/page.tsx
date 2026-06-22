@@ -5,6 +5,7 @@ import PricingFAQ from '@/components/billing/PricingFAQ';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
+import WelcomeScreen from '@/components/common/WelcomeScreen';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
@@ -23,11 +24,19 @@ export const revalidate = 300;
 export default async function EmployerPricingPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ upgrade?: string }>;
+  searchParams?: Promise<{ upgrade?: string; from?: string }>;
 }) {
   const plans = await fetchPublicPlans();
   const params = (await searchParams) ?? {};
   const upgradeMode = params.upgrade === '1';
+  // The employer onboarding wizard redirects here (`?from=onboarding`)
+  // instead of the dashboard, so this is the new employer's first-touch
+  // landing. Candidates land on their dashboard and get the celebratory
+  // WelcomeScreen there; without firing it here too, employers only ever
+  // see the welcome when they later click the dashboard tab in the
+  // sidebar. Render the self-gating overlay so it fires automatically
+  // right after onboarding — parity with the candidate experience.
+  const onboardingMode = params.from === 'onboarding';
 
   // Filter plans to only the employer categories rendered by this page so
   // empty-state / counts reflect what the user actually sees.
@@ -71,6 +80,12 @@ export default async function EmployerPricingPage({
   return (
     <PublicLayout>
       <JsonLd id="jsonld-pricing-employer-service" data={employerServiceJsonLd} />
+      {/* First-login full-screen welcome — only after the onboarding
+          wizard redirects here. Self-gates per (user, role) via
+          localStorage, fires once, and auto-dismisses to reveal the
+          pricing page underneath. No-op for guests / non-onboarding
+          visits and on every subsequent visit. */}
+      {onboardingMode && <WelcomeScreen />}
       <div className="bg-[var(--bg)]">
         <EmployerHelplineBanner />
 

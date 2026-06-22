@@ -232,6 +232,98 @@ export class JobService {
       (data as { urgencyLevel?: UrgencyLevel }).urgencyLevel = UrgencyLevel.NORMAL;
     }
 
+    // Plan-derived `expiresAt` — Free=7d, Standard=15d, Premium=30d. Read max
+    // countableLimit on `feature.job_validity` from snapshot. Skipped (no
+    // expiry) when no plan declares a validity cap.
+    const validityDays = maxLimitOf('feature.job_validity');
+    const expiresAtFromPlan =
+      validityDays !== null ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : undefined;
+
+    // Plan-derived listing/search visibility. Standard=Top Listing Boost
+    // (isFeatured=true → +15 ES weight). Premium=Top Search Visibility
+    // (isPremium=true → +20 ES weight). Both keys are BOOLEAN features.
+    const planIsFeatured = Boolean(planSnapshot.features['feature.top_listing_boost']);
+    const planIsPremium = Boolean(planSnapshot.features['feature.top_search_visibility']);
+
+    return this._persistNewJob({
+      companyId: company.id,
+      data,
+      expiresAt: expiresAtFromPlan,
+      isFeatured: planIsFeatured || Boolean(data.isFeatured),
+      isPremium: planIsPremium || Boolean(data.isPremium),
+      actorUserId: userId,
+      notifyUserId: userId,
+      consumeQuota: true,
+    });
+  }
+
+  /**
+   * Create a job ON BEHALF of a company (super-admin tool).
+   *
+   * Differs from the employer `createJob` only in the framing, not the
+   * downstream effects: the company is chosen explicitly (not derived from
+   * the actor) and plan-gating is bypassed entirely (admin override) — no
+   * job-post quota is consumed, location/validity/urgency caps don't apply,
+   * and `isFeatured`/`isPremium` honour the form's explicit values. All the
+   * real work (moderation, slug, indexing, geocoding, matching, follower
+   * notifications, IndexNow, Kafka, Cloud Talent sync) runs identically via
+   * the shared `_persistNewJob`. The company OWNER is notified, and the
+   * acting super-admin is recorded for analytics/audit.
+   */
+  async createJobForCompany(companyId: string, data: CreateJobDto, actorUserId: string) {
+    const company = await prisma.companyProfile.findUnique({
+      where: { id: companyId },
+      select: { id: true, userId: true },
+    });
+    if (!company) {
+      throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
+    }
+    return this._persistNewJob({
+      companyId: company.id,
+      data,
+      // Admin override — no plan to derive validity/visibility from; honour
+      // whatever the form set (expiry optional, featured/premium explicit).
+      expiresAt: (data as { expiresAt?: string }).expiresAt
+        ? new Date((data as { expiresAt?: string }).expiresAt as string)
+        : undefined,
+      isFeatured: Boolean(data.isFeatured),
+      isPremium: Boolean(data.isPremium),
+      actorUserId,
+      notifyUserId: company.userId, // tell the company owner a job was posted for them
+      consumeQuota: false,
+    });
+  }
+
+  /**
+   * Shared core for job creation — persists the record + screening questions
+   * and fires every downstream side effect. Both the employer (`createJob`,
+   * plan-gated) and super-admin (`createJobForCompany`, plan-bypassed) paths
+   * funnel through here so the indexing / Kafka / Cloud-Talent / notification
+   * logic lives in exactly one place.
+   */
+  private async _persistNewJob(params: {
+    companyId: string;
+    data: CreateJobDto;
+    expiresAt: Date | undefined;
+    isFeatured: boolean;
+    isPremium: boolean;
+    actorUserId: string;
+    /** Employer/company owner to notify + (optionally) charge quota against. */
+    notifyUserId: string | null;
+    /** When true, consume 1 JOB_POST credit from `notifyUserId`'s pool. */
+    consumeQuota: boolean;
+  }): Promise<{ job: any; suggestedFilters: any }> {
+    const {
+      companyId,
+      data,
+      expiresAt,
+      isFeatured,
+      isPremium,
+      actorUserId,
+      notifyUserId,
+      consumeQuota,
+    } = params;
+
     // Content moderation screening
     const contentToScreen = [data.title, data.description, data.requirements]
       .filter(Boolean)
@@ -259,26 +351,13 @@ export class JobService {
     // If scheduled for future, keep as DRAFT
     const statusOverride = jobData.scheduledPublishAt ? { status: JobStatus.DRAFT } : {};
 
-    // Plan-derived `expiresAt` — Free=7d, Standard=15d, Premium=30d. Read max
-    // countableLimit on `feature.job_validity` from snapshot. Skipped (no
-    // expiry) when no plan declares a validity cap.
-    const validityDays = maxLimitOf('feature.job_validity');
-    const expiresAtFromPlan =
-      validityDays !== null ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : undefined;
-
-    // Plan-derived listing/search visibility. Standard=Top Listing Boost
-    // (isFeatured=true → +15 ES weight). Premium=Top Search Visibility
-    // (isPremium=true → +20 ES weight). Both keys are BOOLEAN features.
-    const planIsFeatured = Boolean(planSnapshot.features['feature.top_listing_boost']);
-    const planIsPremium = Boolean(planSnapshot.features['feature.top_search_visibility']);
-
     // SEO slug — kebab-cased {title}-{company}-{city}-{shortid8}. The
     // shortid suffix makes collisions effectively impossible without
     // needing a DB pre-check, while keeping URLs human-readable.
     // Reused on the public /jobs/{slug} route for canonical detail pages.
     const { buildJobSlug } = await import('../lib/slugs');
     const companyForSlug = await prisma.companyProfile.findUnique({
-      where: { id: company.id },
+      where: { id: companyId },
       select: { slug: true, companyName: true },
     });
     const jobSlug = buildJobSlug({
@@ -290,7 +369,7 @@ export class JobService {
 
     const job = await prisma.jobPost.create({
       data: {
-        companyId: company.id,
+        companyId,
         ...jobData,
         ...dateFields,
         ...statusOverride,
@@ -299,9 +378,9 @@ export class JobService {
         experienceMin: jobData.experienceMin ? Number(jobData.experienceMin) : 0,
         experienceMax: jobData.experienceMax ? Number(jobData.experienceMax) : undefined,
         isRemote: Boolean(jobData.isRemote),
-        expiresAt: expiresAtFromPlan,
-        isFeatured: planIsFeatured || Boolean(jobData.isFeatured),
-        isPremium: planIsPremium || Boolean(jobData.isPremium),
+        expiresAt,
+        isFeatured,
+        isPremium,
         slug: jobSlug,
       },
     });
@@ -360,7 +439,7 @@ export class JobService {
     if (job.status === 'OPEN' && job.publicSearchable) {
       try {
         const { enqueueFollowerNotify } = await import('../jobs/follower-notify.queue');
-        await enqueueFollowerNotify({ companyId: company.id, jobId: job.id });
+        await enqueueFollowerNotify({ companyId, jobId: job.id });
       } catch (err) {
         logger.warn('Failed to enqueue follower-notify (non-fatal)', err);
       }
@@ -378,7 +457,7 @@ export class JobService {
     // Publish Kafka event (enriched for BigQuery analytics)
     publishEvent(KafkaTopics.JOB_POSTED, job.id, {
       jobId: job.id,
-      companyId: company.id,
+      companyId,
       title: data.title,
       skills: data.skillsRequired || [],
       salary_min: data.salaryMin ? Number(data.salaryMin) : null,
@@ -387,40 +466,44 @@ export class JobService {
       location: data.location || null,
     });
 
-    // Consume JOB_POST quota — Phase 13 plan-gating wiring.
-    // Best-effort: if the user has no entitlement, the consume call throws
-    // 402 PAYMENT_REQUIRED but we swallow it here because the gate runs
-    // upstream in middleware/UI. Posting via API without an active plan
-    // is still possible if frontend bypassed (audit log captures it).
-    void (async () => {
-      try {
-        const { consumeResource } = await import('./entitlement.service');
-        await consumeResource({
-          userId,
-          unit: 'JOB_POST',
-          amount: 1,
-          refType: 'JOB_POST',
-          refId: job.id,
-          notes: `Job created: ${data.title}`,
-        });
-      } catch (err) {
-        // Don't break job creation on quota errors; log for the audit trail.
-        logger.warn('JOB_POST quota consumption skipped', {
-          userId,
-          jobId: job.id,
-          err: err instanceof Error ? err.message : err,
-        });
-      }
-    })();
+    // Consume JOB_POST quota — Phase 13 plan-gating wiring. Skipped for the
+    // super-admin override path (consumeQuota=false). Best-effort: if the
+    // user has no entitlement, the consume call throws 402 PAYMENT_REQUIRED
+    // but we swallow it here because the gate runs upstream in middleware/UI.
+    if (consumeQuota && notifyUserId) {
+      const quotaUserId = notifyUserId;
+      void (async () => {
+        try {
+          const { consumeResource } = await import('./entitlement.service');
+          await consumeResource({
+            userId: quotaUserId,
+            unit: 'JOB_POST',
+            amount: 1,
+            refType: 'JOB_POST',
+            refId: job.id,
+            notes: `Job created: ${data.title}`,
+          });
+        } catch (err) {
+          // Don't break job creation on quota errors; log for the audit trail.
+          logger.warn('JOB_POST quota consumption skipped', {
+            userId: quotaUserId,
+            jobId: job.id,
+            err: err instanceof Error ? err.message : err,
+          });
+        }
+      })();
+    }
 
-    // GA4: track job_posted
-    trackEvent(getClientId(userId), {
+    // GA4: track job_posted (attributed to the actor — employer or super-admin)
+    trackEvent(getClientId(actorUserId), {
       name: 'job_posted',
       params: { job_id: job.id, job_type: data.type },
     }).catch(() => {});
 
-    // Notify employer (email + in-app)
-    notificationService.notifyJobPosted(userId, data.title, job.id).catch(() => {});
+    // Notify the employer/company owner (email + in-app)
+    if (notifyUserId) {
+      notificationService.notifyJobPosted(notifyUserId, data.title, job.id).catch(() => {});
+    }
 
     // Sync to Cloud Talent for AI recommendations
     if (jobForIndex) {
@@ -1325,7 +1408,23 @@ export class JobService {
   async updateJob(userId: string, jobId: string, data: any) {
     const job = await prisma.jobPost.findFirst({ where: { id: jobId, company: { userId } } });
     if (!job) throw new AppError('Job not found or access denied', 404);
+    return this._persistJobUpdate(jobId, data, userId);
+  }
 
+  /**
+   * Update ANY job (super-admin tool) — same effects as the employer update
+   * but without the `company: { userId }` ownership scope, since a super-admin
+   * edits on behalf of the company. The acting super-admin is recorded on the
+   * Kafka event for audit.
+   */
+  async updateJobForCompany(jobId: string, data: any, actorUserId: string) {
+    const job = await prisma.jobPost.findFirst({ where: { id: jobId } });
+    if (!job) throw new AppError('Job not found', 404);
+    return this._persistJobUpdate(jobId, data, actorUserId);
+  }
+
+  /** Shared core for job updates — used by both employer + super-admin paths. */
+  private async _persistJobUpdate(jobId: string, data: any, actorUserId: string) {
     // Extract screening questions for separate handling
     const { screeningQuestions: sqInput, ...updateData } = data;
 
@@ -1385,7 +1484,7 @@ export class JobService {
 
     publishEvent(KafkaTopics.JOB_UPDATED, jobId, {
       jobId,
-      userId,
+      userId: actorUserId,
       title: jobForIndex?.title || data.title,
       skills: data.skillsRequired ?? jobForIndex?.skillsRequired ?? [],
       salary_min: data.salaryMin

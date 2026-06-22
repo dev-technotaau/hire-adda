@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { X, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { cn, resolveActiveNavHref } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useUIStore } from '@/store/ui.store';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
@@ -17,7 +16,7 @@ import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
-import { getNavItems } from './Sidebar';
+import { getNavStructure, filterStructureByFeature, SidebarNavTree, type NavItem } from './Sidebar';
 import type { Role } from '@/types/auth';
 
 const ROLE_BADGE_VARIANT: Record<string, 'info' | 'success' | 'warning' | 'error'> = {
@@ -48,15 +47,9 @@ export default function MobileSidebar() {
 
   const dashboardPath = user?.role ? ROLE_DASHBOARDS[user.role as Role] : '/';
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
-  const navItems = getNavItems(user?.role).filter(
-    (it) => !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature),
-  );
-  // Longest-prefix match so a parent route doesn't stay highlighted next to
-  // its open child (mirrors the desktop Sidebar's NavList).
-  const activeNavHref = resolveActiveNavHref(
-    navItems.map((i) => i.href),
-    pathname,
-  );
+  const keep = (it: NavItem) =>
+    !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature);
+  const structure = filterStructureByFeature(getNavStructure(user?.role), keep);
 
   // Close on route change
   useEffect(() => {
@@ -181,32 +174,12 @@ export default function MobileSidebar() {
           }}
           className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
         >
-          <ul className="space-y-1">
-            {navItems.map((item) => {
-              const isActive = item.href === activeNavHref;
-              const Icon = item.icon;
-
-              return (
-                <li key={item.href}>
-                  <Tooltip content={`Navigate to ${item.label}`}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setSidebarOpen(false)}
-                      className={cn(
-                        'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
-                        isActive
-                          ? 'bg-primary-light text-primary'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
-                      )}
-                    >
-                      <Icon className="h-5 w-5 shrink-0" />
-                      <span>{item.label}</span>
-                    </Link>
-                  </Tooltip>
-                </li>
-              );
-            })}
-          </ul>
+          <SidebarNavTree
+            structure={structure}
+            pathname={pathname}
+            collapsed={false}
+            onNavigate={() => setSidebarOpen(false)}
+          />
         </nav>
 
         {/* Footer */}

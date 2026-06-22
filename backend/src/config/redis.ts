@@ -68,6 +68,7 @@ const createMockRedis = (): Redis => {
     srem: () => Promise.resolve(0),
     scard: () => Promise.resolve(0),
     smembers: () => Promise.resolve([]),
+    sismember: () => Promise.resolve(0),
     exists: () => Promise.resolve(0),
     // Sorted set operations (popular searches, search history, trending)
     zadd: () => Promise.resolve(0),

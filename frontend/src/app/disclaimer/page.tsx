@@ -61,12 +61,12 @@ const sections = [
   {
     title: 'Limitation of Liability',
     content:
-      'In no event shall Hire Adda Technologies Pvt. Ltd., its directors, officers, employees, affiliates, or partners be liable to you or any third party for any indirect, consequential, incidental, special, or punitive damages, including lost profits, lost revenue, lost data, or business interruption, however caused and under any theory of liability, whether in contract, tort (including negligence), strict liability, or otherwise, even if we have been advised of the possibility of such damages. Our total liability for any claims arising out of or relating to this platform shall not exceed INR 10,000 or the amount you have paid us in the past 12 months, whichever is greater.',
+      'In no event shall Opportunity Makers Group, its directors, officers, employees, affiliates, or partners be liable to you or any third party for any indirect, consequential, incidental, special, or punitive damages, including lost profits, lost revenue, lost data, or business interruption, however caused and under any theory of liability, whether in contract, tort (including negligence), strict liability, or otherwise, even if we have been advised of the possibility of such damages. Our total liability for any claims arising out of or relating to this platform shall not exceed INR 10,000 or the amount you have paid us in the past 12 months, whichever is greater.',
   },
   {
     title: 'Indemnification',
     content:
-      'You agree to indemnify, defend, and hold harmless Hire Adda Technologies Pvt. Ltd. and its officers, directors, employees, agents, affiliates, and partners from and against any claims, liabilities, damages, losses, and expenses, including reasonable legal fees, arising out of or in any way connected with your access to or use of the platform, your violation of these terms, your violation of any third-party right, or any content you submit to the platform.',
+      'You agree to indemnify, defend, and hold harmless Opportunity Makers Group and its officers, directors, employees, agents, affiliates, and partners from and against any claims, liabilities, damages, losses, and expenses, including reasonable legal fees, arising out of or in any way connected with your access to or use of the platform, your violation of these terms, your violation of any third-party right, or any content you submit to the platform.',
   },
   {
     title: 'Changes to This Disclaimer',
@@ -76,7 +76,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have any questions about this Disclaimer, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1800-123-4567 (Mon-Fri, 9 AM - 6 PM IST). You may also write to us at Hire Adda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India.',
+      'If you have any questions about this Disclaimer, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1800-123-4567 (Mon-Fri, 9 AM - 6 PM IST). You may also write to us at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104.',
   },
 ];
 
@@ -109,8 +109,8 @@ export default function DisclaimerPage() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
             <p className="leading-relaxed text-[var(--text-secondary)]">
-              This Disclaimer applies to all content and services provided by Hire Adda Technologies
-              Pvt. Ltd. (&quot;Hire Adda,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;)
+              This Disclaimer applies to all content and services provided by Opportunity Makers
+              Group (&quot;Hire Adda,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;)
               through our platform. By accessing and using Hire Adda, you acknowledge that you have
               read, understood, and agree to be bound by this Disclaimer.
             </p>
@@ -130,10 +130,10 @@ export default function DisclaimerPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                This Disclaimer is effective as of February 1, 2026. Hire Adda Technologies Pvt.
-                Ltd. is registered under the laws of India with its registered office in Bangalore,
-                Karnataka. By using our platform, you acknowledge that you have read and understood
-                this Disclaimer.
+                This Disclaimer is effective as of February 1, 2026. Opportunity Makers Group is
+                registered under the laws of India with its registered office in Chandigarh. By
+                using our platform, you acknowledge that you have read and understood this
+                Disclaimer.
               </p>
             </div>
           </div>

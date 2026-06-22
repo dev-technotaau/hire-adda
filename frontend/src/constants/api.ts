@@ -196,6 +196,11 @@ export const API = {
     ADMIN_PASSWORD_INITIATE: (id: string) => `/super-admin/users/${id}/password/initiate`,
     ADMIN_PASSWORD_CONFIRM: (id: string) => `/super-admin/users/${id}/password/confirm`,
     ADMIN_PASSWORD_RESEND: (id: string) => `/super-admin/users/${id}/password/resend`,
+    // Job posting on behalf of a company (admin override)
+    JOBS_COMPANIES: '/super-admin/companies',
+    JOBS_CREATE: '/super-admin/jobs',
+    JOB_GET: (id: string) => `/super-admin/jobs/${id}`,
+    JOB_UPDATE: (id: string) => `/super-admin/jobs/${id}`,
   },
   DEVICES: {
     FCM: '/devices/fcm',

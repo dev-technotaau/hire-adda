@@ -1188,7 +1188,11 @@ export default function CandidateSearchPage() {
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
-      <PlanGate require={['feature.cv_db_access']} feature="CV Database">
+      <PlanGate
+        require={['feature.cv_db_access']}
+        feature="CV Database"
+        upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database"
+      >
         <div className="space-y-6">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Search Candidates</h1>

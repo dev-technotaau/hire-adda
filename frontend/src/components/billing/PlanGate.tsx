@@ -19,6 +19,15 @@ interface PlanGateProps {
   hideLoadingState?: boolean;
   /** Featuring text passed to the default `<UpgradePrompt />`. */
   feature?: string;
+  /**
+   * Override the upgrade CTA target, forwarded to the default
+   * `<UpgradePrompt href>`. Use it to send a gated employer to the
+   * employer pricing page (and a specific plan section anchor) instead of
+   * the generic `/pricing` page — e.g.
+   * `/pricing/employer?from=cv_db_access#employer_cv_database`.
+   * Ignored when a custom `fallback` is supplied.
+   */
+  upgradeHref?: string;
   children: ReactNode;
 }
 
@@ -44,6 +53,7 @@ export default function PlanGate({
   fallback,
   hideLoadingState,
   feature,
+  upgradeHref,
   children,
 }: PlanGateProps) {
   const { snapshot, isLoading, hasFeature, remaining } = useEntitlements();
@@ -59,7 +69,15 @@ export default function PlanGate({
 
   if (!snapshot?.hasAnyActive) {
     return (
-      <>{fallback ?? <UpgradePrompt feature={feature ?? require.join(', ')} reason="no_plan" />}</>
+      <>
+        {fallback ?? (
+          <UpgradePrompt
+            feature={feature ?? require.join(', ')}
+            reason="no_plan"
+            href={upgradeHref}
+          />
+        )}
+      </>
     );
   }
 
@@ -71,7 +89,11 @@ export default function PlanGate({
     return (
       <>
         {fallback ?? (
-          <UpgradePrompt feature={feature ?? require.join(', ')} reason="feature_missing" />
+          <UpgradePrompt
+            feature={feature ?? require.join(', ')}
+            reason="feature_missing"
+            href={upgradeHref}
+          />
         )}
       </>
     );
@@ -84,6 +106,7 @@ export default function PlanGate({
           <UpgradePrompt
             feature={feature ?? minResource.unit.toLowerCase().replace(/_/g, ' ')}
             reason="quota_exhausted"
+            href={upgradeHref}
           />
         )}
       </>

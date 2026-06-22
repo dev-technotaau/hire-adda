@@ -8,6 +8,8 @@ import { audit } from '../middleware/audit';
 import { Role } from '@prisma/client';
 import * as superAdminController from '../controllers/super-admin.controller';
 import * as adminController from '../controllers/admin.controller';
+import * as superAdminJobsController from '../controllers/super-admin-jobs.controller';
+import { superAdminCreateJobSchema, superAdminUpdateJobSchema } from '../schemas/job.schema';
 import {
   createAdminSchema,
   updateConfigSchema,
@@ -108,6 +110,23 @@ router.delete(
   '/users/:id/sessions/:sessionId',
   audit('REVOKE_USER_SESSION', 'User'),
   superAdminController.revokeUserSession
+);
+
+// Job posting on behalf of a company (admin override — bypasses plan-gating).
+// Company picker + edit fetch are reads; create/update reuse jobService.
+router.get('/companies', superAdminJobsController.listCompanies);
+router.get('/jobs/:id', superAdminJobsController.getJob);
+router.post(
+  '/jobs',
+  validate(superAdminCreateJobSchema),
+  audit('SUPER_ADMIN_JOB_CREATE', 'JobPost'),
+  superAdminJobsController.createJob
+);
+router.put(
+  '/jobs/:id',
+  validate(superAdminUpdateJobSchema),
+  audit('SUPER_ADMIN_JOB_UPDATE', 'JobPost'),
+  superAdminJobsController.updateJob
 );
 
 // User applications & jobs

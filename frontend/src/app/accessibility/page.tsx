@@ -71,7 +71,7 @@ const sections = [
   {
     title: 'Legal Compliance',
     content:
-      'This accessibility statement is in accordance with the Rights of Persons with Disabilities Act, 2016 (India), the Information Technology Act, 2000 and its amendments, the Guidelines for Indian Government Websites (GIGW) as applicable best practices, and the Web Content Accessibility Guidelines (WCAG) 2.1 Level AA. Hire Adda Technologies Pvt. Ltd. takes its accessibility obligations seriously and is committed to meeting or exceeding all applicable requirements.',
+      'This accessibility statement is in accordance with the Rights of Persons with Disabilities Act, 2016 (India), the Information Technology Act, 2000 and its amendments, the Guidelines for Indian Government Websites (GIGW) as applicable best practices, and the Web Content Accessibility Guidelines (WCAG) 2.1 Level AA. Opportunity Makers Group takes its accessibility obligations seriously and is committed to meeting or exceeding all applicable requirements.',
   },
 ];
 
@@ -104,11 +104,10 @@ export default function AccessibilityPage() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
             <p className="leading-relaxed text-[var(--text-secondary)]">
-              Hire Adda Technologies Pvt. Ltd. (&quot;Hire Adda,&quot; &quot;we,&quot;
-              &quot;us,&quot; or &quot;our&quot;) is committed to providing a platform that is
-              accessible to the widest possible audience, regardless of technology or ability. This
-              accessibility statement outlines our efforts to ensure an inclusive experience for all
-              users.
+              Opportunity Makers Group (&quot;Hire Adda,&quot; &quot;we,&quot; &quot;us,&quot; or
+              &quot;our&quot;) is committed to providing a platform that is accessible to the widest
+              possible audience, regardless of technology or ability. This accessibility statement
+              outlines our efforts to ensure an inclusive experience for all users.
             </p>
 
             <div className="mt-10 space-y-10">
@@ -127,9 +126,9 @@ export default function AccessibilityPage() {
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
                 This Accessibility Statement is effective as of February 1, 2026 and was last
-                reviewed on February 1, 2026. Hire Adda Technologies Pvt. Ltd. is registered under
-                the laws of India with its registered office in Bangalore, Karnataka. We are
-                committed to making our platform accessible to everyone.
+                reviewed on February 1, 2026. Opportunity Makers Group is registered under the laws
+                of India with its registered office in Chandigarh. We are committed to making our
+                platform accessible to everyone.
               </p>
             </div>
           </div>

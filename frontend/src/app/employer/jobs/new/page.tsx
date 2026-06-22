@@ -400,21 +400,27 @@ export default function PostJobPage() {
             <button
               type="button"
               onClick={() => upgrade.open({ feature: 'feature.assisted_hiring' })}
-              className="group flex w-full items-start gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 text-left transition-colors hover:from-emerald-100 hover:to-teal-100 dark:border-emerald-900/30 dark:from-emerald-900/20 dark:to-teal-900/20"
+              // White-on-saturated-emerald treatment. The previous light
+              // emerald→teal gradient with dark emerald text read as
+              // washed-out green-on-green (low contrast). Pure white text
+              // on a vibrant emerald→teal gradient pops and clears WCAG-AA
+              // for the small body copy — mirroring the candidate-premium
+              // upsell banner.
+              className="group flex w-full items-start gap-3 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 p-4 text-left shadow-sm transition-all hover:from-emerald-800 hover:to-teal-800 hover:shadow-md dark:from-emerald-800 dark:to-teal-800"
             >
-              <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-emerald-600 text-white shadow">
+              <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white/20 text-white shadow-inner ring-1 ring-white/30 backdrop-blur-sm">
                 <Users className="h-5 w-5" />
               </div>
               <div className="flex-1">
-                <p className="font-semibold text-emerald-900 dark:text-emerald-100">
+                <p className="font-semibold text-white">
                   Don&apos;t have time to source candidates?
                 </p>
-                <p className="mt-0.5 text-sm text-emerald-800 dark:text-emerald-200/80">
+                <p className="mt-0.5 text-sm text-white/90">
                   Try Assisted Hiring (₹1,499) — our team finds 4-5 matching CVs and emails them to
                   you within 7 days. Includes a requirement call + job-post setup help.
                 </p>
               </div>
-              <span className="hidden items-center gap-1 self-center rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-colors group-hover:bg-emerald-800 sm:inline-flex">
+              <span className="hidden items-center gap-1 self-center rounded-lg bg-white px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-emerald-700 shadow-sm transition-colors group-hover:bg-emerald-50 sm:inline-flex">
                 Learn more
               </span>
             </button>

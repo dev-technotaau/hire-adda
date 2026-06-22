@@ -293,6 +293,21 @@ export const updateJobSchema = z.object({
     ),
 });
 
+// --- Super-admin job schemas (post/edit on behalf of a company) ---
+// Reuse the EXACT employer body schema (refines included) and just require a
+// target `companyId`. `.and()` (not `.extend()`) because the employer body is
+// a ZodEffects from its `.refine()` chain and can't be extended directly.
+export const superAdminCreateJobSchema = z.object({
+  body: createJobSchema.shape.body.and(
+    z.object({ companyId: z.string().uuid('A valid companyId is required') })
+  ),
+});
+
+export const superAdminUpdateJobSchema = z.object({
+  body: updateJobSchema.shape.body,
+  params: z.object({ id: z.string().uuid('Invalid job id') }),
+});
+
 // --- Apply with screening answers ---
 
 export const applyToJobSchema = z.object({

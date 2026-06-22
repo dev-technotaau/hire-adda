@@ -594,14 +594,10 @@ export default async function Home() {
                 href: '/employer/jobs/new',
                 desc: 'Free job post in 2 minutes — reach thousands of candidates.',
                 icon: FileText,
-                badge: 'Start free',
                 accent: {
                   iconBg: 'bg-blue-50',
                   iconText: 'text-blue-600',
                   iconRing: 'ring-blue-200',
-                  badgeBg: 'bg-blue-50',
-                  badgeText: 'text-blue-700',
-                  badgeRing: 'ring-blue-200',
                   topAccent: 'before:bg-blue-500',
                 },
               },
@@ -610,14 +606,10 @@ export default async function Home() {
                 href: '/pricing/employer#employer_cv_database',
                 desc: 'Filter the Talent Vault, unlock contact details, hire faster.',
                 icon: Search,
-                badge: 'From ₹1,999',
                 accent: {
                   iconBg: 'bg-emerald-50',
                   iconText: 'text-emerald-600',
                   iconRing: 'ring-emerald-200',
-                  badgeBg: 'bg-emerald-50',
-                  badgeText: 'text-emerald-700',
-                  badgeRing: 'ring-emerald-200',
                   topAccent: 'before:bg-emerald-500',
                 },
               },
@@ -626,14 +618,10 @@ export default async function Home() {
                 href: '/pricing/employer#employer_assisted_hiring',
                 desc: 'Our team finds 4-5 matching CVs for your role in 7 days.',
                 icon: Headphones,
-                badge: '₹1,499 / role',
                 accent: {
                   iconBg: 'bg-amber-50',
                   iconText: 'text-amber-600',
                   iconRing: 'ring-amber-200',
-                  badgeBg: 'bg-amber-50',
-                  badgeText: 'text-amber-700',
-                  badgeRing: 'ring-amber-200',
                   topAccent: 'before:bg-amber-500',
                 },
               },
@@ -642,14 +630,10 @@ export default async function Home() {
                 href: '/vendors',
                 desc: 'Browse vetted staffing agencies and send hiring leads.',
                 icon: Users,
-                badge: 'Browse free',
                 accent: {
                   iconBg: 'bg-purple-50',
                   iconText: 'text-purple-600',
                   iconRing: 'ring-purple-200',
-                  badgeBg: 'bg-purple-50',
-                  badgeText: 'text-purple-700',
-                  badgeRing: 'ring-purple-200',
                   topAccent: 'before:bg-purple-500',
                 },
               },
@@ -670,8 +654,8 @@ export default async function Home() {
                     card.accent.topAccent,
                   )}
                 >
-                  {/* Top row: icon + value chip */}
-                  <div className="mb-5 flex items-start justify-between gap-3">
+                  {/* Icon */}
+                  <div className="mb-5">
                     <div
                       className={cn(
                         'flex h-12 w-12 flex-none items-center justify-center rounded-xl ring-1 transition-transform duration-200 ring-inset group-hover:scale-110',
@@ -683,16 +667,6 @@ export default async function Home() {
                     >
                       <Icon className="h-6 w-6" />
                     </div>
-                    <span
-                      className={cn(
-                        'inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset',
-                        card.accent.badgeBg,
-                        card.accent.badgeText,
-                        card.accent.badgeRing,
-                      )}
-                    >
-                      {card.badge}
-                    </span>
                   </div>
 
                   {/* Title */}

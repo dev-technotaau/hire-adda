@@ -136,9 +136,9 @@ export default function NavMegaMenu({ onNavigate }: Props) {
         <div
           role="menu"
           onMouseEnter={cancelClose}
-          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,1100px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
+          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,840px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
         >
-          <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-4">
             {JOBS_COLUMNS.map((col) => (
               <MenuColumn
                 key={col.type}
@@ -164,9 +164,9 @@ export default function NavMegaMenu({ onNavigate }: Props) {
         <div
           role="menu"
           onMouseEnter={cancelClose}
-          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,720px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
+          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,560px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
         >
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
             {COMPANIES_COLUMNS.map((col) => (
               <MenuColumn
                 key={col.type}
@@ -251,7 +251,9 @@ function MenuColumn({
         {heading}
       </h4>
       <ul className="space-y-1.5">
-        {items.slice(0, 12).map((item) => (
+        {/* Cap each column at 6 rows so the mega panel stays compact;
+            "Browse all" below is the path to the full listing. */}
+        {items.slice(0, 6).map((item) => (
           <li key={item.id}>
             <Link
               href={curatedHref(item)}

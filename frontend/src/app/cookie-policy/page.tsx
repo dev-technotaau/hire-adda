@@ -71,7 +71,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Hire Adda Technologies Pvt. Ltd., 4th Floor, Tower B, Koramangala 4th Block, Bangalore, Karnataka 560034, India. For general support, reach out to support@hireadda.in or call +91 1800-123-4567.',
+      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support, reach out to support@hireadda.in or call +91 1800-123-4567.',
   },
 ];
 
@@ -104,11 +104,10 @@ export default function CookiePolicyPage() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
             <p className="leading-relaxed text-[var(--text-secondary)]">
-              This Cookie Policy explains how Hire Adda Technologies Pvt. Ltd. (&quot;Hire
-              Adda,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;) uses cookies and
-              similar tracking technologies when you visit our platform. This policy should be read
-              alongside our Privacy Policy, which provides further details on how we process your
-              personal data.
+              This Cookie Policy explains how Opportunity Makers Group (&quot;Hire Adda,&quot;
+              &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;) uses cookies and similar tracking
+              technologies when you visit our platform. This policy should be read alongside our
+              Privacy Policy, which provides further details on how we process your personal data.
             </p>
 
             <div className="mt-10 space-y-10">
@@ -126,10 +125,10 @@ export default function CookiePolicyPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                This Cookie Policy is effective as of February 1, 2026. Hire Adda Technologies Pvt.
-                Ltd. is registered under the laws of India with its registered office in Bangalore,
-                Karnataka. By continuing to use our platform, you consent to the use of cookies as
-                described in this policy.
+                This Cookie Policy is effective as of February 1, 2026. Opportunity Makers Group is
+                a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India
+                with its registered office in Chandigarh. By continuing to use our platform, you
+                consent to the use of cookies as described in this policy.
               </p>
             </div>
           </div>

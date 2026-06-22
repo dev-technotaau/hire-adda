@@ -96,7 +96,11 @@ export default function PricingSections({
           <section
             key={category}
             id={category.toLowerCase()}
-            className={`px-4 py-14 sm:px-6 sm:py-16 lg:px-8 ${
+            // `scroll-mt-24` offsets the sticky header (h-20 / 80 px on both
+            // the dashboard-chrome and public shells) so deep links to a
+            // section anchor (e.g. /pricing/employer#employer_cv_database)
+            // land below the header instead of behind it.
+            className={`scroll-mt-24 px-4 py-14 sm:px-6 sm:py-16 lg:px-8 ${
               alternate ? 'bg-[var(--bg-secondary)]/40' : 'bg-white'
             }`}
           >
