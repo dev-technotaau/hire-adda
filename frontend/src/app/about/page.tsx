@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import StatsSection from '@/components/common/StatsSection';
 import PublicLayout from '@/components/layout/PublicLayout';
@@ -97,13 +98,30 @@ export default function AboutPage() {
     <PublicLayout>
       <JsonLd id="jsonld-about" data={aboutJsonLd} />
       {/* Hero Section */}
-      <section className="from-primary-50 relative overflow-hidden bg-gradient-to-br via-white to-[var(--accent-light)]">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
-          <div className="mx-auto max-w-3xl text-center">
+      <section className="bg-primary-50 relative overflow-hidden">
+        {/* Background — the Hire Adda mascot welcoming you, composed with
+            bright, airy negative space on the left for the headline. */}
+        <Image
+          src="/images/about-hero.jpg"
+          alt="The Hire Adda mascot — a friendly robot with a megaphone and briefcase — welcoming you"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center"
+        />
+        {/* Legibility scrims: (1) a left→right white wash so the headline on
+            the left stays crisp while the mascot on the right shows through;
+            (2) a flatter white wash on mobile only, where the art crops
+            tighter behind the full-width text. */}
+        <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent" />
+        <div className="absolute inset-0 bg-white/55 sm:bg-transparent" />
+
+        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
+          <div className="max-w-xl">
             <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl">
               About <span className="text-primary">Hire Adda</span>
             </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-lg text-[var(--text-secondary)] sm:text-xl">
+            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)] sm:text-xl">
               We are on a mission to transform how India hires. By bridging the gap between
               exceptional talent and forward-thinking companies, we are building a future where
               every professional finds work that matters.
