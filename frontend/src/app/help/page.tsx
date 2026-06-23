@@ -18,6 +18,7 @@ import {
   WandSparkles,
   TicketCheck,
 } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
 import { useMemo, useState } from 'react';
@@ -136,8 +137,31 @@ export default function HelpPage() {
       <JsonLd id="jsonld-help" data={helpJsonLd} />
 
       {/* Hero */}
-      <section className="from-primary-50 relative overflow-hidden bg-gradient-to-br via-white to-[var(--accent-light)]">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+      <section className="bg-primary-50 relative overflow-hidden">
+        {/* Subtle decorative background — faint help/support motifs ghosted
+            toward the edges with a bright, clean center, so the centered
+            heading, byline and search bar stay perfectly legible. The
+            centered content position is intentionally unchanged. */}
+        <Image
+          src="/images/help-hero.jpg"
+          alt=""
+          aria-hidden="true"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center"
+        />
+        {/* Soft white glow over the center only — keeps the text and search
+            field crisp while the faint edge decorations stay visible. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 65% 55% at 50% 45%, rgba(255,255,255,0.6), rgba(255,255,255,0) 75%)',
+          }}
+        />
+        <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
             <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl">
               Help <span className="text-primary">Center</span>

@@ -138,10 +138,10 @@ export default function ContactPage() {
 
         <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
           <div className="max-w-xl">
-            <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl">
+            <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl">
               Get in <span className="text-primary">Touch</span>
             </h1>
-            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)]">
+            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)] sm:text-xl">
               Have a question, feedback, or need help? We&apos;d love to hear from you. Our team is
               here to assist you with anything you need.
             </p>
