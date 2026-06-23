@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Image from 'next/image';
 import { Mail, Phone, MapPin, Clock, Send } from 'lucide-react';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicLayout from '@/components/layout/PublicLayout';
@@ -117,13 +118,30 @@ export default function ContactPage() {
     <PublicLayout>
       <JsonLd id="jsonld-contact" data={contactJsonLd} />
       {/* Hero Section */}
-      <section className="from-primary-50 relative overflow-hidden bg-gradient-to-br via-white to-[var(--accent-light)]">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
-          <div className="mx-auto max-w-3xl text-center">
+      <section className="bg-primary-50 relative overflow-hidden">
+        {/* Background photo — a friendly support specialist, shot with bright
+            negative space on the left for the headline to sit over. */}
+        <Image
+          src="/images/contact-hero.jpg"
+          alt="A Hire Adda support specialist wearing a headset, smiling and ready to help"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center"
+        />
+        {/* Legibility scrims: (1) a left→right white wash so the headline on the
+            left stays crisp while the photo's subject on the right shows
+            through; (2) a flatter white wash on mobile only, where the photo
+            crops tighter behind the full-width text. */}
+        <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent" />
+        <div className="absolute inset-0 bg-white/55 sm:bg-transparent" />
+
+        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
+          <div className="max-w-xl">
             <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl">
               Get in <span className="text-primary">Touch</span>
             </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-lg text-[var(--text-secondary)]">
+            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)]">
               Have a question, feedback, or need help? We&apos;d love to hear from you. Our team is
               here to assist you with anything you need.
             </p>
