@@ -118,10 +118,10 @@ export default function AboutPage() {
 
         <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
           <div className="max-w-xl">
-            <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl">
+            <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl">
               About <span className="text-primary">Hire Adda</span>
             </h1>
-            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)] sm:text-xl">
+            <p className="mt-6 max-w-lg text-lg text-[var(--text-secondary)]">
               We are on a mission to transform how India hires. By bridging the gap between
               exceptional talent and forward-thinking companies, we are building a future where
               every professional finds work that matters.
