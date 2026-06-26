@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import Image from 'next/image';
-import { Mail, MessageCircle, MapPin, Clock, Send } from 'lucide-react';
+import { Mail, MapPin, Clock, Send } from 'lucide-react';
+import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
@@ -17,7 +18,9 @@ import type { ApiError } from '@/types/api';
 import type { TicketCategory } from '@/types/ticket';
 
 interface ContactCard {
-  icon: typeof Mail;
+  icon?: typeof Mail;
+  /** Brand-icon slug (e.g. 'whatsapp') — takes precedence over `icon`. */
+  brand?: BrandIconName;
   title: string;
   detail: string;
   description: string;
@@ -32,7 +35,7 @@ const contactInfo: ContactCard[] = [
     description: 'We typically respond within 24 hours',
   },
   {
-    icon: MessageCircle,
+    brand: 'whatsapp',
     title: 'WhatsApp',
     detail: '+91 80540 50551',
     description: 'Chat with us — we reply during office hours',
@@ -257,7 +260,15 @@ export default function ContactPage() {
                   >
                     <div className="flex items-start gap-4">
                       <div className="bg-primary-light flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
-                        <info.icon className="text-primary h-5 w-5" />
+                        {info.brand ? (
+                          <BrandIcon
+                            name={info.brand}
+                            className="text-primary h-5 w-5"
+                            title={info.title}
+                          />
+                        ) : (
+                          info.icon && <info.icon className="text-primary h-5 w-5" />
+                        )}
                       </div>
                       <div>
                         <h3 className="font-semibold text-[var(--text)]">{info.title}</h3>
