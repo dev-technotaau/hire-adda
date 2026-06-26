@@ -8,7 +8,6 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
-import ScrollToHash from '@/components/common/ScrollToHash';
 import {
   breadcrumbSchema,
   collectionPageSchema,
@@ -86,7 +85,6 @@ export default async function PricingPage({
 
   return (
     <PublicLayout>
-      <ScrollToHash />
       <JsonLd id="jsonld-pricing" data={pricingJsonLd} />
       <div className="bg-[var(--bg)]">
         {/* Post-onboarding banner — shown right after the employer wizard so

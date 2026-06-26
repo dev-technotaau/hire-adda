@@ -6,7 +6,6 @@ import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import ScrollToHash from '@/components/common/ScrollToHash';
 import { GraduationCap } from 'lucide-react';
 
 export const metadata: Metadata = buildMetadata({
@@ -32,7 +31,6 @@ export default async function CandidatePricingPage({
 
   return (
     <PublicLayout>
-      <ScrollToHash />
       <div className="bg-[var(--bg)]">
         {/* Hero */}
         <section className="bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-16 sm:px-6 lg:px-8">
