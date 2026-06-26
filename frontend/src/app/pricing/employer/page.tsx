@@ -6,6 +6,7 @@ import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
+import ScrollToHash from '@/components/common/ScrollToHash';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
@@ -79,6 +80,7 @@ export default async function EmployerPricingPage({
 
   return (
     <PublicLayout>
+      <ScrollToHash />
       <JsonLd id="jsonld-pricing-employer-service" data={employerServiceJsonLd} />
       {/* First-login full-screen welcome — only after the onboarding
           wizard redirects here. Self-gates per (user, role) via
