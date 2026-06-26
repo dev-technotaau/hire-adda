@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import Image from 'next/image';
-import { Mail, Phone, MapPin, Clock, Send } from 'lucide-react';
+import { Mail, MessageCircle, MapPin, Clock, Send } from 'lucide-react';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
@@ -16,7 +16,15 @@ import { ticketService } from '@/services/ticket.service';
 import type { ApiError } from '@/types/api';
 import type { TicketCategory } from '@/types/ticket';
 
-const contactInfo = [
+interface ContactCard {
+  icon: typeof Mail;
+  title: string;
+  detail: string;
+  description: string;
+  href?: string;
+}
+
+const contactInfo: ContactCard[] = [
   {
     icon: Mail,
     title: 'Email Us',
@@ -24,10 +32,11 @@ const contactInfo = [
     description: 'We typically respond within 24 hours',
   },
   {
-    icon: Phone,
-    title: 'Call Us',
-    detail: '+91 1800-123-4567',
-    description: 'Toll-free, available during office hours',
+    icon: MessageCircle,
+    title: 'WhatsApp',
+    detail: '+91 80540 50551',
+    description: 'Chat with us — we reply during office hours',
+    href: 'https://wa.me/918054050551',
   },
   {
     icon: MapPin,
@@ -252,7 +261,18 @@ export default function ContactPage() {
                       </div>
                       <div>
                         <h3 className="font-semibold text-[var(--text)]">{info.title}</h3>
-                        <p className="text-primary mt-1 font-medium">{info.detail}</p>
+                        {info.href ? (
+                          <a
+                            href={info.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary mt-1 inline-block font-medium hover:underline"
+                          >
+                            {info.detail}
+                          </a>
+                        ) : (
+                          <p className="text-primary mt-1 font-medium">{info.detail}</p>
+                        )}
                         <p className="mt-0.5 text-sm text-[var(--text-muted)]">
                           {info.description}
                         </p>
