@@ -22,6 +22,8 @@ import {
   HelpCircle,
   Home,
   BookOpen,
+  Search,
+  Headphones,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -79,7 +81,7 @@ const resourcesMenuItems: ResourcesMenuChild[] = [
   },
 ];
 
-interface PricingMenuChild {
+interface ServiceMenuItem {
   label: string;
   sublabel: string;
   href: string;
@@ -87,26 +89,69 @@ interface PricingMenuChild {
   badge?: string;
 }
 
-const pricingMenuItems: PricingMenuChild[] = [
+interface ServiceMenuGroup {
+  heading: string;
+  items: ServiceMenuItem[];
+}
+
+// "Services" menu, grouped by audience. Every item deep-links to the matching
+// plan section on its pricing page — the trailing #anchor is the section's
+// `id` (e.g. `employer_cv_database`), so the page scrolls to that category,
+// exactly the way the old "Vendor Connect" entry already did.
+const serviceMenuGroups: ServiceMenuGroup[] = [
   {
-    label: 'For Employers',
-    sublabel: 'Job Posts, CV Database & Assisted Hiring',
-    href: ROUTES.BILLING.PRICING_EMPLOYER,
-    icon: Building2,
-    badge: 'Buy Now',
+    heading: 'Employer Services',
+    items: [
+      {
+        label: 'Job Posting',
+        sublabel: 'Post jobs & reach the right candidates fast',
+        href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post`,
+        icon: Building2,
+        badge: 'Buy Now',
+      },
+      {
+        label: 'CV Database / HireDex',
+        sublabel: 'Search & unlock candidate CVs from the Talent Vault',
+        href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_cv_database`,
+        icon: Search,
+      },
+      {
+        label: 'Assisted Hiring',
+        sublabel: 'Our team sources matching CVs for your role',
+        href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_assisted_hiring`,
+        icon: Headphones,
+      },
+    ],
   },
   {
-    label: 'For Candidates',
-    sublabel: 'Premium Profile, Verified Badge & Top Visibility',
-    href: ROUTES.BILLING.PRICING_CANDIDATE,
-    icon: GraduationCap,
+    heading: 'Vendor Services',
+    items: [
+      {
+        label: 'Vendor Connect',
+        sublabel: 'Receive hiring leads & connect with client companies',
+        href: `${ROUTES.BILLING.PRICING_EMPLOYER}#vendor_connect`,
+        icon: Users,
+      },
+    ],
   },
   {
-    label: 'Vendor Connect',
-    sublabel: 'Employer add-on — receive hiring leads & connect with clients (₹199/mo)',
-    href: '/pricing/employer#vendor_connect',
-    icon: Users,
+    heading: 'Candidate Services',
+    items: [
+      {
+        label: 'Premium Profile',
+        sublabel: 'Verified badge, top visibility & profile boost',
+        href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
+        icon: GraduationCap,
+      },
+    ],
   },
+];
+
+// Desktop mega panel lays the groups into two balanced columns: employer
+// services on the left; vendor + candidate stacked on the right.
+const serviceMenuColumns: ServiceMenuGroup[][] = [
+  [serviceMenuGroups[0]],
+  [serviceMenuGroups[1], serviceMenuGroups[2]],
 ];
 
 export default function Header() {
@@ -305,60 +350,74 @@ export default function Header() {
               )}
             >
               <Tag className="h-4 w-4" />
-              Pricing
+              Services
               <ChevronDown
                 className={cn('h-4 w-4 transition-transform', pricingMenuOpen && 'rotate-180')}
               />
             </button>
             {pricingMenuOpen && (
-              <>
-                <div
-                  role="menu"
-                  onMouseEnter={cancelPricingClose}
-                  className="animate-scale-in absolute left-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg"
-                >
-                  {pricingMenuItems.map((child) => {
-                    const Icon = child.icon;
-                    return (
-                      <Link
-                        key={child.href}
-                        href={child.href}
-                        onClick={() => setPricingMenuOpen(false)}
-                        role="menuitem"
-                        className="flex items-start gap-3 border-b border-[var(--border)] px-4 py-3 transition-colors last:border-b-0 hover:bg-[var(--bg-secondary)]"
-                      >
-                        <div className="bg-primary/10 text-primary flex h-9 w-9 flex-none items-center justify-center rounded-lg">
-                          <Icon className="h-4.5 w-4.5" />
+              <div
+                role="menu"
+                onMouseEnter={cancelPricingClose}
+                className="animate-scale-in absolute left-0 z-50 mt-2 w-[min(96vw,640px)] overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-xl"
+              >
+                <div className="grid gap-x-8 gap-y-6 p-6 sm:grid-cols-2">
+                  {serviceMenuColumns.map((column) => (
+                    <div key={column[0].heading} className="space-y-6">
+                      {column.map((group) => (
+                        <div key={group.heading}>
+                          <h4 className="mb-2 text-xs font-bold tracking-wider text-[var(--text-muted)] uppercase">
+                            {group.heading}
+                          </h4>
+                          <ul className="space-y-1">
+                            {group.items.map((item) => {
+                              const Icon = item.icon;
+                              return (
+                                <li key={item.href}>
+                                  <Link
+                                    href={item.href}
+                                    onClick={() => setPricingMenuOpen(false)}
+                                    role="menuitem"
+                                    className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-[var(--bg-secondary)]"
+                                  >
+                                    <div className="bg-primary/10 text-primary flex h-9 w-9 flex-none items-center justify-center rounded-lg">
+                                      <Icon className="h-4.5 w-4.5" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-sm font-semibold text-[var(--text)]">
+                                          {item.label}
+                                        </span>
+                                        {item.badge && (
+                                          <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                                            {item.badge}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                                        {item.sublabel}
+                                      </p>
+                                    </div>
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         </div>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-[var(--text)]">
-                              {child.label}
-                            </span>
-                            {child.badge && (
-                              <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
-                                {child.badge}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                            {child.sublabel}
-                          </p>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                  <Link
-                    href={ROUTES.BILLING.PRICING}
-                    onClick={() => setPricingMenuOpen(false)}
-                    role="menuitem"
-                    className="hover:text-primary flex items-center gap-2 bg-[var(--bg-secondary)] px-4 py-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
-                  >
-                    <Tag className="h-3.5 w-3.5" />
-                    See all plans
-                  </Link>
+                      ))}
+                    </div>
+                  ))}
                 </div>
-              </>
+                <Link
+                  href={ROUTES.BILLING.PRICING}
+                  onClick={() => setPricingMenuOpen(false)}
+                  role="menuitem"
+                  className="hover:text-primary flex items-center gap-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-6 py-3 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <Tag className="h-3.5 w-3.5" />
+                  See all plans
+                </Link>
+              </div>
             )}
           </div>
 
@@ -610,38 +669,46 @@ export default function Header() {
             {/* Mobile Jobs + Companies accordion (Phase 10). */}
             <MobileNavMegaMenu onNavigate={() => setMobileMenuOpen(false)} />
 
-            {/* Pricing section — header + indented audience-specific links */}
+            {/* Services section — header + grouped, indented links. Each
+                item deep-links to its plan section (scroll-to anchor). */}
             <p className="mt-3 mb-1 flex items-center gap-1.5 px-3 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
               <Tag className="h-3.5 w-3.5" />
-              Pricing
+              Services
             </p>
-            {pricingMenuItems.map((child) => {
-              const Icon = child.icon;
-              return (
-                <Link
-                  key={child.href}
-                  href={child.href}
-                  className={cn(
-                    'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                    pathname === child.href
-                      ? 'bg-primary-light text-primary'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                  )}
-                >
-                  <Icon className="h-4 w-4 flex-none" />
-                  <span className="flex-1">{child.label}</span>
-                  {child.badge && (
-                    <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
-                      {child.badge}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
+            {serviceMenuGroups.map((group) => (
+              <div key={group.heading}>
+                <p className="mt-1.5 mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                  {group.heading}
+                </p>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={cn(
+                        'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                        pathname === item.href
+                          ? 'bg-primary-light text-primary'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                      )}
+                    >
+                      <Icon className="h-4 w-4 flex-none" />
+                      <span className="flex-1">{item.label}</span>
+                      {item.badge && (
+                        <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
             <Link
               href={ROUTES.BILLING.PRICING}
               className={cn(
-                'rounded-lg px-3 py-2 text-xs font-medium transition-colors',
+                'mt-1 block rounded-lg px-3 py-2 text-xs font-medium transition-colors',
                 pathname === ROUTES.BILLING.PRICING
                   ? 'text-primary'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]',
