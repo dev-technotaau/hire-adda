@@ -71,3 +71,8 @@ backend/backups/
 /PUBLIC_JOBS_COMPANIES_PLAN.md
 /public.md
 /RATINGS_REVIEWS_PLAN.md
+
+# WhatsApp planning/audit docs — kept local only, not tracked in the repo
+/whatsapp-system-implementation-plan.md
+/whatsapp-system-audit-findings.md
+/whatsapp-audit-remediation-status.md

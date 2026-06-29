@@ -43,7 +43,7 @@ import CampaignVariantBuilder, {
   type VariantDraft,
 } from '@/components/super-admin/whatsapp/CampaignVariantBuilder';
 import CampaignLinksSection from '@/components/super-admin/whatsapp/CampaignLinksSection';
-import { CAMPAIGN_STATUS_STYLE } from '../page';
+import { CAMPAIGN_STATUS_STYLE } from '@/components/super-admin/whatsapp/campaign-status-style';
 import type {
   WaCampaignRecipientStatus,
   WaSequenceStep,
