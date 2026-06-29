@@ -54,6 +54,7 @@ metadata:
       SecAuditLogRelevantStatus "^(?:5|4(?!04))"
       SecRule REQUEST_URI "@beginsWith /socket.io/" "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_HEADERS:Upgrade "@streq websocket" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_URI "@beginsWith /api/v1/webhooks/" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=Off"
     # Security headers
     nginx.ingress.kubernetes.io/configuration-snippet: |
       more_set_headers "X-Frame-Options: SAMEORIGIN";
