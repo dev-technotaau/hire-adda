@@ -184,6 +184,22 @@ const envSchema = z
     TWILIO_PHONE_NUMBER: z.string().optional(),
     META_WHATSAPP_PHONE_ID: z.string().optional(),
     META_WHATSAPP_TOKEN: z.string().optional(),
+    // WhatsApp system (super-admin inbox + campaigns) — Cloud API webhook + management
+    META_WHATSAPP_WABA_ID: z.string().optional(),
+    META_WHATSAPP_APP_SECRET: z.string().optional(), // webhook X-Hub-Signature-256 HMAC
+    META_WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(), // GET hub.challenge handshake
+    META_WHATSAPP_API_VERSION: z.string().default('v21.0'), // pinned Graph version (bumped from v17.0)
+    WHATSAPP_CAMPAIGN_BATCH_SIZE: z.string().default('100'),
+    WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC: z.string().default('15'),
+    WHATSAPP_CAMPAIGN_CONCURRENCY: z.string().default('1'),
+    WHATSAPP_PRICE_MARKETING_PAISE: z.string().default('78'), // est. per-message cost for campaign cost preview
+    WHATSAPP_PRICE_UTILITY_PAISE: z.string().default('30'),
+    WHATSAPP_PRICE_AUTH_PAISE: z.string().default('30'),
+    WHATSAPP_OPT_OUT_KEYWORDS: z.string().default('STOP,UNSUBSCRIBE,CANCEL'),
+    WHATSAPP_CHATWOOT_BRIDGE_ENABLED: z.string().default('false'), // Phase 6 Chatwoot bridge
+    CHATWOOT_BASE_URL: z.string().optional(), // self-hosted Chatwoot base URL
+    CHATWOOT_BRIDGE_SECRET: z.string().optional(), // gates the outbound send-proxy
+    CHATWOOT_INBOUND_PHONE: z.string().optional(), // phone segment for Chatwoot's /webhooks/whatsapp/{phone}
 
     // SMS Cost Control — Essential SMS (OTP, security) always enabled
     // Transactional SMS (job matches, reminders) can be toggled

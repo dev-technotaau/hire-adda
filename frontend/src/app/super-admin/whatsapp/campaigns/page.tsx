@@ -1,0 +1,118 @@
+'use client';
+
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { Send, Plus } from 'lucide-react';
+import DashboardLayout from '@/components/layout/DashboardLayout';
+import Button from '@/components/ui/Button';
+import Badge from '@/components/ui/Badge';
+import { useSocket } from '@/hooks/use-socket';
+import { cn } from '@/lib/utils';
+import { ROUTES } from '@/constants/routes';
+import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import type { WaCampaignStatus } from '@/types/whatsapp';
+
+export const CAMPAIGN_STATUS_STYLE: Record<WaCampaignStatus, string> = {
+  DRAFT: 'bg-gray-100 text-gray-600',
+  SCHEDULED: 'bg-blue-100 text-blue-700',
+  QUEUED: 'bg-blue-100 text-blue-700',
+  RUNNING: 'bg-amber-100 text-amber-700',
+  PAUSED: 'bg-orange-100 text-orange-700',
+  COMPLETED: 'bg-emerald-100 text-emerald-700',
+  FAILED: 'bg-red-100 text-red-700',
+  CANCELLED: 'bg-red-100 text-red-700',
+};
+
+export default function SuperAdminWhatsappCampaignsPage() {
+  const qc = useQueryClient();
+  const { socket } = useSocket();
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['wa-campaigns'],
+    queryFn: () => svc.listCampaigns({ limit: 50 }),
+    refetchInterval: 30_000,
+  });
+  const campaigns = data?.data?.items ?? [];
+
+  // Live progress: the backend emits `wa:campaign` on every counter change.
+  // Invalidate the list so each row's progress bar updates without waiting
+  // for the 30s poll (which stays as a fallback if the socket is down).
+  useEffect(() => {
+    if (!socket) return;
+    const handler = () => {
+      qc.invalidateQueries({ queryKey: ['wa-campaigns'] });
+    };
+    socket.on('wa:campaign', handler);
+    return () => {
+      socket.off('wa:campaign', handler);
+    };
+  }, [socket, qc]);
+
+  return (
+    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
+            <Send className="h-6 w-6 text-emerald-600" /> Campaigns
+          </h1>
+          <Link href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGN_NEW}>
+            <Button leftIcon={<Plus className="h-4 w-4" />}>New campaign</Button>
+          </Link>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+          {isLoading && (
+            <p className="p-6 text-center text-sm text-[var(--text-muted)]">Loading…</p>
+          )}
+          {!isLoading && campaigns.length === 0 && (
+            <p className="p-8 text-center text-sm text-[var(--text-muted)]">
+              No campaigns yet. Create one to send an approved template to an audience.
+            </p>
+          )}
+          {campaigns.map((c) => {
+            const done = c.sentCount + c.failedCount + c.skippedCount;
+            const pct = c.totalRecipients ? Math.round((done / c.totalRecipients) * 100) : 0;
+            return (
+              <Link
+                key={c.id}
+                href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGN_DETAIL(c.id)}
+                className="block border-b border-[var(--border)] px-4 py-3 hover:bg-[var(--bg-secondary)]"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-semibold text-[var(--text)]">{c.name}</span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                          CAMPAIGN_STATUS_STYLE[c.status],
+                        )}
+                      >
+                        {c.status}
+                      </span>
+                      <Badge variant={c.type === 'SEQUENCE' ? 'accent' : 'info'} size="sm">
+                        {c.type === 'SEQUENCE' ? 'SEQUENCE' : 'BROADCAST'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {c.template?.name ?? '—'} · {c.totalRecipients} recipients
+                    </p>
+                  </div>
+                  <div className="w-32 shrink-0">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">
+                      <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                    </div>
+                    <p className="mt-1 text-right text-[10px] text-[var(--text-muted)]">
+                      {c.sentCount} sent · {c.readCount} read
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </DashboardLayout>
+  );
+}

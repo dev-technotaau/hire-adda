@@ -117,6 +117,46 @@ app.use(
 // Rate limiting
 import { apiLimiter } from './middleware/rate-limit';
 
+// ----------------------------------------------------------
+// WhatsApp (Meta) webhook — MUST be mounted BEFORE the global JSON parser (so
+// the raw bytes survive X-Hub-Signature-256 HMAC verification) AND BEFORE the
+// API rate limiter: Meta bursts delivery/read status callbacks during bulk
+// campaigns; a 429 from the per-IP limiter would make Meta retry/back off and
+// can get the webhook disabled. CSRF is bypassed (the signature is the auth).
+// GET handles Meta's verification handshake.
+// ----------------------------------------------------------
+import { whatsappWebhookRawBody } from './middleware/whatsapp-webhook-rawbody';
+import {
+  verifyWhatsappWebhook,
+  handleWhatsappWebhook,
+} from './controllers/whatsapp-webhook.controller';
+app.get('/api/v1/webhooks/whatsapp', verifyWhatsappWebhook);
+app.post('/api/v1/webhooks/whatsapp', whatsappWebhookRawBody(), handleWhatsappWebhook);
+
+// ----------------------------------------------------------
+// Public WhatsApp short-link click redirect — mounted BEFORE the API rate
+// limiter (it lives outside `/api`, but kept here next to the other public,
+// limiter-exempt routes). Records the click (best-effort) then 302s to the
+// target URL; unknown / failed codes return a plain 404. No auth — these are
+// the public links embedded in outbound campaign messages.
+// ----------------------------------------------------------
+import { recordClick } from './services/whatsapp-shortlink.service';
+app.get('/l/:code', async (req: Request, res: Response) => {
+  try {
+    const url = await recordClick(String(req.params.code), {
+      ip: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    });
+    if (url) {
+      res.redirect(302, url);
+    } else {
+      res.status(404).send('Link not found');
+    }
+  } catch {
+    res.status(404).send('Link not found');
+  }
+});
+
 // Apply rate limits
 // authLimiter is applied inside auth.routes.ts via router.use(authLimiter)
 app.use('/api', apiLimiter);
@@ -129,6 +169,15 @@ app.use('/api', apiLimiter);
 import { razorpayWebhookRawBody } from './middleware/razorpay-webhook-rawbody';
 import { handleRazorpayWebhook } from './controllers/razorpay-webhook.controller';
 app.post('/api/v1/webhooks/razorpay', razorpayWebhookRawBody(), handleRazorpayWebhook);
+
+// WhatsApp outbound proxy (optional Chatwoot bridge) — own JSON parser, gated by
+// the X-Bridge-Secret header. Lets a self-hosted Chatwoot send through us.
+import { handleOutboundProxy } from './controllers/whatsapp-bridge.controller';
+app.post(
+  '/api/v1/whatsapp-proxy/:phoneNumberId/messages',
+  express.json({ limit: '256kb' }),
+  handleOutboundProxy
+);
 
 // Body parsing
 app.use(express.json({ limit: '10kb' }));
@@ -382,6 +431,10 @@ apiV1Router.use('/public', publicRoutes);
 apiV1Router.use('/tickets', ticketRoutes);
 apiV1Router.use('/plans', planRoutes);
 apiV1Router.use('/super-admin/plans', superAdminPlanRouter);
+import superAdminWhatsappRoutes from './routes/super-admin-whatsapp.routes';
+apiV1Router.use('/super-admin/whatsapp', superAdminWhatsappRoutes);
+import whatsappOptinRoutes from './routes/whatsapp-optin.routes';
+apiV1Router.use('/whatsapp-optin', whatsappOptinRoutes);
 apiV1Router.use('/billing/orders', orderRoutes);
 apiV1Router.use('/billing/subscriptions', subscriptionRoutes);
 apiV1Router.use('/billing/upgrade', upgradeRoutes);

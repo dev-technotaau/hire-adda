@@ -170,3 +170,65 @@ spec:
             team: infra
           annotations:
             summary: 'Kafka has no active controller'
+
+    - name: hire-adda.whatsapp
+      rules:
+        # ── No accepted (signed) webhook in 30m ──
+        - alert: WhatsAppWebhookSilent
+          expr: |
+            time() - wa_webhook_last_event_timestamp > 1800
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'No WhatsApp webhook accepted in over 30 minutes'
+            description: 'The last signed WhatsApp webhook was {{ $value | humanizeDuration }} ago — Meta delivery may be broken or the webhook disabled.'
+
+        # ── Outbound send-failure spike ──
+        - alert: WhatsAppSendFailureSpike
+          expr: |
+            sum(rate(wa_send_failures_total[10m])) > 0.5
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'WhatsApp outbound send failures are elevated'
+            description: '{{ $value }} send failures/sec over the last 10 minutes — check Meta error codes + channel quality.'
+
+        # ── Channel quality dropped to RED ──
+        - alert: WhatsAppQualityRed
+          expr: |
+            wa_channel_quality == 3
+          for: 5m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'WhatsApp channel quality rating is RED'
+            description: 'Meta has flagged the channel quality as RED — messaging limits may be reduced and the number risks restriction.'
+
+        # ── Campaign queue backlog ──
+        - alert: WhatsAppCampaignQueueBacklog
+          expr: |
+            bullmq_queue_waiting{queue="whatsapp-campaign-queue"} > 5000
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'WhatsApp campaign queue has {{ $value }} waiting jobs'
+            description: 'The whatsapp-campaign-queue backlog has exceeded 5,000 waiting jobs for 15 minutes.'
+
+        # ── Inbound queue backlog ──
+        - alert: WhatsAppInboundQueueBacklog
+          expr: |
+            bullmq_queue_waiting{queue="whatsapp-inbound-queue"} > 2000
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'WhatsApp inbound queue has {{ $value }} waiting jobs'
+            description: 'The whatsapp-inbound-queue backlog has exceeded 2,000 waiting jobs for 10 minutes — webhook processing is falling behind.'

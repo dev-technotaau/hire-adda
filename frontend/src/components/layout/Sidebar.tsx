@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, useMemo, Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
 import { useUnreadCount } from '@/hooks/use-notifications';
+import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.service';
 import {
   LayoutDashboard,
   User,
@@ -27,6 +29,7 @@ import {
   HelpCircle,
   Mail,
   MessageSquare,
+  MessageCircle,
   ToggleLeft,
   Sparkles,
   Heart,
@@ -74,6 +77,13 @@ export interface NavItem {
    * top-bar global notifications bell.
    */
   notificationCategory?: string;
+  /**
+   * When true, the sidebar fetches the count of unread WhatsApp
+   * conversations and renders a small badge next to the label.
+   * Used by the super-admin WhatsApp Inbox item. Polls every 60s and
+   * is only queried for SUPER_ADMIN users.
+   */
+  whatsappUnread?: boolean;
 }
 
 /** A collapsible accordion section of the sidebar. */
@@ -385,6 +395,22 @@ function superAdminStructure(): NavStructure {
           { label: 'Email Templates', href: ROUTES.ADMIN.EMAIL_TEMPLATES, icon: Mail },
         ],
       },
+      {
+        label: 'WhatsApp',
+        items: [
+          {
+            label: 'Inbox',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP,
+            icon: MessageCircle,
+            whatsappUnread: true,
+          },
+          { label: 'Templates', href: ROUTES.SUPER_ADMIN.WHATSAPP_TEMPLATES, icon: FileText },
+          { label: 'Contacts', href: ROUTES.SUPER_ADMIN.WHATSAPP_CONTACTS, icon: Users },
+          { label: 'Campaigns', href: ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS, icon: Send },
+          { label: 'Analytics', href: ROUTES.SUPER_ADMIN.WHATSAPP_ANALYTICS, icon: BarChart3 },
+          { label: 'Settings', href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS, icon: Settings },
+        ],
+      },
       { label: 'Billing & Finance', items: superAdminBillingNav },
       {
         label: 'Platform',
@@ -659,6 +685,10 @@ function NavItemsList({
                 {item.notificationCategory && !collapsed && (
                   <NavItemUnreadBadge category={item.notificationCategory} />
                 )}
+                {/* WhatsApp inbox unread badge — counts unread WA
+                    conversations. Only renders for the flagged item and
+                    only queries for SUPER_ADMIN users. */}
+                {item.whatsappUnread && !collapsed && <WhatsappUnreadBadge />}
               </Link>
             </Tooltip>
           </li>
@@ -775,6 +805,34 @@ function NavItemUnreadBadge({ category }: { category: string }) {
     <span
       className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold text-white"
       aria-label={`${count} unread`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+/**
+ * Unread badge for the super-admin WhatsApp Inbox nav item. Reads the
+ * `total` of unread conversations via a lightweight listConversations
+ * query (limit 1, just for the count). Polls every 60s, refetches in the
+ * background, and only runs for SUPER_ADMIN users. Hides itself at zero.
+ */
+function WhatsappUnreadBadge() {
+  const { user } = useAuthStore();
+  const enabled = user?.role === 'SUPER_ADMIN';
+  const { data } = useQuery({
+    queryKey: ['wa-inbox-unread-total'],
+    queryFn: () => superAdminWhatsappService.listConversations({ unread: true, limit: 1 }),
+    enabled,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const count = data?.data?.total ?? 0;
+  if (!enabled || count <= 0) return null;
+  return (
+    <span
+      className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold text-white"
+      aria-label={`${count} unread WhatsApp conversations`}
     >
       {count > 99 ? '99+' : count}
     </span>

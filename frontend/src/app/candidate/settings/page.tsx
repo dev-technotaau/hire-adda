@@ -3,6 +3,7 @@
 import OtpInput from '@/components/auth/OtpInput';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import BrandIcon from '@/components/common/BrandIcon';
+import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -2164,57 +2165,61 @@ function NotificationsTab() {
   ];
 
   return (
-    <Card variant="bordered">
-      <div className="mb-6 flex items-center gap-3">
-        <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-          <Bell className="text-primary h-5 w-5" />
+    <div className="space-y-6">
+      <Card variant="bordered">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
+            <Bell className="text-primary h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-[var(--text)]">Notification Preferences</h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Choose how you want to receive notifications
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--text)]">Notification Preferences</h2>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Choose how you want to receive notifications
-          </p>
-        </div>
-      </div>
 
-      <div className="space-y-4">
-        {notificationOptions.map((option) => (
-          <label
-            key={option.key}
-            className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]"
-          >
-            <div className="flex items-center gap-3">
-              <div className="text-[var(--text-muted)]">{option.icon}</div>
-              <div>
-                <p className="text-sm font-medium text-[var(--text)]">{option.label}</p>
-                <p className="text-xs text-[var(--text-muted)]">{option.description}</p>
+        <div className="space-y-4">
+          {notificationOptions.map((option) => (
+            <label
+              key={option.key}
+              className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]"
+            >
+              <div className="flex items-center gap-3">
+                <div className="text-[var(--text-muted)]">{option.icon}</div>
+                <div>
+                  <p className="text-sm font-medium text-[var(--text)]">{option.label}</p>
+                  <p className="text-xs text-[var(--text-muted)]">{option.description}</p>
+                </div>
               </div>
-            </div>
-            <div className="relative">
-              <input
-                type="checkbox"
-                checked={preferences[option.key]}
-                onChange={() => togglePreference(option.key)}
-                className="peer sr-only"
-              />
-              <div className="peer-checked:bg-primary peer-focus-visible:ring-primary h-6 w-11 rounded-full bg-[var(--border)] transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2" />
-              <div className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
-            </div>
-          </label>
-        ))}
-      </div>
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  checked={preferences[option.key]}
+                  onChange={() => togglePreference(option.key)}
+                  className="peer sr-only"
+                />
+                <div className="peer-checked:bg-primary peer-focus-visible:ring-primary h-6 w-11 rounded-full bg-[var(--border)] transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2" />
+                <div className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
+              </div>
+            </label>
+          ))}
+        </div>
 
-      <div className="mt-4 flex justify-end">
-        <Button
-          variant="primary"
-          isLoading={isSaving}
-          onClick={handleSave}
-          tooltip="Save notification preferences"
-        >
-          Save Preferences
-        </Button>
-      </div>
-    </Card>
+        <div className="mt-4 flex justify-end">
+          <Button
+            variant="primary"
+            isLoading={isSaving}
+            onClick={handleSave}
+            tooltip="Save notification preferences"
+          >
+            Save Preferences
+          </Button>
+        </div>
+      </Card>
+
+      <WhatsappOptInToggle />
+    </div>
   );
 }
 

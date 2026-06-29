@@ -1,0 +1,542 @@
+import type { Request, Response, NextFunction } from 'express';
+import * as conversationService from '../services/whatsapp-conversation.service';
+import {
+  sendSessionMessage,
+  sendTemplateToConversation,
+  startConversationWithTemplate,
+  sendInteractiveMessage,
+  sendMediaMessage,
+  sendReaction as sendReactionMessage,
+  sendLocation as sendLocationMessage,
+  sendContacts as sendContactsMessage,
+} from '../services/whatsapp-send.service';
+import { uploadMediaToMeta } from '../services/whatsapp.service';
+import { listChannels, syncChannelHealth } from '../services/whatsapp-channel.service';
+import { streamMedia } from '../services/whatsapp-media.service';
+import { getOverview } from '../services/whatsapp-analytics.service';
+import * as cannedService from '../services/whatsapp-canned-reply.service';
+import { getContactsForExport } from '../services/whatsapp-contact.service';
+import { scanFile } from '../utils/file-scan';
+import { safeCsvCell } from '../utils/whatsapp-csv';
+import { AppError } from '../middleware/error';
+import type { WaConversationStatus, WaOptInStatus } from '@prisma/client';
+
+export const getConversations = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const {
+      status,
+      assignedTo,
+      q,
+      unread,
+      onPlatform,
+      searchMessages,
+      includeArchived,
+      page,
+      limit,
+    } = req.query;
+    const result = await conversationService.list({
+      status: (status as WaConversationStatus) || undefined,
+      assignedTo: (assignedTo as string) || undefined,
+      q: (q as string) || undefined,
+      unreadOnly: unread === 'true',
+      onPlatform: onPlatform === 'true' ? true : onPlatform === 'false' ? false : undefined,
+      searchMessages: searchMessages === 'true',
+      includeArchived: includeArchived === 'true',
+      page: page ? parseInt(page as string, 10) : undefined,
+      limit: limit ? parseInt(limit as string, 10) : undefined,
+    });
+    res.json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getConversation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const conv = await conversationService.getById(String(req.params.id));
+    if (!conv) throw new AppError('Conversation not found', 404, 'WA_CONVERSATION_NOT_FOUND');
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getMessages = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const messages = await conversationService.getThread(String(req.params.id), {
+      before: (req.query.before as string) || undefined,
+      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : undefined,
+    });
+    res.json({ success: true, data: { items: messages } });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const sendMessage = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const message = await sendSessionMessage(String(req.params.id), req.user!.id, {
+      type: 'text',
+      text: String(req.body.text ?? ''),
+    });
+    res.status(201).json({ success: true, data: message });
+  } catch (e) {
+    next(e);
+  }
+};
+
+function mediaKindForMime(mime: string): 'image' | 'video' | 'audio' | 'document' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+/**
+ * Per-WhatsApp-kind mimetype allowlist (a subset of what Meta's Cloud API
+ * accepts). Anything not matched here is rejected before we ever buffer it up
+ * to Meta. `image/*` / `audio/*` are wildcarded; video & document are pinned.
+ */
+function isAllowedWaMime(mime: string): boolean {
+  if (mime.startsWith('image/')) return true; // png/jpeg/webp etc.
+  if (mime.startsWith('audio/')) return true; // aac/mp4/amr/mpeg/ogg etc.
+  if (mime === 'video/mp4' || mime === 'video/3gpp') return true;
+  const docMimes = new Set([
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/plain',
+  ]);
+  return docMimes.has(mime);
+}
+
+/** Send an uploaded media file into a conversation (image/video/audio/document). */
+export const sendMedia = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const file = req.file;
+    if (!file) throw new AppError('A file is required', 400, 'WA_MEDIA_REQUIRED');
+    // Enforce the per-kind mimetype allowlist before touching the bytes.
+    if (!isAllowedWaMime(file.mimetype)) {
+      throw new AppError(`File type ${file.mimetype} is not allowed`, 400, 'WA_FILE_REJECTED');
+    }
+    // Security scan (magic-bytes, dangerous extensions/patterns) — same util the
+    // storage service uses. Reject anything flagged before uploading to Meta.
+    const scan = scanFile(file.buffer, file.originalname, file.mimetype, 16 * 1024 * 1024);
+    if (!scan.safe) {
+      throw new AppError(scan.reason || 'File rejected by security scan', 400, 'WA_FILE_REJECTED');
+    }
+    const kind = mediaKindForMime(file.mimetype);
+    const mediaId = await uploadMediaToMeta(file.buffer, file.mimetype, file.originalname);
+    if (!mediaId) {
+      throw new AppError(
+        'Media upload failed (WhatsApp not configured)',
+        502,
+        'WA_MEDIA_UPLOAD_FAILED'
+      );
+    }
+    const message = await sendMediaMessage(String(req.params.id), req.user!.id, {
+      kind,
+      mediaId,
+      caption: (req.body.caption as string) || undefined,
+      filename: kind === 'document' ? file.originalname : undefined,
+    });
+    res.status(201).json({ success: true, data: message });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const markRead = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    await conversationService.markRead(String(req.params.id));
+    res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const assignConversation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const conv = await conversationService.assign(
+      String(req.params.id),
+      (req.body.assignedTo as string | null) ?? null
+    );
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const setConversationStatus = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const conv = await conversationService.setStatus(
+      String(req.params.id),
+      req.body.status as WaConversationStatus
+    );
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const setLabels = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const conv = await conversationService.setLabels(
+      String(req.params.id),
+      req.body.labels as string[]
+    );
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const setSnooze = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const conv = await conversationService.setSnooze(
+      String(req.params.id),
+      req.body.snoozedUntil ? new Date(req.body.snoozedUntil) : null
+    );
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const archiveConversation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    // Default to archiving; pass { archived: false } to restore.
+    const conv = await conversationService.archive(
+      String(req.params.id),
+      req.body.archived !== false
+    );
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const requestCsat = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const conv = await conversationService.requestCsat(String(req.params.id));
+    res.json({ success: true, data: conv });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Export a conversation's full transcript as a CSV download. */
+export const exportTranscript = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const conv = await conversationService.getTranscript(String(req.params.id));
+    if (!conv) throw new AppError('Conversation not found', 404, 'WA_CONVERSATION_NOT_FOUND');
+    const csv = toCsv(
+      ['createdAt', 'direction', 'type', 'from', 'text'],
+      conv.messages.map((m) => [
+        m.createdAt.toISOString(),
+        m.direction,
+        m.type,
+        m.direction === 'INBOUND' ? conv.contact.phone : 'agent',
+        m.text ?? '',
+      ])
+    );
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="wa-transcript-${conv.id}.csv"`);
+    res.send(csv);
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getChannels = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await listChannels() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getAgents = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await conversationService.listAssignableAgents() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getMedia = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    await streamMedia(String(req.params.id), res);
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getAnalytics = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await getOverview() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+function toCsv(headers: string[], rows: unknown[][]): string {
+  // safeCsvCell guards against both CSV-structure breakage and formula injection.
+  return [
+    headers.map(safeCsvCell).join(','),
+    ...rows.map((r) => r.map(safeCsvCell).join(',')),
+  ].join('\n');
+}
+function triBoolQ(v: unknown): boolean | undefined {
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return undefined;
+}
+
+export const listCannedReplies = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await cannedService.listCannedReplies() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const createCannedReply = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const r = await cannedService.createCannedReply({
+      title: req.body.title,
+      text: req.body.text,
+      createdBy: req.user!.id,
+    });
+    res.status(201).json({ success: true, data: r });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const deleteCannedReply = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    await cannedService.deleteCannedReply(String(req.params.id));
+    res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const sendInteractive = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    // req.body carries `kind` (button | list | cta_url | flow) and its params.
+    const m = await sendInteractiveMessage(String(req.params.id), req.user!.id, req.body);
+    res.status(201).json({ success: true, data: m });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** React to a prior message (emoji '' removes the reaction). */
+export const sendReaction = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const m = await sendReactionMessage(String(req.params.id), req.user!.id, {
+      wamid: String(req.body.wamid ?? ''),
+      emoji: String(req.body.emoji ?? ''),
+    });
+    res.status(201).json({ success: true, data: m });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Send a location pin into a conversation. */
+export const sendLocation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const m = await sendLocationMessage(String(req.params.id), req.user!.id, {
+      latitude: Number(req.body.latitude),
+      longitude: Number(req.body.longitude),
+      name: (req.body.name as string) || undefined,
+      address: (req.body.address as string) || undefined,
+    });
+    res.status(201).json({ success: true, data: m });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Send one or more contact cards (Meta `contacts` array) into a conversation. */
+export const sendContacts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const m = await sendContactsMessage(String(req.params.id), req.user!.id, {
+      contacts: req.body.contacts,
+    });
+    res.status(201).json({ success: true, data: m });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const syncChannel = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await syncChannelHealth() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const exportContacts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { optInStatus, tag, blocked, onPlatform, q } = req.query;
+    const contacts = await getContactsForExport({
+      optInStatus: (optInStatus as WaOptInStatus) || undefined,
+      tag: (tag as string) || undefined,
+      blocked: triBoolQ(blocked),
+      onPlatform: triBoolQ(onPlatform),
+      q: (q as string) || undefined,
+    });
+    const csv = toCsv(
+      ['phone', 'name', 'optInStatus', 'tags', 'blocked', 'onPlatform', 'createdAt'],
+      contacts.map((c) => [
+        c.phone,
+        c.name,
+        c.optInStatus,
+        c.tags.join(';'),
+        c.isBlocked,
+        c.userId ? 'yes' : 'no',
+        c.createdAt.toISOString(),
+      ])
+    );
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="wa-contacts.csv"');
+    res.send(csv);
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Start a brand-new conversation to any number by sending an approved template. */
+export const startConversation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await startConversationWithTemplate({
+      phone: String(req.body.phone),
+      actorUserId: req.user!.id,
+      templateId: String(req.body.templateId),
+      bodyParams: req.body.bodyParams,
+      headerText: req.body.headerText,
+      headerImageId: req.body.headerImageId,
+      buttonUrlParam: req.body.buttonUrlParam,
+    });
+    res.status(201).json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Send an approved template into an existing conversation (works outside the 24h window). */
+export const sendTemplate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const message = await sendTemplateToConversation(String(req.params.id), req.user!.id, {
+      templateId: String(req.body.templateId),
+      bodyParams: req.body.bodyParams,
+      headerText: req.body.headerText,
+      headerImageId: req.body.headerImageId,
+      buttonUrlParam: req.body.buttonUrlParam,
+    });
+    res.status(201).json({ success: true, data: message });
+  } catch (e) {
+    next(e);
+  }
+};

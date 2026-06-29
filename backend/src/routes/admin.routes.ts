@@ -27,6 +27,9 @@ import { fcmQueue } from '../jobs/fcm.queue';
 import { webPushQueue } from '../jobs/web-push.queue';
 import { inAppQueue } from '../jobs/in-app.queue';
 import { whatsappQueue } from '../jobs/whatsapp.queue';
+import { whatsappInboundQueue } from '../jobs/whatsapp-inbound.queue';
+import { whatsappMediaQueue } from '../jobs/whatsapp-media.queue';
+import { whatsappCampaignQueue } from '../jobs/whatsapp-campaign.queue';
 import { webhookQueue } from '../jobs/webhook.queue';
 import { matchingQueue } from '../jobs/matching.queue';
 import { geocodingQueue } from '../jobs/geocoding.queue';
@@ -48,6 +51,9 @@ createBullBoard({
     new BullMQAdapter(webPushQueue),
     new BullMQAdapter(inAppQueue),
     new BullMQAdapter(whatsappQueue),
+    new BullMQAdapter(whatsappInboundQueue),
+    new BullMQAdapter(whatsappMediaQueue),
+    new BullMQAdapter(whatsappCampaignQueue),
     new BullMQAdapter(webhookQueue),
     new BullMQAdapter(matchingQueue),
     new BullMQAdapter(geocodingQueue),

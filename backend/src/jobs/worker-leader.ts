@@ -15,6 +15,9 @@ import { createFcmWorker } from './fcm.worker';
 import { createWebPushWorker } from './web-push.worker';
 import { createInAppWorker } from './in-app.worker';
 import { createWhatsappWorker } from './whatsapp.worker';
+import { createWhatsappInboundWorker } from './whatsapp-inbound.worker';
+import { createWhatsappMediaWorker } from './whatsapp-media.worker';
+import { createWhatsappCampaignWorker } from './whatsapp-campaign.worker';
 import { createWebhookWorker } from './webhook.worker';
 import { createMatchingWorker } from './matching.worker';
 import { createGeocodingWorker } from './geocoding.worker';
@@ -40,6 +43,9 @@ import { fcmQueue } from './fcm.queue';
 import { webPushQueue } from './web-push.queue';
 import { inAppQueue } from './in-app.queue';
 import { whatsappQueue } from './whatsapp.queue';
+import { whatsappInboundQueue } from './whatsapp-inbound.queue';
+import { whatsappMediaQueue } from './whatsapp-media.queue';
+import { whatsappCampaignQueue } from './whatsapp-campaign.queue';
 import { webhookQueue } from './webhook.queue';
 import { matchingQueue } from './matching.queue';
 import { geocodingQueue } from './geocoding.queue';
@@ -63,6 +69,9 @@ const ALL_QUEUES: Queue<any>[] = [
   webPushQueue,
   inAppQueue,
   whatsappQueue,
+  whatsappInboundQueue,
+  whatsappMediaQueue,
+  whatsappCampaignQueue,
   webhookQueue,
   matchingQueue,
   geocodingQueue,
@@ -140,6 +149,9 @@ class WorkerLeaderManager {
       createWebPushWorker(),
       createInAppWorker(),
       createWhatsappWorker(),
+      createWhatsappInboundWorker(),
+      createWhatsappMediaWorker(),
+      createWhatsappCampaignWorker(),
       createWebhookWorker(),
       createMatchingWorker(),
       createGeocodingWorker(),

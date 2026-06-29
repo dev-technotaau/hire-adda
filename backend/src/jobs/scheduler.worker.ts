@@ -33,6 +33,17 @@ import { handleWebhookRetrySweep } from './webhook-retry-sweep.worker';
 import { handleVendorLeadExpiry } from './vendor-lead-expiry.worker';
 import { handleSearchHistorySweep } from './search-history.worker';
 import { handleReviewIndustryAverages, handleReviewAggregateSweep } from './review-cron.worker';
+import {
+  handleWaSyncTemplates,
+  handleWaScheduledCampaigns,
+  handleWaSyncChannelHealth,
+  handleWaPruneRetention,
+  handleWaEventRecovery,
+  handleWaCampaignRecovery,
+  handleWaDripTick,
+  handleWaScheduledTick,
+  handleWaRecurringTick,
+} from './whatsapp-cron.worker';
 
 /**
  * Combined scheduler worker — processes ALL periodic/cron jobs through
@@ -108,6 +119,24 @@ export function createSchedulerWorker(): Worker {
               return handleReviewIndustryAverages(job);
             case 'sweep-review-aggregates':
               return handleReviewAggregateSweep(job);
+            case 'wa-sync-templates':
+              return handleWaSyncTemplates();
+            case 'wa-run-scheduled-campaigns':
+              return handleWaScheduledCampaigns();
+            case 'wa-sync-channel-health':
+              return handleWaSyncChannelHealth();
+            case 'wa-prune-retention':
+              return handleWaPruneRetention();
+            case 'wa-event-recovery':
+              return handleWaEventRecovery();
+            case 'wa-campaign-recovery':
+              return handleWaCampaignRecovery();
+            case 'wa-drip-tick':
+              return handleWaDripTick();
+            case 'wa-scheduled-tick':
+              return handleWaScheduledTick();
+            case 'wa-recurring-tick':
+              return handleWaRecurringTick();
             default:
               logger.warn(`Unknown scheduler job name: ${job.name}`);
               return null;

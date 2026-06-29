@@ -4,6 +4,7 @@ import logger from '../config/logger';
 import { emailQueue } from '../jobs/email.queue';
 import { smsQueue } from '../jobs/sms.queue';
 import { whatsappQueue } from '../jobs/whatsapp.queue';
+import { normalizeWaPhone } from './whatsapp-contact.service';
 import {
   adminAlertWhatsapp,
   securityAlertWhatsapp,
@@ -1522,6 +1523,28 @@ class NotificationService {
     priority?: number
   ): Promise<void> {
     try {
+      // Audit P0 #2: legacy transactional WhatsApp path bypasses inbox opt-out/block checks.
+      // Before enqueueing, look up the WaContact by normalized phone. If that contact is
+      // explicitly blocked or has opted out, SKIP the send. Utility/transactional messages
+      // remain allowed for UNKNOWN/OPTED_IN contacts (including those with no contact row).
+      try {
+        const normalizedTo = normalizeWaPhone(options.to);
+        const contact = await prisma.waContact.findUnique({
+          where: { phone: normalizedTo },
+          select: { isBlocked: true, optInStatus: true },
+        });
+        if (contact && (contact.isBlocked || contact.optInStatus === 'OPTED_OUT')) {
+          logger.info(
+            `Skipping WhatsApp notification to ${normalizedTo}: contact is ` +
+              `${contact.isBlocked ? 'blocked' : 'opted out'} (template=${options.templateName})`
+          );
+          return;
+        }
+      } catch (lookupError) {
+        // Never let the consent lookup break delivery of transactional messages; log and proceed.
+        logger.error('WhatsApp opt-out/block lookup failed; proceeding with send:', lookupError);
+      }
+
       await whatsappQueue.add('send-whatsapp', options, priority ? { priority } : {});
     } catch (error) {
       logger.error('Failed to enqueue WhatsApp notification:', error);

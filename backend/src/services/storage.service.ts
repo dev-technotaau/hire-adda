@@ -75,6 +75,26 @@ export const uploadFileToR2 = async (
 };
 
 /**
+ * Low-level R2 put WITHOUT the inbound security scan — for trusted,
+ * server-generated/archival content (e.g. mirroring WhatsApp inbound media for
+ * long-term access). Do NOT use for user uploads (those must go through
+ * uploadFileToR2 which scans).
+ */
+export const putBufferToR2 = async (
+  buffer: Buffer,
+  key: string,
+  mimetype: string
+): Promise<{ key: string; url: string }> => {
+  if (!r2Client) throw new Error('R2 storage is not configured');
+  const upload = new Upload({
+    client: r2Client,
+    params: { Bucket: R2_BUCKET_NAME, Key: key, Body: buffer, ContentType: mimetype },
+  });
+  await upload.done();
+  return { key, url: getFileUrl(key) };
+};
+
+/**
  * Generates a full URL for a stored file key
  */
 export const getFileUrl = (key: string): string => {

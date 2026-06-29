@@ -121,18 +121,18 @@ model User {
   jobMatches           JobCandidateMatch[]   @relation("CandidateMatches")
 
   // Employer multi-seat team
-  employerTeamSeats    EmployerTeamMember[]  @relation("EmployerTeamUser")
-  employerTeamInvites  EmployerTeamMember[]  @relation("EmployerTeamInvitedBy")
+  employerTeamSeats   EmployerTeamMember[] @relation("EmployerTeamUser")
+  employerTeamInvites EmployerTeamMember[] @relation("EmployerTeamInvitedBy")
 
   // Vendor Connect
-  vendorProfile        VendorProfile?        @relation("VendorOwner")
-  vendorLeadsAsEmployer VendorLead[]         @relation("VendorLeadEmployer")
-  vendorReviewsLeft    VendorReview[]        @relation("VendorReviewer")
-  savedVendorJobs      SavedVendorJob[]      @relation("VendorJobSaver")
+  vendorProfile         VendorProfile?   @relation("VendorOwner")
+  vendorLeadsAsEmployer VendorLead[]     @relation("VendorLeadEmployer")
+  vendorReviewsLeft     VendorReview[]   @relation("VendorReviewer")
+  savedVendorJobs       SavedVendorJob[] @relation("VendorJobSaver")
 
   // Assisted Hiring
-  assistedHiringRequests        AssistedHiringRequest[]        @relation("AssistedHiringEmployer")
-  assistedHiringAssigned        AssistedHiringRequest[]        @relation("AssistedHiringAssignee")
+  assistedHiringRequests           AssistedHiringRequest[]        @relation("AssistedHiringEmployer")
+  assistedHiringAssigned           AssistedHiringRequest[]        @relation("AssistedHiringAssignee")
   assistedHiringMatchedAsCandidate AssistedHiringMatchedProfile[] @relation("AssistedHiringCandidate")
 
   // WebAuthn & Webhooks
@@ -156,38 +156,43 @@ model User {
   dismissedRecommendations DismissedRecommendation[]
 
   // Security & Privacy
-  deletionRequestedAt  DateTime?
-  knownDevices         KnownDevice[]
-  loginLocations       LoginLocation[]
-  consents             UserConsent[]
-  mfaTrustedDevices    MfaTrustedDevice[]
+  deletionRequestedAt DateTime?
+  knownDevices        KnownDevice[]
+  loginLocations      LoginLocation[]
+  consents            UserConsent[]
+  mfaTrustedDevices   MfaTrustedDevice[]
 
   // Billing / Payments / Subscriptions
-  orders             Order[]
-  payments           Payment[]
-  subscriptions      Subscription[]
-  entitlements       Entitlement[]
-  invoices           Invoice[]
-  couponRedemptions  CouponRedemption[]
-  mandates           Mandate[]
-  paymentMethods     PaymentMethodToken[]
-  quoteRequests      QuoteRequest[]
-  billingAddresses   BillingAddress[]
-  billingLedger      BillingLedger[]
-  resourceLedger     ResourceLedger[]
-  fraudFlags         FraudSignalEvent[]
-  upgradeChanges     UpgradeChange[]
+  orders               Order[]
+  payments             Payment[]
+  subscriptions        Subscription[]
+  entitlements         Entitlement[]
+  invoices             Invoice[]
+  couponRedemptions    CouponRedemption[]
+  mandates             Mandate[]
+  paymentMethods       PaymentMethodToken[]
+  quoteRequests        QuoteRequest[]
+  billingAddresses     BillingAddress[]
+  billingLedger        BillingLedger[]
+  resourceLedger       ResourceLedger[]
+  fraudFlags           FraudSignalEvent[]
+  upgradeChanges       UpgradeChange[]
   billingNotifications BillingNotification[]
-  refundsInitiated   Refund[]            @relation("RefundsInitiatedBy")
-  customPlanOffers   CustomPlanOffer[]   @relation("CustomPlanOffersCreatedBy")
-  plansCreated       Plan[]              @relation("PlansCreatedBy")
-  couponsCreated     Coupon[]            @relation("CouponsCreatedBy")
-  fraudReviews       FraudSignalEvent[]  @relation("FraudReviewedBy")
-  fraudRulesUpdated  FraudRule[]         @relation("FraudRulesUpdatedBy")
-  webhookReplays     RazorpayWebhookEvent[] @relation("WebhookReplayedBy")
-  assignedQuotes     QuoteRequest[]      @relation("QuoteAssignedTo")
-  priceAdjustments   PriceAdjustment[]   @relation("PriceAdjustmentsCreatedBy")
-  planVersions       PlanVersion[]       @relation("PlanVersionsPublishedBy")
+  refundsInitiated     Refund[]               @relation("RefundsInitiatedBy")
+  customPlanOffers     CustomPlanOffer[]      @relation("CustomPlanOffersCreatedBy")
+  plansCreated         Plan[]                 @relation("PlansCreatedBy")
+  couponsCreated       Coupon[]               @relation("CouponsCreatedBy")
+  fraudReviews         FraudSignalEvent[]     @relation("FraudReviewedBy")
+  fraudRulesUpdated    FraudRule[]            @relation("FraudRulesUpdatedBy")
+  webhookReplays       RazorpayWebhookEvent[] @relation("WebhookReplayedBy")
+  assignedQuotes       QuoteRequest[]         @relation("QuoteAssignedTo")
+  priceAdjustments     PriceAdjustment[]      @relation("PriceAdjustmentsCreatedBy")
+  planVersions         PlanVersion[]          @relation("PlanVersionsPublishedBy")
+
+  // WhatsApp system (super-admin operated)
+  waContact               WaContact?
+  waAssignedConversations WaConversation[] @relation("WaAssignee")
+  waCampaigns             WaCampaign[]     @relation("WaCampaignCreator")
 
   @@index([email])
   @@index([role])
@@ -757,15 +762,15 @@ model CompanyProfile {
   // SEO + public-search slug. Generated from companyName via
   // buildCompanySlug() with collision suffixing (-2, -3, ...). Used in
   // the canonical /companies/{slug} URL.
-  slug             String?  @unique
+  slug             String? @unique
   // Employer can opt out of the public CV-database / company-directory
   // surfaces per row. Defaults to true so existing public-by-default
   // semantics are preserved.
-  publicSearchable Boolean  @default(true)
+  publicSearchable Boolean @default(true)
 
   // Account Classification
-  accountType     AccountType? // COMPANY or INDIVIDUAL
-  hiringType      HiringType?  // DIRECT (own company) or CONSULTANCY (staffing agency)
+  accountType AccountType? // COMPANY or INDIVIDUAL
+  hiringType  HiringType? // DIRECT (own company) or CONSULTANCY (staffing agency)
 
   // Company Details
   companyName     String
@@ -800,14 +805,14 @@ model CompanyProfile {
   isVerified  Boolean @default(false)
 
   // Financial & Funding
-  annualRevenueRange String? // e.g., "1-5 Cr", "100-500 Cr"
-  fundingStage       FundingStage?
-  totalFundingRaised String? // Display string, e.g. "$50M", "₹200 Cr" — kept for legacy rows + read sites
+  annualRevenueRange       String? // e.g., "1-5 Cr", "100-500 Cr"
+  fundingStage             FundingStage?
+  totalFundingRaised       String? // Display string, e.g. "$50M", "₹200 Cr" — kept for legacy rows + read sites
   // Structured funding (new entry path writes both: these for queries,
   // totalFundingRaised as the formatted display string)
-  totalFundingRaisedAmount Decimal? @db.Decimal(18, 2)
-  fundingCurrency          String?  @default("INR")
-  investors                String[] @default([])
+  totalFundingRaisedAmount Decimal?      @db.Decimal(18, 2)
+  fundingCurrency          String?       @default("INR")
+  investors                String[]      @default([])
 
   // Products & Tech
   productsServices String[] @default([])
@@ -864,11 +869,11 @@ model CompanyProfile {
   // Optional: many companies start without a billing address until first paid order.
   defaultBillingAddressId String?
 
-  user                  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   jobs                  JobPost[]
   jobTemplates          JobTemplate[]
-  defaultBillingAddress BillingAddress?  @relation("CompanyDefaultBillingAddress", fields: [defaultBillingAddressId], references: [id], onDelete: SetNull)
-  teamMembers           EmployerTeamMember[] @relation("CompanyTeamMembers")
+  defaultBillingAddress BillingAddress?         @relation("CompanyDefaultBillingAddress", fields: [defaultBillingAddressId], references: [id], onDelete: SetNull)
+  teamMembers           EmployerTeamMember[]    @relation("CompanyTeamMembers")
   followers             CompanyFollow[]
   reviews               CompanyReview[]
   reviewAggregate       CompanyReviewAggregate?
@@ -892,11 +897,11 @@ model JobPost {
   // SEO + public-search slug. Generated from
   // {title-kebab}-{company-or-city-kebab}-{shortid8} via buildJobSlug().
   // Used in the canonical /jobs/{slug} URL.
-  slug             String?  @unique
+  slug             String? @unique
   // Employer can opt out of the public job-board surface per job
   // (e.g. confidential search). When false, the job is still visible
   // to invited candidates but excluded from /jobs and search engines.
-  publicSearchable Boolean  @default(true)
+  publicSearchable Boolean @default(true)
 
   // Consultancy / Staffing — the actual client company this job is for
   clientCompanyName String?
@@ -1014,21 +1019,21 @@ model JobPost {
   views Int @default(0)
 
   // Lifecycle
-  closedReason String? // "EXPIRED", "FILLED", "CANCELLED"
-  closedAt               DateTime?
-  expiresAt              DateTime?
-  lastExpirationWarning  DateTime? // Last time an expiration warning was sent
-  createdAt              DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  closedReason          String? // "EXPIRED", "FILLED", "CANCELLED"
+  closedAt              DateTime?
+  expiresAt             DateTime?
+  lastExpirationWarning DateTime? // Last time an expiration warning was sent
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  company      CompanyProfile            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  applications    JobApplication[]
-  savedBy         SavedJob[]
-  dismissedBy     DismissedRecommendation[]
-  candidateMatches JobCandidateMatch[]
-  vendorLeads     VendorLead[]
-  savedByVendors  SavedVendorJob[]
-  assistedHiringRequests AssistedHiringRequest[] @relation("AssistedHiringJob")
+  company                CompanyProfile            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  applications           JobApplication[]
+  savedBy                SavedJob[]
+  dismissedBy            DismissedRecommendation[]
+  candidateMatches       JobCandidateMatch[]
+  vendorLeads            VendorLead[]
+  savedByVendors         SavedVendorJob[]
+  assistedHiringRequests AssistedHiringRequest[]   @relation("AssistedHiringJob")
 
   @@index([companyId])
   @@index([status])
@@ -1088,9 +1093,9 @@ model JobApplication {
   offeredAt    DateTime?
   hiredAt      DateTime?
 
-  appliedAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
-  reviewReminderSentAt  DateTime? // Prevents duplicate review reminders
+  appliedAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  reviewReminderSentAt DateTime? // Prevents duplicate review reminders
 
   job              JobPost           @relation(fields: [jobId], references: [id], onDelete: Cascade)
   candidate        CandidateProfile  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
@@ -1265,7 +1270,7 @@ enum TeamMemberStatus {
 model EmployerTeamMember {
   id              String           @id @default(uuid())
   companyId       String
-  userId          String?          // null until invite is accepted
+  userId          String? // null until invite is accepted
   invitedEmail    String
   role            TeamRole         @default(RECRUITER)
   status          TeamMemberStatus @default(PENDING)
@@ -1320,10 +1325,10 @@ model AssistedHiringRequest {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  employer        User                          @relation("AssistedHiringEmployer", fields: [employerId], references: [id], onDelete: Cascade)
-  order           Order?                        @relation("AssistedHiringOrder", fields: [orderId], references: [id], onDelete: SetNull)
-  jobPost         JobPost?                      @relation("AssistedHiringJob", fields: [jobPostId], references: [id], onDelete: SetNull)
-  assignedAdmin   User?                         @relation("AssistedHiringAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  employer        User                           @relation("AssistedHiringEmployer", fields: [employerId], references: [id], onDelete: Cascade)
+  order           Order?                         @relation("AssistedHiringOrder", fields: [orderId], references: [id], onDelete: SetNull)
+  jobPost         JobPost?                       @relation("AssistedHiringJob", fields: [jobPostId], references: [id], onDelete: SetNull)
+  assignedAdmin   User?                          @relation("AssistedHiringAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
   matchedProfiles AssistedHiringMatchedProfile[]
 
   @@index([employerId, status])
@@ -1332,7 +1337,9 @@ model AssistedHiringRequest {
   @@index([orderId])
 }
 
-/** One row per CV the admin team selects for a request — typically 4-5. */
+/**
+ * One row per CV the admin team selects for a request — typically 4-5.
+ */
 model AssistedHiringMatchedProfile {
   id                  String   @id @default(uuid())
   requestId           String
@@ -1393,10 +1400,12 @@ model VendorProfile {
 model VendorReview {
   id              String   @id @default(uuid())
   vendorProfileId String
-  reviewerId      String   // employer userId who left the review
-  rating          Int      // 1-5
+  reviewerId      String // employer userId who left the review
+  rating          Int // 1-5
   text            String?
-  /** True when the reviewer had a RESPONDED/ACCEPTED VendorLead with this vendor. */
+  /**
+   * True when the reviewer had a RESPONDED/ACCEPTED VendorLead with this vendor.
+   */
   verified        Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -1412,9 +1421,9 @@ model VendorReview {
 model VendorLead {
   id              String           @id @default(uuid())
   vendorProfileId String
-  jobPostId       String?          // populated when lead routed from a JobPost
-  employerId      String           // who is asking
-  requirementText String           // free-text describing the role / hiring need
+  jobPostId       String? // populated when lead routed from a JobPost
+  employerId      String // who is asking
+  requirementText String // free-text describing the role / hiring need
   contactEmail    String
   contactPhone    String?
   status          VendorLeadStatus @default(PENDING)
@@ -1507,14 +1516,14 @@ enum SearchHistoryType {
 // deploy via `scripts/seed-curated-listings.ts`.
 // ─────────────────────────────────────────────────────────────────────
 enum CuratedType {
-  JOB_CATEGORY        // "IT Jobs", "Sales Jobs"
-  JOB_DEMAND          // "Fresher Jobs", "Remote Jobs"
-  JOB_LOCATION        // "Jobs in Delhi"
-  JOB_QUALIFICATION   // "10th Pass Jobs", "BTech Jobs"
-  JOB_DEPARTMENT      // "Engineering Jobs", "Operations Jobs"
-  JOB_COLLECTION      // "Top Companies Hiring", "Trending Now"
-  COMPANY_CATEGORY    // "Unicorn", "MNC", "Startup"
-  COMPANY_COLLECTION  // "Top Companies", "IT Companies"
+  JOB_CATEGORY // "IT Jobs", "Sales Jobs"
+  JOB_DEMAND // "Fresher Jobs", "Remote Jobs"
+  JOB_LOCATION // "Jobs in Delhi"
+  JOB_QUALIFICATION // "10th Pass Jobs", "BTech Jobs"
+  JOB_DEPARTMENT // "Engineering Jobs", "Operations Jobs"
+  JOB_COLLECTION // "Top Companies Hiring", "Trending Now"
+  COMPANY_CATEGORY // "Unicorn", "MNC", "Startup"
+  COMPANY_COLLECTION // "Top Companies", "IT Companies"
 }
 
 model CuratedListing {
@@ -1551,10 +1560,14 @@ model CuratedListing {
 // table via the BullMQ follower-notify worker.
 model CompanyFollow {
   id        String   @id @default(uuid())
-  /** The candidate who's following. */
+  /**
+   * The candidate who's following.
+   */
   userId    String
-  /** The CompanyProfile being followed (NOT the employer userId — the
-      profile id, so we can join cleanly to JobPost.companyId). */
+  /**
+   * The CompanyProfile being followed (NOT the employer userId — the
+   * profile id, so we can join cleanly to JobPost.companyId).
+   */
   companyId String
   createdAt DateTime @default(now())
 
@@ -2385,45 +2398,45 @@ enum ResourceLedgerReason {
 // --- Plans ---
 
 model Plan {
-  id                 String           @id @default(uuid())
-  code               String           @unique // e.g. EMP_PREMIUM
-  name               String
-  slug               String           @unique
-  category           PlanCategory
-  billingCycle       PlanBillingCycle
-  status             PlanStatus       @default(DRAFT)
-  basePricePaise     Int
-  currency           String           @default("INR")
-  gstRatePercent     Int              @default(18)
-  gstInclusive       Boolean          @default(true)
-  hsnCode            String?          @default("998314")
-  validityDays       Int? // null only for true subscriptions
-  trialDays          Int              @default(0)
-  displayOrder       Int              @default(100)
-  highlight          Boolean          @default(false)
-  badgeText          String?
-  shortDescription   String?
-  descriptionHtml    String?
-  isCustom           Boolean          @default(false)
-  requiresQuote      Boolean          @default(false)
-  isPublic           Boolean          @default(true)
-  razorpayPlanId     String? // Razorpay Plan id (only for true subscriptions)
-  metadata           Json?
-  createdById        String?
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  id               String           @id @default(uuid())
+  code             String           @unique // e.g. EMP_PREMIUM
+  name             String
+  slug             String           @unique
+  category         PlanCategory
+  billingCycle     PlanBillingCycle
+  status           PlanStatus       @default(DRAFT)
+  basePricePaise   Int
+  currency         String           @default("INR")
+  gstRatePercent   Int              @default(18)
+  gstInclusive     Boolean          @default(true)
+  hsnCode          String?          @default("998314")
+  validityDays     Int? // null only for true subscriptions
+  trialDays        Int              @default(0)
+  displayOrder     Int              @default(100)
+  highlight        Boolean          @default(false)
+  badgeText        String?
+  shortDescription String?
+  descriptionHtml  String?
+  isCustom         Boolean          @default(false)
+  requiresQuote    Boolean          @default(false)
+  isPublic         Boolean          @default(true)
+  razorpayPlanId   String? // Razorpay Plan id (only for true subscriptions)
+  metadata         Json?
+  createdById      String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
-  features           PlanFeature[]
-  resources          PlanResource[]
-  versions           PlanVersion[]
-  orders             Order[]
-  subscriptions      Subscription[]
-  entitlements       Entitlement[]
-  fromUpgrades       UpgradeChange[]  @relation("UpgradeFromPlan")
-  toUpgrades         UpgradeChange[]  @relation("UpgradeToPlan")
-  customPlanOffers   CustomPlanOffer[]
+  features         PlanFeature[]
+  resources        PlanResource[]
+  versions         PlanVersion[]
+  orders           Order[]
+  subscriptions    Subscription[]
+  entitlements     Entitlement[]
+  fromUpgrades     UpgradeChange[]   @relation("UpgradeFromPlan")
+  toUpgrades       UpgradeChange[]   @relation("UpgradeToPlan")
+  customPlanOffers CustomPlanOffer[]
 
-  createdBy          User?            @relation("PlansCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy User? @relation("PlansCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([category, status])
   @@index([status, displayOrder])
@@ -2431,17 +2444,17 @@ model Plan {
 }
 
 model PlanFeature {
-  id              String          @id @default(uuid())
-  planId          String
-  key             String // e.g. "feature.cv_unlock", "feature.bulk_download"
-  label           String
-  kind            PlanFeatureKind @default(BOOLEAN)
-  countableLimit  Int? // when kind=COUNTABLE
-  enumValue       String? // when kind=ENUM
-  textValue       String? // when kind=TEXT
-  included        Boolean         @default(true)
-  displayOrder    Int             @default(100)
-  description     String?
+  id             String          @id @default(uuid())
+  planId         String
+  key            String // e.g. "feature.cv_unlock", "feature.bulk_download"
+  label          String
+  kind           PlanFeatureKind @default(BOOLEAN)
+  countableLimit Int? // when kind=COUNTABLE
+  enumValue      String? // when kind=ENUM
+  textValue      String? // when kind=TEXT
+  included       Boolean         @default(true)
+  displayOrder   Int             @default(100)
+  description    String?
 
   plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
@@ -2482,26 +2495,26 @@ model PlanVersion {
 // --- Billing Address ---
 
 model BillingAddress {
-  id           String   @id @default(uuid())
-  userId       String
-  label        String? // e.g. "Office", "Home"
-  line1        String
-  line2        String?
-  city         String
-  stateName    String
-  stateCode    String // 2-digit GST state code (e.g. "27" for MH)
-  pincode      String
-  country      String   @default("India")
-  countryCode  String   @default("IN") // ISO-3166 alpha-2
-  gstNumber    String?
-  legalName    String?
-  isDefault    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id          String   @id @default(uuid())
+  userId      String
+  label       String? // e.g. "Office", "Home"
+  line1       String
+  line2       String?
+  city        String
+  stateName   String
+  stateCode   String // 2-digit GST state code (e.g. "27" for MH)
+  pincode     String
+  country     String   @default("India")
+  countryCode String   @default("IN") // ISO-3166 alpha-2
+  gstNumber   String?
+  legalName   String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  orders           Order[]
-  invoices         Invoice[]
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders               Order[]
+  invoices             Invoice[]
   defaultedByCompanies CompanyProfile[] @relation("CompanyDefaultBillingAddress")
 
   @@index([userId, isDefault])
@@ -2511,90 +2524,90 @@ model BillingAddress {
 // --- Orders ---
 
 model Order {
-  id                  String        @id @default(uuid())
-  userId              String
-  planId              String
-  planSnapshot        Json // freezes plan attributes at order time
-  couponId            String?
-  billingAddressId    String?
+  id               String  @id @default(uuid())
+  userId           String
+  planId           String
+  planSnapshot     Json // freezes plan attributes at order time
+  couponId         String?
+  billingAddressId String?
 
   // Units of the plan purchased in this order (1-3). Multi-quantity is
   // allowed only for selected stackable plans; pricing fields below are
   // ALWAYS the full order totals (unit price × quantity), and the grant
   // multiplies countable plan resources by this.
-  quantity            Int           @default(1)
+  quantity Int @default(1)
 
   // Pricing breakdown — all integer paise
   originalAmountPaise Int
-  discountPaise       Int           @default(0)
-  prorationPaise      Int           @default(0) // negative-credit applied (already deducted)
+  discountPaise       Int @default(0)
+  prorationPaise      Int @default(0) // negative-credit applied (already deducted)
   taxableAmountPaise  Int
-  cgstPaise           Int           @default(0)
-  sgstPaise           Int           @default(0)
-  igstPaise           Int           @default(0)
-  cessPaise           Int           @default(0)
-  taxPaise            Int           @default(0)
+  cgstPaise           Int @default(0)
+  sgstPaise           Int @default(0)
+  igstPaise           Int @default(0)
+  cessPaise           Int @default(0)
+  taxPaise            Int @default(0)
   totalPaise          Int
 
-  currency            String        @default("INR")
-  taxRegion           TaxRegion     @default(IN_INTRA_STATE)
-  status              OrderStatus   @default(CREATED)
-  channel             PaymentChannel @default(CHECKOUT)
+  currency  String         @default("INR")
+  taxRegion TaxRegion      @default(IN_INTRA_STATE)
+  status    OrderStatus    @default(CREATED)
+  channel   PaymentChannel @default(CHECKOUT)
 
   // Identifiers
-  idempotencyKey      String        @unique
-  receiptNumber       String        @unique
-  razorpayOrderId     String?       @unique
+  idempotencyKey  String  @unique
+  receiptNumber   String  @unique
+  razorpayOrderId String? @unique
 
   // Buyer GST / billing details (snapshot)
-  gstNumber           String?
-  legalName           String?
-  placeOfSupplyState  String? // 2-digit GST code
-  buyerEmail          String?
-  buyerPhone          String?
-  buyerCountry        String?       @default("IN")
+  gstNumber          String?
+  legalName          String?
+  placeOfSupplyState String? // 2-digit GST code
+  buyerEmail         String?
+  buyerPhone         String?
+  buyerCountry       String? @default("IN")
 
   // Optional refs
-  upgradeFromOrderId  String?       @unique // self-reference: this order replaces this one
+  upgradeFromOrderId   String? @unique // self-reference: this order replaces this one
   parentSubscriptionId String?
 
-  notes               Json?
-  metadata            Json?
+  notes    Json?
+  metadata Json?
 
   // Risk / device fingerprint
-  ipAddress           String?
-  userAgent           String?
-  deviceFingerprint   String?
-  fraudScore          Int           @default(0)
-  fraudAction         FraudAction   @default(NONE)
+  ipAddress         String?
+  userAgent         String?
+  deviceFingerprint String?
+  fraudScore        Int         @default(0)
+  fraudAction       FraudAction @default(NONE)
 
-  expiresAt           DateTime?
-  paidAt              DateTime?
-  refundedAt          DateTime?
+  expiresAt  DateTime?
+  paidAt     DateTime?
+  refundedAt DateTime?
 
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan             Plan             @relation(fields: [planId], references: [id])
-  coupon           Coupon?          @relation(fields: [couponId], references: [id])
-  billingAddress   BillingAddress?  @relation(fields: [billingAddressId], references: [id])
-  upgradeFromOrder Order?           @relation("OrderUpgradeChain", fields: [upgradeFromOrderId], references: [id])
-  upgradeToOrder   Order?           @relation("OrderUpgradeChain")
-  parentSubscription Subscription?  @relation(fields: [parentSubscriptionId], references: [id])
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               Plan            @relation(fields: [planId], references: [id])
+  coupon             Coupon?         @relation(fields: [couponId], references: [id])
+  billingAddress     BillingAddress? @relation(fields: [billingAddressId], references: [id])
+  upgradeFromOrder   Order?          @relation("OrderUpgradeChain", fields: [upgradeFromOrderId], references: [id])
+  upgradeToOrder     Order?          @relation("OrderUpgradeChain")
+  parentSubscription Subscription?   @relation(fields: [parentSubscriptionId], references: [id])
 
-  payments         Payment[]
-  paymentAttempts  PaymentAttempt[]
-  invoices         Invoice[]
-  refunds          Refund[]
-  couponRedemption CouponRedemption?
-  priceAdjustments PriceAdjustment[]
-  fraudFlags       FraudSignalEvent[]
-  entitlements     Entitlement[]    @relation("EntitlementSourceOrder")
-  ledgerEntries    BillingLedger[]
-  upgradeChanges   UpgradeChange[]  @relation("UpgradeFromOrder")
-  upgradeChangesTo UpgradeChange[]  @relation("UpgradeToOrder")
+  payments              Payment[]
+  paymentAttempts       PaymentAttempt[]
+  invoices              Invoice[]
+  refunds               Refund[]
+  couponRedemption      CouponRedemption?
+  priceAdjustments      PriceAdjustment[]
+  fraudFlags            FraudSignalEvent[]
+  entitlements          Entitlement[]          @relation("EntitlementSourceOrder")
+  ledgerEntries         BillingLedger[]
+  upgradeChanges        UpgradeChange[]        @relation("UpgradeFromOrder")
+  upgradeChangesTo      UpgradeChange[]        @relation("UpgradeToOrder")
   assistedHiringRequest AssistedHiringRequest? @relation("AssistedHiringOrder")
 
   @@index([userId, status])
@@ -2607,52 +2620,52 @@ model Order {
 // --- Payments ---
 
 model Payment {
-  id                  String        @id @default(uuid())
-  orderId             String
-  userId              String
-  razorpayPaymentId   String        @unique
-  status              PaymentStatus @default(CREATED)
-  method              PaymentMethod @default(UNKNOWN)
-  amountPaise         Int
-  feePaise            Int           @default(0)
-  taxPaise            Int           @default(0)
-  capturedPaise       Int           @default(0)
-  capturedAt          DateTime?
-  authorizedAt        DateTime?
+  id                String        @id @default(uuid())
+  orderId           String
+  userId            String
+  razorpayPaymentId String        @unique
+  status            PaymentStatus @default(CREATED)
+  method            PaymentMethod @default(UNKNOWN)
+  amountPaise       Int
+  feePaise          Int           @default(0)
+  taxPaise          Int           @default(0)
+  capturedPaise     Int           @default(0)
+  capturedAt        DateTime?
+  authorizedAt      DateTime?
 
   // Failure details
-  errorCode           String?
-  errorDescription    String?
-  errorSource         String?
-  errorStep           String?
-  errorReason         String?
+  errorCode        String?
+  errorDescription String?
+  errorSource      String?
+  errorStep        String?
+  errorReason      String?
 
   // Method-specific snapshot
-  vpa                 String?
-  bank                String?
-  wallet              String?
-  cardLast4           String?
-  cardNetwork         String? // VISA, MASTERCARD, RUPAY, AMEX, DINERS, MAESTRO
-  cardIssuer          String?
-  cardType            String? // CREDIT, DEBIT, PREPAID
-  cardInternational   Boolean       @default(false)
-  cardFingerprint     String? // SHA-256 of network+last4+issuer for fraud detection
-  emiTenure           Int? // months
-  international       Boolean       @default(false)
-  currency            String        @default("INR")
+  vpa               String?
+  bank              String?
+  wallet            String?
+  cardLast4         String?
+  cardNetwork       String? // VISA, MASTERCARD, RUPAY, AMEX, DINERS, MAESTRO
+  cardIssuer        String?
+  cardType          String? // CREDIT, DEBIT, PREPAID
+  cardInternational Boolean @default(false)
+  cardFingerprint   String? // SHA-256 of network+last4+issuer for fraud detection
+  emiTenure         Int? // months
+  international     Boolean @default(false)
+  currency          String  @default("INR")
 
   // Subscription link
-  subscriptionId      String?
-  invoiceId           String?
+  subscriptionId String?
+  invoiceId      String?
 
-  raw                 Json?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  raw       Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
-  invoice        Invoice?      @relation(fields: [invoiceId], references: [id])
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order          Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  subscription   Subscription?           @relation(fields: [subscriptionId], references: [id])
+  invoice        Invoice?                @relation(fields: [invoiceId], references: [id])
   refunds        Refund[]
   disputes       Dispute[]
   fraudFlags     FraudSignalEvent[]
@@ -2666,7 +2679,7 @@ model Payment {
 }
 
 model PaymentAttempt {
-  id                String      @id @default(uuid())
+  id                String   @id @default(uuid())
   orderId           String
   userId            String?
   status            String // pending, success, failure, dropped, abandoned
@@ -2675,7 +2688,7 @@ model PaymentAttempt {
   ipAddress         String?
   userAgent         String?
   deviceFingerprint String?
-  attemptedAt       DateTime    @default(now())
+  attemptedAt       DateTime @default(now())
   raw               Json?
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -2687,50 +2700,50 @@ model PaymentAttempt {
 // --- Subscriptions ---
 
 model Subscription {
-  id                    String                  @id @default(uuid())
-  userId                String
-  planId                String
-  planSnapshot          Json
-  razorpaySubscriptionId String?                @unique
-  status                SubscriptionStatus      @default(CREATED)
-  renewalMode           SubscriptionRenewalMode @default(AUTO_RENEW)
-  autoRenew             Boolean                 @default(true)
-  cancelAtCycleEnd      Boolean                 @default(false)
-  mandateId             String?
-  currentStart          DateTime?
-  currentEnd            DateTime?
-  nextChargeAt          DateTime?
-  totalCount            Int? // null = until cancelled
-  paidCount             Int                     @default(0)
-  remainingCount        Int?
-  failureCount          Int                     @default(0)
-  gracePeriodUntil      DateTime?
-  pausedAt              DateTime?
-  pausedBy              String?
-  pauseReason           String?
-  cancelledAt           DateTime?
-  cancelledBy           String?
-  cancelReason          String?
-  endedAt               DateTime?
-  shortUrl              String? // Razorpay hosted subscription page
+  id                     String                  @id @default(uuid())
+  userId                 String
+  planId                 String
+  planSnapshot           Json
+  razorpaySubscriptionId String?                 @unique
+  status                 SubscriptionStatus      @default(CREATED)
+  renewalMode            SubscriptionRenewalMode @default(AUTO_RENEW)
+  autoRenew              Boolean                 @default(true)
+  cancelAtCycleEnd       Boolean                 @default(false)
+  mandateId              String?
+  currentStart           DateTime?
+  currentEnd             DateTime?
+  nextChargeAt           DateTime?
+  totalCount             Int? // null = until cancelled
+  paidCount              Int                     @default(0)
+  remainingCount         Int?
+  failureCount           Int                     @default(0)
+  gracePeriodUntil       DateTime?
+  pausedAt               DateTime?
+  pausedBy               String?
+  pauseReason            String?
+  cancelledAt            DateTime?
+  cancelledBy            String?
+  cancelReason           String?
+  endedAt                DateTime?
+  shortUrl               String? // Razorpay hosted subscription page
 
   // For pending plan changes (downgrade/upgrade scheduled at next cycle)
   pendingPlanChangeId   String?
   pendingPlanChangeData Json?
 
-  metadata              Json?
-  createdAt             DateTime                @default(now())
-  updatedAt             DateTime                @updatedAt
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan            Plan                  @relation(fields: [planId], references: [id])
-  mandate         Mandate?              @relation(fields: [mandateId], references: [id])
-  payments        Payment[]
-  invoices        Invoice[]
-  events          SubscriptionEvent[]
-  entitlements    Entitlement[]         @relation("EntitlementSourceSubscription")
-  retrySchedule   PaymentRetrySchedule[]
-  orders          Order[] // upgrade/downgrade orders linked to this subscription
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan             Plan                   @relation(fields: [planId], references: [id])
+  mandate          Mandate?               @relation(fields: [mandateId], references: [id])
+  payments         Payment[]
+  invoices         Invoice[]
+  events           SubscriptionEvent[]
+  entitlements     Entitlement[]          @relation("EntitlementSourceSubscription")
+  retrySchedule    PaymentRetrySchedule[]
+  orders           Order[] // upgrade/downgrade orders linked to this subscription
   priceAdjustments PriceAdjustment[]
 
   @@index([userId, status])
@@ -2806,68 +2819,68 @@ model PaymentMethodToken {
 // --- Invoices ---
 
 model Invoice {
-  id                  String        @id @default(uuid())
-  invoiceNumber       String        @unique
-  userId              String
-  orderId             String?
-  subscriptionId      String?
-  billingAddressId    String?
-  type                InvoiceType   @default(TAX_INVOICE)
-  status              InvoiceStatus @default(DRAFT)
+  id               String        @id @default(uuid())
+  invoiceNumber    String        @unique
+  userId           String
+  orderId          String?
+  subscriptionId   String?
+  billingAddressId String?
+  type             InvoiceType   @default(TAX_INVOICE)
+  status           InvoiceStatus @default(DRAFT)
 
   // GST snapshot
-  sellerGstin         String
-  sellerLegalName     String
-  sellerStateCode     String
-  buyerGstin          String?
-  buyerLegalName      String?
-  buyerStateCode      String?
-  placeOfSupply       String
-  taxRegion           TaxRegion
-  hsnCode             String        @default("998314")
+  sellerGstin     String
+  sellerLegalName String
+  sellerStateCode String
+  buyerGstin      String?
+  buyerLegalName  String?
+  buyerStateCode  String?
+  placeOfSupply   String
+  taxRegion       TaxRegion
+  hsnCode         String    @default("998314")
 
   // Pricing snapshot — all paise
-  subtotalPaise       Int
-  discountPaise       Int           @default(0)
-  taxableAmountPaise  Int
-  cgstPaise           Int           @default(0)
-  sgstPaise           Int           @default(0)
-  igstPaise           Int           @default(0)
-  cessPaise           Int           @default(0)
-  totalPaise          Int
-  paidPaise           Int           @default(0)
-  refundedPaise       Int           @default(0)
-  currency            String        @default("INR")
-  gstPercent          Int           @default(18)
+  subtotalPaise      Int
+  discountPaise      Int    @default(0)
+  taxableAmountPaise Int
+  cgstPaise          Int    @default(0)
+  sgstPaise          Int    @default(0)
+  igstPaise          Int    @default(0)
+  cessPaise          Int    @default(0)
+  totalPaise         Int
+  paidPaise          Int    @default(0)
+  refundedPaise      Int    @default(0)
+  currency           String @default("INR")
+  gstPercent         Int    @default(18)
 
   // Period (for subscription invoices)
-  periodStart         DateTime?
-  periodEnd           DateTime?
+  periodStart DateTime?
+  periodEnd   DateTime?
 
   // Files
-  pdfUrl              String?
-  jsonUrl             String?
+  pdfUrl  String?
+  jsonUrl String?
 
   // E-invoice (IRP)
-  eInvoiceIrn         String?
-  eInvoiceQrUrl       String?
-  eInvoiceAckNo       String?
-  eInvoiceAckDate     DateTime?
+  eInvoiceIrn     String?
+  eInvoiceQrUrl   String?
+  eInvoiceAckNo   String?
+  eInvoiceAckDate DateTime?
 
-  issuedAt            DateTime?
-  voidedAt            DateTime?
-  voidReason          String?
+  issuedAt   DateTime?
+  voidedAt   DateTime?
+  voidReason String?
 
-  metadata            Json?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  order           Order?            @relation(fields: [orderId], references: [id])
-  subscription    Subscription?     @relation(fields: [subscriptionId], references: [id])
-  billingAddress  BillingAddress?   @relation(fields: [billingAddressId], references: [id])
-  lines           InvoiceLine[]
-  payments        Payment[]
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order          Order?          @relation(fields: [orderId], references: [id])
+  subscription   Subscription?   @relation(fields: [subscriptionId], references: [id])
+  billingAddress BillingAddress? @relation(fields: [billingAddressId], references: [id])
+  lines          InvoiceLine[]
+  payments       Payment[]
 
   @@index([userId, issuedAt])
   @@index([orderId])
@@ -2876,22 +2889,22 @@ model Invoice {
 }
 
 model InvoiceLine {
-  id                String  @id @default(uuid())
-  invoiceId         String
-  description       String
-  hsnCode           String?
-  sacCode           String?
-  quantity          Int     @default(1)
-  unitPricePaise    Int
-  discountPaise     Int     @default(0)
+  id                 String  @id @default(uuid())
+  invoiceId          String
+  description        String
+  hsnCode            String?
+  sacCode            String?
+  quantity           Int     @default(1)
+  unitPricePaise     Int
+  discountPaise      Int     @default(0)
   taxableAmountPaise Int
-  gstPercent        Int     @default(18)
-  cgstPaise         Int     @default(0)
-  sgstPaise         Int     @default(0)
-  igstPaise         Int     @default(0)
-  cessPaise         Int     @default(0)
-  totalPaise        Int
-  metadata          Json?
+  gstPercent         Int     @default(18)
+  cgstPaise          Int     @default(0)
+  sgstPaise          Int     @default(0)
+  igstPaise          Int     @default(0)
+  cessPaise          Int     @default(0)
+  totalPaise         Int
+  metadata           Json?
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
@@ -2899,11 +2912,11 @@ model InvoiceLine {
 }
 
 model InvoiceSequence {
-  id             String   @id @default(uuid())
-  financialYear  String // "2026-27"
-  prefix         String   @default("HA")
-  lastNumber     Int      @default(0)
-  updatedAt      DateTime @updatedAt
+  id            String   @id @default(uuid())
+  financialYear String // "2026-27"
+  prefix        String   @default("HA")
+  lastNumber    Int      @default(0)
+  updatedAt     DateTime @updatedAt
 
   @@unique([financialYear, prefix])
 }
@@ -2911,35 +2924,35 @@ model InvoiceSequence {
 // --- Coupons ---
 
 model Coupon {
-  id                     String      @id @default(uuid())
-  code                   String      @unique
-  name                   String
-  type                   CouponType
-  valuePaise             Int? // for FLAT
-  valuePercent           Int? // for PERCENT (0-100)
-  maxDiscountPaise       Int? // cap for PERCENT
-  trialExtendDays        Int? // for TRIAL_EXTEND
-  scope                  CouponScope @default(GLOBAL)
-  status                 CouponStatus @default(ACTIVE)
-  startsAt               DateTime?
-  endsAt                 DateTime?
-  maxRedemptions         Int? // null = unlimited
-  maxRedemptionsPerUser  Int          @default(1)
-  redemptionsCount       Int          @default(0)
-  minOrderAmountPaise    Int          @default(0)
-  allowedPlanIds         String[]     @default([])
-  excludedPlanIds        String[]     @default([])
-  allowedRoles           Role[]       @default([])
-  allowedUserIds         String[]     @default([])
-  comboAllowed           Boolean      @default(false)
-  stackable              Boolean      @default(false)
-  autoApply              Boolean      @default(false)
-  descriptionHtml        String?
-  internalNotes          String?
-  createdById            String?
-  metadata               Json?
-  createdAt              DateTime     @default(now())
-  updatedAt              DateTime     @updatedAt
+  id                    String       @id @default(uuid())
+  code                  String       @unique
+  name                  String
+  type                  CouponType
+  valuePaise            Int? // for FLAT
+  valuePercent          Int? // for PERCENT (0-100)
+  maxDiscountPaise      Int? // cap for PERCENT
+  trialExtendDays       Int? // for TRIAL_EXTEND
+  scope                 CouponScope  @default(GLOBAL)
+  status                CouponStatus @default(ACTIVE)
+  startsAt              DateTime?
+  endsAt                DateTime?
+  maxRedemptions        Int? // null = unlimited
+  maxRedemptionsPerUser Int          @default(1)
+  redemptionsCount      Int          @default(0)
+  minOrderAmountPaise   Int          @default(0)
+  allowedPlanIds        String[]     @default([])
+  excludedPlanIds       String[]     @default([])
+  allowedRoles          Role[]       @default([])
+  allowedUserIds        String[]     @default([])
+  comboAllowed          Boolean      @default(false)
+  stackable             Boolean      @default(false)
+  autoApply             Boolean      @default(false)
+  descriptionHtml       String?
+  internalNotes         String?
+  createdById           String?
+  metadata              Json?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   createdBy   User?              @relation("CouponsCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   redemptions CouponRedemption[]
@@ -2950,14 +2963,14 @@ model Coupon {
 }
 
 model CouponRedemption {
-  id             String                  @id @default(uuid())
+  id             String                 @id @default(uuid())
   couponId       String
   userId         String
-  orderId        String?                 @unique
+  orderId        String?                @unique
   subscriptionId String?
-  redeemedAt     DateTime                @default(now())
+  redeemedAt     DateTime               @default(now())
   discountPaise  Int
-  status         CouponRedemptionStatus  @default(SUCCESS)
+  status         CouponRedemptionStatus @default(SUCCESS)
 
   coupon Coupon @relation(fields: [couponId], references: [id])
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -2970,25 +2983,25 @@ model CouponRedemption {
 // --- Refunds / Settlements / Disputes ---
 
 model Refund {
-  id                String       @id @default(uuid())
-  paymentId         String
-  orderId           String
-  razorpayRefundId  String       @unique
-  amountPaise       Int
-  reason            RefundReason @default(USER_REQUESTED)
-  notes             String?
-  status            RefundStatus @default(PENDING)
-  initiatedById     String?
-  processedAt       DateTime?
-  errorCode         String?
-  errorDescription  String?
-  raw               Json?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  id               String       @id @default(uuid())
+  paymentId        String
+  orderId          String
+  razorpayRefundId String       @unique
+  amountPaise      Int
+  reason           RefundReason @default(USER_REQUESTED)
+  notes            String?
+  status           RefundStatus @default(PENDING)
+  initiatedById    String?
+  processedAt      DateTime?
+  errorCode        String?
+  errorDescription String?
+  raw              Json?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
-  payment       Payment                 @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  order         Order                   @relation(fields: [orderId], references: [id])
-  initiatedBy   User?                   @relation("RefundsInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
+  payment        Payment                 @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order          Order                   @relation(fields: [orderId], references: [id])
+  initiatedBy    User?                   @relation("RefundsInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
   settlementTxns SettlementTransaction[]
 
   @@index([paymentId])
@@ -2997,17 +3010,17 @@ model Refund {
 }
 
 model Settlement {
-  id                  String           @id @default(uuid())
-  razorpaySettlementId String          @unique
-  settledOnDate       DateTime
-  amountPaise         Int
-  feesPaise           Int              @default(0)
-  taxPaise            Int              @default(0)
-  netPaise            Int              @default(0)
-  utr                 String?
-  status              SettlementStatus @default(PROCESSED)
-  raw                 Json?
-  createdAt           DateTime         @default(now())
+  id                   String           @id @default(uuid())
+  razorpaySettlementId String           @unique
+  settledOnDate        DateTime
+  amountPaise          Int
+  feesPaise            Int              @default(0)
+  taxPaise             Int              @default(0)
+  netPaise             Int              @default(0)
+  utr                  String?
+  status               SettlementStatus @default(PROCESSED)
+  raw                  Json?
+  createdAt            DateTime         @default(now())
 
   transactions SettlementTransaction[]
 
@@ -3016,15 +3029,15 @@ model Settlement {
 }
 
 model SettlementTransaction {
-  id            String   @id @default(uuid())
-  settlementId  String
-  paymentId     String?
-  refundId      String?
-  type          String // payment | refund | adjustment | tax
-  amountPaise   Int
-  feePaise      Int      @default(0)
-  taxPaise      Int      @default(0)
-  raw           Json?
+  id           String  @id @default(uuid())
+  settlementId String
+  paymentId    String?
+  refundId     String?
+  type         String // payment | refund | adjustment | tax
+  amountPaise  Int
+  feePaise     Int     @default(0)
+  taxPaise     Int     @default(0)
+  raw          Json?
 
   settlement Settlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
   payment    Payment?   @relation(fields: [paymentId], references: [id])
@@ -3057,30 +3070,30 @@ model Dispute {
 // --- Entitlements / Resources / Ledgers ---
 
 model Entitlement {
-  id                   String              @id @default(uuid())
+  id                   String            @id @default(uuid())
   userId               String
   planId               String
-  source               EntitlementSource   @default(PLAN)
+  source               EntitlementSource @default(PLAN)
   sourceOrderId        String?
   sourceSubscriptionId String?
   sourceCouponId       String?
-  status               EntitlementStatus   @default(ACTIVE)
+  status               EntitlementStatus @default(ACTIVE)
   validFrom            DateTime
   validUntil           DateTime
-  autoRenew            Boolean             @default(false)
+  autoRenew            Boolean           @default(false)
   gracePeriodUntil     DateTime?
   cancelledAt          DateTime?
   metadata             Json?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
 
-  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan         Plan                 @relation(fields: [planId], references: [id])
-  sourceOrder  Order?               @relation("EntitlementSourceOrder", fields: [sourceOrderId], references: [id])
-  sourceSubscription Subscription?  @relation("EntitlementSourceSubscription", fields: [sourceSubscriptionId], references: [id])
-  resources    EntitlementResource[]
-  upgradesFrom UpgradeChange[]      @relation("UpgradeFromEntitlement")
-  upgradesTo   UpgradeChange[]      @relation("UpgradeToEntitlement")
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               Plan                  @relation(fields: [planId], references: [id])
+  sourceOrder        Order?                @relation("EntitlementSourceOrder", fields: [sourceOrderId], references: [id])
+  sourceSubscription Subscription?         @relation("EntitlementSourceSubscription", fields: [sourceSubscriptionId], references: [id])
+  resources          EntitlementResource[]
+  upgradesFrom       UpgradeChange[]       @relation("UpgradeFromEntitlement")
+  upgradesTo         UpgradeChange[]       @relation("UpgradeToEntitlement")
 
   @@index([userId, status])
   @@index([validUntil])
@@ -3088,15 +3101,15 @@ model Entitlement {
 }
 
 model EntitlementResource {
-  id              String       @id @default(uuid())
-  entitlementId   String
-  unit            ResourceUnit
-  allocated       Int          @default(0)
-  consumed        Int          @default(0)
-  carriedForward  Int          @default(0)
-  lastConsumedAt  DateTime?
+  id             String       @id @default(uuid())
+  entitlementId  String
+  unit           ResourceUnit
+  allocated      Int          @default(0)
+  consumed       Int          @default(0)
+  carriedForward Int          @default(0)
+  lastConsumedAt DateTime?
 
-  entitlement Entitlement     @relation(fields: [entitlementId], references: [id], onDelete: Cascade)
+  entitlement Entitlement      @relation(fields: [entitlementId], references: [id], onDelete: Cascade)
   ledger      ResourceLedger[]
 
   @@unique([entitlementId, unit])
@@ -3146,15 +3159,15 @@ model BillingLedger {
 }
 
 model PriceAdjustment {
-  id              String                 @id @default(uuid())
-  orderId         String?
-  subscriptionId  String?
-  reason          PriceAdjustmentReason
-  amountPaise     Int
-  narration       String?
-  createdById     String?
-  metadata        Json?
-  createdAt       DateTime               @default(now())
+  id             String                @id @default(uuid())
+  orderId        String?
+  subscriptionId String?
+  reason         PriceAdjustmentReason
+  amountPaise    Int
+  narration      String?
+  createdById    String?
+  metadata       Json?
+  createdAt      DateTime              @default(now())
 
   order        Order?        @relation(fields: [orderId], references: [id], onDelete: Cascade)
   subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
@@ -3167,20 +3180,20 @@ model PriceAdjustment {
 // --- Razorpay Webhook Event Log ---
 
 model RazorpayWebhookEvent {
-  id              String                @id @default(uuid())
-  razorpayEventId String                @unique
-  event           String // e.g. "payment.captured"
-  accountId       String?
-  signatureValid  Boolean               @default(false)
-  receivedAt      DateTime              @default(now())
-  processedAt     DateTime?
-  status          RazorpayWebhookStatus @default(RECEIVED)
-  retryCount      Int                   @default(0)
-  errorMessage    String?
-  payload         Json
-  payloadHash     String
-  replayCount     Int                   @default(0)
-  lastReplayedAt  DateTime?
+  id               String                @id @default(uuid())
+  razorpayEventId  String                @unique
+  event            String // e.g. "payment.captured"
+  accountId        String?
+  signatureValid   Boolean               @default(false)
+  receivedAt       DateTime              @default(now())
+  processedAt      DateTime?
+  status           RazorpayWebhookStatus @default(RECEIVED)
+  retryCount       Int                   @default(0)
+  errorMessage     String?
+  payload          Json
+  payloadHash      String
+  replayCount      Int                   @default(0)
+  lastReplayedAt   DateTime?
   lastReplayedById String?
 
   lastReplayedBy User? @relation("WebhookReplayedBy", fields: [lastReplayedById], references: [id], onDelete: SetNull)
@@ -3224,9 +3237,9 @@ model QuoteRequest {
   // user is now optional — guests submit without an account; SetNull on
   // delete is irrelevant when userId is already null, but keeps the FK
   // consistent for the populated case.
-  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  assignedTo  User?             @relation("QuoteAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  offers      CustomPlanOffer[]
+  user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignedTo User?             @relation("QuoteAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  offers     CustomPlanOffer[]
 
   @@index([userId])
   @@index([status, slaDueAt])
@@ -3263,18 +3276,18 @@ model CustomPlanOffer {
 // --- Fraud Detection ---
 
 model FraudSignalEvent {
-  id          String        @id @default(uuid())
-  userId      String?
-  orderId     String?
-  paymentId   String?
-  signal      FraudSignal
-  severity    FraudSeverity @default(LOW)
-  evidence    Json?
-  action      FraudAction   @default(NONE)
+  id           String        @id @default(uuid())
+  userId       String?
+  orderId      String?
+  paymentId    String?
+  signal       FraudSignal
+  severity     FraudSeverity @default(LOW)
+  evidence     Json?
+  action       FraudAction   @default(NONE)
   reviewedById String?
-  reviewedAt  DateTime?
-  notes       String?
-  createdAt   DateTime      @default(now())
+  reviewedAt   DateTime?
+  notes        String?
+  createdAt    DateTime      @default(now())
 
   user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   order      Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
@@ -3330,15 +3343,15 @@ model PaymentRetrySchedule {
 // --- Multi-channel Notification Dedup ---
 
 model BillingNotification {
-  id        String                  @id @default(uuid())
-  userId    String
-  channel   String // EMAIL | SMS | WHATSAPP | FCM | WEBPUSH | INAPP
-  kind      BillingNotificationKind
-  refType   String? // ORDER | SUBSCRIPTION | INVOICE | REFUND | ENTITLEMENT
-  refId     String?
-  sentAt    DateTime                @default(now())
-  ackAt     DateTime?
-  metadata  Json?
+  id       String                  @id @default(uuid())
+  userId   String
+  channel  String // EMAIL | SMS | WHATSAPP | FCM | WEBPUSH | INAPP
+  kind     BillingNotificationKind
+  refType  String? // ORDER | SUBSCRIPTION | INVOICE | REFUND | ENTITLEMENT
+  refId    String?
+  sentAt   DateTime                @default(now())
+  ackAt    DateTime?
+  metadata Json?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -3350,19 +3363,19 @@ model BillingNotification {
 // --- Upgrade audit ---
 
 model UpgradeChange {
-  id                  String   @id @default(uuid())
-  userId              String
-  fromEntitlementId   String?
-  toEntitlementId     String?
-  fromPlanId          String
-  toPlanId            String
-  fromOrderId         String?
-  toOrderId           String?
-  prorationPaise      Int      @default(0)
-  carryForward        Json? // { unit: amount, ... }
-  snapshot            Json
-  executedAt          DateTime @default(now())
-  createdById         String?
+  id                String   @id @default(uuid())
+  userId            String
+  fromEntitlementId String?
+  toEntitlementId   String?
+  fromPlanId        String
+  toPlanId          String
+  fromOrderId       String?
+  toOrderId         String?
+  prorationPaise    Int      @default(0)
+  carryForward      Json? // { unit: amount, ... }
+  snapshot          Json
+  executedAt        DateTime @default(now())
+  createdById       String?
 
   user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   fromEntitlement Entitlement? @relation("UpgradeFromEntitlement", fields: [fromEntitlementId], references: [id], onDelete: SetNull)
@@ -3464,8 +3477,8 @@ model CompanyReview {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user    User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
-  company CompanyProfile       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  company CompanyProfile        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   votes   CompanyReviewVote[]
   reports CompanyReviewReport[]
 
@@ -3541,4 +3554,536 @@ model CompanyReviewAggregate {
 
   @@index([averageOverall])
   @@index([refreshedAt])
+}
+
+// =====================================================================
+// WhatsApp system (Super-Admin inbox + templates + campaigns)
+// Platform-scoped (operated by super-admins), not per-company.
+// See whatsapp-system-implementation-plan.md for the full design.
+// =====================================================================
+
+enum WaDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// Monotonic message state machine, keyed by Meta WAMID. Status only moves forward.
+enum WaMessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum WaMessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  STICKER
+  LOCATION
+  CONTACTS
+  INTERACTIVE
+  BUTTON
+  REACTION
+  TEMPLATE
+  SYSTEM
+  UNSUPPORTED
+}
+
+/// Agent workflow status (distinct from Meta's 24h customer-service window).
+enum WaConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum WaOptInStatus {
+  UNKNOWN
+  OPTED_IN
+  OPTED_OUT
+}
+
+enum WaTemplateCategory {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
+enum WaTemplateStatus {
+  LOCAL
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  PAUSED
+  DISABLED
+  IN_APPEAL
+}
+
+enum WaTemplateQuality {
+  GREEN
+  YELLOW
+  RED
+  UNKNOWN
+}
+
+enum WaCampaignStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum WaCampaignRecipientStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SKIPPED
+}
+
+/// A connected WhatsApp Business number (channel). Usually one; modelled as
+/// many so multiple numbers / a Chatwoot pilot number can coexist.
+model WaChannel {
+  id            String            @id @default(uuid())
+  phoneNumberId String            @unique // META_WHATSAPP_PHONE_ID
+  wabaId        String
+  displayPhone  String // E.164 for display
+  displayName   String?
+  isActive      Boolean           @default(true)
+  isDefault     Boolean           @default(false)
+  messagingTier String? // 250 | 1K | 10K | 100K | UNLIMITED (from Meta)
+  qualityRating WaTemplateQuality @default(UNKNOWN)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  conversations WaConversation[]
+  messages      WaMessage[]
+  campaigns     WaCampaign[]
+
+  @@index([isActive])
+}
+
+/// A person we talk to. May be on-platform (userId set) or off-platform.
+model WaContact {
+  id              String        @id @default(uuid())
+  phone           String        @unique // E.164, normalized
+  waId            String? // Meta wa_id
+  name            String? // profile name from inbound, or admin-set
+  userId          String?       @unique // link to platform User (on-platform)
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  optInStatus     WaOptInStatus @default(UNKNOWN)
+  optInAt         DateTime?
+  optInSource     String? // form | reply | import | api
+  optOutAt        DateTime?
+  tags            String[]
+  attributes      Json? // arbitrary fields for personalization
+  lastInboundAt   DateTime? // drives 24h customer-service window
+  lastOutboundAt  DateTime?
+  lastMarketingAt DateTime? // for per-contact marketing frequency cap
+  consentEvidence Json? // provenance: source channel, original opt-in timestamp, ip/ref
+  isBlocked       Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  conversations      WaConversation[]
+  messages           WaMessage[]
+  campaignRecipients WaCampaignRecipient[]
+
+  @@index([userId])
+  @@index([optInStatus])
+  @@index([lastInboundAt])
+  @@index([tags])
+}
+
+model WaConversation {
+  id                 String               @id @default(uuid())
+  channelId          String
+  channel            WaChannel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  contactId          String
+  contact            WaContact            @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status             WaConversationStatus @default(OPEN)
+  assignedTo         String? // super-admin User id
+  assignee           User?                @relation("WaAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  windowExpiresAt    DateTime? // lastInboundAt + 24h; null/past => template-only
+  unreadCount        Int                  @default(0)
+  lastReadAt         DateTime? // agent last-read marker (unread = inbound after this)
+  firstResponseAt    DateTime? // first agent reply (SLA)
+  resolvedAt         DateTime? // when moved to RESOLVED (SLA)
+  snoozedUntil       DateTime? // hidden from the active queue until this time
+  labels             String[]             @default([]) // triage labels
+  archivedAt         DateTime? // soft-archive (hidden from default views)
+  csatRequestedAt    DateTime? // when a CSAT survey was sent
+  csatScore          Int? // 1-5 customer satisfaction rating
+  csatComment        String?
+  csatAt             DateTime? // when the CSAT rating was received
+  lastMessageAt      DateTime?
+  lastMessagePreview String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  messages WaMessage[]
+  notes    WaConversationNote[]
+
+  @@unique([channelId, contactId])
+  @@index([status])
+  @@index([assignedTo])
+  @@index([lastMessageAt])
+  @@index([status, lastMessageAt])
+  @@index([assignedTo, lastMessageAt])
+  @@index([snoozedUntil])
+}
+
+model WaMessage {
+  id               String          @id @default(uuid())
+  wamid            String?         @unique // Meta message id — dedup + status keying
+  channelId        String
+  channel          WaChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  conversationId   String
+  conversation     WaConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contactId        String
+  contact          WaContact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  direction        WaDirection
+  type             WaMessageType
+  status           WaMessageStatus @default(QUEUED)
+  text             String? // body / caption
+  payload          Json? // type-specific payload (interactive, location, template vars, etc.)
+  mediaId          String? // Meta media id (inbound)
+  mediaUrl         String? // R2 URL after download / for outbound
+  mediaMime        String?
+  templateName     String?
+  contextWamid     String? // reply-to (threading)
+  errorCode        String?
+  errorTitle       String?
+  pricingCategory  String? // marketing|utility|authentication|service (from status webhook)
+  costPaise        Int? // actual billable cost (from status webhook pricing)
+  billable         Boolean? // whether Meta billed this message
+  pricingModel     String? // CBP | PMP (from status webhook)
+  templateLanguage String? // language of the template used (per-language analytics)
+  referral         Json? // click-to-WhatsApp (CTWA) referral payload
+  reactions        Json? // emoji reactions applied to this message
+  sentByUserId     String? // which super-admin sent it (denormalized)
+  campaignId       String?
+  campaign         WaCampaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sentAt           DateTime?
+  deliveredAt      DateTime?
+  readAt           DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([contactId])
+  @@index([status])
+  @@index([campaignId])
+  @@index([direction])
+  @@index([templateName])
+}
+
+/// Mirror of a Meta message template + lifecycle/quality/analytics.
+model WaTemplate {
+  id              String             @id @default(uuid())
+  metaId          String?            @unique // Meta template id
+  name            String
+  language        String // en_US
+  category        WaTemplateCategory
+  status          WaTemplateStatus   @default(LOCAL)
+  quality         WaTemplateQuality  @default(UNKNOWN)
+  components      Json // header/body/footer/buttons definition
+  variableSample  Json? // example values for preview
+  rejectionReason String?
+  lastSyncedAt    DateTime?
+  createdBy       String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  campaigns WaCampaign[]
+
+  @@unique([name, language])
+  @@index([status])
+  @@index([category])
+}
+
+model WaCampaign {
+  id                 String           @id @default(uuid())
+  name               String
+  description        String?
+  channelId          String
+  channel            WaChannel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  templateId         String
+  template           WaTemplate       @relation(fields: [templateId], references: [id])
+  status             WaCampaignStatus @default(DRAFT)
+  // Audience
+  audienceType       String // segment | upload | manual
+  audienceFilter     Json? // tag/optIn/attribute filter for segment
+  variableMapping    Json? // template var -> contact attribute mapping
+  // Scheduling + throttle
+  scheduledAt        DateTime?
+  batchSize          Int              @default(100)
+  throttlePerSec     Int              @default(15)
+  // Counters (denormalized for dashboard)
+  totalRecipients    Int              @default(0)
+  sentCount          Int              @default(0)
+  deliveredCount     Int              @default(0)
+  readCount          Int              @default(0)
+  failedCount        Int              @default(0)
+  skippedCount       Int              @default(0)
+  repliedCount       Int              @default(0)
+  convertedCount     Int              @default(0)
+  estimatedCostPaise Int?
+  actualCostPaise    Int? // summed from delivered message pricing
+  type               WaCampaignType   @default(BROADCAST)
+  isAbTest           Boolean          @default(false) // pick a weighted template variant per recipient
+  recurrenceDays     Int? // re-run every N days (null = one-off)
+  nextRunAt          DateTime? // next scheduled recurrence run
+  parentCampaignId   String? // lineage when a recurring campaign spawns re-runs
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdBy          String?
+  creator            User?            @relation("WaCampaignCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  recipients WaCampaignRecipient[]
+  messages   WaMessage[]
+  steps      WaCampaignStep[]
+  variants   WaCampaignVariant[]
+
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([nextRunAt])
+}
+
+model WaCampaignRecipient {
+  id          String                    @id @default(uuid())
+  campaignId  String
+  campaign    WaCampaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId   String
+  contact     WaContact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status      WaCampaignRecipientStatus @default(PENDING)
+  wamid       String? // resolved message id for status reconciliation
+  variantId   String? // A/B variant assigned to this recipient
+  variables   Json? // resolved template variables for this recipient
+  errorCode   String?
+  sentAt      DateTime?
+  repliedAt   DateTime? // for drip branch + reply funnel
+  currentStep Int                       @default(0) // drip sequence progress
+  nextStepAt  DateTime? // when the next drip step is due
+  createdAt   DateTime                  @default(now())
+
+  @@unique([campaignId, contactId])
+  @@index([campaignId, status])
+  @@index([wamid])
+  @@index([nextStepAt])
+}
+
+/// Raw webhook envelope log for replay/debug + at-least-once dedup audit.
+model WaWebhookEvent {
+  id          String    @id @default(uuid())
+  eventType   String // message | status | unknown
+  wamid       String?
+  payload     Json
+  signatureOk Boolean
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([wamid])
+  @@index([createdAt])
+}
+
+/// Reusable quick-reply snippets for the super-admin inbox composer.
+model WaCannedReply {
+  id        String   @id @default(uuid())
+  title     String
+  text      String
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([title])
+}
+
+enum WaCampaignType {
+  BROADCAST
+  SEQUENCE
+}
+
+/// One step of a drip/sequence campaign.
+model WaCampaignStep {
+  id         String     @id @default(uuid())
+  campaignId String
+  campaign   WaCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  stepOrder  Int
+  templateId String
+  delayHours Int        @default(24) // delay after the previous step before this step fires
+  condition  String     @default("any") // any | no_reply | replied
+  createdAt  DateTime   @default(now())
+
+  @@unique([campaignId, stepOrder])
+}
+
+/// Internal private note on a conversation (never sent to Meta).
+model WaConversationNote {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorId       String? // super-admin User id (denormalized)
+  body           String
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId])
+}
+
+/// Keyword auto-responder rule evaluated against inbound text / button replies.
+model WaKeywordRule {
+  id              String   @id @default(uuid())
+  name            String
+  match           String // keyword/phrase to match
+  matchType       String   @default("contains") // exact | contains | starts
+  replyText       String?
+  replyTemplateId String?
+  isActive        Boolean  @default(true)
+  priority        Int      @default(0)
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+/// Singleton settings row for the WhatsApp channel (editable in the UI).
+model WaSettings {
+  id                 String   @id @default("default")
+  businessHours      Json? // { tz, days: [{ day, open, close }] }
+  awayMessage        String?
+  welcomeMessage     String?
+  autoReplyEnabled   Boolean  @default(false)
+  marketingCapPer24h Int      @default(1) // max marketing templates per contact / rolling 24h (0 = unlimited)
+  retentionDays      Int? // null = keep forever; else prune messages/events older than this
+  optOutKeywords     String[] @default(["STOP", "UNSUBSCRIBE", "CANCEL"])
+  updatedAt          DateTime @updatedAt
+}
+
+enum WaScheduledMessageStatus {
+  PENDING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+/// One A/B variant of a campaign (a template + weight); recipients are split across variants.
+model WaCampaignVariant {
+  id             String     @id @default(uuid())
+  campaignId     String
+  campaign       WaCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  label          String
+  templateId     String
+  weight         Int        @default(1)
+  sentCount      Int        @default(0)
+  deliveredCount Int        @default(0)
+  readCount      Int        @default(0)
+  repliedCount   Int        @default(0)
+  createdAt      DateTime   @default(now())
+
+  @@index([campaignId])
+}
+
+/// A trackable short link embedded in campaign/template messages.
+model WaShortLink {
+  id         String        @id @default(uuid())
+  code       String        @unique
+  targetUrl  String
+  campaignId String?
+  clickCount Int           @default(0)
+  createdBy  String?
+  createdAt  DateTime      @default(now())
+  clicks     WaLinkClick[]
+
+  @@index([campaignId])
+}
+
+/// A single click on a WaShortLink (for CTR analytics).
+model WaLinkClick {
+  id          String      @id @default(uuid())
+  shortLinkId String
+  shortLink   WaShortLink @relation(fields: [shortLinkId], references: [id], onDelete: Cascade)
+  contactId   String?
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime    @default(now())
+
+  @@index([shortLinkId, createdAt])
+}
+
+/// Periodic snapshot of channel quality + messaging tier for trend charts.
+model WaChannelHealthSnapshot {
+  id        String   @id @default(uuid())
+  channelId String
+  quality   String
+  tier      String?
+  createdAt DateTime @default(now())
+
+  @@index([channelId, createdAt])
+}
+
+/// A message queued to send to a conversation at a future time (send-later).
+model WaScheduledMessage {
+  id             String                   @id @default(uuid())
+  conversationId String
+  kind           String // text | template
+  text           String?
+  templateId     String?
+  bodyParams     Json?
+  sendAt         DateTime
+  status         WaScheduledMessageStatus @default(PENDING)
+  createdBy      String?
+  sentAt         DateTime?
+  error          String?
+  createdAt      DateTime                 @default(now())
+
+  @@index([status, sendAt])
+  @@index([conversationId])
+}
+
+/// Global do-not-contact suppression list (phones never messaged by campaigns).
+model WaSuppression {
+  id        String   @id @default(uuid())
+  phone     String   @unique // E.164, normalized
+  reason    String?
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// A saved, reusable audience segment (tag/optIn/attribute filter).
+model WaSegment {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  filter      Json // { tags?, optInStatus?, onPlatform? }
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+}
+
+/// A recorded conversion attributed to a campaign / contact (funnel + ROI).
+model WaConversion {
+  id         String   @id @default(uuid())
+  campaignId String?
+  contactId  String?
+  valuePaise Int? // optional monetary value of the conversion
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@index([campaignId])
+  @@index([contactId])
 }
