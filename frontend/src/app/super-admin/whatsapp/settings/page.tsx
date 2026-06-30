@@ -10,6 +10,8 @@ import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsap
 import WhatsappSettingsForms from '@/components/super-admin/whatsapp/WhatsappSettingsForms';
 import NotificationSoundToggle from '@/components/super-admin/whatsapp/NotificationSoundToggle';
 import KeywordRulesManager from '@/components/super-admin/whatsapp/KeywordRulesManager';
+import FaqManager from '@/components/super-admin/whatsapp/FaqManager';
+import SavedRepliesManager from '@/components/super-admin/whatsapp/SavedRepliesManager';
 import SuppressionListManager from '@/components/super-admin/whatsapp/SuppressionListManager';
 import SavedSegmentsManager from '@/components/super-admin/whatsapp/SavedSegmentsManager';
 import type { WaChannel } from '@/types/whatsapp';
@@ -21,6 +23,26 @@ const QUALITY_COLOR: Record<string, string> = {
   RED: 'text-red-600',
   UNKNOWN: 'text-gray-500',
 };
+
+/**
+ * Meta returns either the legacy daily-conversation tier (`TIER_1K`…) for older
+ * numbers, or the new per-second throughput level (`STANDARD`/`HIGH`) for numbers
+ * on the per-message pricing model. Render whichever is present in human terms.
+ */
+function formatMessagingTier(tier: string | null): string {
+  if (!tier) return '—';
+  const map: Record<string, string> = {
+    STANDARD: 'Standard · 80 msg/s',
+    HIGH: 'High · 1,000 msg/s',
+    TIER_50: 'Tier 50 · 50 contacts/day',
+    TIER_250: 'Tier 250 · 250 contacts/day',
+    TIER_1K: 'Tier 1 · 1K contacts/day',
+    TIER_10K: 'Tier 2 · 10K contacts/day',
+    TIER_100K: 'Tier 3 · 100K contacts/day',
+    TIER_UNLIMITED: 'Unlimited',
+  };
+  return map[tier] ?? tier;
+}
 
 function ChannelCard({ ch }: { ch: WaChannel }) {
   return (
@@ -49,7 +71,9 @@ function ChannelCard({ ch }: { ch: WaChannel }) {
       <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-3">
         <div>
           <p className="text-xs text-[var(--text-muted)]">Messaging tier</p>
-          <p className="font-semibold text-[var(--text)]">{ch.messagingTier ?? '—'}</p>
+          <p className="font-semibold text-[var(--text)]">
+            {formatMessagingTier(ch.messagingTier)}
+          </p>
         </div>
         <div>
           <p className="text-xs text-[var(--text-muted)]">Quality rating</p>
@@ -152,6 +176,12 @@ export default function SuperAdminWhatsappSettingsPage() {
 
         {/* ── Keyword auto-responder rules ── */}
         <KeywordRulesManager />
+
+        {/* ── FAQ menu (interactive list shown to customers) ── */}
+        <FaqManager />
+
+        {/* ── Saved replies (reusable composer snippets) ── */}
+        <SavedRepliesManager />
 
         {/* ── Suppression list (global do-not-contact) ── */}
         <SuppressionListManager />

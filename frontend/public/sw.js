@@ -148,9 +148,7 @@ function isFontAsset(req) {
 /* ── Install ───────────────────────────────────────────────────────── */
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(PAGE_CACHE).then((cache) => cache.addAll(PRECACHE_ASSETS)),
-  );
+  event.waitUntil(caches.open(PAGE_CACHE).then((cache) => cache.addAll(PRECACHE_ASSETS)));
   // Activate the new SW as soon as install completes — combined with
   // clientsClaim + skipWaiting message support, users get fresh code on
   // next reload without a 24h SW-update wait.
@@ -194,9 +192,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (event.data?.type === 'CLEAR_CACHES') {
-    event.waitUntil(
-      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))),
-    );
+    event.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))));
   }
 });
 
@@ -287,7 +283,10 @@ async function handleApi(request) {
     // and the SW would return a synthetic 503 even though the real
     // response was on its way.
     const fresh = await fetchWithTimeout(request, 8_000);
-    if (fresh && fresh.ok) {
+    // Only cache complete (200) responses. Range/streamed media replies are 206
+    // (Partial Content), which the Cache API refuses to store ("Partial response
+    // (status code 206) is unsupported") — skip them to avoid the uncaught error.
+    if (fresh && fresh.status === 200) {
       cache.put(request, fresh.clone()).then(() => trimCache(API_CACHE, CACHE_LIMITS[API_CACHE]));
     }
     return fresh;

@@ -19,6 +19,7 @@ import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import NotificationBell from '@/components/notifications/NotificationBell';
+import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
 import QuotaBar from '@/components/billing/QuotaBar';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
 import SearchBar from '@/components/ui/SearchBar';
@@ -400,6 +401,9 @@ export default function DashboardHeader() {
 
           {/* Billing-state alert (expiring/no-plan/failed-renewal) */}
           {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && <BillingAlertBadge />}
+
+          {/* WhatsApp Online/Away status (super-admin only; self-gates) */}
+          <AwayToggle />
 
           <NotificationBell />
 

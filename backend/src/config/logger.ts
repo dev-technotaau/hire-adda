@@ -9,6 +9,15 @@ const piiRedact = winston.format((info) => {
   const redactString = (str: string): string =>
     str
       .replace(/password["'\s:=]+["']?[^\s,}"']+/gi, 'password=[REDACTED]')
+      // Bearer / OAuth authorization tokens (e.g. "Authorization: Bearer <jwt>")
+      .replace(/\b(Bearer|OAuth)\s+[A-Za-z0-9._-]{6,}/gi, '$1 [REDACTED]')
+      // Secret-bearing key=value / query params (access_token=…, app_secret=…)
+      .replace(
+        /\b(access_token|client_secret|app_secret|api[_-]?key|secret|token)["'\s:=]+["']?[A-Za-z0-9._-]{6,}/gi,
+        '$1=[REDACTED]'
+      )
+      // Meta long-lived access-token shape (EAA…)
+      .replace(/\bEAA[A-Za-z0-9]{20,}/g, '[TOKEN_REDACTED]')
       .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g, '[EMAIL_REDACTED]')
       .replace(
         /\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g,

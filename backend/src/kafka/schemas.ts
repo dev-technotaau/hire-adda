@@ -169,6 +169,11 @@ const billingEventSchema = baseEventSchema
   })
   .passthrough();
 
+// ─── WhatsApp Events ──────────────────────────────────────────
+// Loose validation — WA events carry contact/campaign/message identifiers plus
+// the base envelope; analytics + event-viewer consumers read them as passthrough.
+const whatsappEventSchema = baseEventSchema.passthrough();
+
 /**
  * Maps each event type to its Zod schema for validation.
  */
@@ -213,6 +218,10 @@ export const EventSchemaMap: Partial<Record<KafkaTopics, z.ZodSchema>> = {
   [KafkaTopics.BILLING_COUPON_REDEEMED]: billingEventSchema,
   [KafkaTopics.BILLING_QUOTE_RECEIVED]: billingEventSchema,
   [KafkaTopics.BILLING_CUSTOM_OFFER_SENT]: billingEventSchema,
+  [KafkaTopics.WHATSAPP_MESSAGE_INBOUND]: whatsappEventSchema,
+  [KafkaTopics.WHATSAPP_CONTACT_CREATED]: whatsappEventSchema,
+  [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: whatsappEventSchema,
+  [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: whatsappEventSchema,
 };
 
 /**

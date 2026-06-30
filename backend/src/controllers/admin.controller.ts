@@ -224,6 +224,7 @@ export const getAuditLogs = async (req: Request, res: Response, next: NextFuncti
       limit: req.query.limit ? Number(req.query.limit) : undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
+      requesterRole: req.user?.role,
     };
     const result = await adminService.getAuditLogs(filters);
     res.status(200).json({ status: 'success', data: result });

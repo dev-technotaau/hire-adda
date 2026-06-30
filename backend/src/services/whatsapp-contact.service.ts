@@ -3,6 +3,11 @@ import { env } from '../config/env';
 import { Prisma } from '@prisma/client';
 import type { WaOptInStatus, Role } from '@prisma/client';
 import { deleteFileFromR2 } from './storage.service';
+import { encryptJson, decryptJson } from '../utils/encryption';
+
+// consentEvidence (opt-in provenance incl. IP/referral) is encrypted at rest and
+// transparently decrypted on every read path below, so callers see the original
+// object. decryptJson() passes through legacy plaintext rows.
 
 /** Normalize any phone string to E.164 (`+<digits>`). */
 export function normalizeWaPhone(raw: string): string {
@@ -147,49 +152,24 @@ export async function optOutContact(contactId: string) {
   return updated;
 }
 
-/** All matching contacts for CSV export (capped). Mirrors listContacts filters. */
-export async function getContactsForExport(filters: {
+export interface ContactListFilters {
   optInStatus?: WaOptInStatus;
   tag?: string;
   blocked?: boolean;
   onPlatform?: boolean;
+  role?: Role; // on-platform user role (candidate/employer/admin) — implies on-platform
   q?: string;
-}) {
-  const where: Prisma.WaContactWhereInput = {
-    ...(filters.optInStatus ? { optInStatus: filters.optInStatus } : {}),
-    ...(filters.tag ? { tags: { has: filters.tag } } : {}),
-    ...(filters.blocked !== undefined ? { isBlocked: filters.blocked } : {}),
-    ...(filters.onPlatform === true ? { userId: { not: null } } : {}),
-    ...(filters.onPlatform === false ? { userId: null } : {}),
-    ...(filters.q
-      ? {
-          OR: [
-            { phone: { contains: filters.q } },
-            { name: { contains: filters.q, mode: 'insensitive' } },
-          ],
-        }
-      : {}),
-  };
-  return prisma.waContact.findMany({ where, orderBy: { createdAt: 'desc' }, take: 50_000 });
 }
 
-export async function listContacts(filters: {
-  optInStatus?: WaOptInStatus;
-  tag?: string;
-  blocked?: boolean;
-  onPlatform?: boolean;
-  q?: string;
-  page?: number;
-  limit?: number;
-}) {
-  const page = Math.max(1, filters.page ?? 1);
-  const limit = Math.min(200, filters.limit ?? 50);
-  const where: Prisma.WaContactWhereInput = {
+/** Shared where-builder for the contacts list, CSV export and bulk-by-filter. */
+function buildContactListWhere(filters: ContactListFilters): Prisma.WaContactWhereInput {
+  return {
     ...(filters.optInStatus ? { optInStatus: filters.optInStatus } : {}),
     ...(filters.tag ? { tags: { has: filters.tag } } : {}),
     ...(filters.blocked !== undefined ? { isBlocked: filters.blocked } : {}),
     ...(filters.onPlatform === true ? { userId: { not: null } } : {}),
     ...(filters.onPlatform === false ? { userId: null } : {}),
+    ...(filters.role ? { user: { role: filters.role } } : {}),
     ...(filters.q
       ? {
           OR: [
@@ -199,6 +179,31 @@ export async function listContacts(filters: {
         }
       : {}),
   };
+}
+
+/**
+ * All matching contacts for CSV export (capped). When `ids` is given, exports
+ * exactly those (selected-rows export); otherwise mirrors the list filters.
+ */
+export async function getContactsForExport(filters: ContactListFilters & { ids?: string[] }) {
+  const where: Prisma.WaContactWhereInput =
+    filters.ids && filters.ids.length > 0
+      ? { id: { in: filters.ids } }
+      : buildContactListWhere(filters);
+  const rows = await prisma.waContact.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    take: 50_000,
+  });
+  return rows.map((c) => ({ ...c, consentEvidence: decryptJson(c.consentEvidence) }));
+}
+
+export async function listContacts(
+  filters: ContactListFilters & { page?: number; limit?: number }
+) {
+  const page = Math.max(1, filters.page ?? 1);
+  const limit = Math.min(200, filters.limit ?? 50);
+  const where = buildContactListWhere(filters);
   const [items, total] = await Promise.all([
     prisma.waContact.findMany({
       where,
@@ -208,7 +213,13 @@ export async function listContacts(filters: {
     }),
     prisma.waContact.count({ where }),
   ]);
-  return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+  return {
+    items: items.map((c) => ({ ...c, consentEvidence: decryptJson(c.consentEvidence) })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
 }
 
 /** A platform User reachable on WhatsApp (has a whatsapp/mobile number), with any linked contact/conversation. */
@@ -323,8 +334,114 @@ export async function listPlatformUsers(opts: {
   return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
 }
 
+export type BulkContactAction =
+  | 'tag'
+  | 'untag'
+  | 'optIn'
+  | 'optOut'
+  | 'block'
+  | 'unblock'
+  | 'addSuppression'
+  | 'erase';
+
+/** Cap for the heavy per-row erase action (each erase scrubs messages + R2). */
+const BULK_ERASE_MAX = 1000;
+
+/**
+ * Apply one action to many contacts. Selection is EITHER explicit `ids` OR
+ * `allMatching` (every contact matching the same list filters — "select all N").
+ * Most actions are a single updateMany; untag uses array_remove; addSuppression
+ * and erase resolve the set first (erase is capped + looped since it scrubs
+ * messages + R2 media per contact).
+ */
+export async function bulkUpdateContacts(opts: {
+  action: BulkContactAction;
+  ids?: string[];
+  allMatching?: boolean;
+  filters?: ContactListFilters;
+  tag?: string;
+  performedBy?: string | null;
+}): Promise<{ count: number }> {
+  const where: Prisma.WaContactWhereInput = opts.allMatching
+    ? buildContactListWhere(opts.filters ?? {})
+    : { id: { in: opts.ids ?? [] } };
+  if (!opts.allMatching && (!opts.ids || opts.ids.length === 0)) return { count: 0 };
+  const now = new Date();
+
+  switch (opts.action) {
+    case 'optIn':
+      return prisma.waContact.updateMany({
+        where,
+        data: { optInStatus: 'OPTED_IN', optInAt: now, optOutAt: null },
+      });
+    case 'optOut':
+      return prisma.waContact.updateMany({
+        where,
+        data: { optInStatus: 'OPTED_OUT', optOutAt: now },
+      });
+    case 'block':
+      return prisma.waContact.updateMany({ where, data: { isBlocked: true } });
+    case 'unblock':
+      return prisma.waContact.updateMany({ where, data: { isBlocked: false } });
+    case 'tag': {
+      if (!opts.tag) return { count: 0 };
+      // Dedupe: only add to contacts that don't already carry the tag.
+      return prisma.waContact.updateMany({
+        where: { AND: [where, { NOT: { tags: { has: opts.tag } } }] },
+        data: { tags: { push: opts.tag } },
+      });
+    }
+    case 'untag': {
+      if (!opts.tag) return { count: 0 };
+      const rows = await prisma.waContact.findMany({
+        where: { AND: [where, { tags: { has: opts.tag } }] },
+        select: { id: true },
+      });
+      if (rows.length === 0) return { count: 0 };
+      const ids = rows.map((r) => r.id);
+      // Prisma has no scalar-list "pull"; array_remove is atomic + a no-op on non-members.
+      await prisma.$executeRaw`UPDATE "WaContact" SET tags = array_remove(tags, ${opts.tag}), "updatedAt" = NOW() WHERE id IN (${Prisma.join(ids)})`;
+      return { count: ids.length };
+    }
+    case 'addSuppression': {
+      const rows = await prisma.waContact.findMany({ where, select: { phone: true } });
+      const phones = rows.map((r) => r.phone).filter((p) => !p.startsWith('erased:'));
+      if (phones.length === 0) return { count: 0 };
+      const res = await prisma.waSuppression.createMany({
+        data: phones.map((phone) => ({
+          phone,
+          reason: 'bulk',
+          createdBy: opts.performedBy ?? null,
+        })),
+        skipDuplicates: true,
+      });
+      return { count: res.count };
+    }
+    case 'erase': {
+      const rows = await prisma.waContact.findMany({
+        where,
+        select: { id: true },
+        take: BULK_ERASE_MAX,
+      });
+      let count = 0;
+      for (const r of rows) {
+        try {
+          await eraseContactData(r.id);
+          count += 1;
+        } catch {
+          /* best-effort: keep going on individual failures */
+        }
+      }
+      return { count };
+    }
+    default:
+      return { count: 0 };
+  }
+}
+
 export async function getContact(id: string) {
-  return prisma.waContact.findUnique({ where: { id } });
+  const c = await prisma.waContact.findUnique({ where: { id } });
+  return c ? { ...c, consentEvidence: decryptJson(c.consentEvidence) } : c;
 }
 
 export async function updateContact(
@@ -366,11 +483,11 @@ export async function importContacts(
     const now = new Date();
     // Consent provenance is recorded for every imported row, regardless of the
     // opt-in flag, so we can always evidence where/when the contact entered.
-    const consentEvidence: Prisma.InputJsonValue = {
+    const consentEvidence: Prisma.InputJsonValue = encryptJson({
       source: 'import',
       at: now.toISOString(),
       optIn,
-    };
+    });
     const optInData = optIn
       ? {
           optInStatus: 'OPTED_IN' as WaOptInStatus,

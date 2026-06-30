@@ -234,8 +234,11 @@ export async function uploadHeaderSampleHandle(buffer: Buffer, mime: string): Pr
   // Step 1 — create an upload session (declares the file length + type).
   // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const sessionRes = await fetch(
-    `${GRAPH}/${graphVersion()}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mime)}&access_token=${token}`,
-    { method: 'POST' }
+    `${GRAPH}/${graphVersion()}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mime)}`,
+    // Token via the Authorization header (NOT the URL query) so it can't leak
+    // into ingress / Cloudflare / proxy access logs — matches every other Graph
+    // call and the step-2 upload below.
+    { method: 'POST', headers: { Authorization: `OAuth ${token}` } }
   );
   const sessionData: any = await sessionRes.json().catch(() => ({}));
   if (!sessionRes.ok) {

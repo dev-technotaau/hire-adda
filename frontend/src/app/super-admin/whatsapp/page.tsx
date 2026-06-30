@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   Search,
   Send,
@@ -39,6 +39,7 @@ import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
+import { stripWhatsAppFormatting, hasWaFormatting } from '@/lib/wa-format';
 import { useSocket } from '@/hooks/use-socket';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type {
@@ -60,8 +61,11 @@ import MessageActionsMenu from '@/components/super-admin/whatsapp/MessageActions
 import MessageAttachment from '@/components/super-admin/whatsapp/MessageAttachment';
 import MessageContact from '@/components/super-admin/whatsapp/MessageContact';
 import MessageLocation from '@/components/super-admin/whatsapp/MessageLocation';
+import MessageInteractive from '@/components/super-admin/whatsapp/MessageInteractive';
+import MessageText from '@/components/super-admin/whatsapp/MessageText';
 import AttachMenu from '@/components/super-admin/whatsapp/AttachMenu';
 import VoiceRecorder from '@/components/super-admin/whatsapp/VoiceRecorder';
+import ContactComposeModal from '@/components/super-admin/whatsapp/ContactComposeModal';
 import { getOpenConv, setOpenConv, subscribeOpenConv } from '@/lib/wa-open-conv';
 import BulkActionBar from '@/components/super-admin/whatsapp/BulkActionBar';
 import {
@@ -188,6 +192,23 @@ function makeOptimisticMessage(conversationId: string, contactId: string, text: 
     templateLanguage: null,
     createdAt: now,
   };
+}
+
+/**
+ * Append a socket-pushed / just-sent message to the open thread's React Query
+ * cache so it renders WITHOUT a refetch. Safe to call for any conversation: it
+ * no-ops when that thread isn't loaded (returns undefined → React Query bails)
+ * or the message is already present (dedup by id).
+ */
+function mergeMessageIntoCache(qc: QueryClient, conversationId: string, message: WaMessage) {
+  qc.setQueryData(
+    ['wa-messages', conversationId],
+    (old: { data?: { items?: WaMessage[] } } | undefined) => {
+      if (!old?.data?.items) return old;
+      if (old.data.items.some((m) => m.id === message.id)) return old;
+      return { ...old, data: { ...old.data, items: [...old.data.items, message] } };
+    },
+  );
 }
 
 const STATUS_LABEL: Record<WaMessageStatus, string> = {
@@ -343,8 +364,10 @@ function MessageBubble({
                 <MessageContact payload={message.payload} />
               ) : message.type === 'LOCATION' ? (
                 <MessageLocation payload={message.payload} />
+              ) : message.type === 'INTERACTIVE' ? (
+                <MessageInteractive message={message} outbound={outbound} />
               ) : (
-                message.text && <p className="break-words whitespace-pre-wrap">{message.text}</p>
+                message.text && <MessageText text={message.text} />
               )}
               {message.errorTitle && (
                 <p
@@ -513,7 +536,7 @@ function ConversationRow({
               hasUnread ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)]',
             )}
           >
-            {conv.lastMessagePreview || conv.contact.phone}
+            {stripWhatsAppFormatting(conv.lastMessagePreview ?? '') || conv.contact.phone}
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -564,7 +587,10 @@ export default function SuperAdminWhatsappInboxPage() {
   const [replyTo, setReplyTo] = useState<WaMessage | null>(null);
   // Selected conversation ids for bulk actions.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // "Select all N matching the filter" (acts via backend filters, not the id list).
+  const [allMatchingConv, setAllMatchingConv] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const [mediaGalleryOpen, setMediaGalleryOpen] = useState(false);
   // Mobile single-pane navigation: which pane is visible below `lg`.
   const [mobilePane, setMobilePane] = useState<'list' | 'thread' | 'details'>('list');
@@ -594,13 +620,25 @@ export default function SuperAdminWhatsappInboxPage() {
   // shown only when the user has scrolled up away from the bottom.
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  // Count of messages that arrived while the agent was scrolled up — shown as a
+  // badge on the jump-to-latest button (WhatsApp-style), cleared on catch-up.
+  const [newMsgCount, setNewMsgCount] = useState(0);
+  // Whether the thread is at/near the bottom — gates auto-scroll on new messages
+  // (a ref so reads in socket/scroll handlers are always current, no re-render).
+  const isAtBottomRef = useRef(true);
   const handleThreadScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    setShowScrollBtn(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isAtBottomRef.current = distanceFromBottom < 120;
+    setShowScrollBtn(distanceFromBottom > 200);
+    // Caught back up to the bottom → clear the "new messages" badge.
+    if (distanceFromBottom < 120) setNewMsgCount(0);
   };
   const scrollThreadToBottom = () => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    isAtBottomRef.current = true;
+    setNewMsgCount(0);
   };
   // Message multi-select (delete / copy) state + helpers.
   const [selectionMode, setSelectionMode] = useState(false);
@@ -678,6 +716,7 @@ export default function SuperAdminWhatsappInboxPage() {
     setExtraConvPages([]);
     setConvPage(1);
     setConvHasMore(!!firstPage?.hasMore);
+    setAllMatchingConv(false);
   }
   // Merge first page + appended pages; dedupe by id (a refetch of page 1 can
   // overlap rows that also live in a loaded later page).
@@ -769,7 +808,8 @@ export default function SuperAdminWhatsappInboxPage() {
   const wamidToText = useMemo(() => {
     const map = new Map<string, string>();
     for (const m of messages) {
-      if (m.wamid) map.set(m.wamid, m.text?.trim() || m.type.toLowerCase());
+      if (m.wamid)
+        map.set(m.wamid, stripWhatsAppFormatting(m.text ?? '').trim() || m.type.toLowerCase());
     }
     return map;
   }, [messages]);
@@ -789,7 +829,9 @@ export default function SuperAdminWhatsappInboxPage() {
   }, [selectedId, openUnread, messages]);
 
   // Short preview text for the message currently being replied to.
-  const replyPreview = replyTo ? replyTo.text?.trim() || replyTo.type.toLowerCase() : '';
+  const replyPreview = replyTo
+    ? stripWhatsAppFormatting(replyTo.text ?? '').trim() || replyTo.type.toLowerCase()
+    : '';
 
   // Reset the "load older" buffer when switching conversations. React's
   // recommended render-time state adjustment (not an effect) to avoid the
@@ -809,6 +851,7 @@ export default function SuperAdminWhatsappInboxPage() {
     // the "Unread" divider go away when you close or switch chats.
     setOpenUnread(null);
     setShowScrollBtn(false);
+    setNewMsgCount(0);
     setSelectionMode(false);
     setSelectedMessageIds(new Set());
     // On mobile, selecting a conversation moves into the thread pane.
@@ -825,22 +868,58 @@ export default function SuperAdminWhatsappInboxPage() {
   useEffect(() => {
     if (!socket) return;
     const onMessage = (data: { conversationId: string; message?: WaMessage }) => {
+      // Merge the pushed message straight into the thread cache — the socket
+      // already carries the full row, so render it with zero extra round-trip.
+      if (data.message) mergeMessageIntoCache(qc, data.conversationId, data.message);
       qc.invalidateQueries({ queryKey: ['wa-conversations'] });
       if (data.conversationId === selectedId) {
-        qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
+        if (data.message?.direction === 'INBOUND') {
+          // We're actively viewing this conversation, so the message is "seen":
+          // mark read immediately (clears the panel row + sidebar unread counts
+          // instead of letting them accumulate). If the agent is scrolled up,
+          // bump the jump-button badge instead of yanking them to the bottom.
+          svc
+            .markRead(selectedId)
+            .then(() => {
+              qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+              qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
+            })
+            .catch(() => {});
+          if (!isAtBottomRef.current) setNewMsgCount((c) => c + 1);
+        }
       } else if (data.message?.direction === 'INBOUND') {
         // New inbound message in a conversation that isn't open → notify
         // (short beep + best-effort browser Notification).
         const body =
-          data.message.text?.trim() ||
+          stripWhatsAppFormatting(data.message.text ?? '').trim() ||
           (data.message.type ? `New ${data.message.type.toLowerCase()} message` : 'New message');
         notifyInbound('New WhatsApp message', body);
       }
     };
-    const onStatus = (data: { conversationId: string }) => {
-      if (data.conversationId === selectedId) {
-        qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
-      }
+    const onStatus = (data: {
+      conversationId: string;
+      wamid?: string;
+      status?: WaMessageStatus;
+    }) => {
+      if (data.conversationId !== selectedId || !data.wamid || !data.status) return;
+      // Patch the matching bubble's status in place (grey → ✓ → ✓✓ → blue) —
+      // the payload carries {wamid,status}, so no thread refetch is needed.
+      const { wamid, status } = data;
+      qc.setQueryData(
+        ['wa-messages', selectedId],
+        (old: { data?: { items?: WaMessage[] } } | undefined) => {
+          if (!old?.data?.items) return old;
+          let changed = false;
+          const items = old.data.items.map((m) => {
+            if (m.wamid === wamid && m.status !== status) {
+              changed = true;
+              return { ...m, status };
+            }
+            return m;
+          });
+          return changed ? { ...old, data: { ...old.data, items } } : old;
+        },
+      );
     };
     // Conversation-level updates: unread counts, assignment, status changes.
     const onConversation = (data: { conversationId: string }) => {
@@ -852,11 +931,34 @@ export default function SuperAdminWhatsappInboxPage() {
     // Reactions attach to a target message — refresh the thread so the chip
     // appears/updates live, whether it's our reaction or the customer's, and on
     // inbound or outbound messages.
-    const onReaction = (data: { conversationId: string }) => {
+    const onReaction = (data: {
+      conversationId: string;
+      targetWamid?: string;
+      emoji?: string;
+      from?: string;
+      side?: 'in' | 'out';
+    }) => {
       qc.invalidateQueries({ queryKey: ['wa-conversations'] });
-      if (data.conversationId === selectedId) {
-        qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
-      }
+      if (data.conversationId !== selectedId || !data.targetWamid) return;
+      // Patch the target message's reactions in place (mirrors the backend merge:
+      // one reaction per side; empty emoji = removed) — no thread refetch.
+      const { targetWamid, emoji, from, side = 'in' } = data;
+      qc.setQueryData(
+        ['wa-messages', selectedId],
+        (old: { data?: { items?: WaMessage[] } } | undefined) => {
+          if (!old?.data?.items) return old;
+          let changed = false;
+          const items = old.data.items.map((m) => {
+            if (m.wamid !== targetWamid) return m;
+            changed = true;
+            const existing: WaReaction[] = Array.isArray(m.reactions) ? m.reactions : [];
+            const withoutSide = existing.filter((r) => r.side !== side);
+            const reactions = emoji ? [...withoutSide, { emoji, side, from }] : withoutSide;
+            return { ...m, reactions };
+          });
+          return changed ? { ...old, data: { ...old.data, items } } : old;
+        },
+      );
     };
     socket.on('wa:message', onMessage);
     socket.on('wa:status', onStatus);
@@ -873,6 +975,9 @@ export default function SuperAdminWhatsappInboxPage() {
   // On select: join the thread room + mark read.
   useEffect(() => {
     if (!selectedId) return;
+    // A freshly opened conversation lands at the bottom (or first-unread), so
+    // treat it as "at bottom" until the user actually scrolls up.
+    isAtBottomRef.current = true;
     emit('wa:open', selectedId);
     svc
       .markRead(selectedId)
@@ -915,7 +1020,13 @@ export default function SuperAdminWhatsappInboxPage() {
     if (msgs.length === 0) return;
     const isInitial = initialScrolledConvRef.current !== selectedId;
     if (!isInitial) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      // Only follow new messages when already near the bottom, or when WE sent
+      // the latest one. If the agent scrolled up to read history, leave the
+      // viewport put — the jump button's badge signals there's more below.
+      const lastMsg = msgs[msgs.length - 1];
+      if (isAtBottomRef.current || lastMsg?.direction === 'OUTBOUND') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }
       return;
     }
     initialScrolledConvRef.current = selectedId;
@@ -956,13 +1067,15 @@ export default function SuperAdminWhatsappInboxPage() {
       // Replying means you've seen the thread → drop the unread divider.
       setOpenUnread({ convId: selected.id, count: 0 });
     },
-    onSuccess: (_res, vars) => {
+    onSuccess: (res, vars) => {
       setDraft('');
       setReplyTo(null);
-      // Reconcile: drop the optimistic bubble; the canonical server message
-      // comes in via the messages refetch below.
+      // Merge the canonical server message into the cache FIRST so it renders in
+      // place of the optimistic bubble with no gap (no refetch, no disappear/
+      // reappear flicker), THEN drop the optimistic bubble.
+      const real = res?.data;
+      if (real) mergeMessageIntoCache(qc, real.conversationId, real);
       setPendingMessages((prev) => prev.filter((m) => m.id !== vars.optimisticId));
-      qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
       qc.invalidateQueries({ queryKey: ['wa-conversations'] });
     },
     onError: (e, vars) => {
@@ -1036,7 +1149,8 @@ export default function SuperAdminWhatsappInboxPage() {
   });
 
   const sendMediaMut = useMutation({
-    mutationFn: (file: File) => svc.sendMedia(selectedId as string, file),
+    mutationFn: ({ file, voice }: { file: File; voice?: boolean }) =>
+      svc.sendMedia(selectedId as string, file, undefined, voice),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
       qc.invalidateQueries({ queryKey: ['wa-conversations'] });
@@ -1101,22 +1215,23 @@ export default function SuperAdminWhatsappInboxPage() {
     onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to export'),
   });
 
-  // Bulk archive / resolve selected conversations (loop the per-conv mutations).
-  const bulkMut = useMutation({
-    mutationFn: async (action: 'archive' | 'resolve') => {
-      const ids = [...selectedIds];
-      for (const id of ids) {
-        if (action === 'archive') await svc.archiveConversation(id, true);
-        else await svc.setStatus(id, 'RESOLVED');
-      }
-    },
-    onSuccess: (_res, action) => {
-      showToast.success(action === 'archive' ? 'Conversations archived' : 'Conversations resolved');
-      setSelectedIds(new Set());
-      qc.invalidateQueries({ queryKey: ['wa-conversations'] });
-    },
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Bulk action failed'),
-  });
+  // ── Bulk selection (page id list OR "all matching the filter") ──
+  const pageConvIds = conversations.map((c) => c.id);
+  const allConvSelected = pageConvIds.length > 0 && pageConvIds.every((id) => selectedIds.has(id));
+  const someConvSelected = selectedIds.size > 0 && !allConvSelected;
+  const convBulkFilters = {
+    q: debouncedSearch || undefined,
+    unreadOnly,
+    status: statusParam,
+    assignedTo: assignedToParam,
+    onPlatform: onPlatformParam,
+    searchMessages,
+    includeArchived,
+  };
+  const totalMatchingConv = firstPage?.total ?? conversations.length;
+  // "Unassigned" is a client-only filter with no backend equivalent, so
+  // all-matching (which selects via backend filters) isn't offered there.
+  const canSelectAllMatchingConv = assigneeFilter !== 'unassigned';
 
   const toggleSelect = (id: string, checked: boolean) =>
     setSelectedIds((prev) => {
@@ -1125,6 +1240,27 @@ export default function SuperAdminWhatsappInboxPage() {
       else next.delete(id);
       return next;
     });
+
+  const toggleSelectAllConv = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) pageConvIds.forEach((id) => next.add(id));
+      else pageConvIds.forEach((id) => next.delete(id));
+      return next;
+    });
+    if (!checked) setAllMatchingConv(false);
+  };
+
+  const clearConvSelection = () => {
+    setSelectedIds(new Set());
+    setAllMatchingConv(false);
+  };
+
+  const onConvBulkDone = () => {
+    qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+    qc.invalidateQueries({ queryKey: ['wa-unread-total'] });
+    clearConvSelection();
+  };
 
   const canReply = selected
     ? windowOpen(selected.windowExpiresAt) && !selected.contact.isBlocked
@@ -1257,12 +1393,31 @@ export default function SuperAdminWhatsappInboxPage() {
               />
             </div>
           </div>
+          {/* Persistent select-all (page) toggle so a selection can be started. */}
+          <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-3 py-1.5">
+            <input
+              type="checkbox"
+              aria-label="Select all conversations on this page"
+              checked={allConvSelected}
+              ref={(el) => {
+                if (el) el.indeterminate = someConvSelected;
+              }}
+              onChange={(e) => toggleSelectAllConv(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-[var(--border)]"
+            />
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select all on page'}
+            </span>
+          </div>
           <BulkActionBar
-            count={selectedIds.size}
-            busy={bulkMut.isPending}
-            onArchive={() => bulkMut.mutate('archive')}
-            onResolve={() => bulkMut.mutate('resolve')}
-            onClear={() => setSelectedIds(new Set())}
+            ids={[...selectedIds]}
+            totalMatching={totalMatchingConv}
+            allMatching={allMatchingConv}
+            filters={convBulkFilters}
+            canSelectAllMatching={canSelectAllMatchingConv}
+            onSelectAllMatching={() => setAllMatchingConv(true)}
+            onClear={clearConvSelection}
+            onDone={onConvBulkDone}
           />
           <div className="flex-1 overflow-y-auto">
             {convQuery.isLoading && (
@@ -1628,17 +1783,24 @@ export default function SuperAdminWhatsappInboxPage() {
                   })}
                   <div ref={endRef} />
                 </div>
-                {showScrollBtn && (
-                  <Tooltip content="Scroll to latest" className="absolute right-4 bottom-4 z-10">
-                    <button
-                      type="button"
-                      onClick={scrollThreadToBottom}
-                      aria-label="Scroll to latest messages"
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text-secondary)] shadow-lg transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                    >
-                      <ChevronDown className="h-5 w-5" />
-                    </button>
-                  </Tooltip>
+                {(showScrollBtn || newMsgCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={scrollThreadToBottom}
+                    aria-label={
+                      newMsgCount > 0
+                        ? `${newMsgCount} new message${newMsgCount > 1 ? 's' : ''} — scroll to latest`
+                        : 'Scroll to latest messages'
+                    }
+                    className="absolute right-5 bottom-6 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text-secondary)] shadow-lg transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                  >
+                    <ChevronDown className="h-5 w-5" />
+                    {newMsgCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--primary)] px-1 text-[10px] font-bold text-white">
+                        {newMsgCount > 99 ? '99+' : newMsgCount}
+                      </span>
+                    )}
+                  </button>
                 )}
               </div>
 
@@ -1667,6 +1829,17 @@ export default function SuperAdminWhatsappInboxPage() {
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
+                  </div>
+                )}
+                {/* Live formatting preview — shows how *bold* / _italic_ / etc.
+                    will render once sent (WhatsApp keeps the markers in the input,
+                    so this is the only place the agent sees the result pre-send). */}
+                {canReply && hasWaFormatting(draft) && draft.trim() && (
+                  <div className="mb-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5">
+                    <p className="mb-0.5 text-[10px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                      Preview
+                    </p>
+                    <MessageText text={draft} className="text-sm text-[var(--text)]" />
                   </div>
                 )}
                 {canReply ? (
@@ -1717,7 +1890,8 @@ export default function SuperAdminWhatsappInboxPage() {
                     </div>
                     {/* Attach menu: Photos & Videos / Audio / Document (any file) */}
                     <AttachMenu
-                      onPickFile={(file) => sendMediaMut.mutate(file)}
+                      onPickFile={(file) => sendMediaMut.mutate({ file })}
+                      onContact={() => setContactOpen(true)}
                       disabled={sendMediaMut.isPending}
                     />
                     {/* Schedule (send later) */}
@@ -1746,7 +1920,7 @@ export default function SuperAdminWhatsappInboxPage() {
                     />
                     {/* Record + send a voice message (overlays the row while active) */}
                     <VoiceRecorder
-                      onRecorded={(file) => sendMediaMut.mutate(file)}
+                      onRecorded={(file) => sendMediaMut.mutate({ file, voice: true })}
                       disabled={sendMediaMut.isPending}
                     />
                     <Button
@@ -1834,6 +2008,14 @@ export default function SuperAdminWhatsappInboxPage() {
 
       {mediaGalleryOpen && selected && (
         <MediaGalleryModal messages={messages} onClose={() => setMediaGalleryOpen(false)} />
+      )}
+
+      {contactOpen && selected && (
+        <ContactComposeModal
+          conversationId={selected.id}
+          onClose={() => setContactOpen(false)}
+          onSent={() => setContactOpen(false)}
+        />
       )}
     </DashboardLayout>
   );

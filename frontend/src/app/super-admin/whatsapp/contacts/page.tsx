@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Upload, Download, X, Search, Ban, BadgeCheck, Pencil, FileUp } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -15,6 +15,8 @@ import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsap
 import { parseContactsText, parseContactsFile, type ImportRow } from '@/lib/parse-contacts';
 import ContactDpdpActions from '@/components/super-admin/whatsapp/ContactDpdpActions';
 import ContactBulkActionBar from '@/components/super-admin/whatsapp/ContactBulkActionBar';
+import ContactSegmentBar from '@/components/super-admin/whatsapp/ContactSegmentBar';
+import { ROLE_LABELS } from '@/constants/enums';
 import type { WaContact } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
 
@@ -23,6 +25,18 @@ const OPT_IN_OPTIONS = [
   { value: 'OPTED_IN', label: 'Opted in' },
   { value: 'OPTED_OUT', label: 'Opted out' },
   { value: 'UNKNOWN', label: 'Unknown' },
+];
+const ROLE_OPTIONS = [
+  { value: '', label: 'All roles' },
+  { value: 'CANDIDATE', label: ROLE_LABELS.CANDIDATE },
+  { value: 'EMPLOYER', label: ROLE_LABELS.EMPLOYER },
+  { value: 'ADMIN', label: ROLE_LABELS.ADMIN },
+  { value: 'SUPER_ADMIN', label: ROLE_LABELS.SUPER_ADMIN },
+];
+const PLATFORM_OPTIONS = [
+  { value: '', label: 'On & off-platform' },
+  { value: 'on', label: 'On-platform' },
+  { value: 'off', label: 'Off-platform' },
 ];
 const OPT_IN_STYLE: Record<string, string> = {
   OPTED_IN: 'bg-emerald-100 text-emerald-700',
@@ -85,7 +99,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-[var(--text)]">Import contacts</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
@@ -198,7 +212,7 @@ function EditModal({ contact, onClose }: { contact: WaContact; onClose: () => vo
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-[var(--text)]">Edit contact</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
@@ -232,18 +246,41 @@ export default function SuperAdminWhatsappContactsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [optInStatus, setOptInStatus] = useState('');
+  const [role, setRole] = useState(''); // on-platform user role (implies on-platform)
+  const [onPlatform, setOnPlatform] = useState(''); // '' | 'on' | 'off'
+  const [tag, setTag] = useState('');
   const [page, setPage] = useState(1);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<WaContact | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // "Select all N matching the filter" (acts via backend filters, not the id list).
+  const [allMatchingContacts, setAllMatchingContacts] = useState(false);
 
+  const onPlatformBool = onPlatform === 'on' ? true : onPlatform === 'off' ? false : undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['wa-contacts', { search, optInStatus, page }],
+    queryKey: ['wa-contacts', { search, optInStatus, role, onPlatform, tag, page }],
     queryFn: () =>
-      svc.listContacts({ q: search, optInStatus: optInStatus || undefined, page, limit: 50 }),
+      svc.listContacts({
+        q: search,
+        optInStatus: optInStatus || undefined,
+        role: role || undefined,
+        onPlatform: onPlatformBool,
+        tag: tag || undefined,
+        page,
+        limit: 50,
+      }),
   });
   const contacts = data?.data?.items ?? [];
   const totalPages = data?.data?.totalPages ?? 1;
+  const totalMatching = data?.data?.total ?? contacts.length;
+
+  // Reset all-matching when the filter (not the page) changes.
+  const contactFilterKey = `${search}|${optInStatus}|${role}|${onPlatform}|${tag}`;
+  const [prevContactFilterKey, setPrevContactFilterKey] = useState(contactFilterKey);
+  if (contactFilterKey !== prevContactFilterKey) {
+    setPrevContactFilterKey(contactFilterKey);
+    setAllMatchingContacts(false);
+  }
 
   // Drop any selected ids no longer present on the page (after paging, filtering,
   // erasing, or invalidation). Render-time + keyed by the actual id set so it
@@ -261,10 +298,6 @@ export default function SuperAdminWhatsappContactsPage() {
     });
   }
 
-  const selectedContacts = useMemo(
-    () => contacts.filter((c) => selectedIds.has(c.id)),
-    [contacts, selectedIds],
-  );
   const allSelected = contacts.length > 0 && selectedIds.size === contacts.length;
   const someSelected = selectedIds.size > 0 && !allSelected;
 
@@ -276,12 +309,17 @@ export default function SuperAdminWhatsappContactsPage() {
       return next;
     });
 
-  const toggleAll = () =>
+  const toggleAll = () => {
     setSelectedIds((prev) =>
       prev.size === contacts.length ? new Set() : new Set(contacts.map((c) => c.id)),
     );
+    setAllMatchingContacts(false);
+  };
 
-  const clearSelection = () => setSelectedIds(new Set());
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setAllMatchingContacts(false);
+  };
 
   const updateMut = useMutation({
     mutationFn: (vars: { id: string; body: Parameters<typeof svc.updateContact>[1] }) =>
@@ -304,6 +342,9 @@ export default function SuperAdminWhatsappContactsPage() {
               onClick={() =>
                 svc.exportContacts({
                   optInStatus: optInStatus || undefined,
+                  role: role || undefined,
+                  onPlatform: onPlatformBool,
+                  tag: tag || undefined,
                   q: search || undefined,
                 })
               }
@@ -329,7 +370,7 @@ export default function SuperAdminWhatsappContactsPage() {
               className="pl-9"
             />
           </div>
-          <div className="min-w-[180px]">
+          <div className="min-w-[160px]">
             <Select
               options={OPT_IN_OPTIONS}
               value={optInStatus}
@@ -339,6 +380,48 @@ export default function SuperAdminWhatsappContactsPage() {
               }}
             />
           </div>
+          <div className="min-w-[150px]">
+            <Select
+              options={ROLE_OPTIONS}
+              value={role}
+              clearable={false}
+              onChange={(v) => {
+                setRole(v);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="min-w-[150px]">
+            <Select
+              options={PLATFORM_OPTIONS}
+              value={onPlatform}
+              clearable={false}
+              onChange={(v) => {
+                setOnPlatform(v);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="min-w-[150px]">
+            <Input
+              value={tag}
+              onChange={(e) => {
+                setTag(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Filter by tag…"
+            />
+          </div>
+          <ContactSegmentBar
+            current={{ optInStatus, role, onPlatform, tag }}
+            onApply={(c) => {
+              setOptInStatus(c.optInStatus ?? '');
+              setRole(c.role ?? '');
+              setOnPlatform(c.onPlatform ?? '');
+              setTag(c.tag ?? '');
+              setPage(1);
+            }}
+          />
         </div>
 
         <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
@@ -437,8 +520,22 @@ export default function SuperAdminWhatsappContactsPage() {
           ))}
         </div>
 
-        {selectedContacts.length > 0 && (
-          <ContactBulkActionBar selected={selectedContacts} onClear={clearSelection} />
+        {(selectedIds.size > 0 || allMatchingContacts) && (
+          <ContactBulkActionBar
+            ids={[...selectedIds]}
+            totalMatching={totalMatching}
+            allMatching={allMatchingContacts}
+            filters={{
+              q: search || undefined,
+              optInStatus: optInStatus || undefined,
+              role: role || undefined,
+              onPlatform: onPlatformBool,
+              tag: tag || undefined,
+            }}
+            onSelectAllMatching={() => setAllMatchingContacts(true)}
+            onClear={clearSelection}
+            onDone={clearSelection}
+          />
         )}
 
         {totalPages > 1 && (

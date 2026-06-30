@@ -54,6 +54,12 @@ export enum KafkaTopics {
   BILLING_COUPON_REDEEMED = 'billing.coupon.redeemed',
   BILLING_QUOTE_RECEIVED = 'billing.quote.received',
   BILLING_CUSTOM_OFFER_SENT = 'billing.custom_offer.sent',
+
+  // WhatsApp events (emitted by the WhatsApp subsystem via emitWaEvent)
+  WHATSAPP_MESSAGE_INBOUND = 'whatsapp.message.inbound',
+  WHATSAPP_CONTACT_CREATED = 'whatsapp.contact.created',
+  WHATSAPP_CONTACT_OPTED_OUT = 'whatsapp.contact.opted_out',
+  WHATSAPP_CAMPAIGN_COMPLETED = 'whatsapp.campaign.completed',
 }
 
 export const ConsolidatedTopics = {
@@ -62,4 +68,5 @@ export const ConsolidatedTopics = {
   APPLICATIONS: 'ha.applications',
   NOTIFICATIONS: 'ha.notifications',
   BILLING: 'ha.billing',
+  WHATSAPP: 'ha.whatsapp',
 } as const;

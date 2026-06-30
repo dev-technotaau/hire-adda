@@ -28,6 +28,14 @@ const ON_PLATFORM_OPTIONS: { value: OnPlatform; label: string }[] = [
   { value: 'off', label: 'Not on platform' },
 ];
 
+const ROLE_OPTIONS = [
+  { value: 'any', label: 'Any role' },
+  { value: 'CANDIDATE', label: 'Candidate' },
+  { value: 'EMPLOYER', label: 'Employer' },
+  { value: 'ADMIN', label: 'Admin' },
+  { value: 'SUPER_ADMIN', label: 'Super Admin' },
+];
+
 /**
  * Create a saved segment — a reusable audience filter for campaigns. Captures
  * a name, optional description and a structured filter (tags, opt-in status,
@@ -42,6 +50,7 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
   const [tagDraft, setTagDraft] = useState('');
   const [optInStatus, setOptInStatus] = useState<OptInStatus>('any');
   const [onPlatform, setOnPlatform] = useState<OnPlatform>('any');
+  const [role, setRole] = useState('any');
 
   const addTag = () => {
     const t = tagDraft.trim();
@@ -68,10 +77,16 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
 
   const mutation = useMutation({
     mutationFn: () => {
-      const filter: { tags?: string[]; optInStatus?: string; onPlatform?: boolean } = {};
+      const filter: {
+        tags?: string[];
+        optInStatus?: string;
+        onPlatform?: boolean;
+        role?: string;
+      } = {};
       if (tags.length > 0) filter.tags = tags;
       if (optInStatus !== 'any') filter.optInStatus = optInStatus;
       if (onPlatform !== 'any') filter.onPlatform = onPlatform === 'on';
+      if (role !== 'any') filter.role = role;
       return svc.createSegment({
         name: name.trim(),
         description: description.trim() || undefined,
@@ -179,6 +194,13 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
             options={ON_PLATFORM_OPTIONS}
             value={onPlatform}
             onChange={(v) => setOnPlatform(v as OnPlatform)}
+            clearable={false}
+          />
+          <Select
+            label="On-platform role"
+            options={ROLE_OPTIONS}
+            value={role}
+            onChange={(v) => setRole(v as string)}
             clearable={false}
           />
         </div>

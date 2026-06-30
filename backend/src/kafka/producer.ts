@@ -50,6 +50,12 @@ const EVENT_TO_TOPIC: Record<KafkaTopics, string> = {
   [KafkaTopics.BILLING_COUPON_REDEEMED]: ConsolidatedTopics.BILLING,
   [KafkaTopics.BILLING_QUOTE_RECEIVED]: ConsolidatedTopics.BILLING,
   [KafkaTopics.BILLING_CUSTOM_OFFER_SENT]: ConsolidatedTopics.BILLING,
+  // WhatsApp events flow into one consolidated topic for downstream analytics
+  // consumers (BigQuery sync, admin event viewer, replay/DLQ).
+  [KafkaTopics.WHATSAPP_MESSAGE_INBOUND]: ConsolidatedTopics.WHATSAPP,
+  [KafkaTopics.WHATSAPP_CONTACT_CREATED]: ConsolidatedTopics.WHATSAPP,
+  [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: ConsolidatedTopics.WHATSAPP,
+  [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: ConsolidatedTopics.WHATSAPP,
 };
 
 /**

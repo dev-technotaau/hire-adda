@@ -34,6 +34,7 @@ import Button from '@/components/ui/Button';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import MetaAnalyticsSection from '@/components/super-admin/whatsapp/MetaAnalyticsSection';
 import type { ApiError } from '@/types/api';
 
 function Stat({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
@@ -1076,6 +1077,9 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                 </>
               )}
             </div>
+
+            {/* ── Official Meta Graph analytics (templates / conversations / pricing) ── */}
+            <MetaAnalyticsSection />
           </>
         )}
       </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Paperclip, Image as ImageIcon, Music, FileText } from 'lucide-react';
+import { Paperclip, Image as ImageIcon, Music, FileText, Contact } from 'lucide-react';
 
 /**
  * Composer attach button + popup menu of attachment categories.
@@ -11,9 +11,12 @@ import { Paperclip, Image as ImageIcon, Music, FileText } from 'lucide-react';
  */
 export default function AttachMenu({
   onPickFile,
+  onContact,
   disabled,
 }: {
   onPickFile: (file: File) => void;
+  /** Opens the contact composer (sends a WhatsApp contact card). */
+  onContact?: () => void;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -105,6 +108,20 @@ export default function AttachMenu({
                 {label}
               </button>
             ))}
+            {onContact && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onContact();
+                }}
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-[var(--text)] hover:bg-[var(--bg-secondary)]"
+              >
+                <Contact className="h-4 w-4 text-[var(--text-muted)]" />
+                Contact
+              </button>
+            )}
           </div>
         </>
       )}

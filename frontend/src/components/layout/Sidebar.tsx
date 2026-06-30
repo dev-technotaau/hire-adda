@@ -831,7 +831,9 @@ function WhatsappUnreadBadge() {
   const enabled = user?.role === 'SUPER_ADMIN';
   const { data } = useQuery({
     queryKey: ['wa-inbox-unread-total'],
-    queryFn: () => superAdminWhatsappService.listConversations({ unread: true, limit: 1 }),
+    // Single lightweight aggregate (sum of unread messages) — fast enough to
+    // refetch instantly on every socket event, so the badge stays real-time.
+    queryFn: () => superAdminWhatsappService.getUnreadTotal(),
     enabled,
     // The poll is only a fallback (e.g. if the socket is down). Real-time
     // updates come from the socket subscription below; refetch on focus so a
@@ -867,7 +869,7 @@ function WhatsappUnreadBadge() {
   return (
     <span
       className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold text-white"
-      aria-label={`${count} unread WhatsApp conversations`}
+      aria-label={`${count} unread WhatsApp messages`}
     >
       {count > 99 ? '99+' : count}
     </span>

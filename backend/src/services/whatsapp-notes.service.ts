@@ -1,19 +1,27 @@
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
 import { Prisma } from '@prisma/client';
+import { encryptField, decryptField } from '../utils/encryption';
+
+// Internal notes are private agent commentary (never sent to Meta) — the most
+// candid free-text in the system. They're encrypted at rest (AES-256-GCM) and
+// never searched/sorted server-side, so encryption has zero query impact.
+// decryptField() passes through legacy plaintext rows unchanged.
 
 /** Internal (agent-only) notes attached to a conversation. */
 export async function listNotes(conversationId: string) {
-  return prisma.waConversationNote.findMany({
+  const notes = await prisma.waConversationNote.findMany({
     where: { conversationId },
     orderBy: { createdAt: 'desc' },
   });
+  return notes.map((n) => ({ ...n, body: decryptField(n.body) }));
 }
 
 export async function createNote(conversationId: string, authorId: string | null, body: string) {
-  return prisma.waConversationNote.create({
-    data: { conversationId, authorId, body },
+  const note = await prisma.waConversationNote.create({
+    data: { conversationId, authorId, body: encryptField(body) },
   });
+  return { ...note, body }; // return the plaintext to the caller (don't leak ciphertext)
 }
 
 export async function deleteNote(id: string) {

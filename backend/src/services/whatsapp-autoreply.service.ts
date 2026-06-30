@@ -1,11 +1,42 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { windowOpen } from './whatsapp-conversation.service';
-import { sendSessionMessage, sendTemplateToConversation } from './whatsapp-send.service';
+import {
+  sendSessionMessage,
+  sendTemplateToConversation,
+  sendInteractiveMessage,
+} from './whatsapp-send.service';
+import { listActiveFaqsForMenu } from './whatsapp-faq.service';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const AWAY_DEBOUNCE_MS = 30 * 60 * 1000; // don't re-send away within 30 min
+
+/**
+ * Send the FAQ interactive list (one row per active FAQ). Returns false when
+ * there are no FAQs to show. WhatsApp caps list-row titles at 24 chars, so the
+ * (short) question is the title and its longer form goes into the description.
+ */
+async function sendFaqMenu(conversationId: string): Promise<boolean> {
+  const faqs = await listActiveFaqsForMenu();
+  if (faqs.length === 0) return false;
+  await sendInteractiveMessage(conversationId, null as any, {
+    kind: 'list',
+    bodyText: 'Frequently asked questions — tap a topic and we’ll reply right away.',
+    listButton: 'View topics',
+    sections: [
+      {
+        title: 'FAQs',
+        rows: faqs.map((f) => ({
+          id: `faq_${f.id}`,
+          title: f.question.slice(0, 24),
+          ...(f.question.length > 24 ? { description: f.question.slice(0, 72) } : {}),
+        })),
+      },
+    ],
+  });
+  return true;
+}
 
 interface BusinessDay {
   day: number; // 0 (Sun) - 6 (Sat)
@@ -142,7 +173,27 @@ export async function handleInboundAutoReply(opts: {
 
     const haystack = (opts.buttonId ?? opts.text ?? '').trim();
 
-    // 1) Keyword rules — explicit, run regardless of autoReplyEnabled.
+    // 0) FAQ answer — the customer tapped an FAQ row in the interactive list.
+    if (opts.buttonId && opts.buttonId.startsWith('faq_')) {
+      const faq = await prisma.waFaq.findUnique({ where: { id: opts.buttonId.slice(4) } });
+      if (faq && faq.isActive) {
+        await sendSessionMessage(opts.conversationId, null as any, {
+          type: 'text',
+          text: faq.answer,
+        });
+      }
+      return;
+    }
+
+    // 1) FAQ menu — show the interactive FAQ list on a configured trigger keyword.
+    if (settings?.faqMenuEnabled && haystack) {
+      const triggers = settings.faqTriggerKeywords ?? [];
+      if (triggers.some((kw) => keywordMatches('contains', kw, haystack))) {
+        if (await sendFaqMenu(opts.conversationId)) return;
+      }
+    }
+
+    // 2) Keyword rules — explicit, run regardless of autoReplyEnabled.
     if (haystack) {
       const rules = await prisma.waKeywordRule.findMany({
         where: { isActive: true },
@@ -164,20 +215,28 @@ export async function handleInboundAutoReply(opts: {
       }
     }
 
-    // 2) / 3) Settings-driven auto-replies only when enabled.
-    if (!settings || !settings.autoReplyEnabled) return;
+    if (!settings) return;
 
-    // 2) Welcome on a brand-new conversation.
-    if (opts.isNewConversation && settings.welcomeMessage) {
-      await sendSessionMessage(opts.conversationId, null as any, {
-        type: 'text',
-        text: settings.welcomeMessage,
-      });
-      return;
+    // 3) First contact — welcome (when auto-reply is on) + the FAQ menu (when enabled).
+    if (opts.isNewConversation) {
+      let sent = false;
+      if (settings.autoReplyEnabled && settings.welcomeMessage) {
+        await sendSessionMessage(opts.conversationId, null as any, {
+          type: 'text',
+          text: settings.welcomeMessage,
+        });
+        sent = true;
+      }
+      if (settings.faqMenuEnabled && (await sendFaqMenu(opts.conversationId))) sent = true;
+      if (sent) return;
     }
 
-    // 3) Away when outside business hours, debounced to avoid spamming.
-    if (settings.awayMessage && !withinBusinessHours(settings.businessHours, new Date())) {
+    // 4) Away — manual away toggle OR outside business hours, debounced (auto-reply on).
+    if (
+      settings.autoReplyEnabled &&
+      settings.awayMessage &&
+      (settings.awayMode || !withinBusinessHours(settings.businessHours, new Date()))
+    ) {
       const recentOutbound = await prisma.waMessage.findFirst({
         where: {
           conversationId: opts.conversationId,

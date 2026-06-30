@@ -222,12 +222,30 @@ async function streamToBigQuery(eventType: string, data: any): Promise<void> {
     [KafkaTopics.ADMIN_ROLE_CHANGED]: 'user_events',
     [KafkaTopics.SESSION_CREATED]: 'user_events',
     [KafkaTopics.SESSION_REVOKED]: 'user_events',
+    [KafkaTopics.WHATSAPP_MESSAGE_INBOUND]: 'whatsapp_events',
+    [KafkaTopics.WHATSAPP_CONTACT_CREATED]: 'whatsapp_events',
+    [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: 'whatsapp_events',
+    [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: 'whatsapp_events',
   };
 
   const table = tableMap[eventType];
   if (table) {
+    // WhatsApp analytics: warehouse METADATA ONLY — strip the message body and
+    // phone number so chat-content / PII never lands in BigQuery (same stance as
+    // Elasticsearch + audit logs). Other domains stream their payload as-is.
+    let row: Record<string, unknown> = { event_type: eventType, ...data };
+    if (table === 'whatsapp_events') {
+      const d = (data ?? {}) as Record<string, unknown>;
+      row = {
+        event_type: eventType,
+        conversationId: d.conversationId,
+        contactId: d.contactId,
+        campaignId: d.campaignId,
+        type: d.type,
+      };
+    }
     const { bigqueryService } = await import('../services/bigquery.service');
-    bigqueryService.insertEvent(table, { event_type: eventType, ...data }).catch(() => {});
+    bigqueryService.insertEvent(table, row).catch(() => {});
   }
 }
 
@@ -318,6 +336,13 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
     case KafkaTopics.SESSION_REVOKED:
     case KafkaTopics.RESUME_UPLOADED:
     case KafkaTopics.AVATAR_CHANGED:
+    case KafkaTopics.WHATSAPP_MESSAGE_INBOUND:
+    case KafkaTopics.WHATSAPP_CONTACT_CREATED:
+    case KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT:
+    case KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED:
+      // WhatsApp events are analytics-only here (BigQuery + event viewer above);
+      // webhook fan-out is done directly by emitWaEvent (not in dispatchWebhook),
+      // which avoids double delivery.
       logger.debug(`Kafka event processed: ${eventType}`);
       break;
     default:

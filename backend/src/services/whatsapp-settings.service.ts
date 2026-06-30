@@ -19,9 +19,12 @@ export async function updateWaSettings(patch: {
   awayMessage?: string | null;
   welcomeMessage?: string | null;
   autoReplyEnabled?: boolean;
+  awayMode?: boolean;
   marketingCapPer24h?: number;
   retentionDays?: number | null;
   optOutKeywords?: string[];
+  faqMenuEnabled?: boolean;
+  faqTriggerKeywords?: string[];
 }) {
   const data: Prisma.WaSettingsUpdateInput = {};
   if (patch.businessHours !== undefined) {
@@ -33,9 +36,14 @@ export async function updateWaSettings(patch: {
   if (patch.awayMessage !== undefined) data.awayMessage = patch.awayMessage;
   if (patch.welcomeMessage !== undefined) data.welcomeMessage = patch.welcomeMessage;
   if (patch.autoReplyEnabled !== undefined) data.autoReplyEnabled = patch.autoReplyEnabled;
+  if (patch.awayMode !== undefined) data.awayMode = patch.awayMode;
   if (patch.marketingCapPer24h !== undefined) data.marketingCapPer24h = patch.marketingCapPer24h;
   if (patch.retentionDays !== undefined) data.retentionDays = patch.retentionDays;
   if (patch.optOutKeywords !== undefined) data.optOutKeywords = { set: patch.optOutKeywords };
+  if (patch.faqMenuEnabled !== undefined) data.faqMenuEnabled = patch.faqMenuEnabled;
+  if (patch.faqTriggerKeywords !== undefined) {
+    data.faqTriggerKeywords = { set: patch.faqTriggerKeywords };
+  }
 
   return prisma.waSettings.upsert({
     where: { id: 'default' },

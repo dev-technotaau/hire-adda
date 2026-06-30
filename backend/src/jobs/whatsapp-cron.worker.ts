@@ -105,63 +105,78 @@ export async function handleWaSyncChannelHealth(): Promise<void> {
 }
 
 /**
- * Prune WhatsApp messages + webhook events older than the configured retention
- * window. No-op when `retentionDays` is null (keep forever). R2 media for deleted
- * messages is best-effort removed first (the stored `mediaUrl` is the R2 key).
+ * Prune WhatsApp messages + raw webhook events. Messages honour the configured
+ * retention window (null/0 = keep forever). Raw webhook events ALWAYS prune on a
+ * short fixed TTL (independent of message retention) so the plaintext second copy
+ * of inbound content (sender phone/wa_id, body, media ids, referral) in
+ * WaWebhookEvent.payload is purged quickly even when message retention is long or
+ * keep-forever. R2 media for deleted messages is best-effort removed first (the
+ * stored `mediaUrl` is the R2 key).
  */
+const WA_WEBHOOK_EVENT_TTL_DAYS = 14;
+
 export async function handleWaPruneRetention(): Promise<void> {
   const settings = await prisma.waSettings
     .findUnique({ where: { id: 'default' } })
     .catch(() => null);
   const retentionDays = settings?.retentionDays;
-  if (!retentionDays || retentionDays <= 0) return; // keep forever
 
-  const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+  const DAY_MS = 24 * 60 * 60 * 1000;
   const BATCH = 1000;
   const MAX_LOOPS = 20; // cap work per run (≤20k rows/table/day)
 
-  // 1) Delete old messages in capped batches, removing their R2 media first.
+  // 1) Messages + their R2 media — only when a retention window is configured.
   let deletedMessages = 0;
   let deletedMedia = 0;
-  for (let i = 0; i < MAX_LOOPS; i++) {
-    const stale = await prisma.waMessage.findMany({
-      where: { createdAt: { lt: cutoff } },
-      select: { id: true, mediaUrl: true },
-      take: BATCH,
-    });
-    if (stale.length === 0) break;
+  if (retentionDays && retentionDays > 0) {
+    const cutoff = new Date(Date.now() - retentionDays * DAY_MS);
+    for (let i = 0; i < MAX_LOOPS; i++) {
+      const stale = await prisma.waMessage.findMany({
+        where: { createdAt: { lt: cutoff } },
+        select: { id: true, mediaUrl: true },
+        take: BATCH,
+      });
+      if (stale.length === 0) break;
 
-    for (const m of stale) {
-      if (m.mediaUrl) {
-        try {
-          await deleteFileFromR2(m.mediaUrl); // stored mediaUrl is the R2 key
-          deletedMedia++;
-        } catch {
-          /* best-effort: R2 unconfigured / object already gone */
+      for (const m of stale) {
+        if (m.mediaUrl) {
+          try {
+            await deleteFileFromR2(m.mediaUrl); // stored mediaUrl is the R2 key
+            deletedMedia++;
+          } catch {
+            /* best-effort: R2 unconfigured / object already gone */
+          }
         }
       }
-    }
 
-    const res = await prisma.waMessage.deleteMany({
-      where: { id: { in: stale.map((m) => m.id) } },
-    });
-    deletedMessages += res.count;
-    if (stale.length < BATCH) break;
+      const res = await prisma.waMessage.deleteMany({
+        where: { id: { in: stale.map((m) => m.id) } },
+      });
+      deletedMessages += res.count;
+      if (stale.length < BATCH) break;
+    }
   }
 
-  // 2) Delete old raw webhook events in capped batches.
+  // 2) Raw webhook events — short fixed TTL, applied ALWAYS (shorter of the fixed
+  //    TTL and any configured message window). Purges the plaintext payload copy
+  //    fast regardless of the message-retention setting.
+  const eventTtlDays =
+    retentionDays && retentionDays > 0
+      ? Math.min(retentionDays, WA_WEBHOOK_EVENT_TTL_DAYS)
+      : WA_WEBHOOK_EVENT_TTL_DAYS;
+  const eventCutoff = new Date(Date.now() - eventTtlDays * DAY_MS);
   let deletedEvents = 0;
   for (let i = 0; i < MAX_LOOPS; i++) {
     const res = await prisma.waWebhookEvent.deleteMany({
-      where: { createdAt: { lt: cutoff } },
+      where: { createdAt: { lt: eventCutoff } },
     });
     deletedEvents += res.count;
     if (res.count < BATCH) break; // deleteMany has no limit; break once it tails off
   }
 
   logger.info(
-    `WhatsApp retention prune (>${retentionDays}d): ${deletedMessages} message(s), ` +
-      `${deletedMedia} media object(s), ${deletedEvents} webhook event(s) deleted`
+    `WhatsApp retention prune: ${deletedMessages} message(s), ${deletedMedia} media object(s) ` +
+      `(>${retentionDays ?? '∞'}d), ${deletedEvents} webhook event(s) (>${eventTtlDays}d) deleted`
   );
 }
 

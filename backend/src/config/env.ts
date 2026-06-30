@@ -183,11 +183,13 @@ const envSchema = z
     TWILIO_AUTH_TOKEN: z.string().optional(),
     TWILIO_PHONE_NUMBER: z.string().optional(),
     META_WHATSAPP_PHONE_ID: z.string().optional(),
-    META_WHATSAPP_TOKEN: z.string().optional(),
+    // Min length fail-fasts a truncated/garbled token at boot instead of silently
+    // failing every Graph send at runtime (Meta tokens are long; app secrets 32-hex).
+    META_WHATSAPP_TOKEN: z.string().min(20).optional(),
     // WhatsApp system (super-admin inbox + campaigns) — Cloud API webhook + management
     META_WHATSAPP_WABA_ID: z.string().optional(),
     META_WHATSAPP_APP_ID: z.string().optional(), // Meta App ID — resumable-upload session URL (media-header samples)
-    META_WHATSAPP_APP_SECRET: z.string().optional(), // webhook X-Hub-Signature-256 HMAC
+    META_WHATSAPP_APP_SECRET: z.string().min(16).optional(), // webhook X-Hub-Signature-256 HMAC
     META_WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(), // GET hub.challenge handshake
     META_WHATSAPP_API_VERSION: z.string().default('v21.0'), // pinned Graph version (bumped from v17.0)
     WHATSAPP_CAMPAIGN_BATCH_SIZE: z.string().default('100'),

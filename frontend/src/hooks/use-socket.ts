@@ -97,8 +97,13 @@ export function useSocket() {
         auth: { token },
         transports: ['websocket', 'polling'],
         reconnection: true,
-        reconnectionAttempts: 5,
+        // Retry forever (was 5 → the socket died permanently after a brief
+        // outage, leaving the inbox silently stale until a page reload). Backoff
+        // is capped + jittered so reconnect storms don't hammer the edge.
+        reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000,
+        randomizationFactor: 0.5,
       });
 
       newSocket.on('connect', () => {

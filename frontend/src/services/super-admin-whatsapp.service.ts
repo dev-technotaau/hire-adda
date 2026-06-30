@@ -6,12 +6,14 @@ import type {
   WaAgentProductivity,
   WaAnalyticsOverview,
   WaCampaign,
+  WaCampaignTemplate,
   WaCostSummary,
   WaOptOutPoint,
   WaSlaMetrics,
   WaTimeSeriesPoint,
   WaCampaignsPage,
   WaCannedReply,
+  WaFaq,
   WaChannel,
   WaInteractiveInput,
   WaContact,
@@ -36,6 +38,7 @@ import type {
   WaKeywordCount,
   WaHealthSnapshot,
   WaCsatSummary,
+  WaMetaAnalytics,
   WaSuppression,
   WaSegment,
   WaConversion,
@@ -76,6 +79,12 @@ export const superAdminWhatsappService = {
         limit: f.limit,
       },
     });
+    return res.data;
+  },
+
+  /** Total unread messages across the inbox (single aggregate) — sidebar badge. */
+  async getUnreadTotal(): Promise<ApiResponse<{ total: number }>> {
+    const res = await api.get(API.SUPER_ADMIN.WA_UNREAD_TOTAL);
     return res.data;
   },
 
@@ -120,6 +129,41 @@ export const superAdminWhatsappService = {
 
   async setStatus(id: string, status: string): Promise<ApiResponse<WaConversation>> {
     const res = await api.post(API.SUPER_ADMIN.WA_STATUS(id), { status });
+    return res.data;
+  },
+
+  // ── Bulk actions (one atomic backend call; ids OR allMatching+filters) ──
+  async bulkConversations(payload: {
+    action:
+      | 'archive'
+      | 'unarchive'
+      | 'resolve'
+      | 'open'
+      | 'pending'
+      | 'markRead'
+      | 'snooze'
+      | 'unsnooze'
+      | 'assign'
+      | 'addLabel';
+    ids?: string[];
+    allMatching?: boolean;
+    filters?: Record<string, unknown>;
+    assignedTo?: string | null;
+    snoozedUntil?: string | null;
+    label?: string;
+  }): Promise<ApiResponse<{ count: number }>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CONVERSATIONS_BULK, payload);
+    return res.data;
+  },
+
+  async bulkContacts(payload: {
+    action: 'tag' | 'untag' | 'optIn' | 'optOut' | 'block' | 'unblock' | 'addSuppression' | 'erase';
+    ids?: string[];
+    allMatching?: boolean;
+    filters?: Record<string, unknown>;
+    tag?: string;
+  }): Promise<ApiResponse<{ count: number }>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CONTACTS_BULK, payload);
     return res.data;
   },
 
@@ -210,6 +254,7 @@ export const superAdminWhatsappService = {
       tag?: string;
       blocked?: boolean;
       onPlatform?: boolean;
+      role?: string;
       q?: string;
       page?: number;
       limit?: number;
@@ -310,6 +355,57 @@ export const superAdminWhatsappService = {
     return res.data;
   },
 
+  // ── Edit / reschedule / re-use ──
+  async updateCampaign(
+    id: string,
+    patch: {
+      name?: string;
+      description?: string | null;
+      templateId?: string;
+      audienceType?: string;
+      audienceFilter?: unknown;
+      variableMapping?: string[];
+      scheduledAt?: string | null;
+      batchSize?: number;
+      throttlePerSec?: number;
+      recurrenceDays?: number | null;
+      segmentId?: string;
+    },
+  ): Promise<ApiResponse<WaCampaign>> {
+    const res = await api.patch(API.SUPER_ADMIN.WA_CAMPAIGN(id), patch);
+    return res.data;
+  },
+  async duplicateCampaign(id: string): Promise<ApiResponse<WaCampaign>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CAMPAIGN_DUPLICATE(id));
+    return res.data;
+  },
+  async testSendCampaign(id: string, phone: string): Promise<ApiResponse<unknown>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CAMPAIGN_TEST_SEND(id), { phone });
+    return res.data;
+  },
+  async saveCampaignAsTemplate(
+    id: string,
+    name?: string,
+  ): Promise<ApiResponse<WaCampaignTemplate>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CAMPAIGN_SAVE_TEMPLATE(id), { name });
+    return res.data;
+  },
+  async listCampaignTemplates(): Promise<ApiResponse<WaCampaignTemplate[]>> {
+    const res = await api.get(API.SUPER_ADMIN.WA_CAMPAIGN_TEMPLATES);
+    return res.data;
+  },
+  async useCampaignTemplate(
+    id: string,
+    body: { name?: string; scheduledAt?: string } = {},
+  ): Promise<ApiResponse<WaCampaign>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CAMPAIGN_TEMPLATE_USE(id), body);
+    return res.data;
+  },
+  async deleteCampaignTemplate(id: string): Promise<ApiResponse<unknown>> {
+    const res = await api.delete(API.SUPER_ADMIN.WA_CAMPAIGN_TEMPLATE(id));
+    return res.data;
+  },
+
   // ── Analytics ──
   async getAnalytics(): Promise<ApiResponse<WaAnalyticsOverview>> {
     const res = await api.get(API.SUPER_ADMIN.WA_ANALYTICS);
@@ -358,8 +454,44 @@ export const superAdminWhatsappService = {
     const res = await api.post(API.SUPER_ADMIN.WA_CANNED_REPLIES, body);
     return res.data;
   },
+  async updateCannedReply(
+    id: string,
+    body: { title: string; text: string },
+  ): Promise<ApiResponse<WaCannedReply>> {
+    const res = await api.patch(API.SUPER_ADMIN.WA_CANNED_REPLY(id), body);
+    return res.data;
+  },
   async deleteCannedReply(id: string): Promise<ApiResponse<unknown>> {
     const res = await api.delete(API.SUPER_ADMIN.WA_CANNED_REPLY(id));
+    return res.data;
+  },
+
+  // ── FAQ menu ──
+  async listFaqs(): Promise<ApiResponse<WaFaq[]>> {
+    const res = await api.get(API.SUPER_ADMIN.WA_FAQS);
+    return res.data;
+  },
+  async createFaq(body: {
+    question: string;
+    answer: string;
+    isActive?: boolean;
+  }): Promise<ApiResponse<WaFaq>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_FAQS, body);
+    return res.data;
+  },
+  async updateFaq(
+    id: string,
+    body: { question?: string; answer?: string; isActive?: boolean; order?: number },
+  ): Promise<ApiResponse<WaFaq>> {
+    const res = await api.patch(API.SUPER_ADMIN.WA_FAQ(id), body);
+    return res.data;
+  },
+  async deleteFaq(id: string): Promise<ApiResponse<unknown>> {
+    const res = await api.delete(API.SUPER_ADMIN.WA_FAQ(id));
+    return res.data;
+  },
+  async reorderFaqs(ids: string[]): Promise<ApiResponse<WaFaq[]>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_FAQ_REORDER, { ids });
     return res.data;
   },
 
@@ -377,10 +509,12 @@ export const superAdminWhatsappService = {
     conversationId: string,
     file: File,
     caption?: string,
+    voice?: boolean,
   ): Promise<ApiResponse<WaMessage>> {
     const form = new FormData();
     form.append('file', file);
     if (caption) form.append('caption', caption);
+    if (voice) form.append('voice', 'true');
     // Must override the axios instance's default `Content-Type: application/json`
     // so the multipart boundary is set — otherwise multer can't parse the upload
     // and the backend 400s with "A file is required" (matches the avatar/logo/
@@ -392,9 +526,23 @@ export const superAdminWhatsappService = {
   },
 
   // ── Exports (CSV download) ──
-  async exportContacts(filters: { optInStatus?: string; q?: string } = {}): Promise<void> {
+  async exportContacts(
+    filters: {
+      optInStatus?: string;
+      q?: string;
+      tag?: string;
+      blocked?: boolean;
+      onPlatform?: boolean;
+      role?: string;
+      ids?: string[];
+    } = {},
+  ): Promise<void> {
+    const { ids, ...rest } = filters;
+    const params: Record<string, unknown> = { ...rest };
+    // Selected-rows export: send ids as a comma list (backend splits on ',').
+    if (ids && ids.length) params.ids = ids.join(',');
     const res = await api.get(API.SUPER_ADMIN.WA_CONTACTS_EXPORT, {
-      params: filters,
+      params,
       responseType: 'blob',
     });
     downloadBlob(res.data as Blob, 'wa-contacts.csv');
@@ -609,6 +757,10 @@ export const superAdminWhatsappService = {
     const res = await api.get(API.SUPER_ADMIN.WA_ANALYTICS_HEALTH_HISTORY, {
       params: { days },
     });
+    return res.data;
+  },
+  async getMetaAnalytics(days = 30): Promise<ApiResponse<WaMetaAnalytics>> {
+    const res = await api.get(API.SUPER_ADMIN.WA_ANALYTICS_META, { params: { days } });
     return res.data;
   },
   async getCsat(): Promise<ApiResponse<WaCsatSummary>> {

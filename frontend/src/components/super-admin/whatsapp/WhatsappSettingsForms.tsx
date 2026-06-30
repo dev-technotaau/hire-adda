@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSettings } from '@/types/whatsapp';
@@ -153,6 +154,8 @@ function AutoReplySection({
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(settings.autoReplyEnabled);
   const [welcomeMessage, setWelcomeMessage] = useState(settings.welcomeMessage ?? '');
   const [awayMessage, setAwayMessage] = useState(settings.awayMessage ?? '');
+  const [faqMenuEnabled, setFaqMenuEnabled] = useState(settings.faqMenuEnabled);
+  const [faqTriggers, setFaqTriggers] = useState((settings.faqTriggerKeywords ?? []).join(', '));
 
   // Re-sync from the server object when it changes (render-time, not an effect).
   const [syncedFrom, setSyncedFrom] = useState(settings);
@@ -161,7 +164,16 @@ function AutoReplySection({
     setAutoReplyEnabled(settings.autoReplyEnabled);
     setWelcomeMessage(settings.welcomeMessage ?? '');
     setAwayMessage(settings.awayMessage ?? '');
+    setFaqMenuEnabled(settings.faqMenuEnabled);
+    setFaqTriggers((settings.faqTriggerKeywords ?? []).join(', '));
   }
+
+  const dirty =
+    autoReplyEnabled !== settings.autoReplyEnabled ||
+    welcomeMessage !== (settings.welcomeMessage ?? '') ||
+    awayMessage !== (settings.awayMessage ?? '') ||
+    faqMenuEnabled !== settings.faqMenuEnabled ||
+    faqTriggers !== (settings.faqTriggerKeywords ?? []).join(', ');
 
   return (
     <SectionCard
@@ -179,43 +191,60 @@ function AutoReplySection({
       </label>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-            Welcome message
-          </label>
-          <textarea
-            rows={4}
-            value={welcomeMessage}
-            onChange={(e) => setWelcomeMessage(e.target.value)}
-            maxLength={1024}
-            placeholder="Hi! Thanks for contacting us…"
-            className="resize-vertical focus:border-primary focus:ring-primary/20 w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-            Away message
-          </label>
-          <textarea
-            rows={4}
-            value={awayMessage}
-            onChange={(e) => setAwayMessage(e.target.value)}
-            maxLength={1024}
-            placeholder="We're away right now and will reply during business hours."
-            className="resize-vertical focus:border-primary focus:ring-primary/20 w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:outline-none"
-          />
-        </div>
+        <FormattedTextarea
+          label="Welcome message"
+          value={welcomeMessage}
+          onChange={setWelcomeMessage}
+          rows={4}
+          maxLength={1024}
+          placeholder="Hi! Thanks for contacting us…"
+        />
+        <FormattedTextarea
+          label="Away message"
+          value={awayMessage}
+          onChange={setAwayMessage}
+          rows={4}
+          maxLength={1024}
+          placeholder="We're away right now and will reply during business hours."
+        />
       </div>
+
+      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={faqMenuEnabled}
+          onChange={(e) => setFaqMenuEnabled(e.target.checked)}
+          className="h-4 w-4 accent-[var(--primary)]"
+        />
+        <span className="text-sm font-medium text-[var(--text)]">
+          Show the FAQ menu (on first contact &amp; trigger keywords)
+        </span>
+      </label>
+      {faqMenuEnabled && (
+        <Input
+          label="FAQ trigger keywords"
+          value={faqTriggers}
+          onChange={(e) => setFaqTriggers(e.target.value)}
+          placeholder="menu, faq, help"
+          helperText="Comma-separated. An inbound message containing any of these re-opens the FAQ list. Manage the FAQs in the FAQ menu section below."
+        />
+      )}
 
       <div className="flex justify-end">
         <Button
           leftIcon={<Save className="h-4 w-4" />}
           isLoading={saving}
+          disabled={!dirty || saving}
           onClick={() =>
             onSave({
               autoReplyEnabled,
               welcomeMessage: welcomeMessage.trim() || null,
               awayMessage: awayMessage.trim() || null,
+              faqMenuEnabled,
+              faqTriggerKeywords: faqTriggers
+                .split(',')
+                .map((k) => k.trim())
+                .filter(Boolean),
             })
           }
         >
@@ -247,6 +276,17 @@ function BusinessHoursSection({
     setTz(next.tz ?? '');
     setGrid(toGrid(next));
   }
+
+  const original = parseBusinessHours(settings.businessHours);
+  const currentDays: BusinessHourRow[] = [];
+  for (let day = 0; day < 7; day++) {
+    const row = grid[day];
+    if (row.enabled) currentDays.push({ day, open: row.open, close: row.close });
+  }
+  const dirty =
+    tz.trim() !== (original.tz ?? '') ||
+    JSON.stringify(currentDays) !==
+      JSON.stringify([...original.days].sort((a, b) => a.day - b.day));
 
   const updateRow = (day: number, field: 'enabled' | 'open' | 'close', value: string | boolean) => {
     setGrid((prev) => ({ ...prev, [day]: { ...prev[day], [field]: value } }));
@@ -320,7 +360,12 @@ function BusinessHoursSection({
       </div>
 
       <div className="flex justify-end">
-        <Button leftIcon={<Save className="h-4 w-4" />} isLoading={saving} onClick={handleSave}>
+        <Button
+          leftIcon={<Save className="h-4 w-4" />}
+          isLoading={saving}
+          disabled={!dirty || saving}
+          onClick={handleSave}
+        >
           Save business hours
         </Button>
       </div>
@@ -346,6 +391,8 @@ function OptOutKeywordsSection({
     setSyncedFrom(settings);
     setKeywords(settings.optOutKeywords);
   }
+
+  const dirty = JSON.stringify(keywords) !== JSON.stringify(settings.optOutKeywords);
 
   const addKeyword = () => {
     const kw = draft.trim().toUpperCase();
@@ -413,6 +460,7 @@ function OptOutKeywordsSection({
         <Button
           leftIcon={<Save className="h-4 w-4" />}
           isLoading={saving}
+          disabled={!dirty || saving}
           onClick={() => onSave({ optOutKeywords: keywords })}
         >
           Save keywords
@@ -445,6 +493,11 @@ function CapsSection({
     setKeepForever(settings.retentionDays === null);
     setRetentionDays(settings.retentionDays === null ? '' : String(settings.retentionDays));
   }
+
+  const dirty =
+    cap !== String(settings.marketingCapPer24h) ||
+    keepForever !== (settings.retentionDays === null) ||
+    retentionDays !== (settings.retentionDays === null ? '' : String(settings.retentionDays));
 
   const handleSave = () => {
     const capNum = Math.max(0, Number(cap) || 0);
@@ -489,7 +542,12 @@ function CapsSection({
       </div>
 
       <div className="flex justify-end">
-        <Button leftIcon={<Save className="h-4 w-4" />} isLoading={saving} onClick={handleSave}>
+        <Button
+          leftIcon={<Save className="h-4 w-4" />}
+          isLoading={saving}
+          disabled={!dirty || saving}
+          onClick={handleSave}
+        >
           Save limits
         </Button>
       </div>

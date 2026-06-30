@@ -605,17 +605,17 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-hidden rounded-xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <h2 className="text-lg font-bold text-[var(--text)]">New Template</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="grid max-h-[calc(92vh-128px)] grid-cols-1 overflow-hidden lg:grid-cols-[1fr_320px]">
-          {/* ── Form column ── */}
-          <div className="space-y-4 overflow-y-auto p-6">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[1fr_320px]">
+          {/* ── Form column (scrolls independently) ── */}
+          <div className="min-h-0 space-y-4 overflow-y-auto p-6">
             <div className="grid grid-cols-2 gap-3">
               <Input
                 label="Name"
@@ -1105,7 +1105,7 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
           </div>
 
           {/* ── Live preview column ── */}
-          <div className="hidden flex-col border-l border-[var(--border)] bg-[var(--bg-secondary)] lg:flex">
+          <div className="hidden min-h-0 flex-col border-l border-[var(--border)] bg-[var(--bg-secondary)] lg:flex">
             <p className="border-b border-[var(--border)] px-4 py-3 text-xs font-semibold text-[var(--text-muted)]">
               Preview
             </p>
@@ -1202,7 +1202,7 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-[var(--border)] px-6 py-4">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border)] px-6 py-4">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

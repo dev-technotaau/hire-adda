@@ -15,11 +15,54 @@ import { listChannels, syncChannelHealth } from '../services/whatsapp-channel.se
 import { streamMedia } from '../services/whatsapp-media.service';
 import { getOverview } from '../services/whatsapp-analytics.service';
 import * as cannedService from '../services/whatsapp-canned-reply.service';
+import * as faqService from '../services/whatsapp-faq.service';
 import { getContactsForExport } from '../services/whatsapp-contact.service';
 import { scanFile } from '../utils/file-scan';
 import { safeCsvCell } from '../utils/whatsapp-csv';
 import { AppError } from '../middleware/error';
-import type { WaConversationStatus, WaOptInStatus } from '@prisma/client';
+import type { WaConversationStatus, WaOptInStatus, Role } from '@prisma/client';
+
+/** Bulk action over many conversations (archive/resolve/assign/label/snooze/markRead/status). */
+export const bulkConversations = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { action, ids, allMatching, filters, assignedTo, snoozedUntil, label } = req.body;
+    const result = await conversationService.bulkUpdate({
+      action,
+      ids,
+      allMatching,
+      filters,
+      assignedTo,
+      snoozedUntil:
+        snoozedUntil === undefined
+          ? undefined
+          : snoozedUntil === null
+            ? null
+            : new Date(snoozedUntil),
+      label,
+    });
+    res.json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Total unread messages across the active inbox — drives the sidebar badge. */
+export const getUnreadTotal = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const data = await conversationService.getUnreadTotal();
+    res.json({ success: true, data });
+  } catch (e) {
+    next(e);
+  }
+};
 
 export const getConversations = async (
   req: Request,
@@ -181,6 +224,8 @@ export const sendMedia = async (req: Request, res: Response, next: NextFunction)
       mediaId,
       caption: (req.body.caption as string) || undefined,
       filename: kind === 'document' ? file.originalname : undefined,
+      // The voice recorder marks its uploads so they render as voice notes.
+      voice: req.body.voice === 'true' && kind === 'audio',
     });
     res.status(201).json({ success: true, data: message });
   } catch (e) {
@@ -396,6 +441,22 @@ export const createCannedReply = async (
   }
 };
 
+export const updateCannedReply = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const r = await cannedService.updateCannedReply(String(req.params.id), {
+      title: req.body.title,
+      text: req.body.text,
+    });
+    res.json({ success: true, data: r });
+  } catch (e) {
+    next(e);
+  }
+};
+
 export const deleteCannedReply = async (
   req: Request,
   res: Response,
@@ -404,6 +465,66 @@ export const deleteCannedReply = async (
   try {
     await cannedService.deleteCannedReply(String(req.params.id));
     res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
+};
+
+// ── FAQ menu management ──
+export const listFaqs = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    res.json({ success: true, data: await faqService.listFaqs() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const createFaq = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const r = await faqService.createFaq({
+      question: req.body.question,
+      answer: req.body.answer,
+      order: typeof req.body.order === 'number' ? req.body.order : undefined,
+      isActive: req.body.isActive,
+      createdBy: req.user?.id ?? null,
+    });
+    res.status(201).json({ success: true, data: r });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const updateFaq = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const r = await faqService.updateFaq(String(req.params.id), {
+      question: req.body.question,
+      answer: req.body.answer,
+      order: req.body.order,
+      isActive: req.body.isActive,
+    });
+    res.json({ success: true, data: r });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const deleteFaq = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    await faqService.deleteFaq(String(req.params.id));
+    res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const reorderFaqs = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const ids = Array.isArray(req.body.ids) ? (req.body.ids as string[]) : [];
+    res.json({ success: true, data: await faqService.reorderFaqs(ids) });
   } catch (e) {
     next(e);
   }
@@ -493,13 +614,23 @@ export const exportContacts = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { optInStatus, tag, blocked, onPlatform, q } = req.query;
+    const { optInStatus, tag, blocked, onPlatform, role, q, ids } = req.query;
+    // Selected-rows export: ?ids=a,b,c exports exactly those (overrides filters).
+    const idList =
+      typeof ids === 'string' && ids.trim()
+        ? ids
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
     const contacts = await getContactsForExport({
       optInStatus: (optInStatus as WaOptInStatus) || undefined,
       tag: (tag as string) || undefined,
       blocked: triBoolQ(blocked),
       onPlatform: triBoolQ(onPlatform),
+      role: (role as Role) || undefined,
       q: (q as string) || undefined,
+      ids: idList,
     });
     const csv = toCsv(
       ['phone', 'name', 'optInStatus', 'tags', 'blocked', 'onPlatform', 'createdAt'],

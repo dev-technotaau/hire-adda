@@ -63,6 +63,29 @@ export function decryptField(encrypted: string): string {
 }
 
 /**
+ * Encrypt a JSON-serializable value for storage in a Prisma `Json` column.
+ * Returns the ciphertext string (a valid JSON value). Pairs with decryptJson().
+ */
+export function encryptJson(value: unknown): string {
+  return encryptField(JSON.stringify(value));
+}
+
+/**
+ * Inverse of encryptJson(). Accepts the stored value as read from a `Json`
+ * column: an encrypted string -> decrypted + parsed object; a legacy plaintext
+ * object (or null) -> returned unchanged. Safe to run on mixed old/new rows.
+ */
+export function decryptJson(stored: unknown): unknown {
+  if (typeof stored !== 'string') return stored; // legacy object / null — as-is
+  const decrypted = decryptField(stored);
+  try {
+    return JSON.parse(decrypted);
+  } catch {
+    return decrypted;
+  }
+}
+
+/**
  * Check if a string appears to be an encrypted field value.
  */
 export function isEncrypted(value: string): boolean {

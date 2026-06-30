@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
 import { normalizeWaPhone } from './whatsapp-contact.service';
+import { encryptJson } from '../utils/encryption';
 
 /**
  * Self-serve WhatsApp opt-in/out for the currently logged-in user. Resolves the
@@ -31,11 +32,11 @@ export async function selfServeWhatsappOptIn(userId: string, optIn: boolean) {
 
   const phone = normalizeWaPhone(phoneRaw);
   const now = new Date();
-  const consentEvidence: Prisma.InputJsonValue = {
+  const consentEvidence: Prisma.InputJsonValue = encryptJson({
     source: 'self-serve',
     userId,
     at: now.toISOString(),
-  };
+  });
 
   const optInData = optIn
     ? {

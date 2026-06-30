@@ -517,11 +517,20 @@ export class AdminService {
     limit?: number;
     startDate?: string;
     endDate?: string;
+    requesterRole?: Role;
   }) {
     const page = filters.page || 1;
     const cappedLimit = Math.min(filters.limit || 20, 100);
     const skip = (page - 1) * cappedLimit;
     const where: any = {};
+
+    // WhatsApp audit rows describe customer-communication actions and are only
+    // for SUPER_ADMIN (the sole role that can access the WhatsApp data itself).
+    // Hide WA_* actions and Wa* entities from lower-privileged ADMIN auditors so
+    // the audit viewer can't be used as a side-channel into WhatsApp activity.
+    if (filters.requesterRole !== Role.SUPER_ADMIN) {
+      where.NOT = [{ action: { startsWith: 'WA_' } }, { entity: { startsWith: 'Wa' } }];
+    }
 
     if (filters.action) {
       if (!VALID_AUDIT_ACTIONS.has(filters.action)) {

@@ -22,6 +22,7 @@ import { reconcileRecipientStatus } from '../services/whatsapp-campaign.service'
 import { handleInboundAutoReply } from '../services/whatsapp-autoreply.service';
 import { emitWaEvent } from '../services/whatsapp-events.service';
 import { Prisma } from '@prisma/client';
+import { encryptJson } from '../utils/encryption';
 import type {
   WaMessageType,
   WaMessageStatus,
@@ -131,7 +132,9 @@ function extractInbound(msg: any): {
       mediaId = m.id ?? null;
       mediaMime = m.mime_type ?? null;
       text = m.caption ?? null;
-      payload = { filename: m.filename, sha256: m.sha256 };
+      // `m.voice` is true for WhatsApp voice notes (recorded), absent/false for
+      // audio *files* — carried through so the UI can tell them apart.
+      payload = { filename: m.filename, sha256: m.sha256, voice: m.voice };
       break;
     }
     case 'location':
@@ -319,11 +322,11 @@ async function processMessages(value: any): Promise<void> {
           // referral source as consent/acquisition provenance.
           ...(isNewContact && referral
             ? {
-                consentEvidence: {
+                consentEvidence: encryptJson({
                   source: 'ctwa',
                   referral,
                   at: createdAt,
-                } as Prisma.InputJsonValue,
+                }),
                 attributes: {
                   ...((contact.attributes as Record<string, any> | null) ?? {}),
                   ctwaSource: referral.source_type ?? referral.source_id ?? 'ctwa',

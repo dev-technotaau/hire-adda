@@ -42,6 +42,7 @@ import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsap
 import CampaignVariantBuilder, {
   type VariantDraft,
 } from '@/components/super-admin/whatsapp/CampaignVariantBuilder';
+import CampaignManageActions from '@/components/super-admin/whatsapp/CampaignManageActions';
 import CampaignLinksSection from '@/components/super-admin/whatsapp/CampaignLinksSection';
 import { CAMPAIGN_STATUS_STYLE } from '@/components/super-admin/whatsapp/campaign-status-style';
 import type {
@@ -533,6 +534,15 @@ export default function CampaignDetailPage() {
             )}
           </div>
         </div>
+
+        {/* Manage: edit/reschedule · duplicate · save-as-template · test-send */}
+        <CampaignManageActions
+          campaign={c}
+          onChanged={() => {
+            qc.invalidateQueries({ queryKey: ['wa-campaign', id] });
+            qc.invalidateQueries({ queryKey: ['wa-campaigns'] });
+          }}
+        />
 
         {/* Progress + counters */}
         <div className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-4">

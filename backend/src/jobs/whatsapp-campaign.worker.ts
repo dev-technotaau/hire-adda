@@ -8,7 +8,11 @@ import { WHATSAPP_CAMPAIGN_QUEUE_NAME } from './whatsapp-campaign.queue';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 import { getOrCreateConversation } from '../services/whatsapp-conversation.service';
 import { sendTemplateToConversation } from '../services/whatsapp-send.service';
-import { recomputeCampaignCounters, isSkipErrorCode } from '../services/whatsapp-campaign.service';
+import {
+  recomputeCampaignCounters,
+  isSkipErrorCode,
+  isRetryableErrorCode,
+} from '../services/whatsapp-campaign.service';
 import { emitWaEvent } from '../services/whatsapp-events.service';
 import { emitWa } from '../utils/whatsapp-realtime';
 import { captureWaException } from '../utils/whatsapp-metrics';
@@ -21,6 +25,25 @@ interface CampaignBatchJobData {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Global per-second send ceiling for a campaign, enforced via Redis so the cap
+ * holds across worker concurrency AND multiple pods. A per-batch in-loop sleep
+ * alone would let the effective rate = concurrency × throttlePerSec; this caps
+ * actual Meta sends to `perSec` per rolling 1-second window cluster-wide. Spins
+ * (≤~10s) until a slot frees in the current window.
+ */
+async function acquireSendSlot(campaignId: string, perSec: number): Promise<void> {
+  const limit = Math.max(1, perSec);
+  for (let i = 0; i < 200; i++) {
+    const sec = Math.floor(Date.now() / 1000);
+    const key = `wa:camp-rate:${campaignId}:${sec}`;
+    const n = await redis.incr(key);
+    if (n === 1) await redis.expire(key, 2);
+    if (n <= limit) return;
+    await sleep(50);
+  }
+}
 
 /**
  * Processes one batch of campaign recipients: sends the campaign template to
@@ -54,8 +77,6 @@ export function createWhatsappCampaignWorker(): Worker<CampaignBatchJobData> {
             select: { category: true },
           });
           const isMarketing = template?.category === 'MARKETING';
-
-          const delayMs = Math.max(0, Math.ceil(1000 / Math.max(1, campaign.throttlePerSec)));
 
           for (const recipientId of job.data.recipientIds) {
             // Honor pause/cancel issued mid-batch.
@@ -120,6 +141,9 @@ export function createWhatsappCampaignWorker(): Worker<CampaignBatchJobData> {
                 });
                 if (variant) templateId = variant.templateId;
               }
+              // Global throttle: cap actual Meta sends to throttlePerSec across
+              // all workers/pods (cluster-wide) before each send.
+              await acquireSendSlot(campaign.id, campaign.throttlePerSec);
               const message = await sendTemplateToConversation(
                 conversation.id,
                 campaign.createdBy,
@@ -129,32 +153,37 @@ export function createWhatsappCampaignWorker(): Worker<CampaignBatchJobData> {
                   campaignId: campaign.id,
                 }
               );
-              // (7) A capped / opted-out send is a SKIP, not a hard FAILURE.
+              // A capped / opted-out send is a SKIP; a transient/rate-limit error
+              // rolls BACK to PENDING (the recovery cron re-batches it) so we don't
+              // permanently drop a deliverable message; everything else is FAILED.
               const isSkip = isSkipErrorCode(message.errorCode);
               const failedSend = message.status === 'FAILED' && !isSkip;
+              const retryable = failedSend && isRetryableErrorCode(message.errorCode);
               await prisma.waCampaignRecipient.update({
                 where: { id: recipient.id },
-                data: {
-                  status: isSkip ? 'SKIPPED' : failedSend ? 'FAILED' : 'SENT',
-                  wamid: message.wamid,
-                  sentAt: new Date(),
-                  errorCode: message.errorCode,
-                },
+                data: retryable
+                  ? { status: 'PENDING', sentAt: null, wamid: null, errorCode: message.errorCode }
+                  : {
+                      status: isSkip ? 'SKIPPED' : failedSend ? 'FAILED' : 'SENT',
+                      wamid: message.wamid,
+                      sentAt: new Date(),
+                      errorCode: message.errorCode,
+                    },
               });
             } catch (err: any) {
-              // Network/throw during send: roll the claimed row to FAILED (or
-              // SKIPPED for a recognized cap code) so retry/retryFailed can re-pick it.
+              // Throw during send: a transient error rolls back to PENDING (recovery
+              // cron re-batches); a recognized cap code is a SKIP; else a hard FAILED.
               const code = err?.code ?? 'SEND_ERROR';
               await prisma.waCampaignRecipient
                 .update({
                   where: { id: recipient.id },
-                  data: { status: isSkipErrorCode(code) ? 'SKIPPED' : 'FAILED', errorCode: code },
+                  data: isRetryableErrorCode(code)
+                    ? { status: 'PENDING', sentAt: null, wamid: null, errorCode: code }
+                    : { status: isSkipErrorCode(code) ? 'SKIPPED' : 'FAILED', errorCode: code },
                 })
                 .catch(() => {});
               void captureWaException(err, { campaignId: campaign.id, recipientId: recipient.id });
             }
-
-            if (delayMs) await sleep(delayMs);
           }
 
           // (4) COUNTER INTEGRITY — recompute counters from the recipient table

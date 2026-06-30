@@ -10,6 +10,7 @@ import {
   getChannelHealthHistory,
   getCsatSummary,
 } from '../services/whatsapp-analytics.service';
+import { getMetaAnalytics } from '../services/whatsapp-meta-analytics.service';
 
 /** Parse a `?days` query param into a positive integer (defaults to 30). */
 function parseDays(raw: unknown): number {
@@ -25,6 +26,15 @@ export const getMessageTimeSeries = async (
 ): Promise<void> => {
   try {
     res.json({ success: true, data: await getTimeSeries(parseDays(req.query.days)) });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** GET /analytics/meta — official Meta Graph analytics (templates / conversations / pricing). */
+export const getMeta = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    res.json({ success: true, data: await getMetaAnalytics(parseDays(req.query.days)) });
   } catch (e) {
     next(e);
   }

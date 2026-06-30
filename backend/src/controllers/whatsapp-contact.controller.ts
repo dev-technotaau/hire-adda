@@ -10,18 +10,41 @@ function triBool(v: unknown): boolean | undefined {
   return undefined;
 }
 
+/** Bulk action over many contacts (tag/untag/opt/block/unblock/suppress/erase). */
+export const bulkContacts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { action, ids, allMatching, filters, tag } = req.body;
+    const result = await contactService.bulkUpdateContacts({
+      action,
+      ids,
+      allMatching,
+      filters,
+      tag,
+      performedBy: req.user?.id ?? null,
+    });
+    res.json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
 export const listContacts = async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { optInStatus, tag, blocked, onPlatform, q, page, limit } = req.query;
+    const { optInStatus, tag, blocked, onPlatform, role, q, page, limit } = req.query;
     const result = await contactService.listContacts({
       optInStatus: (optInStatus as WaOptInStatus) || undefined,
       tag: (tag as string) || undefined,
       blocked: triBool(blocked),
       onPlatform: triBool(onPlatform),
+      role: (role as Role) || undefined,
       q: (q as string) || undefined,
       page: page ? parseInt(page as string, 10) : undefined,
       limit: limit ? parseInt(limit as string, 10) : undefined,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WaConversationStatus, WaTemplateCategory, WaOptInStatus } from '@prisma/client';
+import { WaConversationStatus, WaTemplateCategory, WaOptInStatus, Role } from '@prisma/client';
 
 export const waSendMessageSchema = z.object({
   body: z.object({
@@ -152,6 +152,41 @@ export const waCreateCampaignSchema = z.object({
   }),
 });
 
+/** Edit a DRAFT/SCHEDULED campaign (all fields optional; scheduledAt=reschedule). */
+export const waUpdateCampaignSchema = z.object({
+  body: z.object({
+    name: z.string().min(1).max(120).optional(),
+    description: z.string().max(500).nullable().optional(),
+    templateId: z.string().uuid().optional(),
+    audienceType: z.enum(['segment', 'upload', 'manual']).optional(),
+    audienceFilter: z.any().optional(),
+    variableMapping: z.array(z.string()).optional(),
+    scheduledAt: z.string().datetime().nullable().optional(),
+    batchSize: z.number().int().min(1).max(1000).optional(),
+    throttlePerSec: z.number().int().min(1).max(80).optional(),
+    recurrenceDays: z.number().int().min(1).max(365).nullable().optional(),
+    segmentId: z.string().uuid().optional(),
+  }),
+});
+
+/** Send one rendered template message to a reviewer's phone (test-send). */
+export const waTestSendSchema = z.object({
+  body: z.object({ phone: z.string().min(8).max(20) }),
+});
+
+/** Save a campaign as a reusable blueprint. */
+export const waSaveAsTemplateSchema = z.object({
+  body: z.object({ name: z.string().min(1).max(120).optional() }),
+});
+
+/** Create a new campaign from a saved blueprint. */
+export const waUseTemplateSchema = z.object({
+  body: z.object({
+    name: z.string().min(1).max(120).optional(),
+    scheduledAt: z.string().datetime().optional(),
+  }),
+});
+
 /** Set/replace the A/B-test variants on a campaign. */
 export const waCampaignVariantsSchema = z.object({
   body: z.object({
@@ -192,15 +227,86 @@ export const waArchiveSchema = z.object({
   }),
 });
 
+// Bulk selection: EITHER an explicit id list OR allMatching (acts on every row
+// matching the accompanying filters — "select all N matching").
+const bulkSelection = {
+  ids: z.array(z.string().uuid()).max(20000).optional(),
+  allMatching: z.boolean().optional(),
+};
+
+/** Bulk action over many conversations. */
+export const waBulkConversationsSchema = z.object({
+  body: z.object({
+    action: z.enum([
+      'archive',
+      'unarchive',
+      'resolve',
+      'open',
+      'pending',
+      'markRead',
+      'snooze',
+      'unsnooze',
+      'assign',
+      'addLabel',
+    ]),
+    ...bulkSelection,
+    filters: z
+      .object({
+        status: z.nativeEnum(WaConversationStatus).optional(),
+        assignedTo: z.string().uuid().optional(),
+        q: z.string().optional(),
+        unreadOnly: z.boolean().optional(),
+        onPlatform: z.boolean().optional(),
+        searchMessages: z.boolean().optional(),
+        includeArchived: z.boolean().optional(),
+      })
+      .optional(),
+    assignedTo: z.string().uuid().nullable().optional(),
+    snoozedUntil: z.string().datetime().nullable().optional(),
+    label: z.string().max(40).optional(),
+  }),
+});
+
+/** Bulk action over many contacts. */
+export const waBulkContactsSchema = z.object({
+  body: z.object({
+    action: z.enum([
+      'tag',
+      'untag',
+      'optIn',
+      'optOut',
+      'block',
+      'unblock',
+      'addSuppression',
+      'erase',
+    ]),
+    ...bulkSelection,
+    filters: z
+      .object({
+        optInStatus: z.nativeEnum(WaOptInStatus).optional(),
+        tag: z.string().optional(),
+        blocked: z.boolean().optional(),
+        onPlatform: z.boolean().optional(),
+        role: z.nativeEnum(Role).optional(),
+        q: z.string().optional(),
+      })
+      .optional(),
+    tag: z.string().max(40).optional(),
+  }),
+});
+
 export const waSettingsSchema = z.object({
   body: z.object({
     businessHours: z.any().optional(),
     awayMessage: z.string().nullable().optional(),
     welcomeMessage: z.string().nullable().optional(),
     autoReplyEnabled: z.boolean().optional(),
+    awayMode: z.boolean().optional(),
     marketingCapPer24h: z.number().int().optional(),
     retentionDays: z.number().int().nullable().optional(),
     optOutKeywords: z.array(z.string()).optional(),
+    faqMenuEnabled: z.boolean().optional(),
+    faqTriggerKeywords: z.array(z.string()).optional(),
   }),
 });
 

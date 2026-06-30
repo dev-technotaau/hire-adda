@@ -32,6 +32,10 @@ import {
   waUpdateContactSchema,
   waImportContactsSchema,
   waCreateCampaignSchema,
+  waUpdateCampaignSchema,
+  waTestSendSchema,
+  waSaveAsTemplateSchema,
+  waUseTemplateSchema,
   waCannedReplySchema,
   waInteractiveSchema,
   waSettingsSchema,
@@ -45,6 +49,8 @@ import {
   waScheduledMessageSchema,
   waReactionSchema,
   waArchiveSchema,
+  waBulkConversationsSchema,
+  waBulkContactsSchema,
   waSuppressionSchema,
   waSegmentSchema,
   waConversionSchema,
@@ -96,6 +102,7 @@ router.get('/analytics/heatmap', analyticsCtrl.getHeatmap);
 router.get('/analytics/keywords', analyticsCtrl.getKeywords);
 router.get('/analytics/health-history', analyticsCtrl.getHealthHistory);
 router.get('/analytics/csat', analyticsCtrl.getCsat);
+router.get('/analytics/meta', analyticsCtrl.getMeta);
 
 // ── Settings ──
 router.get('/settings', settingsCtrl.getSettings);
@@ -133,11 +140,24 @@ router.post(
   audit('WA_CANNED_CREATE', 'WaCannedReply'),
   ctrl.createCannedReply
 );
+router.patch(
+  '/canned-replies/:id',
+  validate(waCannedReplySchema),
+  audit('WA_CANNED_UPDATE', 'WaCannedReply'),
+  ctrl.updateCannedReply
+);
 router.delete(
   '/canned-replies/:id',
   audit('WA_CANNED_DELETE', 'WaCannedReply'),
   ctrl.deleteCannedReply
 );
+
+// ── FAQ menu (interactive list shown to customers) ──
+router.get('/faqs', ctrl.listFaqs);
+router.post('/faqs', audit('WA_FAQ_CREATE', 'WaFaq'), ctrl.createFaq);
+router.post('/faqs/reorder', audit('WA_FAQ_REORDER', 'WaFaq'), ctrl.reorderFaqs);
+router.patch('/faqs/:id', audit('WA_FAQ_UPDATE', 'WaFaq'), ctrl.updateFaq);
+router.delete('/faqs/:id', audit('WA_FAQ_DELETE', 'WaFaq'), ctrl.deleteFaq);
 
 // ── Templates ──
 router.get('/templates', tplCtrl.listTemplates);
@@ -160,7 +180,13 @@ router.post(
   audit('WA_IMPORT_CONTACTS', 'WaContact'),
   contactCtrl.importContacts
 );
-router.get('/contacts/export', ctrl.exportContacts);
+router.get('/contacts/export', audit('WA_CONTACTS_EXPORT', 'WaContact'), ctrl.exportContacts);
+router.post(
+  '/contacts/bulk',
+  validate(waBulkContactsSchema),
+  audit('WA_BULK_CONTACTS', 'WaContact'),
+  contactCtrl.bulkContacts
+);
 // Platform User accounts reachable on WhatsApp. Declared before `/contacts/:id`
 // GET so "platform-users" isn't matched as a contact :id.
 router.get('/contacts/platform-users', contactCtrl.listPlatformUsers);
@@ -182,7 +208,15 @@ router.patch(
 router.delete('/contacts/:id', audit('WA_CONTACT_ERASE', 'WaContact'), contactCtrl.eraseContact);
 
 // ── Conversations / inbox ──
+// Lightweight total-unread aggregate for the sidebar badge (single SUM query).
+router.get('/unread-total', ctrl.getUnreadTotal);
 router.get('/conversations', ctrl.getConversations);
+router.post(
+  '/conversations/bulk',
+  validate(waBulkConversationsSchema),
+  audit('WA_BULK_CONVERSATIONS', 'WaConversation'),
+  ctrl.bulkConversations
+);
 router.post(
   '/conversations',
   validate(waStartConversationSchema),
@@ -271,7 +305,11 @@ router.delete(
 );
 
 // ── Conversation transcript / CSAT / archive ──
-router.get('/conversations/:id/transcript', ctrl.exportTranscript);
+router.get(
+  '/conversations/:id/transcript',
+  audit('WA_TRANSCRIPT_EXPORT', 'WaConversation'),
+  ctrl.exportTranscript
+);
 router.post(
   '/conversations/:id/csat',
   audit('WA_REQUEST_CSAT', 'WaConversation'),
@@ -328,6 +366,12 @@ router.post(
   campaignCtrl.create
 );
 router.get('/campaigns/:id', campaignCtrl.get);
+router.patch(
+  '/campaigns/:id',
+  validate(waUpdateCampaignSchema),
+  audit('WA_CAMPAIGN_UPDATE', 'WaCampaign'),
+  campaignCtrl.update
+);
 router.post(
   '/campaigns/:id/steps',
   validate(waSequenceStepsSchema),
@@ -337,7 +381,11 @@ router.post(
 router.get('/campaigns/:id/steps', campaignCtrl.getSteps);
 router.get('/campaigns/:id/preview', campaignCtrl.preview);
 router.get('/campaigns/:id/recipients', campaignCtrl.recipients);
-router.get('/campaigns/:id/recipients/export', campaignCtrl.exportRecipients);
+router.get(
+  '/campaigns/:id/recipients/export',
+  audit('WA_RECIPIENTS_EXPORT', 'WaCampaign'),
+  campaignCtrl.exportRecipients
+);
 router.post(
   '/campaigns/:id/launch',
   waSendLimiter,
@@ -366,6 +414,39 @@ router.post(
   '/campaigns/:id/retry-failed',
   audit('WA_CAMPAIGN_RETRY', 'WaCampaign'),
   campaignCtrl.retryFailed
+);
+// Manual Duplicate (clone → editable DRAFT), Test-send (preview-to-self), Save-as-Template.
+router.post(
+  '/campaigns/:id/duplicate',
+  audit('WA_CAMPAIGN_DUPLICATE', 'WaCampaign'),
+  campaignCtrl.duplicate
+);
+router.post(
+  '/campaigns/:id/test-send',
+  waSendLimiter,
+  validate(waTestSendSchema),
+  audit('WA_CAMPAIGN_TEST_SEND', 'WaCampaign'),
+  campaignCtrl.testSend
+);
+router.post(
+  '/campaigns/:id/save-as-template',
+  validate(waSaveAsTemplateSchema),
+  audit('WA_CAMPAIGN_SAVE_TEMPLATE', 'WaCampaignTemplate'),
+  campaignCtrl.saveAsTemplate
+);
+
+// ── Reusable campaign blueprints (save-as-template library) ──
+router.get('/campaign-templates', campaignCtrl.listTemplates);
+router.post(
+  '/campaign-templates/:id/use',
+  validate(waUseTemplateSchema),
+  audit('WA_CAMPAIGN_TEMPLATE_USE', 'WaCampaign'),
+  campaignCtrl.useTemplate
+);
+router.delete(
+  '/campaign-templates/:id',
+  audit('WA_CAMPAIGN_TEMPLATE_DELETE', 'WaCampaignTemplate'),
+  campaignCtrl.removeTemplate
 );
 
 // ── Campaign A/B-test variants ──

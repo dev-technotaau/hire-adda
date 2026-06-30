@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Send, Plus } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import CampaignTemplatesSection from '@/components/super-admin/whatsapp/CampaignTemplatesSection';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import { useSocket } from '@/hooks/use-socket';
@@ -51,6 +52,8 @@ export default function SuperAdminWhatsappCampaignsPage() {
             <Button leftIcon={<Plus className="h-4 w-4" />}>New campaign</Button>
           </Link>
         </div>
+
+        <CampaignTemplatesSection />
 
         <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
           {isLoading && (

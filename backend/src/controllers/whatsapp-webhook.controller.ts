@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { Request, Response } from 'express';
 import { env } from '../config/env';
 import logger from '../config/logger';
@@ -10,6 +11,14 @@ import {
   captureWaException,
 } from '../utils/whatsapp-metrics';
 
+/** Constant-time string compare (length-checked) — avoids leaking the verify
+ *  token via response-timing on the subscription handshake. */
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
 /**
  * `GET /api/v1/webhooks/whatsapp` — Meta verification handshake.
  *
@@ -20,8 +29,14 @@ export function verifyWhatsappWebhook(req: Request, res: Response): void {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
+  const expected = env.META_WHATSAPP_WEBHOOK_VERIFY_TOKEN;
 
-  if (mode === 'subscribe' && token && token === env.META_WHATSAPP_WEBHOOK_VERIFY_TOKEN) {
+  if (
+    mode === 'subscribe' &&
+    typeof token === 'string' &&
+    !!expected &&
+    timingSafeEqualStr(token, expected)
+  ) {
     res.status(200).send(String(challenge ?? ''));
     return;
   }

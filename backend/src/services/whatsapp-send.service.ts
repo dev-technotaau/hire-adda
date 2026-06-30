@@ -315,6 +315,9 @@ export async function sendInteractiveMessage(
     type: 'INTERACTIVE',
     text: bodyText,
     preview: bodyText,
+    // Persist the interactive structure so the inbox can render the options
+    // (buttons / list / CTA) we sent — not just the body text.
+    payload: interactive,
     message: { type: 'interactive', interactive },
   });
 }
@@ -367,7 +370,14 @@ function isSafePublicMediaUrl(link: string): boolean {
 export async function sendMediaMessage(
   conversationId: string,
   actorUserId: string,
-  input: { kind: MediaKind; link?: string; mediaId?: string; caption?: string; filename?: string }
+  input: {
+    kind: MediaKind;
+    link?: string;
+    mediaId?: string;
+    caption?: string;
+    filename?: string;
+    voice?: boolean;
+  }
 ) {
   const conv = await prisma.waConversation.findUnique({
     where: { id: conversationId },
@@ -414,7 +424,10 @@ export async function sendMediaMessage(
     actorUserId,
     type: typeMap[input.kind],
     text: input.caption ?? null,
-    preview: input.caption || `[${input.kind}]`,
+    // Mark recorded voice notes so the inbox renders them as a voice message
+    // (waveform player) rather than a generic audio file.
+    preview: input.caption || (input.voice ? '[voice message]' : `[${input.kind}]`),
+    payload: input.voice ? { voice: true } : undefined,
     message: { type: input.kind, [input.kind]: mediaObj },
   });
 }

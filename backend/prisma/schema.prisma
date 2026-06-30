@@ -3861,6 +3861,31 @@ model WaCampaign {
   @@index([nextRunAt])
 }
 
+/// A reusable campaign blueprint (template + audience + settings) — "save as
+/// template" so a known-good campaign can be re-launched in one click.
+model WaCampaignTemplate {
+  id              String         @id @default(uuid())
+  name            String
+  description     String?
+  templateId      String // Meta message template (WaTemplate id)
+  audienceType    String? // segment | upload | manual
+  audienceFilter  Json?
+  segmentId       String?
+  variableMapping Json?
+  type            WaCampaignType @default(BROADCAST)
+  batchSize       Int            @default(100)
+  throttlePerSec  Int            @default(15)
+  recurrenceDays  Int?
+  isAbTest        Boolean        @default(false)
+  variants        Json? // snapshot: [{label, templateId, weight}]
+  steps           Json? // snapshot: [{stepOrder, templateId, delayHours, condition}]
+  createdBy       String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([createdAt])
+}
+
 model WaCampaignRecipient {
   id          String                    @id @default(uuid())
   campaignId  String
@@ -3908,6 +3933,22 @@ model WaCannedReply {
   updatedAt DateTime @updatedAt
 
   @@index([title])
+}
+
+/// A frequently-asked question presented to customers as an interactive list
+/// row; the saved answer is auto-sent when the customer taps it. `question` is
+/// the list-row label (WhatsApp caps row titles at 24 chars — kept short).
+model WaFaq {
+  id        String   @id @default(uuid())
+  question  String
+  answer    String
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, order])
 }
 
 enum WaCampaignType {
@@ -3965,9 +4006,16 @@ model WaSettings {
   awayMessage        String?
   welcomeMessage     String?
   autoReplyEnabled   Boolean  @default(false)
+  // Manual "away" override — when true the away message is sent regardless of
+  // business hours (agent stepped out). Off = automatic (business-hours) away.
+  awayMode           Boolean  @default(false)
   marketingCapPer24h Int      @default(1) // max marketing templates per contact / rolling 24h (0 = unlimited)
   retentionDays      Int? // null = keep forever; else prune messages/events older than this
   optOutKeywords     String[] @default(["STOP", "UNSUBSCRIBE", "CANCEL"])
+  // FAQ menu: when enabled, the interactive FAQ list is sent on first contact
+  // and whenever an inbound message matches one of the trigger keywords.
+  faqMenuEnabled     Boolean  @default(false)
+  faqTriggerKeywords String[] @default(["menu", "faq", "help"])
   updatedAt          DateTime @updatedAt
 }
 

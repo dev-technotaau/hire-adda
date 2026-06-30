@@ -19,7 +19,7 @@ export async function getOrCreateConversation(channelId: string, contactId: stri
   });
 }
 
-export async function list(params: {
+export interface ConversationListFilters {
   status?: WaConversationStatus;
   assignedTo?: string;
   q?: string;
@@ -27,11 +27,15 @@ export async function list(params: {
   onPlatform?: boolean;
   searchMessages?: boolean;
   includeArchived?: boolean;
-  page?: number;
-  limit?: number;
-}) {
-  const page = Math.max(1, params.page ?? 1);
-  const limit = Math.min(100, params.limit ?? 30);
+}
+
+/**
+ * Shared where-builder for the inbox list AND bulk-by-filter selection, so
+ * "select all N matching" acts on exactly the same set the list shows.
+ */
+function buildConversationListWhere(
+  params: ConversationListFilters
+): Prisma.WaConversationWhereInput {
   const contactWhere: Prisma.WaContactWhereInput = {
     ...(params.onPlatform === true ? { userId: { not: null } } : {}),
     ...(params.onPlatform === false ? { userId: null } : {}),
@@ -55,7 +59,7 @@ export async function list(params: {
           { messages: { some: { text: { contains: params.q, mode: 'insensitive' } } } },
         ]
       : [];
-  const where: Prisma.WaConversationWhereInput = {
+  return {
     ...(params.status ? { status: params.status } : {}),
     ...(params.assignedTo ? { assignedTo: params.assignedTo } : {}),
     ...(params.unreadOnly ? { unreadCount: { gt: 0 } } : {}),
@@ -67,6 +71,12 @@ export async function list(params: {
         ? { contact: contactWhere }
         : {}),
   };
+}
+
+export async function list(params: ConversationListFilters & { page?: number; limit?: number }) {
+  const page = Math.max(1, params.page ?? 1);
+  const limit = Math.min(100, params.limit ?? 30);
+  const where = buildConversationListWhere(params);
   const [items, total] = await Promise.all([
     prisma.waConversation.findMany({
       where,
@@ -100,6 +110,93 @@ export async function list(params: {
     totalPages: Math.ceil(total / limit),
     hasMore: page * limit < total,
   };
+}
+
+export type BulkConversationAction =
+  | 'archive'
+  | 'unarchive'
+  | 'resolve'
+  | 'open'
+  | 'pending'
+  | 'markRead'
+  | 'snooze'
+  | 'unsnooze'
+  | 'assign'
+  | 'addLabel';
+
+/**
+ * Apply one action to many conversations atomically. Selection is EITHER an
+ * explicit `ids` list OR `allMatching` (acts on every conversation matching the
+ * same filters the inbox list uses — "select all N matching"). All actions are a
+ * single updateMany (no per-row loop), so large selections are fast + atomic.
+ */
+export async function bulkUpdate(opts: {
+  action: BulkConversationAction;
+  ids?: string[];
+  allMatching?: boolean;
+  filters?: ConversationListFilters;
+  assignedTo?: string | null;
+  snoozedUntil?: Date | null;
+  label?: string;
+}): Promise<{ count: number }> {
+  const where: Prisma.WaConversationWhereInput = opts.allMatching
+    ? buildConversationListWhere(opts.filters ?? {})
+    : { id: { in: opts.ids ?? [] } };
+  if (!opts.allMatching && (!opts.ids || opts.ids.length === 0)) return { count: 0 };
+
+  const now = new Date();
+  switch (opts.action) {
+    case 'archive':
+      return prisma.waConversation.updateMany({ where, data: { archivedAt: now } });
+    case 'unarchive':
+      return prisma.waConversation.updateMany({ where, data: { archivedAt: null } });
+    case 'resolve':
+      return prisma.waConversation.updateMany({
+        where,
+        data: { status: 'RESOLVED', resolvedAt: now },
+      });
+    case 'open':
+      return prisma.waConversation.updateMany({ where, data: { status: 'OPEN' } });
+    case 'pending':
+      return prisma.waConversation.updateMany({ where, data: { status: 'PENDING' } });
+    case 'markRead':
+      return prisma.waConversation.updateMany({ where, data: { unreadCount: 0, lastReadAt: now } });
+    case 'snooze':
+      return prisma.waConversation.updateMany({
+        where,
+        data: { snoozedUntil: opts.snoozedUntil ?? null },
+      });
+    case 'unsnooze':
+      return prisma.waConversation.updateMany({ where, data: { snoozedUntil: null } });
+    case 'assign':
+      return prisma.waConversation.updateMany({
+        where,
+        data: { assignedTo: opts.assignedTo ?? null },
+      });
+    case 'addLabel':
+      if (!opts.label) return { count: 0 };
+      // Only push to rows that don't already carry the label (dedupe via where).
+      return prisma.waConversation.updateMany({
+        where: { AND: [where, { NOT: { labels: { has: opts.label } } }] },
+        data: { labels: { push: opts.label } },
+      });
+    default:
+      return { count: 0 };
+  }
+}
+
+/**
+ * Total unread *messages* across the active inbox (sum of unreadCount over
+ * non-archived conversations) — a single aggregate so the sidebar badge stays
+ * fast + real-time, rather than fetching every unread conversation to sum
+ * client-side.
+ */
+export async function getUnreadTotal(): Promise<{ total: number }> {
+  const agg = await prisma.waConversation.aggregate({
+    _sum: { unreadCount: true },
+    where: { archivedAt: null },
+  });
+  return { total: agg._sum.unreadCount ?? 0 };
 }
 
 export async function getById(id: string) {

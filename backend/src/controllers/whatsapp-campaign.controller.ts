@@ -2,6 +2,13 @@ import type { Request, Response, NextFunction } from 'express';
 import * as campaignService from '../services/whatsapp-campaign.service';
 import * as shortlinkService from '../services/whatsapp-shortlink.service';
 import { setSequenceSteps, getSequenceSteps } from '../services/whatsapp-sequence.service';
+import { startConversationWithTemplate } from '../services/whatsapp-send.service';
+import {
+  saveCampaignAsTemplate,
+  listCampaignTemplates,
+  deleteCampaignTemplate,
+  createCampaignFromTemplate,
+} from '../services/whatsapp-campaign-template.service';
 import { safeCsvCell } from '../utils/whatsapp-csv';
 import { AppError } from '../middleware/error';
 import type { WaCampaignStatus, WaCampaignRecipientStatus } from '@prisma/client';
@@ -48,6 +55,111 @@ export const create = async (req: Request, res: Response, next: NextFunction): P
       variants: req.body.variants,
       recurrenceDays: req.body.recurrenceDays,
       segmentId: req.body.segmentId,
+      createdBy: req.user!.id,
+    });
+    res.status(201).json({ success: true, data: c });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const c = await campaignService.updateCampaign(String(req.params.id), {
+      name: req.body.name,
+      description: req.body.description,
+      templateId: req.body.templateId,
+      audienceType: req.body.audienceType,
+      audienceFilter: req.body.audienceFilter,
+      variableMapping: req.body.variableMapping,
+      scheduledAt: req.body.scheduledAt,
+      batchSize: req.body.batchSize,
+      throttlePerSec: req.body.throttlePerSec,
+      recurrenceDays: req.body.recurrenceDays,
+      segmentId: req.body.segmentId,
+    });
+    res.json({ success: true, data: c });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Manual Duplicate: clone into an editable DRAFT (not auto-launched). */
+export const duplicate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const c = await campaignService.cloneCampaign(String(req.params.id), { nameSuffix: ' (copy)' });
+    res.status(201).json({ success: true, data: c });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Test-send: render the campaign template + send ONE message to a reviewer's phone. */
+export const testSend = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const c = await campaignService.getCampaign(String(req.params.id));
+    if (!c) throw new AppError('Campaign not found', 404, 'WA_CAMPAIGN_NOT_FOUND');
+    const message = await startConversationWithTemplate({
+      phone: String(req.body.phone),
+      actorUserId: req.user!.id,
+      templateId: c.templateId,
+      bodyParams: [],
+    });
+    res.json({ success: true, data: message });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Save a campaign as a reusable blueprint. */
+export const saveAsTemplate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const t = await saveCampaignAsTemplate(String(req.params.id), req.body.name, req.user!.id);
+    res.status(201).json({ success: true, data: t });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const listTemplates = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.json({ success: true, data: await listCampaignTemplates() });
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const removeTemplate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    await deleteCampaignTemplate(String(req.params.id));
+    res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Create a new campaign from a saved blueprint. */
+export const useTemplate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const c = await createCampaignFromTemplate(String(req.params.id), {
+      name: req.body.name,
+      scheduledAt: req.body.scheduledAt,
       createdBy: req.user!.id,
     });
     res.status(201).json({ success: true, data: c });

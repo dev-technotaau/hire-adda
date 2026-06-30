@@ -43,7 +43,12 @@ export async function syncChannelHealth() {
   const token = env.META_WHATSAPP_TOKEN;
   if (!token) throw new AppError('WhatsApp access token missing', 400, 'WA_NOT_CONFIGURED');
 
-  const fields = 'quality_rating,messaging_limit_tier,display_phone_number,verified_name';
+  // `messaging_limit_tier` (the old daily-conversation tier) is no longer
+  // returned for numbers on Meta's new per-message pricing model — those expose
+  // `throughput.level` (STANDARD ≈ 80 msg/s, HIGH ≈ 1000 msg/s) instead. Fetch
+  // both and prefer whichever Meta provides.
+  const fields =
+    'quality_rating,messaging_limit_tier,throughput,display_phone_number,verified_name';
   // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(
     `https://graph.facebook.com/${graphVersion()}/${channel.phoneNumberId}?fields=${fields}`,
@@ -58,7 +63,7 @@ export async function syncChannelHealth() {
     where: { id: channel.id },
     data: {
       qualityRating: ['GREEN', 'YELLOW', 'RED'].includes(quality) ? (quality as any) : 'UNKNOWN',
-      messagingTier: data.messaging_limit_tier ?? channel.messagingTier,
+      messagingTier: data.messaging_limit_tier ?? data.throughput?.level ?? channel.messagingTier,
       displayPhone: data.display_phone_number ?? channel.displayPhone,
       displayName: data.verified_name ?? channel.displayName,
     },

@@ -229,6 +229,19 @@ export type WaCampaignRecipientStatus =
   | 'FAILED'
   | 'SKIPPED';
 
+/** A reusable campaign blueprint (template + audience + settings). */
+export interface WaCampaignTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  templateId: string;
+  audienceType: string | null;
+  type: string;
+  isAbTest: boolean;
+  recurrenceDays: number | null;
+  createdAt: string;
+}
+
 export interface WaCampaign {
   id: string;
   name: string;
@@ -354,6 +367,16 @@ export interface WaCannedReply {
   createdAt: string;
 }
 
+export interface WaFaq {
+  id: string;
+  question: string;
+  answer: string;
+  order: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WaInteractiveInput {
   kind: 'button' | 'list' | 'cta_url';
   bodyText: string;
@@ -396,9 +419,12 @@ export interface WaSettings {
   awayMessage: string | null;
   welcomeMessage: string | null;
   autoReplyEnabled: boolean;
+  awayMode: boolean;
   marketingCapPer24h: number;
   retentionDays: number | null;
   optOutKeywords: string[];
+  faqMenuEnabled: boolean;
+  faqTriggerKeywords: string[];
   updatedAt: string;
 }
 
@@ -497,6 +523,46 @@ export interface WaSuppression {
   phone: string;
   reason: string | null;
   createdAt: string;
+}
+
+// ── Official Meta Graph analytics (templates / conversations / pricing) ──
+export interface WaMetaTemplateRow {
+  templateId: string;
+  name: string;
+  sent: number;
+  delivered: number;
+  read: number;
+  clicked: number;
+}
+export interface WaMetaConversationRow {
+  category: string;
+  conversations: number;
+  cost: number;
+}
+export interface WaMetaPricingRow {
+  category: string;
+  type: string;
+  volume: number;
+  cost: number;
+}
+export interface WaMetaAnalytics {
+  configured: boolean;
+  range: { start: number; end: number; days: number };
+  templates: { available: boolean; data: WaMetaTemplateRow[]; error?: string };
+  conversations: {
+    available: boolean;
+    data: WaMetaConversationRow[];
+    totalConversations: number;
+    totalCost: number;
+    error?: string;
+  };
+  pricing: {
+    available: boolean;
+    data: WaMetaPricingRow[];
+    totalVolume: number;
+    totalCost: number;
+    error?: string;
+  };
 }
 
 export interface WaSegment {

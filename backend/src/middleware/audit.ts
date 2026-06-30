@@ -14,6 +14,25 @@ const SENSITIVE_KEYS = [
   'ssn',
   'refreshtoken',
   'accesstoken',
+  // Free-text / message content. The audit log records that an action happened
+  // and on which entity — never the verbatim content. This keeps WhatsApp chat
+  // bodies, internal notes, CSAT comments and auto-reply/FAQ/keyword copy out of
+  // AuditLog.details (the audit viewer is reachable by Role.ADMIN, which is below
+  // the SUPER_ADMIN required to read the data itself) and out of DPDP-erasure
+  // residue.
+  'text',
+  'body',
+  'bodytext',
+  'caption',
+  'message',
+  'csatcomment',
+  'comment',
+  'note',
+  'answer',
+  'question',
+  'replytext',
+  'welcomemessage',
+  'awaymessage',
 ];
 
 /**

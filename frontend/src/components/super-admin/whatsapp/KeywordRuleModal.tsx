@@ -6,7 +6,7 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
-import Textarea from '@/components/ui/Textarea';
+import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaKeywordRule } from '@/types/whatsapp';
@@ -169,15 +169,13 @@ export default function KeywordRuleModal({
         />
 
         {replyMode === 'text' ? (
-          <Textarea
+          <FormattedTextarea
             label="Reply text"
-            required
             rows={4}
             value={replyText}
-            onChange={(e) => setReplyText(e.target.value)}
+            onChange={setReplyText}
             placeholder="Thanks for reaching out! Our pricing starts at…"
             maxLength={1024}
-            showCount
           />
         ) : (
           <Select
