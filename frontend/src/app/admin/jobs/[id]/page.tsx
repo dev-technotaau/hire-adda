@@ -225,11 +225,13 @@ export default function AdminJobDetailPage() {
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             The job you are looking for does not exist.
           </p>
-          <Link href={ROUTES.ADMIN.JOBS} className="mt-4" title="Return to jobs list">
-            <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
-              Back to Jobs
-            </Button>
-          </Link>
+          <Tooltip content="Return to jobs list">
+            <Link href={ROUTES.ADMIN.JOBS} className="mt-4">
+              <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
+                Back to Jobs
+              </Button>
+            </Link>
+          </Tooltip>
         </div>
       </DashboardLayout>
     );
@@ -381,14 +383,13 @@ export default function AdminJobDetailPage() {
                 Delete
               </Button>
               {job.company?.userId && (
-                <Link
-                  href={ROUTES.ADMIN.USER_DETAIL(job.company.userId)}
-                  title="View employer profile"
-                >
-                  <Button variant="outline" size="sm" leftIcon={<Users className="h-4 w-4" />}>
-                    View Employer
-                  </Button>
-                </Link>
+                <Tooltip content="View employer profile">
+                  <Link href={ROUTES.ADMIN.USER_DETAIL(job.company.userId)}>
+                    <Button variant="outline" size="sm" leftIcon={<Users className="h-4 w-4" />}>
+                      View Employer
+                    </Button>
+                  </Link>
+                </Tooltip>
               )}
             </div>
           </div>

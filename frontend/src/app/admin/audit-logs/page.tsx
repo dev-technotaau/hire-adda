@@ -206,11 +206,13 @@ export default function AuditLogsPage() {
                         <td className="px-4 py-3 text-[var(--text-secondary)]">{log.entity}</td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--text-muted)]">
                           {log.entityId ? (
-                            <span title={log.entityId}>
-                              {log.entityId.length > 12
-                                ? `${log.entityId.substring(0, 12)}...`
-                                : log.entityId}
-                            </span>
+                            <Tooltip content={log.entityId}>
+                              <span>
+                                {log.entityId.length > 12
+                                  ? `${log.entityId.substring(0, 12)}...`
+                                  : log.entityId}
+                              </span>
+                            </Tooltip>
                           ) : (
                             <span className="text-[var(--text-muted)]">-</span>
                           )}

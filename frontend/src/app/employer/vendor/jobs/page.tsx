@@ -27,6 +27,7 @@ import Spinner from '@/components/ui/Spinner';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
+import Tooltip from '@/components/ui/Tooltip';
 import BrandIcon from '@/components/common/BrandIcon';
 import { showToast } from '@/components/ui/Toast';
 import {
@@ -500,19 +501,23 @@ export default function VendorJobBoardPage() {
                             <h3 className="text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
                               Employer contact
                             </h3>
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleSave(job, isSaved)}
-                              disabled={savingId === job.id}
-                              title={isSaved ? 'Remove from saved' : 'Save to pitch later'}
-                              className="hover:text-primary text-[var(--text-muted)] disabled:opacity-50"
+                            <Tooltip
+                              content={isSaved ? 'Remove from saved' : 'Save to pitch later'}
                             >
-                              {isSaved ? (
-                                <BookmarkCheck className="text-primary h-4 w-4" />
-                              ) : (
-                                <Bookmark className="h-4 w-4" />
-                              )}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleSave(job, isSaved)}
+                                disabled={savingId === job.id}
+                                aria-label={isSaved ? 'Remove from saved' : 'Save to pitch later'}
+                                className="hover:text-primary text-[var(--text-muted)] disabled:opacity-50"
+                              >
+                                {isSaved ? (
+                                  <BookmarkCheck className="text-primary h-4 w-4" />
+                                ) : (
+                                  <Bookmark className="h-4 w-4" />
+                                )}
+                              </button>
+                            </Tooltip>
                           </div>
 
                           {isRevealed && revealedContact ? (

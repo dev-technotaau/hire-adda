@@ -23,6 +23,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService } from '@/services/vendor.service';
 import { useAuth } from '@/hooks/use-auth';
@@ -396,13 +397,12 @@ export default function VendorsDirectoryPage() {
                         )}
                       </div>
                     </div>
-                    <span
-                      className="flex flex-none flex-col items-center justify-center rounded-lg bg-amber-50 px-2 py-1 text-amber-700"
-                      title="Match score"
-                    >
-                      <Star className="h-3.5 w-3.5 fill-current" />
-                      <span className="text-xs font-bold">{m.score}</span>
-                    </span>
+                    <Tooltip content="Match score" className="flex-none">
+                      <span className="flex flex-none flex-col items-center justify-center rounded-lg bg-amber-50 px-2 py-1 text-amber-700">
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                        <span className="text-xs font-bold">{m.score}</span>
+                      </span>
+                    </Tooltip>
                   </li>
                 ))}
               </ul>

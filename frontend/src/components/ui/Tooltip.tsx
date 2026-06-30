@@ -20,6 +20,13 @@ interface TooltipProps {
   /** Preferred position. Defaults to 'auto' which picks the best fit. */
   position?: TooltipPosition | 'auto';
   className?: string;
+  /**
+   * Render the wrapper as an inline `<span>` (display: inline-flex) instead of
+   * the default block `<div>` (flex flex-col). Use this when the trigger lives
+   * inside inline text / a `<p>` (a block `<div>` there is invalid HTML and
+   * breaks the inline flow).
+   */
+  inline?: boolean;
 }
 
 const arrowStyles: Record<TooltipPosition, string> = {
@@ -117,9 +124,19 @@ function getCoords(
 
 const SHOW_DELAY = 600;
 
-function Tooltip({ content, children, position = 'auto', className }: TooltipProps) {
+function Tooltip({
+  content,
+  children,
+  position = 'auto',
+  className,
+  inline = false,
+}: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLElement | null>(null);
+  // Callback ref so the same ref works whether the wrapper is a <div> or <span>.
+  const setWrapperRef = useCallback((el: HTMLElement | null) => {
+    wrapperRef.current = el;
+  }, []);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -162,33 +179,46 @@ function Tooltip({ content, children, position = 'auto', className }: TooltipPro
     [show],
   );
 
-  return (
-    <div
-      ref={wrapperRef}
-      className="flex min-w-0 flex-col"
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={hide}
-      onFocus={onFocusIn}
-      onBlur={hide}
-    >
-      {children}
-      {isVisible &&
-        content &&
-        createPortal(
-          <div
-            ref={tooltipRef}
-            role="tooltip"
-            style={{ position: 'fixed', top: -9999, left: -9999 }}
-            className={cn(
-              'pointer-events-none z-[9999] rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-[var(--shadow-md)]',
-              className,
-            )}
-          >
-            {content}
-            <span data-arrow className="absolute border-4 border-transparent" />
-          </div>,
-          document.body,
+  const tip =
+    isVisible &&
+    content &&
+    createPortal(
+      <div
+        ref={tooltipRef}
+        role="tooltip"
+        style={{ position: 'fixed', top: -9999, left: -9999 }}
+        className={cn(
+          'pointer-events-none z-[9999] rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-[var(--shadow-md)]',
+          className,
         )}
+      >
+        {content}
+        <span data-arrow className="absolute border-4 border-transparent" />
+      </div>,
+      document.body,
+    );
+
+  const handlers = {
+    onPointerEnter,
+    onPointerLeave: hide,
+    onFocus: onFocusIn,
+    onBlur: hide,
+  };
+
+  // Inline variant: a <span> (inline-flex) is valid inside <p>/inline text,
+  // unlike the default block <div>, and keeps the trigger in the text flow.
+  if (inline) {
+    return (
+      <span ref={setWrapperRef} className="inline-flex" {...handlers}>
+        {children}
+        {tip}
+      </span>
+    );
+  }
+  return (
+    <div ref={setWrapperRef} className="flex min-w-0 flex-col" {...handlers}>
+      {children}
+      {tip}
     </div>
   );
 }

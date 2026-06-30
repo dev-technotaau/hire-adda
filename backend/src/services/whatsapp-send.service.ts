@@ -440,7 +440,17 @@ async function loadSendableConversation(conversationId: string) {
   return conv;
 }
 
-/** React to a prior message by its WAMID inside the open 24h window (emoji '' removes). */
+/**
+ * React to a prior message by its WAMID inside the open 24h window (emoji '' removes).
+ *
+ * Unlike normal sends, a reaction is NOT a billable message and has no
+ * read-receipt lifecycle, so we deliberately do not persist a standalone
+ * `REACTION` bubble row (that produced an orphan outbound bubble that rendered
+ * like a reply). Instead — mirroring how inbound reactions are stored — we
+ * attach the emoji to the *target* message's `reactions` array, tagged
+ * `side: 'out'` so the UI can show our reaction alongside the customer's
+ * (`side: 'in'`). Each side holds at most one reaction per message.
+ */
 export async function sendReaction(
   conversationId: string,
   actorUserId: string,
@@ -448,23 +458,69 @@ export async function sendReaction(
 ) {
   const conv = await loadSendableConversation(conversationId);
   const wamid = input.wamid?.trim();
-  if (!wamid)
+  if (!wamid) {
     throw new AppError('A target message id is required', 400, 'WA_REACTION_TARGET_REQUIRED');
+  }
   const emoji = input.emoji ?? '';
 
-  return dispatchOutbound({
-    conversationId: conv.id,
-    channelId: conv.channelId,
-    contactId: conv.contactId,
-    contactPhone: conv.contact.phone,
-    actorUserId,
-    type: 'REACTION',
-    text: emoji || null,
-    preview: emoji ? `Reacted ${emoji}` : 'Removed a reaction',
-    contextWamid: wamid,
-    payload: { message_id: wamid, emoji },
-    message: { type: 'reaction', reaction: { message_id: wamid, emoji } },
+  const result = await sendWhatsappRaw({
+    to: toGraphPhone(conv.contact.phone),
+    type: 'reaction',
+    reaction: { message_id: wamid, emoji },
   });
+  if (!result.ok) {
+    waSendFailuresTotal.inc({ error_code: result.error?.code ?? 'unknown' });
+    throw new AppError(result.error?.title || 'Failed to send reaction', 502, 'WA_REACTION_FAILED');
+  }
+
+  // Resolve the acting agent's display name for the "who reacted" UI.
+  const actor = actorUserId
+    ? await prisma.user
+        .findUnique({ where: { id: actorUserId }, select: { firstName: true, lastName: true } })
+        .catch(() => null)
+    : null;
+  const byName = [actor?.firstName, actor?.lastName].filter(Boolean).join(' ').trim() || 'You';
+  const at = new Date().toISOString();
+
+  const target = await prisma.waMessage.findUnique({
+    where: { wamid },
+    select: { id: true, reactions: true },
+  });
+  if (target) {
+    const existing = Array.isArray(target.reactions) ? (target.reactions as any[]) : [];
+    // Replace our prior reaction (if any); keep the customer's (`side !== 'out'`).
+    const withoutOurs = existing.filter((r) => r?.side !== 'out');
+    const reactions = emoji
+      ? [...withoutOurs, { from: actorUserId || 'business', side: 'out', emoji, at, byName }]
+      : withoutOurs;
+    await prisma.waMessage
+      .update({ where: { id: target.id }, data: { reactions } })
+      .catch(() => {});
+  }
+
+  await prisma.waContact
+    .update({ where: { id: conv.contactId }, data: { lastOutboundAt: new Date() } })
+    .catch(() => {});
+  await touchOnMessage(conv.id, {
+    preview: emoji ? `You reacted ${emoji}` : 'Removed a reaction',
+    at: new Date(),
+    inbound: false,
+  });
+
+  emitWa(
+    'wa:reaction',
+    {
+      conversationId: conv.id,
+      targetWamid: wamid,
+      emoji,
+      from: actorUserId || 'business',
+      side: 'out',
+      byName,
+    },
+    conv.id
+  );
+
+  return { ok: true as const, targetWamid: wamid, emoji, side: 'out' as const };
 }
 
 /** Send a location pin inside the open 24h window. */
@@ -505,8 +561,9 @@ export async function sendContacts(
 ) {
   const conv = await loadSendableConversation(conversationId);
   const contacts = Array.isArray(input.contacts) ? input.contacts : [];
-  if (!contacts.length)
+  if (!contacts.length) {
     throw new AppError('At least one contact is required', 400, 'WA_CONTACTS_REQUIRED');
+  }
 
   return dispatchOutbound({
     conversationId: conv.id,

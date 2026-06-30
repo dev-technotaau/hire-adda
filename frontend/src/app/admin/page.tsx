@@ -1095,25 +1095,27 @@ export default function AdminDashboard() {
           <h2 className="mb-4 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {quickLinks.map((link) => (
-              <Link key={link.label} href={link.href} title={link.description}>
-                <Card className="group hover:border-primary/30 h-full cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${link.color}`}
-                    >
-                      <link.icon className="h-5 w-5" />
+              <Tooltip key={link.label} content={link.description}>
+                <Link href={link.href}>
+                  <Card className="group hover:border-primary/30 h-full cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${link.color}`}
+                      >
+                        <link.icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          {link.label}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-muted)]">
+                          {link.description}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        {link.label}
-                      </p>
-                      <p className="truncate text-xs text-[var(--text-muted)]">
-                        {link.description}
-                      </p>
-                    </div>
-                  </div>
-                </Card>
-              </Link>
+                  </Card>
+                </Link>
+              </Tooltip>
             ))}
           </div>
         </div>

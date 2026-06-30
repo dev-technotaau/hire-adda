@@ -279,14 +279,15 @@ export default function AdminLoginPage() {
                       <span className="text-sm text-[var(--text-secondary)]">
                         {getValues('email')}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setStep('email')}
-                        className="text-primary hover:text-primary-hover ml-auto cursor-pointer text-xs"
-                        title="Change email address"
-                      >
-                        Change
-                      </button>
+                      <Tooltip content="Change email address">
+                        <button
+                          type="button"
+                          onClick={() => setStep('email')}
+                          className="text-primary hover:text-primary-hover ml-auto cursor-pointer text-xs"
+                        >
+                          Change
+                        </button>
+                      </Tooltip>
                     </div>
 
                     <Input
@@ -370,34 +371,36 @@ export default function AdminLoginPage() {
                       Verify & Sign In
                     </Button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStep('password');
-                        setMfaRequired(false);
-                        setMfaCode('');
-                      }}
-                      className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
-                      title="Return to login"
-                    >
-                      Back to login
-                    </button>
-
-                    {/* Admin MFA is managed by Super Admin — only show recovery for Super Admin */}
-                    {mfaUserRole !== 'ADMIN' && (
+                    <Tooltip content="Return to login">
                       <button
                         type="button"
                         onClick={() => {
-                          setStep('mfa-recovery');
-                          setRecoveryStep('request');
-                          setRecoveryOtp('');
+                          setStep('password');
+                          setMfaRequired(false);
                           setMfaCode('');
                         }}
-                        className="mt-4 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
-                        title="Recover MFA access"
+                        className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
                       >
-                        Can&apos;t access authenticator?
+                        Back to login
                       </button>
+                    </Tooltip>
+
+                    {/* Admin MFA is managed by Super Admin — only show recovery for Super Admin */}
+                    {mfaUserRole !== 'ADMIN' && (
+                      <Tooltip content="Recover MFA access">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStep('mfa-recovery');
+                            setRecoveryStep('request');
+                            setRecoveryOtp('');
+                            setMfaCode('');
+                          }}
+                          className="mt-4 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          Can&apos;t access authenticator?
+                        </button>
+                      </Tooltip>
                     )}
                   </motion.div>
                 )}
@@ -468,30 +471,32 @@ export default function AdminLoginPage() {
                           Verify & Sign In
                         </Button>
 
-                        <button
-                          type="button"
-                          onClick={handleRecoveryRequest}
-                          disabled={resendTimer > 0 || recoveryLoading}
-                          className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
-                          title="Resend recovery code"
-                        >
-                          {resendTimer > 0 ? `Resend code in ${resendTimer}s` : 'Resend code'}
-                        </button>
+                        <Tooltip content="Resend recovery code">
+                          <button
+                            type="button"
+                            onClick={handleRecoveryRequest}
+                            disabled={resendTimer > 0 || recoveryLoading}
+                            className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+                          >
+                            {resendTimer > 0 ? `Resend code in ${resendTimer}s` : 'Resend code'}
+                          </button>
+                        </Tooltip>
                       </>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStep('mfa');
-                        setRecoveryStep('request');
-                        setRecoveryOtp('');
-                      }}
-                      className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
-                      title="Return to MFA verification"
-                    >
-                      Back to MFA
-                    </button>
+                    <Tooltip content="Return to MFA verification">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStep('mfa');
+                          setRecoveryStep('request');
+                          setRecoveryOtp('');
+                        }}
+                        className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+                      >
+                        Back to MFA
+                      </button>
+                    </Tooltip>
                   </motion.div>
                 )}
               </AnimatePresence>

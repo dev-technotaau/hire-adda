@@ -203,20 +203,18 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
                     />
                   )}
                   {job.company?.isVerified ? (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]"
-                      title="This company has been verified via GST registration"
-                    >
-                      <ShieldCheck className="h-3 w-3" />
-                      GST Verified
-                    </span>
+                    <Tooltip content="This company has been verified via GST registration">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
+                        <ShieldCheck className="h-3 w-3" />
+                        GST Verified
+                      </span>
+                    </Tooltip>
                   ) : (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
-                      title="This company has not been verified"
-                    >
-                      Not Verified
-                    </span>
+                    <Tooltip content="This company has not been verified">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                        Not Verified
+                      </span>
+                    </Tooltip>
                   )}
                   {(job.company?.totalReviews ?? 0) > 0 && (
                     <RatingBadge
@@ -384,17 +382,18 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
               </Tooltip>
             )}
 
-            <button
-              onClick={handleSave}
-              className={cn(
-                'cursor-pointer rounded-lg p-2 transition-colors',
-                'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-              )}
-              title={guest ? 'Sign in to save' : 'Save job'}
-              aria-label={guest ? 'Sign in to save' : 'Save job'}
-            >
-              <Bookmark className="h-5 w-5" />
-            </button>
+            <Tooltip content={guest ? 'Sign in to save' : 'Save job'}>
+              <button
+                onClick={handleSave}
+                className={cn(
+                  'cursor-pointer rounded-lg p-2 transition-colors',
+                  'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                )}
+                aria-label={guest ? 'Sign in to save' : 'Save job'}
+              >
+                <Bookmark className="h-5 w-5" />
+              </button>
+            </Tooltip>
           </div>
         </div>
       </div>

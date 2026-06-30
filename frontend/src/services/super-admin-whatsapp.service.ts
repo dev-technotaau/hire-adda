@@ -16,6 +16,7 @@ import type {
   WaInteractiveInput,
   WaContact,
   WaContactsPage,
+  WaPlatformUsersPage,
   WaConversation,
   WaConversationsPage,
   WaKeywordRule,
@@ -88,6 +89,16 @@ export const superAdminWhatsappService = {
     return res.data;
   },
 
+  // "Delete for me" — soft-delete one or more messages from the inbox view
+  // (inbound, outbound, media — anything). The customer keeps their copy.
+  async deleteMessages(
+    id: string,
+    messageIds: string[],
+  ): Promise<ApiResponse<{ deleted: number }>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_MESSAGES_DELETE(id), { messageIds });
+    return res.data;
+  },
+
   async sendMessage(
     id: string,
     text: string,
@@ -152,6 +163,23 @@ export const superAdminWhatsappService = {
     return res.data;
   },
 
+  /**
+   * Upload a sample HEADER media file (image / video / document) to Meta and
+   * get back the resumable-upload `handle` that a media-header template
+   * component references via `example.header_handle`. Multipart upload, so the
+   * axios JSON default Content-Type must be overridden (same pattern as
+   * `sendMedia`). The backend (POST /templates/media-handle) returns
+   * `{ handle }`; surfaces Meta's "App ID not configured" etc. on failure.
+   */
+  async uploadHeaderSample(file: File): Promise<string> {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api.post(API.SUPER_ADMIN.WA_TEMPLATE_MEDIA_HANDLE, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return (res.data as ApiResponse<{ handle: string }>).data?.handle ?? '';
+  },
+
   async getTemplateAnalytics(id: string): Promise<ApiResponse<WaTemplateAnalytics>> {
     const res = await api.get(API.SUPER_ADMIN.WA_TEMPLATE_ANALYTICS(id));
     return res.data;
@@ -204,6 +232,14 @@ export const superAdminWhatsappService = {
     contacts: Array<{ phone: string; name?: string; tags?: string[] }>;
   }): Promise<ApiResponse<{ created: number; updated: number; skipped: number; total: number }>> {
     const res = await api.post(API.SUPER_ADMIN.WA_CONTACT_IMPORT, body);
+    return res.data;
+  },
+
+  /** Platform User accounts reachable on WhatsApp (whatsappNumber ?? mobileNumber). */
+  async listPlatformUsers(
+    filters: { q?: string; role?: string; page?: number; limit?: number } = {},
+  ): Promise<ApiResponse<WaPlatformUsersPage>> {
+    const res = await api.get(API.SUPER_ADMIN.WA_PLATFORM_USERS, { params: filters });
     return res.data;
   },
 
@@ -345,7 +381,13 @@ export const superAdminWhatsappService = {
     const form = new FormData();
     form.append('file', file);
     if (caption) form.append('caption', caption);
-    const res = await api.post(API.SUPER_ADMIN.WA_SEND_MEDIA(conversationId), form);
+    // Must override the axios instance's default `Content-Type: application/json`
+    // so the multipart boundary is set — otherwise multer can't parse the upload
+    // and the backend 400s with "A file is required" (matches the avatar/logo/
+    // resume upload pattern elsewhere in the app).
+    const res = await api.post(API.SUPER_ADMIN.WA_SEND_MEDIA(conversationId), form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
     return res.data;
   },
 
@@ -502,8 +544,20 @@ export const superAdminWhatsappService = {
     return res.data;
   },
 
+  // "Clear chat history" — soft-delete every message in the conversation (our
+  // side). The customer keeps their copy (the Cloud API has no revoke).
+  async clearConversation(id: string): Promise<ApiResponse<{ cleared: number }>> {
+    const res = await api.post(API.SUPER_ADMIN.WA_CONV_CLEAR(id), {});
+    return res.data;
+  },
+
   // ── Reactions / location / contacts sends ──
-  async sendReaction(id: string, wamid: string, emoji: string): Promise<ApiResponse<WaMessage>> {
+  // Reactions attach to the target message (not a bubble); empty emoji removes ours.
+  async sendReaction(
+    id: string,
+    wamid: string,
+    emoji: string,
+  ): Promise<ApiResponse<{ ok: boolean; targetWamid: string; emoji: string; side: 'out' }>> {
     const res = await api.post(API.SUPER_ADMIN.WA_CONV_REACTION(id), { wamid, emoji });
     return res.data;
   },

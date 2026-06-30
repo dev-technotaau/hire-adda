@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Users, Upload, Download, X, Search, Ban, BadgeCheck, Pencil } from 'lucide-react';
+import { Users, Upload, Download, X, Search, Ban, BadgeCheck, Pencil, FileUp } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
@@ -12,6 +12,7 @@ import Checkbox from '@/components/ui/Checkbox';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { parseContactsText, parseContactsFile, type ImportRow } from '@/lib/parse-contacts';
 import ContactDpdpActions from '@/components/super-admin/whatsapp/ContactDpdpActions';
 import ContactBulkActionBar from '@/components/super-admin/whatsapp/ContactBulkActionBar';
 import type { WaContact } from '@/types/whatsapp';
@@ -29,35 +30,21 @@ const OPT_IN_STYLE: Record<string, string> = {
   UNKNOWN: 'bg-gray-100 text-gray-600',
 };
 
-/** Parse "phone,name,tag1;tag2" lines into import rows. */
-function parseCsv(text: string): Array<{ phone: string; name?: string; tags?: string[] }> {
-  return text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [phone, name, tagStr] = line.split(',').map((s) => s.trim());
-      return {
-        phone,
-        name: name || undefined,
-        tags: tagStr
-          ? tagStr
-              .split(';')
-              .map((t) => t.trim())
-              .filter(Boolean)
-          : undefined,
-      };
-    })
-    .filter((r) => r.phone);
-}
-
 function ImportModal({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [csv, setCsv] = useState('');
   const [optIn, setOptIn] = useState(true);
+  const [fileRows, setFileRows] = useState<ImportRow[] | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // A parsed file takes precedence over the paste box; otherwise parse the
+  // textarea live so the count stays in sync as you type.
+  const rows = fileRows ?? parseContactsText(csv);
 
   const mutation = useMutation({
-    mutationFn: () => svc.importContacts({ optIn, contacts: parseCsv(csv) }),
+    mutationFn: () => svc.importContacts({ optIn, contacts: rows }),
     onSuccess: (res) => {
       const d = res.data;
       showToast.success(
@@ -69,7 +56,32 @@ function ImportModal({ onClose }: { onClose: () => void }) {
     onError: (e) => showToast.error((e as unknown as ApiError).message || 'Import failed'),
   });
 
-  const rows = parseCsv(csv);
+  const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParsing(true);
+    try {
+      const parsed = await parseContactsFile(file);
+      if (parsed.length === 0) {
+        showToast.error('No contacts found in that file');
+        clearFile();
+        return;
+      }
+      setFileRows(parsed);
+      setFileName(file.name);
+    } catch (err) {
+      showToast.error((err as Error).message || 'Could not parse that file');
+      clearFile();
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const clearFile = () => {
+    setFileRows(null);
+    setFileName('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -80,14 +92,62 @@ function ImportModal({ onClose }: { onClose: () => void }) {
             <X className="h-5 w-5" />
           </button>
         </div>
+        <p className="mb-3 text-xs text-[var(--text-muted)]">
+          Upload a CSV, Excel (.xlsx), JSON, or vCard (.vcf) file — or paste below. Up to 5,000
+          contacts.
+        </p>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json,text/vcard"
+          onChange={onFileChange}
+          className="hidden"
+        />
+        {fileRows ? (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <FileUp className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span className="truncate text-sm text-[var(--text)]">{fileName}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearFile}
+              className="shrink-0 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+              aria-label="Remove file"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={parsing}
+            className="hover:border-primary flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[var(--border)] px-4 py-6 text-center transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FileUp className="h-6 w-6 text-[var(--text-muted)]" />
+            <span className="text-sm font-medium text-[var(--text)]">
+              {parsing ? 'Parsing…' : 'Choose a file to upload'}
+            </span>
+            <span className="text-xs text-[var(--text-muted)]">CSV, XLSX, JSON, or vCard</span>
+          </button>
+        )}
+
+        <div className="my-4 flex items-center gap-3 text-xs text-[var(--text-muted)]">
+          <span className="h-px flex-1 bg-[var(--border)]" />
+          or paste
+          <span className="h-px flex-1 bg-[var(--border)]" />
+        </div>
+
         <p className="mb-2 text-xs text-[var(--text-muted)]">
-          One contact per line: <code>phone,name,tag1;tag2</code> (name &amp; tags optional). Up to
-          5,000 per import.
+          One contact per line: <code>phone,name,tag1;tag2</code> (name &amp; tags optional).
         </p>
         <Textarea
           value={csv}
           onChange={(e) => setCsv(e.target.value)}
-          rows={8}
+          rows={6}
+          disabled={!!fileRows}
           placeholder={'+919876543210,Asha Verma,leads;mumbai\n+14155550123,John'}
         />
         <label className="mt-3 flex items-center gap-2 text-sm text-[var(--text-secondary)]">

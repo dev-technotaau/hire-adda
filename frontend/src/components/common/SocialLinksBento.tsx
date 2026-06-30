@@ -19,6 +19,7 @@
  */
 
 import { Globe, ExternalLink } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 import {
   candidateSocialLinks as candidateSocialLinksHelper,
   companySocialLinks as companySocialLinksHelper,
@@ -69,39 +70,42 @@ export default function SocialLinksBento({ links, heading, className }: Props) {
           const span = link.prominence === 'large' ? 'sm:col-span-2' : 'sm:col-span-1';
           return (
             <li key={link.key} role="listitem" className={`min-w-0 ${span}`}>
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Open ${link.label} profile in a new tab`}
-                title={`Visit ${link.label}`}
-                className="group flex h-full w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
-                style={{
-                  // Brand-coloured left border on hover for subtle accent.
-                  borderLeftColor: link.brand,
-                  borderLeftWidth: '3px',
-                }}
-              >
-                <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                  style={{ backgroundColor: `${link.brand}15`, color: link.brand }}
+              <Tooltip content={`Visit ${link.label}`}>
+                <a
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Open ${link.label} profile in a new tab`}
+                  className="group flex h-full w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+                  style={{
+                    // Brand-coloured left border on hover for subtle accent.
+                    borderLeftColor: link.brand,
+                    borderLeftWidth: '3px',
+                  }}
                 >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-[var(--text)]">{link.label}</p>
-                  <p className="truncate text-xs text-[var(--text-muted)]">
-                    {(() => {
-                      try {
-                        return new URL(link.url).hostname.replace(/^www\./, '');
-                      } catch {
-                        return link.url;
-                      }
-                    })()}
-                  </p>
-                </div>
-                <ExternalLink className="h-3 w-3 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text)]" />
-              </a>
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                    style={{ backgroundColor: `${link.brand}15`, color: link.brand }}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[var(--text)]">
+                      {link.label}
+                    </p>
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      {(() => {
+                        try {
+                          return new URL(link.url).hostname.replace(/^www\./, '');
+                        } catch {
+                          return link.url;
+                        }
+                      })()}
+                    </p>
+                  </div>
+                  <ExternalLink className="h-3 w-3 shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text)]" />
+                </a>
+              </Tooltip>
             </li>
           );
         })}

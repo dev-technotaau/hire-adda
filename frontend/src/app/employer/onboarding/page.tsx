@@ -64,6 +64,7 @@ import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Tag from '@/components/ui/Tag';
+import Tooltip from '@/components/ui/Tooltip';
 import FileUpload from '@/components/ui/FileUpload';
 import ImageCropper from '@/components/ui/ImageCropper';
 import { showToast } from '@/components/ui/Toast';
@@ -1554,28 +1555,30 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               <img src={logoPreview} alt="Logo preview" className="h-full w-full object-contain" />
             </div>
             <div className="flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  setLogoFile(null);
-                  setLogoPreview(null);
-                }}
-                title="Change logo"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]"
-              >
-                <Camera className="h-4 w-4" />
-                Change Logo
-              </button>
-              <button
-                onClick={() => {
-                  setLogoFile(null);
-                  setLogoPreview(null);
-                }}
-                title="Remove logo"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
-              >
-                <Trash2 className="h-4 w-4" />
-                Remove
-              </button>
+              <Tooltip content="Change logo">
+                <button
+                  onClick={() => {
+                    setLogoFile(null);
+                    setLogoPreview(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  <Camera className="h-4 w-4" />
+                  Change Logo
+                </button>
+              </Tooltip>
+              <Tooltip content="Remove logo">
+                <button
+                  onClick={() => {
+                    setLogoFile(null);
+                    setLogoPreview(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Remove
+                </button>
+              </Tooltip>
             </div>
           </div>
         )}
@@ -1615,28 +1618,30 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  setCoverImageFile(null);
-                  setCoverImagePreview(null);
-                }}
-                title="Change cover image"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]"
-              >
-                <Camera className="h-4 w-4" />
-                Change Cover
-              </button>
-              <button
-                onClick={() => {
-                  setCoverImageFile(null);
-                  setCoverImagePreview(null);
-                }}
-                title="Remove cover image"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
-              >
-                <Trash2 className="h-4 w-4" />
-                Remove
-              </button>
+              <Tooltip content="Change cover image">
+                <button
+                  onClick={() => {
+                    setCoverImageFile(null);
+                    setCoverImagePreview(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  <Camera className="h-4 w-4" />
+                  Change Cover
+                </button>
+              </Tooltip>
+              <Tooltip content="Remove cover image">
+                <button
+                  onClick={() => {
+                    setCoverImageFile(null);
+                    setCoverImagePreview(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Remove
+                </button>
+              </Tooltip>
             </div>
           </div>
         )}
@@ -1824,21 +1829,21 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           {QUICK_BENEFITS.map((benefit) => {
             const isAdded = data.benefits.includes(benefit);
             return (
-              <button
-                key={benefit}
-                type="button"
-                onClick={() => !isAdded && addBenefit(benefit)}
-                disabled={isAdded}
-                title={isAdded ? 'Already added' : `Add ${benefit}`}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  isAdded
-                    ? 'border-primary/30 bg-primary-light text-primary cursor-default'
-                    : 'hover:border-primary hover:text-primary cursor-pointer border-[var(--border)] bg-white text-[var(--text-secondary)]'
-                }`}
-              >
-                {isAdded ? '+ ' : '+ '}
-                {benefit}
-              </button>
+              <Tooltip key={benefit} content={isAdded ? 'Already added' : `Add ${benefit}`}>
+                <button
+                  type="button"
+                  onClick={() => !isAdded && addBenefit(benefit)}
+                  disabled={isAdded}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isAdded
+                      ? 'border-primary/30 bg-primary-light text-primary cursor-default'
+                      : 'hover:border-primary hover:text-primary cursor-pointer border-[var(--border)] bg-white text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {isAdded ? '+ ' : '+ '}
+                  {benefit}
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -1889,19 +1894,19 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                 'Work-Life Balance',
                 'Learning & Development',
               ].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() =>
-                    updateData({
-                      structuredPerks: [...data.structuredPerks, { category: cat, perks: [] }],
-                    })
-                  }
-                  title={`Add ${cat} category`}
-                  className="hover:border-primary hover:text-primary cursor-pointer rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
-                >
-                  + {cat}
-                </button>
+                <Tooltip key={cat} content={`Add ${cat} category`}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateData({
+                        structuredPerks: [...data.structuredPerks, { category: cat, perks: [] }],
+                      })
+                    }
+                    className="hover:border-primary hover:text-primary cursor-pointer rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                  >
+                    + {cat}
+                  </button>
+                </Tooltip>
               ))}
             </div>
           </div>
@@ -1932,19 +1937,20 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                   }}
                 />
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  updateData({
-                    structuredPerks: data.structuredPerks.filter((_, i) => i !== catIndex),
-                  })
-                }
-                className="mt-5 cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white hover:text-[var(--error)]"
-                aria-label="Remove category"
-                title="Remove category"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Remove category">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateData({
+                      structuredPerks: data.structuredPerks.filter((_, i) => i !== catIndex),
+                    })
+                  }
+                  className="mt-5 cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white hover:text-[var(--error)]"
+                  aria-label="Remove category"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
 
             <div className="flex gap-2">
@@ -2161,14 +2167,16 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-medium text-[var(--text)]">Leader #{index + 1}</span>
-              <button
-                type="button"
-                onClick={() => removeLeadership(index)}
-                title="Remove leader"
-                className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Remove leader">
+                <button
+                  type="button"
+                  onClick={() => removeLeadership(index)}
+                  aria-label="Remove leader"
+                  className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
@@ -2245,14 +2253,16 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               <span className="text-sm font-medium text-[var(--text)]">
                 Testimonial #{index + 1}
               </span>
-              <button
-                type="button"
-                onClick={() => removeTestimonial(index)}
-                title="Remove testimonial"
-                className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Remove testimonial">
+                <button
+                  type="button"
+                  onClick={() => removeTestimonial(index)}
+                  aria-label="Remove testimonial"
+                  className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <Input
@@ -2324,14 +2334,16 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         >
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-medium text-[var(--text)]">Award #{index + 1}</span>
-            <button
-              type="button"
-              onClick={() => removeAward(index)}
-              title="Remove award"
-              className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <Tooltip content="Remove award">
+              <button
+                type="button"
+                onClick={() => removeAward(index)}
+                aria-label="Remove award"
+                className="hover:text-error cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Input
@@ -2971,16 +2983,17 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               key={section.title}
               className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4"
             >
-              <button
-                type="button"
-                onClick={() => goToStepFromReview(section.stepIndex)}
-                title="Edit this section"
-                className="text-primary mb-3 flex cursor-pointer items-center gap-2 text-sm font-semibold hover:underline"
-              >
-                <Icon className="h-4 w-4" />
-                {section.title}
-                <Pencil className="h-3 w-3" />
-              </button>
+              <Tooltip content="Edit this section">
+                <button
+                  type="button"
+                  onClick={() => goToStepFromReview(section.stepIndex)}
+                  className="text-primary mb-3 flex cursor-pointer items-center gap-2 text-sm font-semibold hover:underline"
+                >
+                  <Icon className="h-4 w-4" />
+                  {section.title}
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </Tooltip>
               <div className="grid gap-2 sm:grid-cols-2">
                 {filledItems.map((item) => (
                   <div key={item.label}>

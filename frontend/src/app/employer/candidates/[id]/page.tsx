@@ -57,6 +57,7 @@ import SocialLinksBento, { candidateSocialLinks } from '@/components/common/Soci
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import Skeleton from '@/components/ui/Skeleton';
+import Tooltip from '@/components/ui/Tooltip';
 import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import { showToast } from '@/components/ui/Toast';
 import { candidateService } from '@/services/candidate.service';
@@ -1695,18 +1696,19 @@ export default function EmployerCandidateDetailPage() {
                     <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Documents</h2>
                     <div className="space-y-2">
                       {profile.resume && (
-                        <button
-                          type="button"
-                          onClick={() => handleResumeDownload()}
-                          title="Download resume"
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-                        >
-                          <FileText className="text-primary h-4 w-4" />
-                          <span className="flex-1 text-left">
-                            {profile.resumeOriginalName || 'Resume'}
-                          </span>
-                          <Download className="h-4 w-4" />
-                        </button>
+                        <Tooltip content="Download resume">
+                          <button
+                            type="button"
+                            onClick={() => handleResumeDownload()}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+                          >
+                            <FileText className="text-primary h-4 w-4" />
+                            <span className="flex-1 text-left">
+                              {profile.resumeOriginalName || 'Resume'}
+                            </span>
+                            <Download className="h-4 w-4" />
+                          </button>
+                        </Tooltip>
                       )}
                       {profile.videoResumeUrl && (
                         <a
@@ -1779,13 +1781,15 @@ export default function EmployerCandidateDetailPage() {
                 <h3 className="text-lg font-semibold text-[var(--text)]">
                   {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
                 </h3>
-                <button
-                  onClick={() => setJobPickerOpen(false)}
-                  title="Close"
-                  className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <Tooltip content="Close">
+                  <button
+                    onClick={() => setJobPickerOpen(false)}
+                    aria-label="Close"
+                    className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </Tooltip>
               </div>
               <div className="p-4">
                 <div className="relative mb-3">
@@ -1806,26 +1810,26 @@ export default function EmployerCandidateDetailPage() {
                         job.title.toLowerCase().includes(jobSearch.toLowerCase()),
                     )
                     .map((job: { id: string; title: string; location: string }) => (
-                      <button
-                        key={job.id}
-                        type="button"
-                        title={`Select ${job.title}`}
-                        onClick={() => {
-                          if (jobPickerAction === 'shortlist') {
-                            shortlistMutation.mutate(job.id);
-                          } else {
-                            selectMutation.mutate(job.id);
-                          }
-                        }}
-                        disabled={shortlistMutation.isPending || selectMutation.isPending}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-                      >
-                        <div>
-                          <p className="font-medium text-[var(--text)]">{job.title}</p>
-                          <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
-                        </div>
-                        <Star className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                      </button>
+                      <Tooltip key={job.id} content={`Select ${job.title}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (jobPickerAction === 'shortlist') {
+                              shortlistMutation.mutate(job.id);
+                            } else {
+                              selectMutation.mutate(job.id);
+                            }
+                          }}
+                          disabled={shortlistMutation.isPending || selectMutation.isPending}
+                          className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                        >
+                          <div>
+                            <p className="font-medium text-[var(--text)]">{job.title}</p>
+                            <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
+                          </div>
+                          <Star className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                        </button>
+                      </Tooltip>
                     ))}
                   {(myJobsData?.data?.items || []).filter(
                     (job: { status: string; title: string }) =>

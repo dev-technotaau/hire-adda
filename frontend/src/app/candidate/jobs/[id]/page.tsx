@@ -273,7 +273,7 @@ export default function JobDetailPage() {
         <div className="flex flex-col items-center justify-center py-20">
           <AlertCircle className="h-12 w-12 text-[var(--text-muted)]" />
           <h2 className="mt-4 text-lg font-semibold text-[var(--text)]">Job Not Found</h2>
-          <Link href={ROUTES.CANDIDATE.JOBS} title="Return to job listings">
+          <Link href={ROUTES.CANDIDATE.JOBS}>
             <Button variant="outline" className="mt-4" tooltip="Return to job listings">
               Back to Jobs
             </Button>
@@ -438,12 +438,7 @@ export default function JobDetailPage() {
                   <Ban className="mr-1.5 h-4 w-4" /> Positions Filled
                 </Button>
               ) : job.applyMethod === 'EXTERNAL_URL' && job.externalApplyUrl ? (
-                <a
-                  href={job.externalApplyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Apply on external website"
-                >
+                <a href={job.externalApplyUrl} target="_blank" rel="noopener noreferrer">
                   <Button size="sm" tooltip="Apply on external website">
                     <ExternalLink className="mr-1.5 h-4 w-4" /> Apply Externally
                   </Button>
@@ -451,7 +446,6 @@ export default function JobDetailPage() {
               ) : job.applyMethod === 'EMAIL' && job.contactEmail ? (
                 <a
                   href={`mailto:${job.contactEmail}?subject=Application for ${encodeURIComponent(job.title)}`}
-                  title="Send application via email"
                 >
                   <Button size="sm" tooltip="Send application via email">
                     <Mail className="mr-1.5 h-4 w-4" /> Apply via Email
@@ -1009,7 +1003,7 @@ export default function JobDetailPage() {
         {job.applyMethod === 'IN_PLATFORM' && (
           <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 sm:hidden">
             {isApplied ? (
-              <Link href={ROUTES.CANDIDATE.APPLICATIONS} title="View your applications">
+              <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
                 <Button
                   fullWidth
                   variant="outline"

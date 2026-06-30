@@ -2,6 +2,7 @@
 
 import { BadgeCheck, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 
@@ -64,19 +65,20 @@ export default function VerifiedBadge({
     // sidesteps the cross-mode issue and gives the badge clear
     // recognisability against any background.
     return (
-      <span
-        className={cn(
-          'inline-flex items-center rounded-full font-semibold',
-          'bg-[var(--primary)] text-white shadow-[var(--primary)]/25 shadow-sm',
-          sizing.badge,
-          sizing.gap,
-          className,
-        )}
-        title="Verified candidate — Hire Adda Premium"
-      >
-        <BadgeCheck size={sizing.icon} className="text-white" strokeWidth={2.5} />
-        Verified
-      </span>
+      <Tooltip content="Verified candidate — Hire Adda Premium">
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full font-semibold',
+            'bg-[var(--primary)] text-white shadow-[var(--primary)]/25 shadow-sm',
+            sizing.badge,
+            sizing.gap,
+            className,
+          )}
+        >
+          <BadgeCheck size={sizing.icon} className="text-white" strokeWidth={2.5} />
+          Verified
+        </span>
+      </Tooltip>
     );
   }
 
@@ -85,34 +87,35 @@ export default function VerifiedBadge({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => upgrade.open({ feature: 'feature.candidate_verified_badge' })}
-        // Solid brand-orange gradient + white text gives high contrast
-        // (≥ 7:1 on the brand secondary scale — well above WCAG AA for
-        // small text) AND the pill reads as an actionable CTA rather
-        // than a passive informational chip. Previous design was a
-        // cream-on-brown outline pill that blended into the surrounding
-        // profile chrome and undersold the Premium feature.
-        className={cn(
-          'group inline-flex items-center rounded-full font-semibold',
-          'bg-gradient-to-r from-[var(--secondary)] to-[var(--secondary-dark)] text-white',
-          'shadow-[var(--secondary)]/30 shadow-md',
-          'transition-all hover:scale-105 hover:shadow-[var(--secondary)]/40 hover:shadow-lg',
-          'focus:ring-2 focus:ring-[var(--secondary)]/40 focus:ring-offset-1 focus:outline-none',
-          sizing.badge,
-          sizing.gap,
-          className,
-        )}
-        title="Get verified with Premium — recruiters trust verified profiles 3× more"
-      >
-        <ShieldCheck
-          size={sizing.icon}
-          className="text-white transition-transform group-hover:rotate-[-8deg]"
-          strokeWidth={2.5}
-        />
-        Get Verified
-      </button>
+      <Tooltip content="Get verified with Premium — recruiters trust verified profiles 3× more">
+        <button
+          type="button"
+          onClick={() => upgrade.open({ feature: 'feature.candidate_verified_badge' })}
+          // Solid brand-orange gradient + white text gives high contrast
+          // (≥ 7:1 on the brand secondary scale — well above WCAG AA for
+          // small text) AND the pill reads as an actionable CTA rather
+          // than a passive informational chip. Previous design was a
+          // cream-on-brown outline pill that blended into the surrounding
+          // profile chrome and undersold the Premium feature.
+          className={cn(
+            'group inline-flex items-center rounded-full font-semibold',
+            'bg-gradient-to-r from-[var(--secondary)] to-[var(--secondary-dark)] text-white',
+            'shadow-[var(--secondary)]/30 shadow-md',
+            'transition-all hover:scale-105 hover:shadow-[var(--secondary)]/40 hover:shadow-lg',
+            'focus:ring-2 focus:ring-[var(--secondary)]/40 focus:ring-offset-1 focus:outline-none',
+            sizing.badge,
+            sizing.gap,
+            className,
+          )}
+        >
+          <ShieldCheck
+            size={sizing.icon}
+            className="text-white transition-transform group-hover:rotate-[-8deg]"
+            strokeWidth={2.5}
+          />
+          Get Verified
+        </button>
+      </Tooltip>
       {upgrade.modal}
     </>
   );

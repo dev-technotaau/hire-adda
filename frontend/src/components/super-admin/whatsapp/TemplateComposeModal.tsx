@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
@@ -29,16 +30,19 @@ function bodyVarCount(t: WaTemplate): number {
 export default function TemplateComposeModal({
   mode,
   conversationId,
+  initialPhone,
   onClose,
   onSent,
 }: {
   mode: 'new' | 'reply';
   conversationId?: string;
+  /** Pre-fill the phone field (e.g. when messaging a platform user). */
+  initialPhone?: string;
   onClose: () => void;
   onSent: (conversationId?: string) => void;
 }) {
   const qc = useQueryClient();
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(initialPhone ?? '');
   const [templateId, setTemplateId] = useState('');
   const [params, setParams] = useState<string[]>([]);
 
@@ -95,11 +99,10 @@ export default function TemplateComposeModal({
 
         <div className="space-y-4">
           {mode === 'new' && (
-            <Input
-              label="Phone number (with country code)"
+            <PhoneInput
+              label="Phone number"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98765 43210"
             />
           )}
           <Select

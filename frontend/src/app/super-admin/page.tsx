@@ -1658,23 +1658,25 @@ export default function SuperAdminDashboard() {
           <h2 className="mb-4 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {quickActions.map((action) => (
-              <Link key={action.label} href={action.href} title={action.desc}>
-                <Card className="group hover:border-primary/30 h-full cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${action.color}`}
-                    >
-                      <action.icon className="h-5 w-5" />
+              <Tooltip key={action.label} content={action.desc}>
+                <Link href={action.href}>
+                  <Card className="group hover:border-primary/30 h-full cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${action.color}`}
+                      >
+                        <action.icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          {action.label}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-muted)]">{action.desc}</p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        {action.label}
-                      </p>
-                      <p className="truncate text-xs text-[var(--text-muted)]">{action.desc}</p>
-                    </div>
-                  </div>
-                </Card>
-              </Link>
+                  </Card>
+                </Link>
+              </Tooltip>
             ))}
           </div>
         </div>

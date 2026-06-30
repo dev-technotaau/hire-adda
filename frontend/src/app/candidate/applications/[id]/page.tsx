@@ -387,7 +387,7 @@ export default function CandidateApplicationDetailPage() {
                     Withdraw Application
                   </Button>
                 )}
-                <Link href={ROUTES.CANDIDATE.APPLICATIONS} title="Return to applications list">
+                <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
                   <Button variant="outline" className="w-full" tooltip="Back to applications list">
                     Back to Applications
                   </Button>

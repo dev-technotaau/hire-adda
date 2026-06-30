@@ -502,15 +502,16 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
                           Resend in {resendTimer}s
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={handleResendOtp}
-                          disabled={isResending}
-                          className="text-primary font-medium hover:underline disabled:opacity-50"
-                          title="Resend verification code to your email"
-                        >
-                          {isResending ? 'Sending...' : 'Resend Code'}
-                        </button>
+                        <Tooltip content="Resend verification code to your email" inline>
+                          <button
+                            type="button"
+                            onClick={handleResendOtp}
+                            disabled={isResending}
+                            className="text-primary font-medium hover:underline disabled:opacity-50"
+                          >
+                            {isResending ? 'Sending...' : 'Resend Code'}
+                          </button>
+                        </Tooltip>
                       )}
                     </p>
                   </div>
@@ -555,13 +556,14 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
           <>
             <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
               Already have an account?{' '}
-              <Link
-                href={LOGIN_HREF[role]}
-                className="text-primary hover:text-primary-hover font-medium"
-                title="Sign in to your existing account"
-              >
-                Sign In
-              </Link>
+              <Tooltip content="Sign in to your existing account" inline>
+                <Link
+                  href={LOGIN_HREF[role]}
+                  className="text-primary hover:text-primary-hover font-medium"
+                >
+                  Sign In
+                </Link>
+              </Tooltip>
             </p>
 
             {/* Switch role — fallback to chooser. */}

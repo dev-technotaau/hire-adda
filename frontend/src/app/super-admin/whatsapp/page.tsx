@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
@@ -9,7 +9,6 @@ import {
   CheckCheck,
   Check,
   AlertCircle,
-  Paperclip,
   MessageCircle,
   BadgeCheck,
   Ban,
@@ -29,11 +28,15 @@ import {
   Archive,
   ArchiveRestore,
   Star,
+  Copy,
+  Trash2,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import Avatar from '@/components/ui/Avatar';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { useSocket } from '@/hooks/use-socket';
@@ -43,6 +46,7 @@ import type {
   WaConversationStatus,
   WaMessage,
   WaMessageStatus,
+  WaReaction,
 } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
 import TemplateComposeModal from '@/components/super-admin/whatsapp/TemplateComposeModal';
@@ -51,6 +55,14 @@ import ThreadDetailsPanel from '@/components/super-admin/whatsapp/ThreadDetailsP
 import ScheduleMessageModal from '@/components/super-admin/whatsapp/ScheduleMessageModal';
 import MediaGalleryModal from '@/components/super-admin/whatsapp/MediaGalleryModal';
 import ReactionPicker from '@/components/super-admin/whatsapp/ReactionPicker';
+import MessageReactions from '@/components/super-admin/whatsapp/MessageReactions';
+import MessageActionsMenu from '@/components/super-admin/whatsapp/MessageActionsMenu';
+import MessageAttachment from '@/components/super-admin/whatsapp/MessageAttachment';
+import MessageContact from '@/components/super-admin/whatsapp/MessageContact';
+import MessageLocation from '@/components/super-admin/whatsapp/MessageLocation';
+import AttachMenu from '@/components/super-admin/whatsapp/AttachMenu';
+import VoiceRecorder from '@/components/super-admin/whatsapp/VoiceRecorder';
+import { getOpenConv, setOpenConv, subscribeOpenConv } from '@/lib/wa-open-conv';
 import BulkActionBar from '@/components/super-admin/whatsapp/BulkActionBar';
 import {
   ensureNotificationPermission,
@@ -106,22 +118,41 @@ function displayName(c: { name: string | null; phone: string }): string {
   return c.name?.trim() || c.phone;
 }
 
+/** Split a contact's name into first/last words for avatar initials. */
+function avatarNames(c: { name: string | null }): { first: string; last: string } {
+  const nm = (c.name || '').trim();
+  if (!nm) return { first: '', last: '' };
+  const parts = nm.split(/\s+/);
+  return { first: parts[0] ?? '', last: parts.slice(1).join(' ') };
+}
+
 /** Prefix marking client-side optimistic (not-yet-acked) outbound messages. */
 const OPTIMISTIC_PREFIX = 'optimistic-';
 function isOptimisticId(id: string): boolean {
   return id.startsWith(OPTIMISTIC_PREFIX);
 }
 
-/** Parse a message's `reactions` (typed `unknown`) into a render-safe list. */
-function parseReactions(reactions: unknown): Array<{ from?: string; emoji: string }> {
+/** Parse a message's `reactions` (typed `unknown`) into a render-safe list.
+ *  Entries without a `side` predate two-sided reactions and were the customer's. */
+function parseReactions(reactions: unknown): WaReaction[] {
   if (!Array.isArray(reactions)) return [];
-  const out: Array<{ from?: string; emoji: string }> = [];
+  const out: WaReaction[] = [];
   for (const r of reactions) {
     if (r && typeof r === 'object' && 'emoji' in r) {
       const emoji = (r as { emoji?: unknown }).emoji;
       if (typeof emoji === 'string' && emoji.trim()) {
+        const rawSide = (r as { side?: unknown }).side;
+        const side: 'in' | 'out' = rawSide === 'out' ? 'out' : 'in';
         const from = (r as { from?: unknown }).from;
-        out.push({ emoji, from: typeof from === 'string' ? from : undefined });
+        const byName = (r as { byName?: unknown }).byName;
+        const at = (r as { at?: unknown }).at;
+        out.push({
+          emoji,
+          side,
+          from: typeof from === 'string' ? from : undefined,
+          byName: typeof byName === 'string' ? byName : undefined,
+          at: typeof at === 'string' ? at : undefined,
+        });
       }
     }
   }
@@ -168,57 +199,21 @@ const STATUS_LABEL: Record<WaMessageStatus, string> = {
 };
 
 // Status ticks carry an aria-label + title (WCAG 1.4.1 — not color-only).
+// Ticks only ever render inside the green (bg-emerald-600) outbound bubble, so
+// sent/delivered/queued match the adjacent timestamp's `text-white/70` (the old
+// muted-gray was illegible on green). Read stays blue for the universal "seen"
+// signal but is lightened to sky-300 so it has real contrast against the green.
 function StatusTick({ status }: { status: WaMessageStatus }) {
   const label = STATUS_LABEL[status];
   if (status === 'FAILED')
-    return (
-      <AlertCircle className="h-3.5 w-3.5 text-[var(--error)]" aria-label={label} role="img" />
-    );
+    return <AlertCircle className="h-3.5 w-3.5 text-red-100" aria-label={label} role="img" />;
   if (status === 'READ')
-    return <CheckCheck className="h-3.5 w-3.5 text-sky-400" aria-label={label} role="img" />;
+    return <CheckCheck className="h-3.5 w-3.5 text-sky-300" aria-label={label} role="img" />;
   if (status === 'DELIVERED')
-    return (
-      <CheckCheck className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-label={label} role="img" />
-    );
+    return <CheckCheck className="h-3.5 w-3.5 text-white/70" aria-label={label} role="img" />;
   if (status === 'SENT')
-    return <Check className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-label={label} role="img" />;
-  return (
-    <Loader2
-      className="h-3 w-3 animate-spin text-[var(--text-muted)]"
-      aria-label={label}
-      role="img"
-    />
-  );
-}
-
-function MediaChip({ message }: { message: WaMessage }) {
-  const [loading, setLoading] = useState(false);
-  const open = async () => {
-    if (!message.mediaId) return;
-    setLoading(true);
-    try {
-      const url = await svc.fetchMediaObjectUrl(message.mediaId);
-      window.open(url, '_blank', 'noopener');
-    } catch {
-      showToast.error('Could not load media');
-    } finally {
-      setLoading(false);
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={open}
-      className="mb-1 inline-flex items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 text-xs font-medium hover:bg-black/10"
-    >
-      {loading ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      ) : (
-        <Paperclip className="h-3.5 w-3.5" />
-      )}
-      {message.type.toLowerCase()}
-    </button>
-  );
+    return <Check className="h-3.5 w-3.5 text-white/70" aria-label={label} role="img" />;
+  return <Loader2 className="h-3 w-3 animate-spin text-white/70" aria-label={label} role="img" />;
 }
 
 function DaySeparator({ label }: { label: string }) {
@@ -234,18 +229,34 @@ function DaySeparator({ label }: { label: string }) {
 function MessageBubble({
   message,
   conversationId,
+  contactName,
   onRetry,
   retrying,
   onReply,
   quotedText,
+  selectionMode,
+  selected,
+  onToggleSelect,
+  onCopy,
+  onDelete,
+  onStartSelect,
 }: {
   message: WaMessage;
   conversationId: string;
+  /** Contact display name — labels the customer's side in the reactions popover. */
+  contactName: string;
   onRetry?: (text: string) => void;
   retrying?: boolean;
   onReply?: (message: WaMessage) => void;
   /** Resolved text/label of the message this one replies to (contextWamid). */
   quotedText?: string;
+  /** Multi-select (delete) mode: bubbles become selectable checkboxes. */
+  selectionMode: boolean;
+  selected: boolean;
+  onToggleSelect: (id: string) => void;
+  onCopy: (text: string | null) => void;
+  onDelete: (id: string) => void;
+  onStartSelect: (id: string) => void;
 }) {
   const outbound = message.direction === 'OUTBOUND';
   const inbound = message.direction === 'INBOUND';
@@ -254,112 +265,164 @@ function MessageBubble({
   // Reply is offered on any real (acked) message that has a wamid to quote.
   const canReply = !!onReply && !!message.wamid;
   return (
-    <div className={cn('group flex', outbound ? 'justify-end' : 'justify-start')}>
-      <div className="flex max-w-[75%] flex-col items-end">
-        <div className="flex items-end gap-1">
-          {/* Reply affordance on the left of outbound bubbles */}
-          {outbound && canReply && (
-            <button
-              type="button"
-              onClick={() => onReply?.(message)}
-              aria-label="Reply to message"
-              title="Reply"
-              className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-            >
-              <Reply className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <div
-            className={cn(
-              'rounded-2xl px-3 py-2 text-sm shadow-sm',
-              outbound
-                ? 'rounded-br-sm bg-emerald-600 text-white'
-                : 'self-start rounded-bl-sm bg-white text-[var(--text)] ring-1 ring-[var(--border)]',
-            )}
-          >
-            {quotedText && (
-              <div
-                className={cn(
-                  'mb-1 rounded border-l-2 px-2 py-1 text-[11px]',
-                  outbound
-                    ? 'border-white/60 bg-white/15 text-white/90'
-                    : 'border-[var(--primary)] bg-[var(--bg-secondary)] text-[var(--text-muted)]',
+    <div
+      className={cn(
+        'flex items-center gap-2 rounded-lg transition-colors',
+        selectionMode && 'cursor-pointer px-1 py-0.5 hover:bg-[var(--bg-secondary)]',
+        selected && 'bg-[var(--primary-light)]/40',
+      )}
+      onClick={selectionMode ? () => onToggleSelect(message.id) : undefined}
+    >
+      {selectionMode && (
+        <input
+          type="checkbox"
+          checked={selected}
+          readOnly
+          aria-label="Select message"
+          className="h-4 w-4 shrink-0 rounded accent-emerald-600"
+        />
+      )}
+      <div className={cn('group flex min-w-0 flex-1', outbound ? 'justify-end' : 'justify-start')}>
+        <div className="flex max-w-[75%] flex-col items-end">
+          <div className="flex items-end gap-1">
+            {/* Reply + react + actions affordances on the left of outbound bubbles */}
+            {outbound && !selectionMode && (
+              <div className="mb-1 flex shrink-0 items-center gap-0.5">
+                <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                  <MessageActionsMenu
+                    canCopy={!!message.text?.trim()}
+                    onCopy={() => onCopy(message.text)}
+                    onDelete={() => onDelete(message.id)}
+                    onSelect={() => onStartSelect(message.id)}
+                    align="end"
+                  />
+                </div>
+                {canReply && (
+                  <Tooltip content="Reply">
+                    <button
+                      type="button"
+                      onClick={() => onReply?.(message)}
+                      aria-label="Reply to message"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                    >
+                      <Reply className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                 )}
-              >
-                <span className="line-clamp-2 break-words">{quotedText}</span>
+                {/* React to our own message (also shows on the customer's side). */}
+                {message.wamid && (
+                  <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                    <ReactionPicker conversationId={conversationId} wamid={message.wamid} />
+                  </div>
+                )}
               </div>
-            )}
-            {message.mediaId && <MediaChip message={message} />}
-            {message.text && <p className="break-words whitespace-pre-wrap">{message.text}</p>}
-            {message.errorTitle && (
-              <p
-                className={cn(
-                  'mt-1 text-[11px]',
-                  outbound ? 'text-red-100' : 'text-[var(--error)]',
-                )}
-              >
-                {message.errorTitle}
-              </p>
             )}
             <div
               className={cn(
-                'mt-0.5 flex items-center justify-end gap-1 text-[10px]',
-                outbound ? 'text-white/70' : 'text-[var(--text-muted)]',
+                'rounded-2xl px-3 py-2 text-sm shadow-sm',
+                outbound
+                  ? 'rounded-br-sm bg-emerald-600 text-white'
+                  : 'self-start rounded-bl-sm bg-white text-[var(--text)] ring-1 ring-[var(--border)]',
               )}
             >
-              {fmtTime(message.createdAt)}
-              {outbound && <StatusTick status={message.status} />}
-            </div>
-          </div>
-          {/* Reply + react affordances on the right of inbound bubbles */}
-          {inbound && (
-            <div className="mb-1 flex shrink-0 items-center gap-0.5">
-              {canReply && (
-                <button
-                  type="button"
-                  onClick={() => onReply?.(message)}
-                  aria-label="Reply to message"
-                  title="Reply"
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+              {quotedText && (
+                <div
+                  className={cn(
+                    'mb-1 rounded border-l-2 px-2 py-1 text-[11px]',
+                    outbound
+                      ? 'border-white/60 bg-white/15 text-white/90'
+                      : 'border-[var(--primary)] bg-[var(--bg-secondary)] text-[var(--text-muted)]',
+                  )}
                 >
-                  <Reply className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {message.wamid && (
-                <div className="opacity-0 transition-opacity group-hover:opacity-100">
-                  <ReactionPicker conversationId={conversationId} wamid={message.wamid} />
+                  <span className="line-clamp-2 break-words">{quotedText}</span>
                 </div>
               )}
+              {message.mediaId ? (
+                <MessageAttachment message={message} outbound={outbound} />
+              ) : message.type === 'CONTACTS' ? (
+                <MessageContact payload={message.payload} />
+              ) : message.type === 'LOCATION' ? (
+                <MessageLocation payload={message.payload} />
+              ) : (
+                message.text && <p className="break-words whitespace-pre-wrap">{message.text}</p>
+              )}
+              {message.errorTitle && (
+                <p
+                  className={cn(
+                    'mt-1 text-[11px]',
+                    outbound ? 'text-red-100' : 'text-[var(--error)]',
+                  )}
+                >
+                  {message.errorTitle}
+                </p>
+              )}
+              <div
+                className={cn(
+                  'mt-0.5 flex items-center justify-end gap-1 text-[10px]',
+                  outbound ? 'text-white/70' : 'text-[var(--text-muted)]',
+                )}
+              >
+                {fmtTime(message.createdAt)}
+                {outbound && <StatusTick status={message.status} />}
+              </div>
             </div>
+            {/* Reply + react + actions affordances on the right of inbound bubbles */}
+            {inbound && !selectionMode && (
+              <div className="mb-1 flex shrink-0 items-center gap-0.5">
+                {canReply && (
+                  <Tooltip content="Reply">
+                    <button
+                      type="button"
+                      onClick={() => onReply?.(message)}
+                      aria-label="Reply to message"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                    >
+                      <Reply className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                )}
+                {message.wamid && (
+                  <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                    <ReactionPicker conversationId={conversationId} wamid={message.wamid} />
+                  </div>
+                )}
+                <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                  <MessageActionsMenu
+                    canCopy={!!message.text?.trim()}
+                    onCopy={() => onCopy(message.text)}
+                    onDelete={() => onDelete(message.id)}
+                    onSelect={() => onStartSelect(message.id)}
+                    align="start"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+          {message.wamid && reactions.length > 0 && (
+            <MessageReactions
+              conversationId={conversationId}
+              wamid={message.wamid}
+              reactions={reactions}
+              contactName={contactName}
+              align={outbound ? 'end' : 'start'}
+            />
+          )}
+          {canRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry?.(message.text as string)}
+              disabled={retrying}
+              className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--error)] hover:underline disabled:opacity-60"
+            >
+              {retrying ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <RotateCw className="h-3 w-3" />
+              )}
+              Tap to retry
+            </button>
           )}
         </div>
-        {reactions.length > 0 && (
-          <div
-            className={cn(
-              '-mt-1 inline-flex items-center gap-0.5 rounded-full bg-white px-1.5 py-0.5 text-xs shadow-sm ring-1 ring-[var(--border)]',
-              outbound ? 'self-end' : 'self-start',
-            )}
-          >
-            {reactions.map((r, i) => (
-              <span key={`${r.emoji}-${i}`}>{r.emoji}</span>
-            ))}
-          </div>
-        )}
-        {canRetry && (
-          <button
-            type="button"
-            onClick={() => onRetry?.(message.text as string)}
-            disabled={retrying}
-            className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--error)] hover:underline disabled:opacity-60"
-          >
-            {retrying ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <RotateCw className="h-3 w-3" />
-            )}
-            Tap to retry
-          </button>
-        )}
       </div>
     </div>
   );
@@ -379,6 +442,7 @@ function ConversationRow({
   onToggleSelect: (checked: boolean) => void;
 }) {
   const archived = !!conv.archivedAt;
+  const hasUnread = conv.unreadCount > 0;
   return (
     <div
       className={cn(
@@ -387,7 +451,9 @@ function ConversationRow({
           ? 'bg-primary-light'
           : selected
             ? 'bg-[var(--primary-light)]/50'
-            : 'hover:bg-[var(--bg-secondary)]',
+            : hasUnread
+              ? 'bg-emerald-50/40 hover:bg-emerald-50/70'
+              : 'hover:bg-[var(--bg-secondary)]',
       )}
     >
       <label className="flex h-full cursor-pointer items-center self-stretch py-3 pl-3">
@@ -404,12 +470,21 @@ function ConversationRow({
         onClick={onClick}
         className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left"
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-          <MessageCircle className="h-5 w-5" />
-        </div>
+        <Avatar
+          src={conv.contact.user?.avatar}
+          firstName={avatarNames(conv.contact).first}
+          lastName={avatarNames(conv.contact).last}
+          alt={displayName(conv.contact)}
+          size="md"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
-            <span className="truncate text-sm font-semibold text-[var(--text)]">
+            <span
+              className={cn(
+                'truncate text-sm text-[var(--text)]',
+                hasUnread ? 'font-bold' : 'font-semibold',
+              )}
+            >
               {displayName(conv.contact)}
             </span>
             {conv.contact.userId && (
@@ -432,7 +507,12 @@ function ConversationRow({
               </span>
             )}
           </div>
-          <p className="truncate text-xs text-[var(--text-muted)]">
+          <p
+            className={cn(
+              'truncate text-xs',
+              hasUnread ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)]',
+            )}
+          >
             {conv.lastMessagePreview || conv.contact.phone}
           </p>
         </div>
@@ -458,7 +538,10 @@ export default function SuperAdminWhatsappInboxPage() {
   const qc = useQueryClient();
   const { socket, emit } = useSocket();
   const user = useAuthStore((s) => s.user);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Persisted across reloads (per device): SSR snapshot is null (matches
+  // hydration), then reconciles to the stored id, reopening the last thread.
+  const selectedId = useSyncExternalStore(subscribeOpenConv, getOpenConv, () => null);
+  const setSelectedId = setOpenConv;
   const [search, setSearch] = useState('');
   // Debounced search value: the input stays bound to `search` (immediate) while
   // the React Query key/queryFn use `debouncedSearch` so we don't fire a DB
@@ -498,7 +581,53 @@ export default function SuperAdminWhatsappInboxPage() {
     null,
   );
   const endRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Unread snapshot captured per open conversation (the pre-markRead count) —
+  // drives BOTH the initial scroll-to-first-unread and the "Unread" divider.
+  // State (not a ref) so the divider can read it during render. Cleared on
+  // close/switch (render-time reset below) and on send (seen).
+  const [openUnread, setOpenUnread] = useState<{ convId: string; count: number } | null>(null);
+  // Live reference to the merged messages, read inside the scroll effect without
+  // making `messages` a dependency (which would yank the view to the bottom on
+  // every message change — status ticks, reactions, load-older, etc.).
+  const messagesRef = useRef<WaMessage[]>([]);
+  // Message-thread scroll container + the floating "scroll to latest" button,
+  // shown only when the user has scrolled up away from the bottom.
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const handleThreadScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    setShowScrollBtn(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
+  };
+  const scrollThreadToBottom = () => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  };
+  // Message multi-select (delete / copy) state + helpers.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
+  const copyMessageText = (text: string | null) => {
+    const t = (text ?? '').trim();
+    if (!t) return;
+    navigator.clipboard?.writeText(t).then(
+      () => showToast.success('Copied to clipboard'),
+      () => showToast.error('Could not copy'),
+    );
+  };
+  const enterMessageSelection = (id: string) => {
+    setSelectionMode(true);
+    setSelectedMessageIds(new Set([id]));
+  };
+  const toggleMessageSelect = (id: string) =>
+    setSelectedMessageIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const exitMessageSelection = () => {
+    setSelectionMode(false);
+    setSelectedMessageIds(new Set());
+  };
   // Request browser-notification permission once on mount (best effort).
   useEffect(() => {
     ensureNotificationPermission();
@@ -616,6 +745,10 @@ export default function SuperAdminWhatsappInboxPage() {
     const merged: WaMessage[] = [];
     for (const m of [...olderMessages, ...current]) {
       if (seen.has(m.id)) continue;
+      // Reactions are not bubbles — they render on their target message via
+      // `reactions`. Skip any REACTION-typed rows (incl. legacy orphans created
+      // before reactions attached to the target).
+      if (m.type === 'REACTION') continue;
       seen.add(m.id);
       merged.push(m);
     }
@@ -641,6 +774,20 @@ export default function SuperAdminWhatsappInboxPage() {
     return map;
   }, [messages]);
 
+  // The message id BEFORE which to render the centered "Unread" divider — the
+  // first unread message for the open conversation, from the captured snapshot.
+  // Null when the conversation has no unread or has been seen (snapshot cleared
+  // on close/switch/send), which is what makes the divider go away.
+  const unreadDividerBeforeId = useMemo(() => {
+    if (!selectedId || openUnread?.convId !== selectedId || openUnread.count <= 0) return null;
+    let remaining = openUnread.count;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].direction === 'INBOUND' && --remaining === 0) return messages[i].id;
+    }
+    // More unread than currently loaded → mark before the oldest loaded message.
+    return messages[0]?.id ?? null;
+  }, [selectedId, openUnread, messages]);
+
   // Short preview text for the message currently being replied to.
   const replyPreview = replyTo ? replyTo.text?.trim() || replyTo.type.toLowerCase() : '';
 
@@ -657,8 +804,21 @@ export default function SuperAdminWhatsappInboxPage() {
     setDetailsOpen(false);
     setReplyTo(null);
     setMediaGalleryOpen(false);
+    // Drop the previous conversation's unread divider/snapshot (it reappears for
+    // the newly-opened conversation via the capture below). This is what makes
+    // the "Unread" divider go away when you close or switch chats.
+    setOpenUnread(null);
+    setShowScrollBtn(false);
+    setSelectionMode(false);
+    setSelectedMessageIds(new Set());
     // On mobile, selecting a conversation moves into the thread pane.
     setMobilePane(selectedId ? 'thread' : 'list');
+  }
+  // Capture the open conversation's unread count once (render-time adjustment).
+  // `selected` falls back to the list row, which holds the pre-markRead count
+  // before markRead zeroes it; the guard keeps that first-seen snapshot.
+  if (selectedId && selected && selected.id === selectedId && openUnread?.convId !== selectedId) {
+    setOpenUnread({ convId: selectedId, count: selected.unreadCount });
   }
 
   // Real-time: refresh on inbound/outbound messages + status changes + conversation updates.
@@ -689,13 +849,24 @@ export default function SuperAdminWhatsappInboxPage() {
         qc.invalidateQueries({ queryKey: ['wa-conversation', selectedId] });
       }
     };
+    // Reactions attach to a target message — refresh the thread so the chip
+    // appears/updates live, whether it's our reaction or the customer's, and on
+    // inbound or outbound messages.
+    const onReaction = (data: { conversationId: string }) => {
+      qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+      if (data.conversationId === selectedId) {
+        qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
+      }
+    };
     socket.on('wa:message', onMessage);
     socket.on('wa:status', onStatus);
     socket.on('wa:conversation', onConversation);
+    socket.on('wa:reaction', onReaction);
     return () => {
       socket.off('wa:message', onMessage);
       socket.off('wa:status', onStatus);
       socket.off('wa:conversation', onConversation);
+      socket.off('wa:reaction', onReaction);
     };
   }, [socket, selectedId, qc]);
 
@@ -705,18 +876,70 @@ export default function SuperAdminWhatsappInboxPage() {
     emit('wa:open', selectedId);
     svc
       .markRead(selectedId)
-      .then(() => qc.invalidateQueries({ queryKey: ['wa-conversations'] }))
+      .then(() => {
+        qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+        // Clear the sidebar unread badge instantly in this tab (the socket
+        // echo would also do it, but this avoids the round-trip lag).
+        qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
+      })
       .catch(() => {});
     return () => emit('wa:close', selectedId);
   }, [selectedId, emit, qc]);
 
-  // Auto-scroll to the newest message on conversation change or new bottom message.
-  // Keyed off the last message id (not length) so prepending older messages
-  // does not yank the viewport back to the bottom.
+  // Keep a live reference to the merged messages so the scroll layout-effect can
+  // read them without `messages` being a dependency (which would scroll on every
+  // message change). Layout effect (not effect) so it runs BEFORE the scroll
+  // layout-effect in the same commit. Runs every render — cheap.
+  useLayoutEffect(() => {
+    messagesRef.current = messages;
+  });
+
+  // Auto-scroll on open/switch/reload:
+  //  • no unread  → jump INSTANTLY to the newest message (chat opens at bottom);
+  //  • has unread → jump to the FIRST unread message so the whole unread block
+  //    can be read downward, instead of landing at the absolute bottom and
+  //    having to scroll back up.
+  // After the initial scroll, new messages arriving while viewing smooth-scroll
+  // to the bottom. Keyed off the last message id so prepending older messages
+  // doesn't yank the viewport. `behavior: 'instant'` takes the SmoothScroll
+  // override's native fast-path (scrolls the panel, not the page).
   const lastMessageId = messages[messages.length - 1]?.id;
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [lastMessageId, selectedId]);
+  const initialScrolledConvRef = useRef<string | null>(null);
+  // Layout effect: position the scroll BEFORE the browser paints, so the thread
+  // appears already at the right spot (bottom / first unread) with no visible
+  // "land at top then jump" flash — like the WhatsApp app.
+  useLayoutEffect(() => {
+    const el = endRef.current;
+    if (!el || !selectedId) return;
+    const msgs = messagesRef.current;
+    if (msgs.length === 0) return;
+    const isInitial = initialScrolledConvRef.current !== selectedId;
+    if (!isInitial) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      return;
+    }
+    initialScrolledConvRef.current = selectedId;
+    const unread = openUnread?.convId === selectedId ? openUnread.count : 0;
+    if (unread > 0) {
+      // First unread = the `unread`-th INBOUND message counting from the end.
+      let remaining = unread;
+      let firstUnreadIdx = -1;
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i].direction === 'INBOUND' && --remaining === 0) {
+          firstUnreadIdx = i;
+          break;
+        }
+      }
+      // More unread than currently loaded → start at the top of what's loaded.
+      if (firstUnreadIdx < 0) firstUnreadIdx = 0;
+      const target = document.getElementById(`wa-msg-${msgs[firstUnreadIdx].id}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'instant', block: 'start' });
+        return;
+      }
+    }
+    el.scrollIntoView({ behavior: 'instant', block: 'end' });
+  }, [lastMessageId, selectedId, openUnread]);
 
   // Optimistic text send: insert a temporary QUEUED bubble immediately, then
   // reconcile (drop it; the real server message arrives via refetch) on
@@ -730,6 +953,8 @@ export default function SuperAdminWhatsappInboxPage() {
       optimistic.id = vars.optimisticId;
       optimistic.contextWamid = vars.contextWamid ?? null;
       setPendingMessages((prev) => [...prev, optimistic]);
+      // Replying means you've seen the thread → drop the unread divider.
+      setOpenUnread({ convId: selected.id, count: 0 });
     },
     onSuccess: (_res, vars) => {
       setDraft('');
@@ -815,9 +1040,38 @@ export default function SuperAdminWhatsappInboxPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
       qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+      if (selectedId) setOpenUnread({ convId: selectedId, count: 0 });
     },
     onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to send media'),
   });
+
+  // "Delete for me" — soft-delete single/selected messages from the inbox view.
+  const deleteMessagesMut = useMutation({
+    mutationFn: (ids: string[]) => svc.deleteMessages(selectedId as string, ids),
+    onSuccess: (_res, ids) => {
+      const del = new Set(ids);
+      // The refetch excludes deleted rows, but olderMessages + pendingMessages
+      // are client-held buffers, so drop the ids from them too.
+      setOlderMessages((prev) => prev.filter((m) => !del.has(m.id)));
+      setPendingMessages((prev) => prev.filter((m) => !del.has(m.id)));
+      qc.invalidateQueries({ queryKey: ['wa-messages', selectedId] });
+      qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+      exitMessageSelection();
+      showToast.success(ids.length > 1 ? `${ids.length} messages deleted` : 'Message deleted');
+    },
+    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to delete'),
+  });
+  const deleteOneMessage = (id: string) => deleteMessagesMut.mutate([id]);
+  const deleteSelectedMessages = () => {
+    if (selectedMessageIds.size > 0) deleteMessagesMut.mutate([...selectedMessageIds]);
+  };
+  const copySelectedMessages = () => {
+    const texts = messages
+      .filter((m) => selectedMessageIds.has(m.id) && m.text?.trim())
+      .map((m) => (m.text as string).trim());
+    if (texts.length > 0) copyMessageText(texts.join('\n'));
+    exitMessageSelection();
+  };
 
   // Archive / unarchive the open conversation.
   const archiveMut = useMutation({
@@ -937,20 +1191,21 @@ export default function SuperAdminWhatsappInboxPage() {
               >
                 Unread only
               </button>
-              <button
-                type="button"
-                onClick={() => setSearchMessages((v) => !v)}
-                aria-pressed={searchMessages}
-                title="Also match message text when searching"
-                className={cn(
-                  'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                  searchMessages
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
-                )}
-              >
-                Search messages
-              </button>
+              <Tooltip content="Also match message text when searching">
+                <button
+                  type="button"
+                  onClick={() => setSearchMessages((v) => !v)}
+                  aria-pressed={searchMessages}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                    searchMessages
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
+                  )}
+                >
+                  Search messages
+                </button>
+              </Tooltip>
               <button
                 type="button"
                 onClick={() => setIncludeArchived((v) => !v)}
@@ -1086,6 +1341,13 @@ export default function SuperAdminWhatsappInboxPage() {
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
+                  <Avatar
+                    src={selected.contact.user?.avatar}
+                    firstName={avatarNames(selected.contact).first}
+                    lastName={avatarNames(selected.contact).last}
+                    alt={displayName(selected.contact)}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-semibold text-[var(--text)]">
@@ -1099,25 +1361,25 @@ export default function SuperAdminWhatsappInboxPage() {
                         />
                       )}
                       {selectedSnoozed && (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
-                          title={`Snoozed until ${fmtTime(selected.snoozedUntil)}`}
-                        >
-                          <Clock className="h-3 w-3" /> Snoozed
-                        </span>
+                        <Tooltip content={`Snoozed until ${fmtTime(selected.snoozedUntil)}`}>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                            <Clock className="h-3 w-3" /> Snoozed
+                          </span>
+                        </Tooltip>
                       )}
                       {typeof selected.csatScore === 'number' && (
-                        <span
-                          className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
-                          aria-label={`Customer rating ${selected.csatScore} out of 5`}
-                          title={`Customer satisfaction: ${selected.csatScore}/5`}
-                        >
-                          <Star
-                            className="h-3 w-3 fill-amber-500 text-amber-500"
-                            aria-hidden="true"
-                          />
-                          {selected.csatScore}/5
-                        </span>
+                        <Tooltip content={`Customer satisfaction: ${selected.csatScore}/5`}>
+                          <span
+                            className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
+                            aria-label={`Customer rating ${selected.csatScore} out of 5`}
+                          >
+                            <Star
+                              className="h-3 w-3 fill-amber-500 text-amber-500"
+                              aria-hidden="true"
+                            />
+                            {selected.csatScore}/5
+                          </span>
+                        </Tooltip>
                       )}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
@@ -1143,46 +1405,52 @@ export default function SuperAdminWhatsappInboxPage() {
                 <div className="flex shrink-0 items-center gap-2">
                   {/* Request rating — only meaningful while the 24h window is open */}
                   {canReply && typeof selected.csatScore !== 'number' && (
+                    <Tooltip
+                      content="Ask the customer to rate this conversation"
+                      className="hidden sm:flex"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => csatMut.mutate()}
+                        disabled={csatMut.isPending}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
+                      >
+                        <Star className="h-3.5 w-3.5" /> Request rating
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip content="Export transcript (CSV)">
                     <button
                       type="button"
-                      onClick={() => csatMut.mutate()}
-                      disabled={csatMut.isPending}
-                      title="Ask the customer to rate this conversation"
-                      className="hidden items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60 sm:inline-flex"
+                      onClick={() => transcriptMut.mutate()}
+                      disabled={transcriptMut.isPending}
+                      aria-label="Export transcript"
+                      className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
                     >
-                      <Star className="h-3.5 w-3.5" /> Request rating
+                      {transcriptMut.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => transcriptMut.mutate()}
-                    disabled={transcriptMut.isPending}
-                    title="Export transcript (CSV)"
-                    aria-label="Export transcript"
-                    className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
-                  >
-                    {transcriptMut.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Download className="h-4 w-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => archiveMut.mutate(!selected.archivedAt)}
-                    disabled={archiveMut.isPending}
-                    title={selected.archivedAt ? 'Unarchive' : 'Archive'}
-                    aria-label={
-                      selected.archivedAt ? 'Unarchive conversation' : 'Archive conversation'
-                    }
-                    className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
-                  >
-                    {selected.archivedAt ? (
-                      <ArchiveRestore className="h-4 w-4" />
-                    ) : (
-                      <Archive className="h-4 w-4" />
-                    )}
-                  </button>
+                  </Tooltip>
+                  <Tooltip content={selected.archivedAt ? 'Unarchive' : 'Archive'}>
+                    <button
+                      type="button"
+                      onClick={() => archiveMut.mutate(!selected.archivedAt)}
+                      disabled={archiveMut.isPending}
+                      aria-label={
+                        selected.archivedAt ? 'Unarchive conversation' : 'Archive conversation'
+                      }
+                      className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
+                    >
+                      {selected.archivedAt ? (
+                        <ArchiveRestore className="h-4 w-4" />
+                      ) : (
+                        <Archive className="h-4 w-4" />
+                      )}
+                    </button>
+                  </Tooltip>
                   <button
                     type="button"
                     onClick={() => workflowMut.mutate({ type: 'assign' })}
@@ -1207,82 +1475,171 @@ export default function SuperAdminWhatsappInboxPage() {
                       Resolve
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDetailsOpen((v) => !v);
-                      setMobilePane((p) => (p === 'details' ? 'thread' : 'details'));
-                    }}
-                    title="Conversation details"
-                    aria-pressed={detailsOpen}
-                    className={cn(
-                      'rounded-md border px-2 py-1 text-xs',
-                      detailsOpen
-                        ? 'text-primary border-[var(--primary)] bg-[var(--primary-light)]'
-                        : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                    )}
-                  >
-                    <PanelRight className="h-4 w-4" />
-                  </button>
+                  <Tooltip content="Conversation details">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailsOpen((v) => !v);
+                        setMobilePane((p) => (p === 'details' ? 'thread' : 'details'));
+                      }}
+                      aria-label="Conversation details"
+                      aria-pressed={detailsOpen}
+                      className={cn(
+                        'rounded-md border px-2 py-1 text-xs',
+                        detailsOpen
+                          ? 'text-primary border-[var(--primary)] bg-[var(--primary-light)]'
+                          : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                      )}
+                    >
+                      <PanelRight className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
 
-              {/* Messages */}
-              <div className="flex-1 space-y-2 overflow-y-auto p-4">
-                {msgQuery.isLoading && !msgQuery.isError && (
-                  <p className="text-center text-sm text-[var(--text-muted)]">Loading messages…</p>
-                )}
-                {msgQuery.isError && (
-                  <div className="flex flex-col items-center gap-2 py-6 text-center">
-                    <AlertCircle className="h-6 w-6 text-[var(--error)]" />
-                    <p className="text-sm text-[var(--error)]">Couldn’t load this conversation.</p>
+              {/* Multi-select toolbar (delete / copy) */}
+              {selectionMode && (
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => msgQuery.refetch()}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+                      onClick={exitMessageSelection}
+                      aria-label="Cancel selection"
+                      className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
                     >
-                      <RotateCw className="h-3.5 w-3.5" /> Retry
+                      <X className="h-5 w-5" />
+                    </button>
+                    <span className="text-sm font-medium text-[var(--text)]">
+                      {selectedMessageIds.size} selected
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={copySelectedMessages}
+                      disabled={selectedMessageIds.size === 0}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={deleteSelectedMessages}
+                      disabled={selectedMessageIds.size === 0 || deleteMessagesMut.isPending}
+                      className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {deleteMessagesMut.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Delete for me
                     </button>
                   </div>
-                )}
-                {!msgQuery.isLoading &&
-                  !msgQuery.isError &&
-                  messages.length > 0 &&
-                  hasMoreOlder && (
-                    <div className="flex justify-center">
+                </div>
+              )}
+
+              {/* Messages (scrollable) + floating scroll-to-latest button */}
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={scrollContainerRef}
+                  onScroll={handleThreadScroll}
+                  className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4"
+                >
+                  {msgQuery.isLoading && !msgQuery.isError && (
+                    <p className="text-center text-sm text-[var(--text-muted)]">
+                      Loading messages…
+                    </p>
+                  )}
+                  {msgQuery.isError && (
+                    <div className="flex flex-col items-center gap-2 py-6 text-center">
+                      <AlertCircle className="h-6 w-6 text-[var(--error)]" />
+                      <p className="text-sm text-[var(--error)]">
+                        Couldn’t load this conversation.
+                      </p>
                       <button
                         type="button"
-                        onClick={() => loadOlderMut.mutate()}
-                        disabled={loadOlderMut.isPending}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-sm ring-1 ring-[var(--border)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
+                        onClick={() => msgQuery.refetch()}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                       >
-                        {loadOlderMut.isPending ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        )}
-                        Load older messages
+                        <RotateCw className="h-3.5 w-3.5" /> Retry
                       </button>
                     </div>
                   )}
-                {messages.map((m, i) => {
-                  const showDay =
-                    i === 0 || dayKey(messages[i - 1].createdAt) !== dayKey(m.createdAt);
-                  return (
-                    <div key={m.id} className="space-y-2">
-                      {showDay && <DaySeparator label={dayLabel(m.createdAt)} />}
-                      <MessageBubble
-                        message={m}
-                        conversationId={selected.id}
-                        retrying={sendMut.isPending}
-                        onRetry={(text) => retrySend(text, isOptimisticId(m.id) ? m.id : undefined)}
-                        onReply={(msg) => setReplyTo(msg)}
-                        quotedText={m.contextWamid ? wamidToText.get(m.contextWamid) : undefined}
-                      />
-                    </div>
-                  );
-                })}
-                <div ref={endRef} />
+                  {!msgQuery.isLoading &&
+                    !msgQuery.isError &&
+                    messages.length > 0 &&
+                    hasMoreOlder && (
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => loadOlderMut.mutate()}
+                          disabled={loadOlderMut.isPending}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-sm ring-1 ring-[var(--border)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
+                        >
+                          {loadOlderMut.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          )}
+                          Load older messages
+                        </button>
+                      </div>
+                    )}
+                  {messages.map((m, i) => {
+                    const showDay =
+                      i === 0 || dayKey(messages[i - 1].createdAt) !== dayKey(m.createdAt);
+                    return (
+                      <div key={m.id} id={`wa-msg-${m.id}`} className="space-y-2">
+                        {showDay && <DaySeparator label={dayLabel(m.createdAt)} />}
+                        {m.id === unreadDividerBeforeId && (
+                          <div
+                            className="flex items-center gap-2 py-1"
+                            aria-label="Unread messages"
+                          >
+                            <div className="h-px flex-1 bg-emerald-300/60" />
+                            <span className="rounded-full bg-emerald-50 px-3 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                              {openUnread && openUnread.count > 0
+                                ? `${openUnread.count} unread message${openUnread.count > 1 ? 's' : ''}`
+                                : 'Unread messages'}
+                            </span>
+                            <div className="h-px flex-1 bg-emerald-300/60" />
+                          </div>
+                        )}
+                        <MessageBubble
+                          message={m}
+                          conversationId={selected.id}
+                          contactName={displayName(selected.contact)}
+                          retrying={sendMut.isPending}
+                          onRetry={(text) =>
+                            retrySend(text, isOptimisticId(m.id) ? m.id : undefined)
+                          }
+                          onReply={(msg) => setReplyTo(msg)}
+                          quotedText={m.contextWamid ? wamidToText.get(m.contextWamid) : undefined}
+                          selectionMode={selectionMode}
+                          selected={selectedMessageIds.has(m.id)}
+                          onToggleSelect={toggleMessageSelect}
+                          onCopy={copyMessageText}
+                          onDelete={deleteOneMessage}
+                          onStartSelect={enterMessageSelection}
+                        />
+                      </div>
+                    );
+                  })}
+                  <div ref={endRef} />
+                </div>
+                {showScrollBtn && (
+                  <Tooltip content="Scroll to latest" className="absolute right-4 bottom-4 z-10">
+                    <button
+                      type="button"
+                      onClick={scrollThreadToBottom}
+                      aria-label="Scroll to latest messages"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text-secondary)] shadow-lg transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                    >
+                      <ChevronDown className="h-5 w-5" />
+                    </button>
+                  </Tooltip>
+                )}
               </div>
 
               {/* Composer */}
@@ -1318,7 +1675,7 @@ export default function SuperAdminWhatsappInboxPage() {
                       e.preventDefault();
                       submitDraft(draft);
                     }}
-                    className="flex items-end gap-2"
+                    className="relative flex items-end gap-2"
                   >
                     <InboxComposerTools
                       conversationId={selected.id}
@@ -1330,14 +1687,16 @@ export default function SuperAdminWhatsappInboxPage() {
                     />
                     {/* Emoji picker */}
                     <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setEmojiOpen((v) => !v)}
-                        title="Emoji"
-                        className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                      >
-                        <Smile className="h-5 w-5" />
-                      </button>
+                      <Tooltip content="Emoji">
+                        <button
+                          type="button"
+                          onClick={() => setEmojiOpen((v) => !v)}
+                          aria-label="Emoji"
+                          className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                        >
+                          <Smile className="h-5 w-5" />
+                        </button>
+                      </Tooltip>
                       {emojiOpen && (
                         <div className="absolute bottom-12 left-0 z-20 grid w-44 grid-cols-8 gap-1 rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg">
                           {EMOJIS.map((e) => (
@@ -1356,40 +1715,22 @@ export default function SuperAdminWhatsappInboxPage() {
                         </div>
                       )}
                     </div>
-                    {/* Media attach */}
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                    {/* Attach menu: Photos & Videos / Audio / Document (any file) */}
+                    <AttachMenu
+                      onPickFile={(file) => sendMediaMut.mutate(file)}
                       disabled={sendMediaMut.isPending}
-                      title="Attach media"
-                      className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:opacity-60"
-                    >
-                      {sendMediaMut.isPending ? (
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                      ) : (
-                        <Paperclip className="h-5 w-5" />
-                      )}
-                    </button>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) sendMediaMut.mutate(file);
-                        e.target.value = '';
-                      }}
                     />
                     {/* Schedule (send later) */}
-                    <button
-                      type="button"
-                      onClick={() => setScheduleOpen(true)}
-                      title="Schedule message"
-                      aria-label="Schedule message"
-                      className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                    >
-                      <CalendarClock className="h-5 w-5" />
-                    </button>
+                    <Tooltip content="Schedule message">
+                      <button
+                        type="button"
+                        onClick={() => setScheduleOpen(true)}
+                        aria-label="Schedule message"
+                        className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                      >
+                        <CalendarClock className="h-5 w-5" />
+                      </button>
+                    </Tooltip>
                     <textarea
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
@@ -1402,6 +1743,11 @@ export default function SuperAdminWhatsappInboxPage() {
                       rows={1}
                       placeholder="Type a message…"
                       className="max-h-32 min-h-[40px] flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                    />
+                    {/* Record + send a voice message (overlays the row while active) */}
+                    <VoiceRecorder
+                      onRecorded={(file) => sendMediaMut.mutate(file)}
+                      disabled={sendMediaMut.isPending}
                     />
                     <Button
                       type="submit"
@@ -1454,6 +1800,14 @@ export default function SuperAdminWhatsappInboxPage() {
               setMobilePane('thread');
             }}
             onOpenMedia={() => setMediaGalleryOpen(true)}
+            onCleared={() => {
+              // Drop client-held buffers the query refetch wouldn't clear.
+              setOlderMessages([]);
+              setPendingMessages([]);
+              setOpenUnread(null);
+              setSelectionMode(false);
+              setSelectedMessageIds(new Set());
+            }}
             className={cn('w-full lg:w-72', mobilePane === 'details' ? 'flex' : 'hidden lg:flex')}
           />
         )}

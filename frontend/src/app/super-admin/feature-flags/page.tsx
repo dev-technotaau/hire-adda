@@ -6,6 +6,7 @@ import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { useAllFeatureFlags } from '@/hooks/use-feature-flags';
 
 function FlagIcon({ value }: { value: boolean | string | number }) {
@@ -131,15 +132,16 @@ export default function FeatureFlagsPage() {
           <p className="text-sm text-[var(--text-muted)]">
             Feature flags are sourced from Firebase Remote Config and cached for 5 minutes. To
             modify flags, visit the{' '}
-            <a
-              href="https://console.firebase.google.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary cursor-pointer hover:underline"
-              title="Open Firebase Console to manage Remote Config"
-            >
-              Firebase Console
-            </a>{' '}
+            <Tooltip content="Open Firebase Console to manage Remote Config" inline>
+              <a
+                href="https://console.firebase.google.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary cursor-pointer hover:underline"
+              >
+                Firebase Console
+              </a>
+            </Tooltip>{' '}
             and update Remote Config parameters.
           </p>
         </Card>

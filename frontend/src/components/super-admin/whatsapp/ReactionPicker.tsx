@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SmilePlus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { ApiError } from '@/types/api';
@@ -35,20 +36,21 @@ export default function ReactionPicker({
 
   return (
     <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label="React to message"
-        aria-expanded={open}
-        title="React"
-        className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-      >
-        {reactMut.isPending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <SmilePlus className="h-3.5 w-3.5" />
-        )}
-      </button>
+      <Tooltip content="React">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-label="React to message"
+          aria-expanded={open}
+          className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+        >
+          {reactMut.isPending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <SmilePlus className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </Tooltip>
       {open && (
         <div
           className={cn(

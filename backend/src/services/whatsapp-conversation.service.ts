@@ -82,6 +82,10 @@ export async function list(params: {
             userId: true,
             optInStatus: true,
             isBlocked: true,
+            // On-platform contacts link to a Hire Adda account — surface its
+            // avatar so the inbox can show a real photo (WhatsApp's Cloud API
+            // does NOT expose customers' WhatsApp profile pictures).
+            user: { select: { avatar: true } },
           },
         },
       },
@@ -101,7 +105,10 @@ export async function list(params: {
 export async function getById(id: string) {
   return prisma.waConversation.findUnique({
     where: { id },
-    include: { contact: true, channel: { select: { id: true, displayPhone: true } } },
+    include: {
+      contact: { include: { user: { select: { avatar: true } } } },
+      channel: { select: { id: true, displayPhone: true } },
+    },
   });
 }
 
@@ -114,12 +121,57 @@ export async function getThread(
   const messages = await prisma.waMessage.findMany({
     where: {
       conversationId,
+      deletedAt: null, // hide messages soft-deleted ("delete for me") from the inbox
       ...(params.before ? { createdAt: { lt: new Date(params.before) } } : {}),
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   });
   return messages.reverse();
+}
+
+/**
+ * "Delete for me": soft-delete one or more messages from the admin inbox view.
+ * The WhatsApp Cloud API has no revoke endpoint, so this never touches the
+ * customer's device — it only hides the messages on our side. Scoped to the
+ * conversation so callers can't delete arbitrary message ids. Returns the count
+ * actually hidden (already-deleted / foreign ids are ignored).
+ */
+export async function deleteMessagesForMe(conversationId: string, messageIds: string[]) {
+  const ids = [...new Set(messageIds)].filter((x) => typeof x === 'string' && x);
+  if (ids.length === 0) return { deleted: 0 };
+  const res = await prisma.waMessage.updateMany({
+    where: { conversationId, id: { in: ids }, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
+  if (res.count > 0) {
+    // Refresh any other admin sessions viewing this thread (no message payload →
+    // the inbox handler just re-fetches; deleted rows won't return).
+    emitWa('wa:message', { conversationId }, conversationId);
+  }
+  return { deleted: res.count };
+}
+
+/**
+ * Clear chat history ("delete for me" the whole conversation). Soft-deletes
+ * every message so the thread shows empty on our side; the customer keeps their
+ * copy (the Cloud API has no revoke). Also resets the list preview + unread
+ * badge so the conversation row no longer shows stale content.
+ */
+export async function clearConversation(conversationId: string) {
+  const res = await prisma.waMessage.updateMany({
+    where: { conversationId, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
+  const conv = await prisma.waConversation
+    .update({
+      where: { id: conversationId },
+      data: { lastMessagePreview: null, unreadCount: 0 },
+    })
+    .catch(() => null);
+  emitWa('wa:message', { conversationId }, conversationId);
+  if (conv) emitWa('wa:conversation', { conversationId, conversation: conv }, conversationId);
+  return { cleared: res.count };
 }
 
 /**

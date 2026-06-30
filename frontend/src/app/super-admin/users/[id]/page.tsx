@@ -154,7 +154,7 @@ function EditableField({
             <button
               onClick={() => setIsEditing(true)}
               className="text-primary hover:text-primary/80 cursor-pointer p-1"
-              title="Edit"
+              aria-label="Edit"
             >
               <Edit className="h-4 w-4" />
             </button>
@@ -174,7 +174,7 @@ function EditableField({
                 onClick={handleSave}
                 disabled={isSaving}
                 className="text-success hover:text-success/80 cursor-pointer p-1"
-                title="Save"
+                aria-label="Save"
               >
                 <Save className="h-4 w-4" />
               </button>
@@ -184,7 +184,7 @@ function EditableField({
                 onClick={handleCancel}
                 disabled={isSaving}
                 className="text-error hover:text-error/80 cursor-pointer p-1"
-                title="Cancel"
+                aria-label="Cancel"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -206,7 +206,7 @@ function EditableField({
               setIsEditing(true);
             }}
             className="text-primary hover:text-primary/80 cursor-pointer p-1 opacity-0 transition-opacity group-hover:opacity-100"
-            title="Edit"
+            aria-label="Edit"
           >
             <Edit className="h-4 w-4" />
           </button>
@@ -243,7 +243,7 @@ function EditableField({
           onClick={handleSave}
           disabled={isSaving}
           className="text-success hover:text-success/80 cursor-pointer p-1"
-          title="Save"
+          aria-label="Save"
         >
           <Save className="h-4 w-4" />
         </button>
@@ -253,7 +253,7 @@ function EditableField({
           onClick={handleCancel}
           disabled={isSaving}
           className="text-error hover:text-error/80 cursor-pointer p-1"
-          title="Cancel"
+          aria-label="Cancel"
         >
           <X className="h-4 w-4" />
         </button>
@@ -1245,15 +1245,16 @@ export default function SuperAdminUserDetailPage() {
                       <p className="mt-1 text-sm text-[var(--text-muted)]">{project.description}</p>
                     )}
                     {project.url && (
-                      <a
-                        href={project.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
-                        title="Open project link"
-                      >
-                        View Project <ExternalLink className="h-3 w-3" />
-                      </a>
+                      <Tooltip content="Open project link">
+                        <a
+                          href={project.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+                        >
+                          View Project <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </Tooltip>
                     )}
                   </div>
                 ))}
@@ -1453,15 +1454,16 @@ export default function SuperAdminUserDetailPage() {
                       </p>
                     )}
                     {pub.url && (
-                      <a
-                        href={pub.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
-                        title="Open publication link"
-                      >
-                        View Publication <ExternalLink className="h-3 w-3" />
-                      </a>
+                      <Tooltip content="Open publication link">
+                        <a
+                          href={pub.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+                        >
+                          View Publication <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </Tooltip>
                     )}
                   </div>
                 ))}
@@ -1513,15 +1515,16 @@ export default function SuperAdminUserDetailPage() {
                       </p>
                     )}
                     {patent.url && (
-                      <a
-                        href={patent.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
-                        title="Open patent link"
-                      >
-                        View Patent <ExternalLink className="h-3 w-3" />
-                      </a>
+                      <Tooltip content="Open patent link">
+                        <a
+                          href={patent.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+                        >
+                          View Patent <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </Tooltip>
                     )}
                   </div>
                 ))}
@@ -1580,15 +1583,16 @@ export default function SuperAdminUserDetailPage() {
                       </p>
                     )}
                     {course.url && (
-                      <a
-                        href={course.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
-                        title="Open certificate link"
-                      >
-                        View Certificate <ExternalLink className="h-3 w-3" />
-                      </a>
+                      <Tooltip content="Open certificate link">
+                        <a
+                          href={course.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+                        >
+                          View Certificate <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </Tooltip>
                     )}
                   </div>
                 ))}
@@ -1923,15 +1927,16 @@ export default function SuperAdminUserDetailPage() {
                 {profile.website && (
                   <div className="flex items-center gap-2">
                     <Globe className="h-4 w-4 text-[var(--text-muted)]" />
-                    <a
-                      href={profile.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary text-sm hover:underline"
-                      title="Open company website"
-                    >
-                      Website
-                    </a>
+                    <Tooltip content="Open company website">
+                      <a
+                        href={profile.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary text-sm hover:underline"
+                      >
+                        Website
+                      </a>
+                    </Tooltip>
                   </div>
                 )}
                 {profile.foundedYear && (
@@ -2151,15 +2156,16 @@ export default function SuperAdminUserDetailPage() {
                     <p className="text-sm text-[var(--text-muted)]">{leader.designation}</p>
                   )}
                   {leader.linkedinUrl && (
-                    <a
-                      href={leader.linkedinUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
-                      title="Open LinkedIn profile"
-                    >
-                      LinkedIn <ExternalLink className="h-3 w-3" />
-                    </a>
+                    <Tooltip content="Open LinkedIn profile">
+                      <a
+                        href={leader.linkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
+                      >
+                        LinkedIn <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </Tooltip>
                   )}
                   {leader.bio && (
                     <details className="mt-2 text-left">
@@ -2521,7 +2527,7 @@ export default function SuperAdminUserDetailPage() {
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
                           className="cursor-pointer rounded-full p-1.5 text-white hover:bg-white/20"
-                          title="Upload avatar"
+                          aria-label="Upload avatar"
                         >
                           <Camera className="h-4 w-4" />
                         </button>
@@ -2532,7 +2538,7 @@ export default function SuperAdminUserDetailPage() {
                             type="button"
                             onClick={() => removeAvatarMutation.mutate()}
                             className="cursor-pointer rounded-full p-1.5 text-white hover:bg-white/20"
-                            title="Remove avatar"
+                            aria-label="Remove avatar"
                           >
                             <X className="h-4 w-4" />
                           </button>

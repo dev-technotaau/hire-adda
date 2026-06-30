@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, ShieldX, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import { showToast } from '@/components/ui/Toast';
 import { formatDate } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
@@ -76,7 +77,7 @@ export default function SuppressionListManager() {
         {/* Add number form */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="flex-1">
-            <Input
+            <PhoneInput
               label="Phone number"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -86,7 +87,6 @@ export default function SuppressionListManager() {
                   submit();
                 }
               }}
-              placeholder="e.g. 919876543210"
             />
           </div>
           <div className="flex-1">

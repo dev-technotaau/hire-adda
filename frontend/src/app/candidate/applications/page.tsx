@@ -118,7 +118,7 @@ export default function ApplicationsPage() {
               }
               description="Apply to jobs to see your applications here."
               action={
-                <Link href={ROUTES.CANDIDATE.JOBS} title="Browse available job listings">
+                <Link href={ROUTES.CANDIDATE.JOBS}>
                   <Button size="sm" tooltip="Browse available jobs">
                     Browse Jobs
                   </Button>

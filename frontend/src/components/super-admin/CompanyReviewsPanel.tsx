@@ -20,6 +20,7 @@ import Pagination from '@/components/ui/Pagination';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
 import ReviewCard from '@/components/reviews/ReviewCard';
+import Tooltip from '@/components/ui/Tooltip';
 import { companyReviewService } from '@/services/company-review.service';
 import type { ModerationAction, ReviewStatus } from '@/types/review';
 
@@ -127,12 +128,11 @@ export default function CompanyReviewsPanel({ companyId }: Props) {
                   )}
                   {!review.user && <span className="text-[var(--text-muted)]">guest</span>}
                   {review.fingerprintHash && (
-                    <span
-                      className="font-mono text-[10px] text-[var(--text-muted)]"
-                      title="Fingerprint hash"
-                    >
-                      fp: {review.fingerprintHash.slice(0, 12)}…
-                    </span>
+                    <Tooltip content="Fingerprint hash">
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        fp: {review.fingerprintHash.slice(0, 12)}…
+                      </span>
+                    </Tooltip>
                   )}
                 </div>
                 <ReviewCard

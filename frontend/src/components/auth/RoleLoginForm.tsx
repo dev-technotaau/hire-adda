@@ -641,13 +641,14 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
         {/* Footer */}
         <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
           Don&apos;t have an account?{' '}
-          <Link
-            href={REGISTER_HREF[role]}
-            className="text-primary hover:text-primary-hover font-medium"
-            title="Create a new account"
-          >
-            Sign Up
-          </Link>
+          <Tooltip content="Create a new account" inline>
+            <Link
+              href={REGISTER_HREF[role]}
+              className="text-primary hover:text-primary-hover font-medium"
+            >
+              Sign Up
+            </Link>
+          </Tooltip>
         </p>
 
         {/* Switch role — fallback to chooser for users on the wrong page. The

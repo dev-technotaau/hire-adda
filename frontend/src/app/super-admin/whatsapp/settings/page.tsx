@@ -8,6 +8,7 @@ import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import WhatsappSettingsForms from '@/components/super-admin/whatsapp/WhatsappSettingsForms';
+import NotificationSoundToggle from '@/components/super-admin/whatsapp/NotificationSoundToggle';
 import KeywordRulesManager from '@/components/super-admin/whatsapp/KeywordRulesManager';
 import SuppressionListManager from '@/components/super-admin/whatsapp/SuppressionListManager';
 import SavedSegmentsManager from '@/components/super-admin/whatsapp/SavedSegmentsManager';
@@ -142,6 +143,9 @@ export default function SuperAdminWhatsappSettingsPage() {
             ))}
           </div>
         </section>
+
+        {/* ── Per-device inbox notification sound (localStorage preference) ── */}
+        <NotificationSoundToggle />
 
         {/* ── Editable settings: auto-reply, business hours, opt-out keywords, caps ── */}
         <WhatsappSettingsForms />

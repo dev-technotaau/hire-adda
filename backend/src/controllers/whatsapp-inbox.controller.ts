@@ -85,6 +85,36 @@ export const getMessages = async (
   }
 };
 
+/** "Delete for me": soft-delete one or more messages from the inbox view. */
+export const deleteMessages = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const raw = (req.body as { messageIds?: unknown }).messageIds;
+    const messageIds = Array.isArray(raw) ? raw.map((x) => String(x)) : [];
+    const result = await conversationService.deleteMessagesForMe(String(req.params.id), messageIds);
+    res.json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
+/** Clear chat history — soft-delete every message in the conversation (our side). */
+export const clearConversation = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await conversationService.clearConversation(String(req.params.id));
+    res.json({ success: true, data: result });
+  } catch (e) {
+    next(e);
+  }
+};
+
 export const sendMessage = async (
   req: Request,
   res: Response,
@@ -102,32 +132,24 @@ export const sendMessage = async (
 };
 
 function mediaKindForMime(mime: string): 'image' | 'video' | 'audio' | 'document' {
+  // Only mp4/3gpp ride as native WhatsApp video; every other video container
+  // (mkv/webm/mov/…) and any other non-image/non-audio type falls back to a
+  // downloadable document so it still sends, just like the WhatsApp app does.
+  if (mime === 'video/mp4' || mime === 'video/3gpp') return 'video';
   if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
   return 'document';
 }
 
 /**
- * Per-WhatsApp-kind mimetype allowlist (a subset of what Meta's Cloud API
- * accepts). Anything not matched here is rejected before we ever buffer it up
- * to Meta. `image/*` / `audio/*` are wildcarded; video & document are pinned.
+ * Accept any file type — there is no mimetype allowlist. Like the WhatsApp app,
+ * the user can send arbitrary files; safety is enforced by the `scanFile`
+ * security scan (magic-bytes + dangerous-extension check) in `sendMedia`, by
+ * Meta's per-kind size limits, and by the document fallback in
+ * `mediaKindForMime` (anything Meta won't take natively rides as a document).
  */
-function isAllowedWaMime(mime: string): boolean {
-  if (mime.startsWith('image/')) return true; // png/jpeg/webp etc.
-  if (mime.startsWith('audio/')) return true; // aac/mp4/amr/mpeg/ogg etc.
-  if (mime === 'video/mp4' || mime === 'video/3gpp') return true;
-  const docMimes = new Set([
-    'application/pdf',
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/vnd.ms-excel',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'application/vnd.ms-powerpoint',
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    'text/plain',
-  ]);
-  return docMimes.has(mime);
+function isAllowedWaMime(_mime: string): boolean {
+  return true;
 }
 
 /** Send an uploaded media file into a conversation (image/video/audio/document). */

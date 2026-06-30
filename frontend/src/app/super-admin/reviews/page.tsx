@@ -33,6 +33,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import { companyReviewService } from '@/services/company-review.service';
@@ -218,12 +219,11 @@ function AdminReviewRow({
         )}
         {!review.user && <span className="text-[var(--text-muted)]">guest submission</span>}
         {review.fingerprintHash && (
-          <span
-            className="font-mono text-[10px] text-[var(--text-muted)]"
-            title="Fingerprint hash (SHA-256 of IP+UA+day+companyId)"
-          >
-            fp: {review.fingerprintHash.slice(0, 12)}…
-          </span>
+          <Tooltip content="Fingerprint hash (SHA-256 of IP+UA+day+companyId)">
+            <span className="font-mono text-[10px] text-[var(--text-muted)]">
+              fp: {review.fingerprintHash.slice(0, 12)}…
+            </span>
+          </Tooltip>
         )}
       </div>
       <ReviewCard

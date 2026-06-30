@@ -148,6 +148,7 @@ router.post(
   tplCtrl.createTemplate
 );
 router.post('/templates/sync', audit('WA_TEMPLATE_SYNC', 'WaTemplate'), tplCtrl.syncTemplates);
+router.post('/templates/media-handle', upload.single('file'), tplCtrl.uploadHeaderSample);
 router.get('/templates/:id', tplCtrl.getTemplate);
 router.get('/templates/:id/analytics', tplCtrl.getAnalytics);
 
@@ -160,6 +161,9 @@ router.post(
   contactCtrl.importContacts
 );
 router.get('/contacts/export', ctrl.exportContacts);
+// Platform User accounts reachable on WhatsApp. Declared before `/contacts/:id`
+// GET so "platform-users" isn't matched as a contact :id.
+router.get('/contacts/platform-users', contactCtrl.listPlatformUsers);
 // DPDP data-subject access — single-contact data bundle (JSON download). Declared
 // before `/contacts/:id` GET so it is matched as a distinct, more-specific route.
 router.get(
@@ -187,6 +191,18 @@ router.post(
 );
 router.get('/conversations/:id', ctrl.getConversation);
 router.get('/conversations/:id/messages', ctrl.getMessages);
+// "Delete for me" — soft-delete one or more messages from the inbox view.
+router.post(
+  '/conversations/:id/messages/delete',
+  audit('WA_DELETE_MESSAGES', 'WaConversation'),
+  ctrl.deleteMessages
+);
+// "Clear chat history" — soft-delete every message in the conversation (our side).
+router.post(
+  '/conversations/:id/clear',
+  audit('WA_CLEAR_CONVERSATION', 'WaConversation'),
+  ctrl.clearConversation
+);
 router.post(
   '/conversations/:id/messages',
   waSendLimiter,

@@ -183,6 +183,10 @@ function nextWithCsp(): NextResponse {
       'https://*.demdex.net https://*.everesttech.net https://*.omtrdc.net',
     ].join(' '),
     "font-src 'self' https://fonts.gstatic.com https://vercel.live",
+    // Notification sounds (e.g. the WhatsApp inbox inbound beep) are short
+    // base64 `data:` audio URIs; without an explicit media-src they fall back to
+    // default-src 'self' and get blocked. blob: covers any object-URL media.
+    "media-src 'self' data: blob:",
     [
       `connect-src 'self' ${apiUrl} ${wsUrl}`,
       // GA + GTM
@@ -395,6 +399,9 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|\\.well-known|.*\\.(?:svg|png|jpg|jpeg|gif|webp|txt|xml)$).*)',
+    // `monitoring` is the Sentry tunnelRoute (next.config.ts). It MUST be
+    // excluded here — Sentry's docs warn that if the middleware matches the
+    // tunnel route, client-side error reporting fails (the /monitoring 500s).
+    '/((?!_next/static|_next/image|favicon.ico|monitoring|\\.well-known|.*\\.(?:svg|png|jpg|jpeg|gif|webp|txt|xml)$).*)',
   ],
 };

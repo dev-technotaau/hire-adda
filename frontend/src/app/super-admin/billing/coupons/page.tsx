@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
+import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -166,14 +167,16 @@ export default function SuperAdminCoupons() {
                     </td>
                     <td className="py-2.5">
                       {c.status !== 'ARCHIVED' && (
-                        <button
-                          type="button"
-                          onClick={() => void archive(c.id)}
-                          className="text-xs text-red-700 hover:underline"
-                          title="Archive"
-                        >
-                          <Archive className="h-4 w-4" />
-                        </button>
+                        <Tooltip content="Archive">
+                          <button
+                            type="button"
+                            onClick={() => void archive(c.id)}
+                            className="text-xs text-red-700 hover:underline"
+                            aria-label="Archive"
+                          >
+                            <Archive className="h-4 w-4" />
+                          </button>
+                        </Tooltip>
                       )}
                     </td>
                   </tr>

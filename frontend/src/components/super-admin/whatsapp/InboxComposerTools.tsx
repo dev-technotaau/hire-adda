@@ -7,6 +7,7 @@ import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { ApiError } from '@/types/api';
@@ -334,22 +335,26 @@ export default function InboxComposerTools({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setCannedOpen((v) => !v)}
-        title="Canned replies"
-        className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-      >
-        <MessageSquareText className="h-5 w-5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => setInteractiveOpen(true)}
-        title="Interactive message (buttons / list)"
-        className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-      >
-        <LayoutList className="h-5 w-5" />
-      </button>
+      <Tooltip content="Canned replies">
+        <button
+          type="button"
+          onClick={() => setCannedOpen((v) => !v)}
+          aria-label="Canned replies"
+          className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+        >
+          <MessageSquareText className="h-5 w-5" />
+        </button>
+      </Tooltip>
+      <Tooltip content="Interactive message (buttons / list)">
+        <button
+          type="button"
+          onClick={() => setInteractiveOpen(true)}
+          aria-label="Interactive message (buttons / list)"
+          className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+        >
+          <LayoutList className="h-5 w-5" />
+        </button>
+      </Tooltip>
 
       {cannedOpen && (
         <CannedPopover

@@ -215,6 +215,58 @@ export async function createTemplate(input: {
 }
 
 /**
+ * Upload a media-header SAMPLE to Meta's App-scoped Resumable Upload API and
+ * return the resulting `header_handle`. Authoring a template with an IMAGE /
+ * VIDEO / DOCUMENT header requires `example.header_handle: ["<handle>"]`, where
+ * the handle comes from this two-step flow (create session → upload bytes).
+ */
+export async function uploadHeaderSampleHandle(buffer: Buffer, mime: string): Promise<string> {
+  const appId = env.META_WHATSAPP_APP_ID;
+  const token = env.META_WHATSAPP_TOKEN;
+  if (!appId || !token) {
+    throw new AppError(
+      'Media-header samples need META_WHATSAPP_APP_ID configured',
+      400,
+      'WA_APP_ID_MISSING'
+    );
+  }
+
+  // Step 1 — create an upload session (declares the file length + type).
+  // eslint-disable-next-line n/no-unsupported-features/node-builtins
+  const sessionRes = await fetch(
+    `${GRAPH}/${graphVersion()}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mime)}&access_token=${token}`,
+    { method: 'POST' }
+  );
+  const sessionData: any = await sessionRes.json().catch(() => ({}));
+  if (!sessionRes.ok) {
+    throw new AppError(
+      sessionData?.error?.message ?? 'Upload session failed',
+      502,
+      'WA_META_ERROR'
+    );
+  }
+  const sessionId: string = sessionData.id;
+
+  // Step 2 — upload the bytes to the session; Meta returns the file handle `h`.
+  // eslint-disable-next-line n/no-unsupported-features/node-builtins
+  const uploadRes = await fetch(`${GRAPH}/${graphVersion()}/${sessionId}`, {
+    method: 'POST',
+    headers: { Authorization: `OAuth ${token}`, file_offset: '0' },
+    // Raw bytes. A Node Buffer is a valid body for undici's fetch at runtime,
+    // but TS's narrow BodyInit type rejects it — cast through unknown.
+    body: buffer as unknown as BodyInit,
+  });
+  const uploadData: any = await uploadRes.json().catch(() => ({}));
+  if (!uploadRes.ok) {
+    throw new AppError(uploadData?.error?.message ?? 'Media upload failed', 502, 'WA_META_ERROR');
+  }
+  if (!uploadData.h) {
+    throw new AppError('Media upload returned no handle', 502, 'WA_META_ERROR');
+  }
+  return uploadData.h;
+}
+
+/**
  * Build the Cloud API `components` array for SENDING a template, from the
  * runtime variable values. Phase 2 supports the common cases: positional body
  * text variables, an optional header (text or image), and a dynamic URL-button

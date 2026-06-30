@@ -161,20 +161,18 @@ export default function CandidateJobCard({
                     />
                   )}
                   {job.company?.isVerified ? (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]"
-                      title="This company has been verified via GST registration"
-                    >
-                      <ShieldCheck className="h-3 w-3" />
-                      GST Verified
-                    </span>
+                    <Tooltip content="This company has been verified via GST registration">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
+                        <ShieldCheck className="h-3 w-3" />
+                        GST Verified
+                      </span>
+                    </Tooltip>
                   ) : (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
-                      title="This company has not been verified"
-                    >
-                      Not Verified
-                    </span>
+                    <Tooltip content="This company has not been verified">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                        Not Verified
+                      </span>
+                    </Tooltip>
                   )}
                   {((job.company as { totalReviews?: number })?.totalReviews ?? 0) > 0 && (
                     <RatingBadge
@@ -382,36 +380,38 @@ export default function CandidateJobCard({
 
             {/* Compare button */}
             {onToggleCompare && (
-              <button
-                onClick={onToggleCompare}
-                className={cn(
-                  'cursor-pointer rounded-lg p-2 transition-colors',
-                  isComparing
-                    ? 'text-primary bg-primary/10'
-                    : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-                )}
-                title={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-                aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-              >
-                <GitCompareArrows className="h-5 w-5" />
-              </button>
+              <Tooltip content={isComparing ? 'Remove from comparison' : 'Add to comparison'}>
+                <button
+                  onClick={onToggleCompare}
+                  className={cn(
+                    'cursor-pointer rounded-lg p-2 transition-colors',
+                    isComparing
+                      ? 'text-primary bg-primary/10'
+                      : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                  )}
+                  aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
+                >
+                  <GitCompareArrows className="h-5 w-5" />
+                </button>
+              </Tooltip>
             )}
 
             {/* Save button */}
-            <button
-              onClick={onSave}
-              disabled={isSaving}
-              className={cn(
-                'cursor-pointer rounded-lg p-2 transition-colors disabled:opacity-50',
-                isSaved
-                  ? 'text-primary bg-primary/10'
-                  : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-              )}
-              title={isSaved ? 'Unsave job' : 'Save job'}
-              aria-label={isSaved ? 'Unsave job' : 'Save job'}
-            >
-              {isSaved ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
-            </button>
+            <Tooltip content={isSaved ? 'Unsave job' : 'Save job'}>
+              <button
+                onClick={onSave}
+                disabled={isSaving}
+                className={cn(
+                  'cursor-pointer rounded-lg p-2 transition-colors disabled:opacity-50',
+                  isSaved
+                    ? 'text-primary bg-primary/10'
+                    : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                )}
+                aria-label={isSaved ? 'Unsave job' : 'Save job'}
+              >
+                {isSaved ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
+              </button>
+            </Tooltip>
           </div>
         </div>
       </div>

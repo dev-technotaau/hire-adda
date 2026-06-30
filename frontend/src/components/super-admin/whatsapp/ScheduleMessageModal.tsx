@@ -6,6 +6,7 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
 import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
@@ -149,12 +150,7 @@ export default function ScheduleMessageModal({
           </>
         )}
 
-        <Input
-          label="Send at"
-          type="datetime-local"
-          value={sendAt}
-          onChange={(e) => setSendAt(e.target.value)}
-        />
+        <DatePicker label="Send at" mode="datetime" value={sendAt} onChange={setSendAt} />
       </div>
 
       <div className="mt-6 flex justify-end gap-2">

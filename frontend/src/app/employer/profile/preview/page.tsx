@@ -43,6 +43,7 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import CompanyDetailTabs from '@/components/company-search/CompanyDetailTabs';
 import {
   deriveAvailableCompanyTabs,
@@ -250,16 +251,17 @@ export default function CompanyProfilePreviewPage() {
                   </div>
 
                   {company.website && (
-                    <a
-                      href={company.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Visit company website"
-                      className="text-primary inline-flex items-center gap-1 text-sm hover:underline"
-                    >
-                      <Globe className="h-3.5 w-3.5" />{' '}
-                      {company.website.replace(/^https?:\/\//, '')}
-                    </a>
+                    <Tooltip content="Visit company website">
+                      <a
+                        href={company.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary inline-flex items-center gap-1 text-sm hover:underline"
+                      >
+                        <Globe className="h-3.5 w-3.5" />{' '}
+                        {company.website.replace(/^https?:\/\//, '')}
+                      </a>
+                    </Tooltip>
                   )}
                   {/* Follow button — shows the same control candidates
                       see. The self-follow guard inside the component
@@ -367,16 +369,17 @@ export default function CompanyProfilePreviewPage() {
                       </div>
                     }
                   >
-                    <a
-                      href={company.companyVideoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Watch company video"
-                      className="text-primary inline-flex items-center gap-2 text-sm hover:underline"
-                    >
-                      <Play className="h-4 w-4" /> Watch our company video
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                    <Tooltip content="Watch company video">
+                      <a
+                        href={company.companyVideoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary inline-flex items-center gap-2 text-sm hover:underline"
+                      >
+                        <Play className="h-4 w-4" /> Watch our company video
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </Tooltip>
                   </Card>
                 )}
 
@@ -662,14 +665,16 @@ export default function CompanyProfilePreviewPage() {
                                 {leader.name}
                               </h3>
                               {leader.linkedinUrl && (
-                                <a
-                                  href={leader.linkedinUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title="View LinkedIn profile"
-                                >
-                                  <Linkedin className="h-3.5 w-3.5 text-[#0A66C2]" />
-                                </a>
+                                <Tooltip content="View LinkedIn profile">
+                                  <a
+                                    href={leader.linkedinUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label="View LinkedIn profile"
+                                  >
+                                    <Linkedin className="h-3.5 w-3.5 text-[#0A66C2]" />
+                                  </a>
+                                </Tooltip>
                               )}
                             </div>
                             <p className="text-sm text-[var(--text-secondary)]">
@@ -951,26 +956,28 @@ export default function CompanyProfilePreviewPage() {
                 {(company.careersPageUrl || company.blogUrl) && (
                   <div className="flex flex-wrap gap-3">
                     {company.careersPageUrl && (
-                      <a
-                        href={company.careersPageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Visit careers page"
-                        className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-4 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                      >
-                        <ExternalLink className="text-primary h-4 w-4" /> Careers Page
-                      </a>
+                      <Tooltip content="Visit careers page">
+                        <a
+                          href={company.careersPageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-4 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                        >
+                          <ExternalLink className="text-primary h-4 w-4" /> Careers Page
+                        </a>
+                      </Tooltip>
                     )}
                     {company.blogUrl && (
-                      <a
-                        href={company.blogUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Visit company blog"
-                        className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-4 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                      >
-                        <BookOpen className="text-secondary h-4 w-4" /> Blog
-                      </a>
+                      <Tooltip content="Visit company blog">
+                        <a
+                          href={company.blogUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-4 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                        >
+                          <BookOpen className="text-secondary h-4 w-4" /> Blog
+                        </a>
+                      </Tooltip>
                     )}
                   </div>
                 )}

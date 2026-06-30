@@ -530,16 +530,17 @@ export default function SuperAdminJobsPage() {
                       <p className="text-sm text-[var(--text-muted)]">
                         {job.company?.companyName || 'Unknown Company'}
                         {job.company?.isVerified ? (
-                          <span className="ml-1 inline-block" title="GST Verified">
-                            <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
-                          </span>
+                          <Tooltip content="GST Verified" inline>
+                            <span className="ml-1 inline-block">
+                              <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
+                            </span>
+                          </Tooltip>
                         ) : (
-                          <span
-                            className="ml-1 text-[10px] text-[var(--text-muted)]"
-                            title="Not Verified"
-                          >
-                            (Not Verified)
-                          </span>
+                          <Tooltip content="Not Verified" inline>
+                            <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                              (Not Verified)
+                            </span>
+                          </Tooltip>
                         )}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">

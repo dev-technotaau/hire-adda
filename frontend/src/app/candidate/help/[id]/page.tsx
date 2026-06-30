@@ -199,15 +199,16 @@ export default function CandidateTicketDetailPage() {
         {/* ─────────────────────────────────────────────────── */}
         <div>
           {/* Back link */}
-          <button
-            type="button"
-            onClick={() => router.push(ROUTES.CANDIDATE.HELP)}
-            className="hover:text-primary mb-4 inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
-            title="Back to help center"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Help
-          </button>
+          <Tooltip content="Back to help center">
+            <button
+              type="button"
+              onClick={() => router.push(ROUTES.CANDIDATE.HELP)}
+              className="hover:text-primary mb-4 inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to Help
+            </button>
+          </Tooltip>
 
           {/* Title row */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

@@ -757,11 +757,13 @@ export default function AdminUserDetailPage() {
           <Card>
             <div className="py-12 text-center">
               <p className="text-[var(--text-muted)]">User not found.</p>
-              <Link href={ROUTES.ADMIN.USERS} title="Return to users list">
-                <Button variant="outline" size="sm" className="mt-4">
-                  Back to Users
-                </Button>
-              </Link>
+              <Tooltip content="Return to users list">
+                <Link href={ROUTES.ADMIN.USERS}>
+                  <Button variant="outline" size="sm" className="mt-4">
+                    Back to Users
+                  </Button>
+                </Link>
+              </Tooltip>
             </div>
           </Card>
         )}

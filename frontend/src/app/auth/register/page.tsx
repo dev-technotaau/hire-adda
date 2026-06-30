@@ -19,6 +19,7 @@ import { Building2, GraduationCap, ArrowRight } from 'lucide-react';
 import AuthLayout from '@/components/layout/AuthLayout';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import JsonLd from '@/components/seo/JsonLd';
+import Tooltip from '@/components/ui/Tooltip';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
 import { ROUTES } from '@/constants/routes';
 
@@ -115,13 +116,14 @@ function RegisterChooserContent() {
 
       <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
         Already have an account?{' '}
-        <Link
-          href={ROUTES.AUTH.LOGIN}
-          className="text-primary hover:text-primary-hover font-medium"
-          title="Sign in to your existing account"
-        >
-          Sign In
-        </Link>
+        <Tooltip content="Sign in to your existing account" inline>
+          <Link
+            href={ROUTES.AUTH.LOGIN}
+            className="text-primary hover:text-primary-hover font-medium"
+          >
+            Sign In
+          </Link>
+        </Tooltip>
       </p>
     </div>
   );

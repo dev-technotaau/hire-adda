@@ -252,15 +252,16 @@ export default function ForgotPasswordPage() {
                     {resendTimer > 0 ? (
                       <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={handleResend}
-                        disabled={isResending}
-                        className="text-primary font-medium hover:underline disabled:opacity-50"
-                        title="Resend verification code to your email"
-                      >
-                        {isResending ? 'Sending...' : 'Resend Code'}
-                      </button>
+                      <Tooltip content="Resend verification code to your email" inline>
+                        <button
+                          type="button"
+                          onClick={handleResend}
+                          disabled={isResending}
+                          className="text-primary font-medium hover:underline disabled:opacity-50"
+                        >
+                          {isResending ? 'Sending...' : 'Resend Code'}
+                        </button>
+                      </Tooltip>
                     )}
                   </p>
                 </div>

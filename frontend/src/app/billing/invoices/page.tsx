@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Tooltip from '@/components/ui/Tooltip';
 import { invoiceService } from '@/services/invoice.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
@@ -157,16 +158,17 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
           >
             {invoice.status.toLowerCase()}
           </span>
-          <a
-            href={invoiceService.pdfUrl(invoice.id)}
-            target="_blank"
-            rel="noopener"
-            className="text-primary hover:text-primary-hover"
-            title="Download PDF"
-            aria-label="Download PDF"
-          >
-            <Download className="h-4 w-4" />
-          </a>
+          <Tooltip content="Download PDF">
+            <a
+              href={invoiceService.pdfUrl(invoice.id)}
+              target="_blank"
+              rel="noopener"
+              className="text-primary hover:text-primary-hover"
+              aria-label="Download PDF"
+            >
+              <Download className="h-4 w-4" />
+            </a>
+          </Tooltip>
           <Link
             href={`/billing/invoices/${invoice.id}`}
             className="text-[var(--text-muted)] hover:text-[var(--text)]"

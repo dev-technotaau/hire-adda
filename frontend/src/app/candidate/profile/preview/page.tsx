@@ -43,6 +43,7 @@ import Badge from '@/components/ui/Badge';
 import Tag from '@/components/ui/Tag';
 import ProgressBar from '@/components/ui/ProgressBar';
 import Skeleton from '@/components/ui/Skeleton';
+import Tooltip from '@/components/ui/Tooltip';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
@@ -442,15 +443,17 @@ export default function ProfilePreviewPage() {
                               )}
                             </div>
                             {proj.url && (
-                              <a
-                                href={proj.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-primary hover:underline"
-                                title="View project"
-                              >
-                                <ExternalLink className="h-4 w-4" />
-                              </a>
+                              <Tooltip content="View project">
+                                <a
+                                  href={proj.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary hover:underline"
+                                  aria-label="View project"
+                                >
+                                  <ExternalLink className="h-4 w-4" />
+                                </a>
+                              </Tooltip>
                             )}
                           </div>
                           <p className="text-xs text-[var(--text-muted)]">
@@ -509,15 +512,16 @@ export default function ProfilePreviewPage() {
                               </p>
                             )}
                             {cert.url && (
-                              <a
-                                href={cert.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
-                                title="Verify certification"
-                              >
-                                <ExternalLink className="h-3 w-3" /> Verify
-                              </a>
+                              <Tooltip content="Verify certification">
+                                <a
+                                  href={cert.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
+                                >
+                                  <ExternalLink className="h-3 w-3" /> Verify
+                                </a>
+                              </Tooltip>
                             )}
                           </div>
                         ))}
@@ -564,15 +568,16 @@ export default function ProfilePreviewPage() {
                               </p>
                             )}
                             {pub.url && (
-                              <a
-                                href={pub.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
-                                title="View publication"
-                              >
-                                <ExternalLink className="h-3 w-3" /> View
-                              </a>
+                              <Tooltip content="View publication">
+                                <a
+                                  href={pub.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary mt-1 inline-flex items-center gap-1 text-xs hover:underline"
+                                >
+                                  <ExternalLink className="h-3 w-3" /> View
+                                </a>
+                              </Tooltip>
                             )}
                           </div>
                         ))}
@@ -677,15 +682,16 @@ export default function ProfilePreviewPage() {
                                   </p>
                                 )}
                                 {course.url && (
-                                  <a
-                                    href={course.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-primary text-xs hover:underline"
-                                    title="View course"
-                                  >
-                                    View
-                                  </a>
+                                  <Tooltip content="View course">
+                                    <a
+                                      href={course.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-primary text-xs hover:underline"
+                                    >
+                                      View
+                                    </a>
+                                  </Tooltip>
                                 )}
                               </div>
                             ))}

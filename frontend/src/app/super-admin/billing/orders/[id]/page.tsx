@@ -20,6 +20,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
@@ -107,19 +108,20 @@ function CopyableValue({ value, label }: { value: string; label?: string }) {
     });
   };
   return (
-    <button
-      type="button"
-      onClick={onCopy}
-      className="group inline-flex items-center gap-1.5 font-mono text-xs hover:text-blue-600"
-      title={label ? `Copy ${label}` : 'Copy'}
-    >
-      <span className="break-all">{value}</span>
-      {copied ? (
-        <CheckCircle2 className="text-emerald-500" size={12} />
-      ) : (
-        <Copy className="opacity-30 group-hover:opacity-100" size={12} />
-      )}
-    </button>
+    <Tooltip content={label ? `Copy ${label}` : 'Copy'}>
+      <button
+        type="button"
+        onClick={onCopy}
+        className="group inline-flex items-center gap-1.5 font-mono text-xs hover:text-blue-600"
+      >
+        <span className="break-all">{value}</span>
+        {copied ? (
+          <CheckCircle2 className="text-emerald-500" size={12} />
+        ) : (
+          <Copy className="opacity-30 group-hover:opacity-100" size={12} />
+        )}
+      </button>
+    </Tooltip>
   );
 }
 

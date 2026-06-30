@@ -2680,14 +2680,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             {/* Handle enter key to add custom skill */}
             <div className="mt-1">
               {skillInput.trim() && (
-                <button
-                  type="button"
-                  onClick={() => addSkill(skillInput)}
-                  className="text-primary cursor-pointer text-xs hover:underline"
-                  title="Add custom skill"
-                >
-                  + Add &ldquo;{skillInput.trim()}&rdquo;
-                </button>
+                <Tooltip content="Add custom skill">
+                  <button
+                    type="button"
+                    onClick={() => addSkill(skillInput)}
+                    className="text-primary cursor-pointer text-xs hover:underline"
+                  >
+                    + Add &ldquo;{skillInput.trim()}&rdquo;
+                  </button>
+                </Tooltip>
               )}
             </div>
           </div>
@@ -3881,14 +3882,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               helperText="Select from suggestions or type and click add"
             />
             {locationInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addPreferredLocation(locationInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add custom location"
-              >
-                + Add &ldquo;{locationInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add custom location" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addPreferredLocation(locationInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{locationInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.preferredLocations.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -3919,14 +3921,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               onSelect={(val) => addPreferredIndustry(val)}
             />
             {industryInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addPreferredIndustry(industryInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add custom industry"
-              >
-                + Add &ldquo;{industryInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add custom industry" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addPreferredIndustry(industryInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{industryInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.preferredIndustries.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -3959,14 +3962,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               onSelect={(val) => addPreferredRoleCategory(val)}
             />
             {roleCatInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addPreferredRoleCategory(roleCatInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add custom role category"
-              >
-                + Add &ldquo;{roleCatInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add custom role category" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addPreferredRoleCategory(roleCatInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{roleCatInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.preferredRoleCategories.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -4003,14 +4007,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               onSelect={(val) => addBlockedCompany(val)}
             />
             {blockedCompanyInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addBlockedCompany(blockedCompanyInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add blocked company"
-              >
-                + Add &ldquo;{blockedCompanyInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add blocked company" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addBlockedCompany(blockedCompanyInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{blockedCompanyInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.blockedCompanies.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -4063,14 +4068,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               helperText="Select from suggestions or type and click add"
             />
             {hobbyInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addHobby(hobbyInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add custom hobby"
-              >
-                + Add &ldquo;{hobbyInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add custom hobby" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addHobby(hobbyInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{hobbyInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.hobbies.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -4100,14 +4106,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               helperText="Select from suggestions or type and click add"
             />
             {interestInput.trim() && (
-              <button
-                type="button"
-                onClick={() => addInterest(interestInput)}
-                className="text-primary mt-1 cursor-pointer text-xs hover:underline"
-                title="Add custom interest"
-              >
-                + Add &ldquo;{interestInput.trim()}&rdquo;
-              </button>
+              <Tooltip content="Add custom interest" className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => addInterest(interestInput)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  + Add &ldquo;{interestInput.trim()}&rdquo;
+                </button>
+              </Tooltip>
             )}
             {data.interests.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -4255,14 +4262,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           {/* Profile Photo */}
           {avatarPreview && (
             <div className={sectionClass}>
-              <button
-                type="button"
-                onClick={() => goToStepFromReview(2)}
-                className={sectionTitle}
-                title="Edit profile photo"
-              >
-                Profile Photo <Pencil className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip content="Edit profile photo">
+                <button
+                  type="button"
+                  onClick={() => goToStepFromReview(2)}
+                  className={sectionTitle}
+                >
+                  Profile Photo <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
               <div className="mt-2 flex items-center gap-3">
                 <img
                   src={avatarPreview}
@@ -4282,14 +4290,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               const reviewBadge = reviewFile ? getFileTypeBadge(reviewFile) : null;
               return (
                 <div className={sectionClass}>
-                  <button
-                    type="button"
-                    onClick={() => goToStepFromReview(3)}
-                    className={sectionTitle}
-                    title="Edit resume"
-                  >
-                    Resume <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                  <Tooltip content="Edit resume">
+                    <button
+                      type="button"
+                      onClick={() => goToStepFromReview(3)}
+                      className={sectionTitle}
+                    >
+                      Resume <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <div className="mt-2 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <FileText className="h-4 w-4 text-[var(--text-muted)]" />
@@ -4317,15 +4326,16 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     </div>
                     {isReviewPdf && resumeUploaded && reviewFile && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => setShowReviewResumePreview((prev) => !prev)}
-                          className="text-primary inline-flex cursor-pointer items-center gap-1.5 text-xs hover:underline"
-                          title="Toggle resume preview"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          {showReviewResumePreview ? 'Hide preview' : 'Show preview'}
-                        </button>
+                        <Tooltip content="Toggle resume preview">
+                          <button
+                            type="button"
+                            onClick={() => setShowReviewResumePreview((prev) => !prev)}
+                            className="text-primary inline-flex cursor-pointer items-center gap-1.5 text-xs hover:underline"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {showReviewResumePreview ? 'Hide preview' : 'Show preview'}
+                          </button>
+                        </Tooltip>
                         {showReviewResumePreview && (
                           <div className="overflow-hidden rounded-lg border border-[var(--border)]">
                             <iframe
@@ -4345,14 +4355,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Personal Details */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(4)}
-              className={sectionTitle}
-              title="Edit personal details"
-            >
-              Personal Details <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit personal details">
+              <button type="button" onClick={() => goToStepFromReview(4)} className={sectionTitle}>
+                Personal Details <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <div>
                 <p className={fieldLabel}>DOB</p>
@@ -4409,14 +4416,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Professional Summary */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(5)}
-              className={sectionTitle}
-              title="Edit professional summary"
-            >
-              Professional Summary <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit professional summary">
+              <button type="button" onClick={() => goToStepFromReview(5)} className={sectionTitle}>
+                Professional Summary <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 space-y-2">
               <div>
                 <p className={fieldLabel}>Bio</p>
@@ -4484,14 +4488,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               job to summarise in those cases. */}
           {!isFresher && hasCurrentEmployment && (
             <div className={sectionClass}>
-              <button
-                type="button"
-                onClick={() => goToStepFromReview(6)}
-                className={sectionTitle}
-                title="Edit current employment"
-              >
-                Current Employment <Pencil className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip content="Edit current employment">
+                <button
+                  type="button"
+                  onClick={() => goToStepFromReview(6)}
+                  className={sectionTitle}
+                >
+                  Current Employment <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <div>
                   <p className={fieldLabel}>Company</p>
@@ -4537,14 +4542,15 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           {/* Experience — Experienced only */}
           {!isFresher && (
             <div className={sectionClass}>
-              <button
-                type="button"
-                onClick={() => goToStepFromReview(7)}
-                className={sectionTitle}
-                title="Edit work experience"
-              >
-                Work Experience <Pencil className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip content="Edit work experience">
+                <button
+                  type="button"
+                  onClick={() => goToStepFromReview(7)}
+                  className={sectionTitle}
+                >
+                  Work Experience <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
               <p className="mt-2 text-sm text-[var(--text)]">
                 {data.experience.length === 0
                   ? 'No experience entries added'
@@ -4565,14 +4571,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Education */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(8)}
-              className={sectionTitle}
-              title="Edit education"
-            >
-              Education <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit education">
+              <button type="button" onClick={() => goToStepFromReview(8)} className={sectionTitle}>
+                Education <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <div>
                 <p className={fieldLabel}>Highest Education Level</p>
@@ -4612,14 +4615,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Skills */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(9)}
-              className={sectionTitle}
-              title="Edit skills"
-            >
-              Skills <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit skills">
+              <button type="button" onClick={() => goToStepFromReview(9)} className={sectionTitle}>
+                Skills <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <div>
                 <p className={fieldLabel}>Skills</p>
@@ -4653,14 +4653,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Preferences */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(10)}
-              className={sectionTitle}
-              title="Edit job preferences"
-            >
-              Job Preferences <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit job preferences">
+              <button type="button" onClick={() => goToStepFromReview(10)} className={sectionTitle}>
+                Job Preferences <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <div>
                 <p className={fieldLabel}>Job Types</p>
@@ -4725,14 +4722,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Social Links */}
           <div className={sectionClass}>
-            <button
-              type="button"
-              onClick={() => goToStepFromReview(11)}
-              className={sectionTitle}
-              title="Edit social links"
-            >
-              Social Links <Pencil className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Edit social links">
+              <button type="button" onClick={() => goToStepFromReview(11)} className={sectionTitle}>
+                Social Links <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {[
                 { label: 'LinkedIn', value: data.linkedinProfile },

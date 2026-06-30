@@ -52,6 +52,7 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import DatePicker from '@/components/ui/DatePicker';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
 import AutoSuggest from '@/components/ui/AutoSuggest';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
@@ -1789,29 +1790,31 @@ export default function CandidateSearchPage() {
                       Search near location
                     </label>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleGetLocation}
-                        disabled={isGettingLocation}
-                        title="Detect my location"
-                        className="hover:border-primary hover:text-primary hover:bg-primary-light flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors disabled:opacity-50"
-                      >
-                        {isGettingLocation ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Locate className="h-4 w-4" />
-                        )}
-                        {filters.latitude ? 'Update location' : 'Use my location'}
-                      </button>
-                      {filters.latitude && (
+                      <Tooltip content="Detect my location">
                         <button
                           type="button"
-                          onClick={clearGeoLocation}
-                          title="Clear location"
-                          className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
+                          onClick={handleGetLocation}
+                          disabled={isGettingLocation}
+                          className="hover:border-primary hover:text-primary hover:bg-primary-light flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors disabled:opacity-50"
                         >
-                          Clear
+                          {isGettingLocation ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Locate className="h-4 w-4" />
+                          )}
+                          {filters.latitude ? 'Update location' : 'Use my location'}
                         </button>
+                      </Tooltip>
+                      {filters.latitude && (
+                        <Tooltip content="Clear location">
+                          <button
+                            type="button"
+                            onClick={clearGeoLocation}
+                            className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
+                          >
+                            Clear
+                          </button>
+                        </Tooltip>
                       )}
                     </div>
                     {geoLocationName && filters.latitude && (
@@ -1966,16 +1969,17 @@ export default function CandidateSearchPage() {
                 <Card>
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-[var(--text)]">Recent Searches</h3>
-                    <button
-                      onClick={async () => {
-                        await searchService.clearSearchHistory();
-                        queryClient.invalidateQueries({ queryKey: ['search-history'] });
-                      }}
-                      title="Clear search history"
-                      className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
-                    >
-                      Clear all
-                    </button>
+                    <Tooltip content="Clear search history">
+                      <button
+                        onClick={async () => {
+                          await searchService.clearSearchHistory();
+                          queryClient.invalidateQueries({ queryKey: ['search-history'] });
+                        }}
+                        className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
+                      >
+                        Clear all
+                      </button>
+                    </Tooltip>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {searchHistory.slice(0, 8).map((item, idx) => (
@@ -2056,45 +2060,48 @@ export default function CandidateSearchPage() {
                 <div className="flex items-center gap-3">
                   {/* View Mode Toggle */}
                   <div className="flex rounded-lg border border-[var(--border)] bg-white p-0.5">
-                    <button
-                      onClick={() => setViewMode('list')}
-                      className={cn(
-                        'cursor-pointer rounded-md p-1.5 transition-colors',
-                        viewMode === 'list'
-                          ? 'bg-primary text-white'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-                      )}
-                      aria-label="List view"
-                      title="List view"
-                    >
-                      <LayoutList className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => setViewMode('compact')}
-                      className={cn(
-                        'cursor-pointer rounded-md p-1.5 transition-colors',
-                        viewMode === 'compact'
-                          ? 'bg-primary text-white'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-                      )}
-                      aria-label="Compact view"
-                      title="Compact view"
-                    >
-                      <LayoutGrid className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => setViewMode('map')}
-                      className={cn(
-                        'cursor-pointer rounded-md p-1.5 transition-colors',
-                        viewMode === 'map'
-                          ? 'bg-primary text-white'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-                      )}
-                      aria-label="Map view"
-                      title="Map view"
-                    >
-                      <Map className="h-4 w-4" />
-                    </button>
+                    <Tooltip content="List view">
+                      <button
+                        onClick={() => setViewMode('list')}
+                        className={cn(
+                          'cursor-pointer rounded-md p-1.5 transition-colors',
+                          viewMode === 'list'
+                            ? 'bg-primary text-white'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                        )}
+                        aria-label="List view"
+                      >
+                        <LayoutList className="h-4 w-4" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Compact view">
+                      <button
+                        onClick={() => setViewMode('compact')}
+                        className={cn(
+                          'cursor-pointer rounded-md p-1.5 transition-colors',
+                          viewMode === 'compact'
+                            ? 'bg-primary text-white'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                        )}
+                        aria-label="Compact view"
+                      >
+                        <LayoutGrid className="h-4 w-4" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Map view">
+                      <button
+                        onClick={() => setViewMode('map')}
+                        className={cn(
+                          'cursor-pointer rounded-md p-1.5 transition-colors',
+                          viewMode === 'map'
+                            ? 'bg-primary text-white'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                        )}
+                        aria-label="Map view"
+                      >
+                        <Map className="h-4 w-4" />
+                      </button>
+                    </Tooltip>
                   </div>
                   {/* Sort Dropdown */}
                   <div className="flex items-center gap-2">
@@ -2177,24 +2184,26 @@ export default function CandidateSearchPage() {
                 <Card className="border-primary bg-primary/5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          if (selectedIds.size === candidates.length) {
-                            clearSelection();
-                          } else {
-                            selectAll();
-                          }
-                        }}
-                        className="text-primary hover:text-primary-dark flex cursor-pointer items-center gap-1.5 text-sm font-medium"
-                        title="Toggle select all"
-                      >
-                        {selectedIds.size === candidates.length ? (
-                          <CheckSquare className="h-4 w-4" />
-                        ) : (
-                          <Square className="h-4 w-4" />
-                        )}
-                        {selectedIds.size === candidates.length ? 'Deselect' : 'Select'} all on page
-                      </button>
+                      <Tooltip content="Toggle select all">
+                        <button
+                          onClick={() => {
+                            if (selectedIds.size === candidates.length) {
+                              clearSelection();
+                            } else {
+                              selectAll();
+                            }
+                          }}
+                          className="text-primary hover:text-primary-dark flex cursor-pointer items-center gap-1.5 text-sm font-medium"
+                        >
+                          {selectedIds.size === candidates.length ? (
+                            <CheckSquare className="h-4 w-4" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                          {selectedIds.size === candidates.length ? 'Deselect' : 'Select'} all on
+                          page
+                        </button>
+                      </Tooltip>
                       <span className="text-sm font-medium text-[var(--text)]">
                         {selectedIds.size} candidate{selectedIds.size !== 1 ? 's' : ''} selected
                       </span>
@@ -2456,13 +2465,15 @@ export default function CandidateSearchPage() {
                       <h3 className="text-lg font-semibold text-[var(--text)]">
                         {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
                       </h3>
-                      <button
-                        onClick={() => setJobPickerOpen(false)}
-                        title="Close"
-                        className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
-                      >
-                        <X className="h-5 w-5" />
-                      </button>
+                      <Tooltip content="Close">
+                        <button
+                          onClick={() => setJobPickerOpen(false)}
+                          aria-label="Close"
+                          className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          <X className="h-5 w-5" />
+                        </button>
+                      </Tooltip>
                     </div>
                     <div className="p-4">
                       <div className="relative mb-3">
@@ -2483,31 +2494,31 @@ export default function CandidateSearchPage() {
                               job.title.toLowerCase().includes(jobSearch.toLowerCase()),
                           )
                           .map((job: { id: string; title: string; location: string }) => (
-                            <button
-                              key={job.id}
-                              type="button"
-                              title={`Select ${job.title}`}
-                              onClick={() => {
-                                if (jobPickerAction === 'shortlist') {
-                                  shortlistMutation.mutate({
-                                    candidateId: jobPickerCandidateId,
-                                    jobId: job.id,
-                                  });
-                                } else {
-                                  selectMutation.mutate({
-                                    candidateId: jobPickerCandidateId,
-                                    jobId: job.id,
-                                  });
-                                }
-                              }}
-                              disabled={shortlistMutation.isPending || selectMutation.isPending}
-                              className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-                            >
-                              <div>
-                                <p className="font-medium text-[var(--text)]">{job.title}</p>
-                                <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
-                              </div>
-                            </button>
+                            <Tooltip key={job.id} content={`Select ${job.title}`}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (jobPickerAction === 'shortlist') {
+                                    shortlistMutation.mutate({
+                                      candidateId: jobPickerCandidateId,
+                                      jobId: job.id,
+                                    });
+                                  } else {
+                                    selectMutation.mutate({
+                                      candidateId: jobPickerCandidateId,
+                                      jobId: job.id,
+                                    });
+                                  }
+                                }}
+                                disabled={shortlistMutation.isPending || selectMutation.isPending}
+                                className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                              >
+                                <div>
+                                  <p className="font-medium text-[var(--text)]">{job.title}</p>
+                                  <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
+                                </div>
+                              </button>
+                            </Tooltip>
                           ))}
                         {(myJobsData?.data?.items || []).filter(
                           (job: { status: string; title: string }) =>
@@ -2815,44 +2826,47 @@ function CandidateCard({
             </Badge>
           )}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={onShortlist}
-              title="Shortlist for a job"
-              className={cn(
-                'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                actionedStatus === 'shortlisted'
-                  ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
-              )}
-            >
-              <Star
-                className={cn('h-3.5 w-3.5', actionedStatus === 'shortlisted' && 'fill-current')}
-              />{' '}
-              Shortlist
-            </button>
-            <button
-              type="button"
-              onClick={onSelect}
-              title="Select for a job"
-              className={cn(
-                'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                actionedStatus === 'selected'
-                  ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
-              )}
-            >
-              <UserCheck className="h-3.5 w-3.5" /> Select
-            </button>
-            <div className="relative">
+            <Tooltip content="Shortlist for a job">
               <button
                 type="button"
-                onClick={() => setContactOpen(!contactOpen)}
-                title="Contact candidate"
-                className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                onClick={onShortlist}
+                className={cn(
+                  'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  actionedStatus === 'shortlisted'
+                    ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
+                )}
               >
-                <Phone className="h-3.5 w-3.5" /> Contact <ChevronDown className="h-3 w-3" />
+                <Star
+                  className={cn('h-3.5 w-3.5', actionedStatus === 'shortlisted' && 'fill-current')}
+                />{' '}
+                Shortlist
               </button>
+            </Tooltip>
+            <Tooltip content="Select for a job">
+              <button
+                type="button"
+                onClick={onSelect}
+                className={cn(
+                  'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  actionedStatus === 'selected'
+                    ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
+                )}
+              >
+                <UserCheck className="h-3.5 w-3.5" /> Select
+              </button>
+            </Tooltip>
+            <div className="relative">
+              <Tooltip content="Contact candidate">
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(!contactOpen)}
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <Phone className="h-3.5 w-3.5" /> Contact <ChevronDown className="h-3 w-3" />
+                </button>
+              </Tooltip>
               {contactOpen && (
                 <>
                   <div
@@ -2913,35 +2927,37 @@ function CandidateCard({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleSave}
-              disabled={isSaving}
-              title={isSaved ? 'Unsave candidate' : 'Save candidate'}
-              aria-label={isSaved ? 'Unsave candidate' : 'Save candidate'}
-              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
-                isSaved
-                  ? 'border-primary bg-primary-light text-primary'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
-              {isSaved ? 'Saved' : 'Save'}
-            </button>
-            {onToggleCompare && (
+            <Tooltip content={isSaved ? 'Unsave candidate' : 'Save candidate'}>
               <button
                 type="button"
-                onClick={onToggleCompare}
-                title={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-                aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-                className={`rounded-lg border p-2 transition-colors ${
-                  isComparing
+                onClick={onToggleSave}
+                disabled={isSaving}
+                aria-label={isSaved ? 'Unsave candidate' : 'Save candidate'}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
+                  isSaved
                     ? 'border-primary bg-primary-light text-primary'
                     : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
                 }`}
               >
-                <GitCompareArrows className="h-4 w-4" />
+                <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
+                {isSaved ? 'Saved' : 'Save'}
               </button>
+            </Tooltip>
+            {onToggleCompare && (
+              <Tooltip content={isComparing ? 'Remove from comparison' : 'Add to comparison'}>
+                <button
+                  type="button"
+                  onClick={onToggleCompare}
+                  aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
+                  className={`rounded-lg border p-2 transition-colors ${
+                    isComparing
+                      ? 'border-primary bg-primary-light text-primary'
+                      : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <GitCompareArrows className="h-4 w-4" />
+                </button>
+              </Tooltip>
             )}
             {candidate.resume &&
               (isContactLocked ? (
@@ -2949,25 +2965,27 @@ function CandidateCard({
                 // embed contacts). When locked, surface the unlock prompt
                 // instead of a download that would 403 — same dropdown the
                 // Contact button opens (it reads "Unlock contact & resume").
-                <button
-                  type="button"
-                  onClick={() => setContactOpen(true)}
-                  title="Unlock this candidate (1 CV unlock) to download their resume"
-                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-                >
-                  <Lock className="h-4 w-4" />
-                  Resume
-                </button>
+                <Tooltip content="Unlock this candidate (1 CV unlock) to download their resume">
+                  <button
+                    type="button"
+                    onClick={() => setContactOpen(true)}
+                    className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Resume
+                  </button>
+                </Tooltip>
               ) : (
-                <button
-                  type="button"
-                  onClick={onResumeDownload}
-                  title="Download resume"
-                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-                >
-                  <FileText className="h-4 w-4" />
-                  Resume
-                </button>
+                <Tooltip content="Download resume">
+                  <button
+                    type="button"
+                    onClick={onResumeDownload}
+                    className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Resume
+                  </button>
+                </Tooltip>
               ))}
           </div>
           {candidate.expectedSalaryMin && (
@@ -2985,41 +3003,59 @@ function CandidateCard({
 
           {/* Verification Status */}
           <div className="flex items-center gap-2">
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'}
+            <Tooltip
+              content={candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'}
             >
-              <Mail className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isEmailVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'}
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'
+                }
+              >
+                <Mail className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isEmailVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'}
             >
-              <Phone className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isMobileVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'
+                }
+              >
+                <Phone className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isMobileVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={
                 candidate.user?.isWhatsappVerified ? 'WhatsApp verified' : 'WhatsApp not verified'
               }
             >
-              <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isWhatsappVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isWhatsappVerified ? 'WhatsApp verified' : 'WhatsApp not verified'
+                }
+              >
+                <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isWhatsappVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
           </div>
 
           {candidate.user?.email && (
@@ -3034,26 +3070,25 @@ function CandidateCard({
           )}
 
           {/* Profile Completeness */}
-          <div
-            className="flex items-center gap-1.5"
-            title={`Profile ${candidate.profileCompleteness}% complete`}
-          >
-            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  candidate.profileCompleteness >= 80
-                    ? 'bg-[var(--success)]'
-                    : candidate.profileCompleteness >= 50
-                      ? 'bg-[var(--warning)]'
-                      : 'bg-[var(--error)]'
-                }`}
-                style={{ width: `${candidate.profileCompleteness}%` }}
-              />
+          <Tooltip content={`Profile ${candidate.profileCompleteness}% complete`}>
+            <div className="flex items-center gap-1.5">
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    candidate.profileCompleteness >= 80
+                      ? 'bg-[var(--success)]'
+                      : candidate.profileCompleteness >= 50
+                        ? 'bg-[var(--warning)]'
+                        : 'bg-[var(--error)]'
+                  }`}
+                  style={{ width: `${candidate.profileCompleteness}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                {candidate.profileCompleteness}%
+              </span>
             </div>
-            <span className="text-[10px] font-medium text-[var(--text-muted)]">
-              {candidate.profileCompleteness}%
-            </span>
-          </div>
+          </Tooltip>
 
           <span className="text-xs text-[var(--text-muted)]">
             Updated {formatRelativeDate(candidate.updatedAt)}

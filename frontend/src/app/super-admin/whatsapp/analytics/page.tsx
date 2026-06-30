@@ -1,6 +1,8 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+// Aliased: this file already imports recharts' `Tooltip` for charts.
+import UiTooltip from '@/components/ui/Tooltip';
 import {
   BarChart3,
   RefreshCw,
@@ -321,7 +323,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
   });
   const csatDist = [5, 4, 3, 2, 1].map((score) => ({
     score,
-    count: csat?.distribution?.[String(score)] ?? 0,
+    count: csat?.distribution?.find((d) => d.score === score)?.count ?? 0,
   }));
   const csatDistMax = csatDist.reduce((m, d) => (d.count > m ? d.count : m), 0);
 
@@ -867,13 +869,14 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                               count === 1 ? '' : 's'
                             }`;
                             return (
-                              <td
-                                key={hour}
-                                title={cellLabel}
-                                aria-label={cellLabel}
-                                className="h-5 w-5 rounded-sm border border-[var(--border)]"
-                                style={{ backgroundColor: heatColor(count, heatMax) }}
-                              />
+                              <td key={hour} aria-label={cellLabel} className="p-0">
+                                <UiTooltip content={cellLabel} inline>
+                                  <span
+                                    className="block h-5 w-5 rounded-sm border border-[var(--border)]"
+                                    style={{ backgroundColor: heatColor(count, heatMax) }}
+                                  />
+                                </UiTooltip>
+                              </td>
                             );
                           })}
                         </tr>

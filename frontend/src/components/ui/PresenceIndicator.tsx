@@ -1,6 +1,7 @@
 'use client';
 
 import { usePresence } from '@/hooks/use-presence';
+import Tooltip from '@/components/ui/Tooltip';
 
 function formatLastSeen(date: Date | null): string {
   if (!date) return 'Unknown';
@@ -34,20 +35,21 @@ export default function PresenceIndicator({
   const dotSize = size === 'sm' ? 'h-2 w-2' : 'h-3 w-3';
 
   return (
-    <span
-      className="inline-flex items-center gap-1.5"
-      title={online ? 'Online' : `Last seen ${formatLastSeen(lastSeen)}`}
-    >
-      <span
-        className={`${dotSize} rounded-full ${
-          online ? 'bg-[var(--success)] shadow-[0_0_4px_var(--success)]' : 'bg-[var(--text-muted)]'
-        }`}
-      />
-      {showLabel && (
-        <span className="text-xs text-[var(--text-muted)]">
-          {online ? 'Online' : formatLastSeen(lastSeen)}
-        </span>
-      )}
-    </span>
+    <Tooltip content={online ? 'Online' : `Last seen ${formatLastSeen(lastSeen)}`} inline>
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          className={`${dotSize} rounded-full ${
+            online
+              ? 'bg-[var(--success)] shadow-[0_0_4px_var(--success)]'
+              : 'bg-[var(--text-muted)]'
+          }`}
+        />
+        {showLabel && (
+          <span className="text-xs text-[var(--text-muted)]">
+            {online ? 'Online' : formatLastSeen(lastSeen)}
+          </span>
+        )}
+      </span>
+    </Tooltip>
   );
 }

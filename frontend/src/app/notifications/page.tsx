@@ -244,7 +244,7 @@ function NotificationCard({
                     onMarkRead();
                   }}
                   className="hover:text-primary shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)]"
-                  title="Mark as read"
+                  aria-label="Mark as read"
                 >
                   <CheckCircle className="h-4 w-4" />
                 </button>

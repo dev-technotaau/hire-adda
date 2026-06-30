@@ -3776,6 +3776,7 @@ model WaMessage {
   sentAt           DateTime?
   deliveredAt      DateTime?
   readAt           DateTime?
+  deletedAt        DateTime? // soft-delete: hidden from the admin inbox ("delete for me")
   createdAt        DateTime        @default(now())
 
   @@index([conversationId, createdAt])

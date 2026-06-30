@@ -462,17 +462,18 @@ export default function JobDetailPage() {
               return (
                 <div key={stage.status} className="flex items-center">
                   {i > 0 && <div className="mx-1 h-px w-4 bg-[var(--border)]" />}
-                  <Link
-                    href={`${ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}?status=${stage.status}`}
-                    title={`View ${stage.label} applications`}
-                    className="hover:border-primary/30 flex flex-col items-center rounded-lg border border-[var(--border)] px-4 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
-                  >
-                    <div className={`mb-1 h-2 w-2 rounded-full ${stage.color}`} />
-                    <p className="text-lg font-bold text-[var(--text)]">{count}</p>
-                    <p className="text-[10px] whitespace-nowrap text-[var(--text-muted)]">
-                      {stage.label}
-                    </p>
-                  </Link>
+                  <Tooltip content={`View ${stage.label} applications`}>
+                    <Link
+                      href={`${ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}?status=${stage.status}`}
+                      className="hover:border-primary/30 flex flex-col items-center rounded-lg border border-[var(--border)] px-4 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
+                    >
+                      <div className={`mb-1 h-2 w-2 rounded-full ${stage.color}`} />
+                      <p className="text-lg font-bold text-[var(--text)]">{count}</p>
+                      <p className="text-[10px] whitespace-nowrap text-[var(--text-muted)]">
+                        {stage.label}
+                      </p>
+                    </Link>
+                  </Tooltip>
                 </div>
               );
             })}

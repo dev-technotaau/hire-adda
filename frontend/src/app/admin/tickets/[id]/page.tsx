@@ -28,6 +28,7 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Checkbox from '@/components/ui/Checkbox';
 import RichTextEditor from '@/components/ui/RichTextEditor';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { ticketService } from '@/services/ticket.service';
 import { adminService } from '@/services/admin.service';
@@ -306,13 +307,14 @@ export default function AdminTicketDetailPage() {
       <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
         <div className="py-20 text-center">
           <p className="text-[var(--text-muted)]">Ticket not found.</p>
-          <Link
-            href={ROUTES.ADMIN.TICKETS}
-            title="Return to tickets list"
-            className="text-primary mt-4 inline-block hover:underline"
-          >
-            Back to tickets
-          </Link>
+          <Tooltip content="Return to tickets list">
+            <Link
+              href={ROUTES.ADMIN.TICKETS}
+              className="text-primary mt-4 inline-block hover:underline"
+            >
+              Back to tickets
+            </Link>
+          </Tooltip>
         </div>
       </DashboardLayout>
     );
@@ -341,13 +343,14 @@ export default function AdminTicketDetailPage() {
             </div>
             <p className="mt-1 text-lg text-[var(--text-secondary)]">{ticket.subject}</p>
           </div>
-          <Link
-            href={ROUTES.ADMIN.TICKETS}
-            title="Return to tickets list"
-            className="text-primary text-sm whitespace-nowrap hover:underline"
-          >
-            Back to all tickets
-          </Link>
+          <Tooltip content="Return to tickets list">
+            <Link
+              href={ROUTES.ADMIN.TICKETS}
+              className="text-primary text-sm whitespace-nowrap hover:underline"
+            >
+              Back to all tickets
+            </Link>
+          </Tooltip>
         </div>
 
         {/* Two-column layout */}
@@ -462,14 +465,15 @@ export default function AdminTicketDetailPage() {
                       {ticket.user.role}
                     </Badge>
                   </div>
-                  <Link
-                    href={ROUTES.ADMIN.USER_DETAIL(ticket.user.id)}
-                    title="View user profile details"
-                    className="text-primary inline-flex items-center gap-1 text-xs hover:underline"
-                  >
-                    View user profile
-                    <ExternalLink className="h-3 w-3" />
-                  </Link>
+                  <Tooltip content="View user profile details">
+                    <Link
+                      href={ROUTES.ADMIN.USER_DETAIL(ticket.user.id)}
+                      className="text-primary inline-flex items-center gap-1 text-xs hover:underline"
+                    >
+                      View user profile
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </Tooltip>
                 </div>
               ) : (
                 <div className="space-y-2">

@@ -221,34 +221,36 @@ export default function CandidateCompactJobCard({
           </Link>
         </Tooltip>
         {onToggleCompare && (
+          <Tooltip content={isComparing ? 'Remove from comparison' : 'Compare'}>
+            <button
+              onClick={onToggleCompare}
+              className={cn(
+                'cursor-pointer rounded-lg p-1.5 transition-colors',
+                isComparing
+                  ? 'text-primary bg-primary/10'
+                  : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+              )}
+              aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
+            >
+              <GitCompareArrows className="h-4 w-4" />
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip content={isSaved ? 'Unsave' : 'Save'}>
           <button
-            onClick={onToggleCompare}
+            onClick={onSave}
+            disabled={isSaving}
             className={cn(
-              'cursor-pointer rounded-lg p-1.5 transition-colors',
-              isComparing
+              'cursor-pointer rounded-lg p-1.5 transition-colors disabled:opacity-50',
+              isSaved
                 ? 'text-primary bg-primary/10'
                 : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
             )}
-            title={isComparing ? 'Remove from comparison' : 'Compare'}
-            aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
+            aria-label={isSaved ? 'Unsave job' : 'Save job'}
           >
-            <GitCompareArrows className="h-4 w-4" />
+            {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
           </button>
-        )}
-        <button
-          onClick={onSave}
-          disabled={isSaving}
-          className={cn(
-            'cursor-pointer rounded-lg p-1.5 transition-colors disabled:opacity-50',
-            isSaved
-              ? 'text-primary bg-primary/10'
-              : 'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-          )}
-          title={isSaved ? 'Unsave' : 'Save'}
-          aria-label={isSaved ? 'Unsave job' : 'Save job'}
-        >
-          {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-        </button>
+        </Tooltip>
       </div>
     </div>
   );

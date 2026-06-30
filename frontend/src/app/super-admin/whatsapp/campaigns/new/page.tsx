@@ -10,6 +10,7 @@ import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import { showToast } from '@/components/ui/Toast';
@@ -551,11 +552,11 @@ export default function NewCampaignPage() {
               value={throttle}
               onChange={(e) => setThrottle(e.target.value)}
             />
-            <Input
+            <DatePicker
               label="Schedule for (optional)"
-              type="datetime-local"
+              mode="datetime"
               value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
+              onChange={setScheduledAt}
             />
             <Input
               label="Re-run every N days (0 = one-off)"

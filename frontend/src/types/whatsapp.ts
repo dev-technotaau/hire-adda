@@ -25,6 +25,12 @@ export interface WaContactLite {
   userId: string | null;
   optInStatus: WaOptInStatus;
   isBlocked: boolean;
+  /**
+   * Linked Hire Adda account's avatar — present only for on-platform contacts.
+   * (The WhatsApp Cloud API does not expose customers' WhatsApp profile photos,
+   * so this is the only real photo we can show; others fall back to initials.)
+   */
+  user?: { avatar: string | null } | null;
 }
 
 export interface WaConversation {
@@ -48,6 +54,19 @@ export interface WaConversation {
   createdAt: string;
   updatedAt: string;
   contact: WaContactLite;
+}
+
+/**
+ * A single reaction on a message. `side: 'out'` is our (business) reaction,
+ * `side: 'in'` is the customer's. Each message holds at most one per side, so
+ * both can be shown together. `byName` is the display label of who reacted.
+ */
+export interface WaReaction {
+  emoji: string;
+  side: 'in' | 'out';
+  from?: string;
+  byName?: string;
+  at?: string;
 }
 
 export interface WaMessage {
@@ -158,6 +177,35 @@ export interface WaContact {
 
 export interface WaContactsPage {
   items: WaContact[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+/**
+ * A platform User account reachable on WhatsApp. `resolvedNumber` prioritises
+ * the profile WhatsApp number, falling back to the account mobile number
+ * (`numberSource` says which). `contactId`/`conversationId` are set when a
+ * WhatsApp contact/conversation already exists for this user.
+ */
+export interface WaPlatformUser {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+  role: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN' | 'SUPER_ADMIN';
+  mobileNumber: string | null;
+  whatsappNumber: string | null;
+  isWhatsappVerified: boolean;
+  resolvedNumber: string;
+  numberSource: 'whatsapp' | 'mobile';
+  contactId: string | null;
+  conversationId: string | null;
+}
+
+export interface WaPlatformUsersPage {
+  items: WaPlatformUser[];
   total: number;
   page: number;
   limit: number;
@@ -433,7 +481,8 @@ export interface WaHealthSnapshot {
 export interface WaCsatSummary {
   average: number | null;
   count: number;
-  distribution: Record<string, number>;
+  /** 1–5 rating buckets (every bucket present), as returned by the backend. */
+  distribution: Array<{ score: number; count: number }>;
 }
 
 export interface WaAgent {

@@ -26,6 +26,7 @@ import Badge from '@/components/ui/Badge';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import {
   candidateListService,
@@ -205,56 +206,60 @@ export default function CandidateListsPage() {
               ) : lists.length > 0 ? (
                 <div className="space-y-1">
                   {lists.map((list) => (
-                    <button
-                      key={list.id}
-                      onClick={() => {
-                        setSelectedListId(list.id);
-                        setPage(1);
-                      }}
-                      title={`View ${list.name}`}
-                      className={cn(
-                        'flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors',
-                        selectedList?.id === list.id
-                          ? 'bg-primary-light text-primary'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="shrink-0 text-lg">{list.icon || '📁'}</span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{list.name}</p>
-                          <p className="text-xs text-[var(--text-muted)]">
-                            {list._count?.members || 0} candidates
-                          </p>
+                    <Tooltip key={list.id} content={`View ${list.name}`}>
+                      <button
+                        onClick={() => {
+                          setSelectedListId(list.id);
+                          setPage(1);
+                        }}
+                        className={cn(
+                          'flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors',
+                          selectedList?.id === list.id
+                            ? 'bg-primary-light text-primary'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 text-lg">{list.icon || '📁'}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{list.name}</p>
+                            <p className="text-xs text-[var(--text-muted)]">
+                              {list._count?.members || 0} candidates
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      {!list.isDefault && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setListToEdit(list);
-                              setEditDialogOpen(true);
-                            }}
-                            className="rounded p-1 hover:bg-[var(--bg-tertiary)]"
-                            title="Edit list"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setListToDelete(list);
-                              setDeleteDialogOpen(true);
-                            }}
-                            className="rounded p-1 text-[var(--error)] hover:bg-[var(--bg-tertiary)]"
-                            title="Delete list"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </button>
+                        {!list.isDefault && (
+                          <div className="flex items-center gap-1">
+                            <Tooltip content="Edit list">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setListToEdit(list);
+                                  setEditDialogOpen(true);
+                                }}
+                                className="rounded p-1 hover:bg-[var(--bg-tertiary)]"
+                                aria-label="Edit list"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+                            </Tooltip>
+                            <Tooltip content="Delete list">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setListToDelete(list);
+                                  setDeleteDialogOpen(true);
+                                }}
+                                className="rounded p-1 text-[var(--error)] hover:bg-[var(--bg-tertiary)]"
+                                aria-label="Delete list"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </Tooltip>
+                          </div>
+                        )}
+                      </button>
+                    </Tooltip>
                   ))}
                 </div>
               ) : (
@@ -583,13 +588,15 @@ function CreateListDialog({
       <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-[var(--text)]">Create New List</h3>
-          <button
-            onClick={onClose}
-            title="Close"
-            className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <Tooltip content="Close">
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="space-y-4">
@@ -644,16 +651,17 @@ function CreateListDialog({
             <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">Color</label>
             <div className="flex gap-2">
               {DEFAULT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setColor(c)}
-                  className={cn(
-                    'h-8 w-8 rounded-lg border-2 transition-all',
-                    color === c ? 'scale-110 border-gray-900' : 'border-transparent',
-                  )}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
+                <Tooltip key={c} content={c}>
+                  <button
+                    onClick={() => setColor(c)}
+                    className={cn(
+                      'h-8 w-8 rounded-lg border-2 transition-all',
+                      color === c ? 'scale-110 border-gray-900' : 'border-transparent',
+                    )}
+                    style={{ backgroundColor: c }}
+                    aria-label={c}
+                  />
+                </Tooltip>
               ))}
             </div>
           </div>
@@ -703,13 +711,15 @@ function EditListDialog({
       <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-[var(--text)]">Edit List</h3>
-          <button
-            onClick={onClose}
-            title="Close"
-            className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <Tooltip content="Close">
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="space-y-4">
@@ -761,16 +771,17 @@ function EditListDialog({
             <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">Color</label>
             <div className="flex gap-2">
               {DEFAULT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setColor(c)}
-                  className={cn(
-                    'h-8 w-8 cursor-pointer rounded-lg border-2 transition-all',
-                    color === c ? 'scale-110 border-gray-900' : 'border-transparent',
-                  )}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
+                <Tooltip key={c} content={c}>
+                  <button
+                    onClick={() => setColor(c)}
+                    className={cn(
+                      'h-8 w-8 cursor-pointer rounded-lg border-2 transition-all',
+                      color === c ? 'scale-110 border-gray-900' : 'border-transparent',
+                    )}
+                    style={{ backgroundColor: c }}
+                    aria-label={c}
+                  />
+                </Tooltip>
               ))}
             </div>
           </div>

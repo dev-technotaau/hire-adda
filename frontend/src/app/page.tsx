@@ -883,27 +883,29 @@ export default async function Home() {
               const [bgColor, textColor] = cat.color.split(' ');
               const count = getCategoryCount(cat.title, categoryCounts);
               return (
-                <Link
-                  href="/auth/register/candidate"
-                  key={cat.title}
-                  title={`Browse ${cat.title} jobs`}
-                  className="group hover:border-primary/30 rounded-xl border border-[var(--border)] bg-white p-5 transition-all hover:shadow-md"
-                >
-                  <div
-                    className={cn(
-                      'mb-3 flex h-11 w-11 items-center justify-center rounded-lg',
-                      bgColor,
-                    )}
+                <Tooltip key={cat.title} content={`Browse ${cat.title} jobs`}>
+                  <Link
+                    href="/auth/register/candidate"
+                    className="group hover:border-primary/30 block rounded-xl border border-[var(--border)] bg-white p-5 transition-all hover:shadow-md"
                   >
-                    <cat.icon className={cn('h-5 w-5', textColor)} />
-                  </div>
-                  <h3 className="group-hover:text-primary font-semibold text-[var(--text)] transition-colors">
-                    {cat.title}
-                  </h3>
-                  <p className="mt-1 text-sm text-[var(--text-muted)]">
-                    {count > 0 ? `${count} active ${count === 1 ? 'job' : 'jobs'}` : 'Browse jobs'}
-                  </p>
-                </Link>
+                    <div
+                      className={cn(
+                        'mb-3 flex h-11 w-11 items-center justify-center rounded-lg',
+                        bgColor,
+                      )}
+                    >
+                      <cat.icon className={cn('h-5 w-5', textColor)} />
+                    </div>
+                    <h3 className="group-hover:text-primary font-semibold text-[var(--text)] transition-colors">
+                      {cat.title}
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--text-muted)]">
+                      {count > 0
+                        ? `${count} active ${count === 1 ? 'job' : 'jobs'}`
+                        : 'Browse jobs'}
+                    </p>
+                  </Link>
+                </Tooltip>
               );
             })}
           </div>
@@ -1023,13 +1025,11 @@ export default async function Home() {
             </h2>
             <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
               Got questions? We have answers. If you can&apos;t find what you&apos;re looking for,{' '}
-              <Link
-                href="/contact"
-                title="Go to contact page"
-                className="text-primary underline underline-offset-2"
-              >
-                contact us
-              </Link>
+              <Tooltip content="Go to contact page" inline>
+                <Link href="/contact" className="text-primary underline underline-offset-2">
+                  contact us
+                </Link>
+              </Tooltip>
               .
             </p>
           </div>

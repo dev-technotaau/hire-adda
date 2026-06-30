@@ -18,6 +18,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { useAuthStore } from '@/store/auth.store';
 import { ticketService } from '@/services/ticket.service';
@@ -161,15 +162,16 @@ export default function EmployerTicketDetailPage() {
     return (
       <DashboardLayout requiredRole={['EMPLOYER']}>
         <div className="space-y-4">
-          <button
-            type="button"
-            onClick={() => router.push(ROUTES.EMPLOYER.HELP)}
-            title="Back to Help"
-            className="hover:text-primary inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Help
-          </button>
+          <Tooltip content="Back to Help">
+            <button
+              type="button"
+              onClick={() => router.push(ROUTES.EMPLOYER.HELP)}
+              className="hover:text-primary inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to Help
+            </button>
+          </Tooltip>
           <Card>
             <div className="py-12 text-center">
               <p className="text-[var(--text-muted)]">Ticket not found or an error occurred.</p>
@@ -197,15 +199,16 @@ export default function EmployerTicketDetailPage() {
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
         {/* Back Link */}
-        <button
-          type="button"
-          onClick={() => router.push(ROUTES.EMPLOYER.HELP)}
-          title="Back to Help"
-          className="hover:text-primary inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Help
-        </button>
+        <Tooltip content="Back to Help">
+          <button
+            type="button"
+            onClick={() => router.push(ROUTES.EMPLOYER.HELP)}
+            className="hover:text-primary inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Help
+          </button>
+        </Tooltip>
 
         {/* Header */}
         <Card>

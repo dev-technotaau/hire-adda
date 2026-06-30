@@ -37,6 +37,7 @@ import Input from '@/components/ui/Input';
 import Tabs from '@/components/ui/Tabs';
 import Pagination from '@/components/ui/Pagination';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { jobService } from '@/services/job.service';
@@ -829,15 +830,16 @@ function OverviewTab({ job }: { job: Job }) {
             {job.externalApplyUrl && (
               <div className="flex justify-between">
                 <span className="text-[var(--text-muted)]">External URL</span>
-                <a
-                  href={job.externalApplyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary max-w-[180px] truncate text-xs"
-                  title="Open external apply URL"
-                >
-                  {job.externalApplyUrl}
-                </a>
+                <Tooltip content="Open external apply URL">
+                  <a
+                    href={job.externalApplyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary max-w-[180px] truncate text-xs"
+                  >
+                    {job.externalApplyUrl}
+                  </a>
+                </Tooltip>
               </div>
             )}
             {job.referenceCode && <InfoRow label="Reference" value={job.referenceCode} />}

@@ -9,6 +9,7 @@ import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
@@ -185,9 +186,9 @@ export default function SuperAdminWebhooksPage() {
                       </td>
                       <td className="py-2.5 pr-3 text-xs text-red-600">
                         {w.errorMessage ? (
-                          <span className="block max-w-xs truncate" title={w.errorMessage}>
-                            {w.errorMessage}
-                          </span>
+                          <Tooltip content={w.errorMessage}>
+                            <span className="block max-w-xs truncate">{w.errorMessage}</span>
+                          </Tooltip>
                         ) : (
                           '—'
                         )}

@@ -50,7 +50,10 @@ export const audit = (action: string, entity: string) => {
     if (req.user) {
       const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
       const userAgent = req.get('User-Agent');
-      const entityId = req.params.id || req.body.id;
+      // `req.body` can be undefined on POSTs sent with no body / no JSON
+      // Content-Type (e.g. action routes like `/templates/sync`), so guard it —
+      // otherwise this middleware throws before the handler runs (500).
+      const entityId = req.params.id || req.body?.id;
 
       // Fire and forget audit log (PII redacted)
       AuditService.log({

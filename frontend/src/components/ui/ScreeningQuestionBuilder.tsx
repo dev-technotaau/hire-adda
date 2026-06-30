@@ -6,6 +6,7 @@ import Select from '@/components/ui/Select';
 import Switch from '@/components/ui/Switch';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
+import Tooltip from '@/components/ui/Tooltip';
 import type { ScreeningQuestionInput, ScreeningQuestionType } from '@/types/job';
 
 const QUESTION_TYPE_OPTIONS = [
@@ -89,15 +90,17 @@ export default function ScreeningQuestionBuilder({
           <div key={idx} className="space-y-3 rounded-lg border border-[var(--border)] p-3">
             <div className="flex items-start gap-2">
               <div className="flex flex-col gap-0.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => moveQuestion(idx, -1)}
-                  disabled={idx === 0}
-                  className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-30"
-                  title="Move up"
-                >
-                  <GripVertical className="h-4 w-4" />
-                </button>
+                <Tooltip content="Move up">
+                  <button
+                    type="button"
+                    onClick={() => moveQuestion(idx, -1)}
+                    disabled={idx === 0}
+                    className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-30"
+                    aria-label="Move up"
+                  >
+                    <GripVertical className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
               <div className="flex-1">
                 <Input

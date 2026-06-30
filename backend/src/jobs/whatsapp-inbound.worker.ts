@@ -228,11 +228,17 @@ async function processMessages(value: any): Promise<void> {
       });
       if (target) {
         const existing = Array.isArray(target.reactions) ? (target.reactions as any[]) : [];
-        // `emoji === ''` is Meta's "reaction removed" signal — drop this sender's prior reaction.
-        const withoutSender = existing.filter((r) => r?.from !== msg.from);
+        // Each side holds at most one reaction per message. Keep our outbound
+        // (business) reaction; replace the customer's prior one. Legacy entries
+        // (no `side`) predate two-sided reactions and were always the customer's,
+        // so they're dropped as "theirs". `emoji === ''` = Meta's "removed" signal.
+        const withoutTheirs = existing.filter((r) => r?.side === 'out');
         const reactions = msg.reaction.emoji
-          ? [...withoutSender, { from: msg.from, emoji: msg.reaction.emoji, at: createdAt }]
-          : withoutSender;
+          ? [
+              ...withoutTheirs,
+              { from: msg.from, side: 'in', emoji: msg.reaction.emoji, at: createdAt },
+            ]
+          : withoutTheirs;
         await prisma.waMessage
           .update({ where: { id: target.id }, data: { reactions } })
           .catch(() => {});
@@ -252,6 +258,7 @@ async function processMessages(value: any): Promise<void> {
             targetWamid: msg.reaction.message_id,
             emoji: msg.reaction.emoji,
             from: msg.from,
+            side: 'in',
           },
           conversation.id
         );

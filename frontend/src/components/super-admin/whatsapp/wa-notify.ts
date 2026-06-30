@@ -27,8 +27,43 @@ function getAudio(): HTMLAudioElement | null {
   return cachedAudio;
 }
 
-/** Play the inbound-message beep (best effort; autoplay rejection is ignored). */
-export function playBeep(): void {
+const SOUND_PREF_KEY = 'wa-inbox-sound-enabled';
+
+/** Whether the inbox new-message beep is enabled. Per-device preference
+ *  (localStorage); defaults to ON when unset or unreadable. */
+export function isInboxSoundEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(SOUND_PREF_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+// Subscribers (the settings toggle via useSyncExternalStore) are notified when
+// the preference changes, so the UI reflects it without setState-in-effect.
+const soundListeners = new Set<() => void>();
+
+/** Subscribe to inbox-sound preference changes. Returns an unsubscribe fn. */
+export function subscribeInboxSound(cb: () => void): () => void {
+  soundListeners.add(cb);
+  return () => {
+    soundListeners.delete(cb);
+  };
+}
+
+/** Enable/disable the inbox new-message beep (persists on this device). */
+export function setInboxSoundEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SOUND_PREF_KEY, enabled ? 'true' : 'false');
+  } catch {
+    /* ignore */
+  }
+  soundListeners.forEach((cb) => cb());
+}
+
+function playAudio(): void {
   const audio = getAudio();
   if (!audio) return;
   try {
@@ -37,6 +72,17 @@ export function playBeep(): void {
   } catch {
     /* ignore */
   }
+}
+
+/** Play the inbound-message beep, honoring the per-device sound preference. */
+export function playBeep(): void {
+  if (!isInboxSoundEnabled()) return;
+  playAudio();
+}
+
+/** Play the beep unconditionally — used by the settings "Test sound" button. */
+export function playTestBeep(): void {
+  playAudio();
 }
 
 /** Request Notification permission once per session (no-op if unsupported). */

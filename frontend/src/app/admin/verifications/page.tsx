@@ -406,9 +406,11 @@ export default function AdminVerificationsPage() {
                             {v.priority}
                           </Badge>
                           {v.autoEscalated && (
-                            <span title="Auto-escalated due to SLA breach">
-                              <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />
-                            </span>
+                            <Tooltip content="Auto-escalated due to SLA breach">
+                              <span aria-label="Auto-escalated due to SLA breach">
+                                <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />
+                              </span>
+                            </Tooltip>
                           )}
                         </div>
                       </td>

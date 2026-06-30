@@ -3,6 +3,7 @@
 import { type ReactNode, type MouseEvent } from 'react';
 import { Crown, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 
@@ -83,14 +84,15 @@ export default function PremiumLockBadge({
           aria-label={`${feature} — Premium feature, click to upgrade`}
         >
           <span className="pointer-events-none opacity-90">{children}</span>
-          <span
-            // Saturated amber + white text matches the shared upsell
-            // visual language and stays legible on warm dashboard chrome.
-            className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm dark:bg-amber-600"
-            title="Premium — click to upgrade"
-          >
-            <Crown className="h-3 w-3" /> Premium
-          </span>
+          <Tooltip content="Premium — click to upgrade">
+            <span
+              // Saturated amber + white text matches the shared upsell
+              // visual language and stays legible on warm dashboard chrome.
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm dark:bg-amber-600"
+            >
+              <Crown className="h-3 w-3" /> Premium
+            </span>
+          </Tooltip>
         </span>
         {upgrade.modal}
       </>

@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
@@ -130,32 +131,38 @@ export default function SuperAdminPlans() {
                     </td>
                     <td className="py-2.5">
                       <div className="flex gap-1">
-                        <Link
-                          href={`/super-admin/billing/plans/${p.id}/edit`}
-                          className="text-primary text-xs hover:underline"
-                          title="Edit"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Link>
-                        {p.status === 'DRAFT' && (
-                          <button
-                            type="button"
-                            onClick={() => void publish(p.id)}
-                            className="text-xs text-green-700 hover:underline"
-                            title="Publish"
+                        <Tooltip content="Edit">
+                          <Link
+                            href={`/super-admin/billing/plans/${p.id}/edit`}
+                            className="text-primary text-xs hover:underline"
+                            aria-label="Edit"
                           >
-                            <CheckCircle2 className="h-4 w-4" />
-                          </button>
+                            <Eye className="h-4 w-4" />
+                          </Link>
+                        </Tooltip>
+                        {p.status === 'DRAFT' && (
+                          <Tooltip content="Publish">
+                            <button
+                              type="button"
+                              onClick={() => void publish(p.id)}
+                              className="text-xs text-green-700 hover:underline"
+                              aria-label="Publish"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                            </button>
+                          </Tooltip>
                         )}
                         {p.status !== 'ARCHIVED' && (
-                          <button
-                            type="button"
-                            onClick={() => void archive(p.id)}
-                            className="text-xs text-red-700 hover:underline"
-                            title="Archive"
-                          >
-                            <Archive className="h-4 w-4" />
-                          </button>
+                          <Tooltip content="Archive">
+                            <button
+                              type="button"
+                              onClick={() => void archive(p.id)}
+                              className="text-xs text-red-700 hover:underline"
+                              aria-label="Archive"
+                            >
+                              <Archive className="h-4 w-4" />
+                            </button>
+                          </Tooltip>
                         )}
                       </div>
                     </td>

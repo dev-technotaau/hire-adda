@@ -2998,22 +2998,22 @@ function LegalTab() {
         </p>
         <div className="space-y-2">
           {legalLinks.map((link) => (
-            <Link
-              key={link.label}
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`View ${link.label}`}
-              className="flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-3 transition-colors hover:bg-[var(--bg-secondary)]"
-            >
-              <div className="bg-primary-light flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
-                <link.icon className="text-primary h-4.5 w-4.5" />
-              </div>
-              <div className="min-w-0">
-                <p className="font-medium text-[var(--text)]">{link.label}</p>
-                <p className="text-sm text-[var(--text-muted)]">{link.description}</p>
-              </div>
-            </Link>
+            <Tooltip key={link.label} content={`View ${link.label}`}>
+              <Link
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-3 transition-colors hover:bg-[var(--bg-secondary)]"
+              >
+                <div className="bg-primary-light flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
+                  <link.icon className="text-primary h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-medium text-[var(--text)]">{link.label}</p>
+                  <p className="text-sm text-[var(--text-muted)]">{link.description}</p>
+                </div>
+              </Link>
+            </Tooltip>
           ))}
         </div>
       </Card>

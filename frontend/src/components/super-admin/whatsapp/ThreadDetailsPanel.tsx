@@ -503,11 +503,77 @@ function NotesPanel({ conversationId }: { conversationId: string }) {
  * Right-side collapsible panel for a conversation: assign-to-agent, labels,
  * snooze, on-platform reference (Platform 360) and internal notes.
  */
+/** "Clear chat history" — soft-delete every message in the conversation (our
+ *  side only; the customer keeps their copy). Two-step inline confirm. */
+function ClearChatSection({
+  conversationId,
+  onCleared,
+}: {
+  conversationId: string;
+  onCleared?: () => void;
+}) {
+  const qc = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const clearMut = useMutation({
+    mutationFn: () => svc.clearConversation(conversationId),
+    onSuccess: () => {
+      showToast.success('Chat history cleared');
+      setConfirming(false);
+      qc.invalidateQueries({ queryKey: ['wa-messages', conversationId] });
+      qc.invalidateQueries({ queryKey: ['wa-conversations'] });
+      onCleared?.();
+    },
+    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to clear chat'),
+  });
+  return (
+    <div className="border-t border-[var(--border)] pt-4">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+        Danger zone
+      </p>
+      {!confirming ? (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
+        >
+          <Trash2 className="h-4 w-4" /> Clear chat history
+        </button>
+      ) : (
+        <div className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3">
+          <p className="text-xs text-red-800">
+            Clear all messages from this chat on your side? The customer keeps their copy. This
+            can’t be undone.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              disabled={clearMut.isPending}
+              className="flex-1 rounded-md border border-[var(--border)] bg-white px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => clearMut.mutate()}
+              disabled={clearMut.isPending}
+              className="flex-1 rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {clearMut.isPending ? 'Clearing…' : 'Clear'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ThreadDetailsPanel({
   conversation,
   open,
   onClose,
   onOpenMedia,
+  onCleared,
   className,
 }: {
   conversation: WaConversation;
@@ -515,6 +581,9 @@ export default function ThreadDetailsPanel({
   onClose: () => void;
   /** Open the media-gallery modal (the page owns the loaded messages). */
   onOpenMedia?: () => void;
+  /** Called after the chat history is cleared, so the page can drop its local
+   *  message buffers (older/optimistic) that the query refetch wouldn't clear. */
+  onCleared?: () => void;
   /** Extra classes for responsive layout (e.g. full-width on mobile). */
   className?: string;
 }) {
@@ -555,6 +624,7 @@ export default function ThreadDetailsPanel({
           <PlatformPanel userId={conversation.contact.userId} contactId={conversation.contactId} />
         )}
         <NotesPanel conversationId={conversation.id} />
+        <ClearChatSection conversationId={conversation.id} onCleared={onCleared} />
       </div>
     </aside>
   );

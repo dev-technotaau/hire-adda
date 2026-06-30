@@ -40,6 +40,7 @@ import Tag from '@/components/ui/Tag';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import { showToast } from '@/components/ui/Toast';
 import CompareBar from '@/components/candidates/CompareBar';
@@ -261,24 +262,25 @@ export default function SavedCandidatesPage() {
           <Card className="border-primary bg-primary/5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    if (selectedIds.size === candidates.length) {
-                      clearSelection();
-                    } else {
-                      selectAll();
-                    }
-                  }}
-                  title="Toggle select all"
-                  className="text-primary hover:text-primary-dark flex cursor-pointer items-center gap-1.5 text-sm font-medium"
-                >
-                  {selectedIds.size === candidates.length ? (
-                    <CheckSquare className="h-4 w-4" />
-                  ) : (
-                    <Square className="h-4 w-4" />
-                  )}
-                  {selectedIds.size === candidates.length ? 'Deselect' : 'Select'} all on page
-                </button>
+                <Tooltip content="Toggle select all">
+                  <button
+                    onClick={() => {
+                      if (selectedIds.size === candidates.length) {
+                        clearSelection();
+                      } else {
+                        selectAll();
+                      }
+                    }}
+                    className="text-primary hover:text-primary-dark flex cursor-pointer items-center gap-1.5 text-sm font-medium"
+                  >
+                    {selectedIds.size === candidates.length ? (
+                      <CheckSquare className="h-4 w-4" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                    {selectedIds.size === candidates.length ? 'Deselect' : 'Select'} all on page
+                  </button>
+                </Tooltip>
                 <span className="text-sm font-medium text-[var(--text)]">
                   {selectedIds.size} candidate{selectedIds.size !== 1 ? 's' : ''} selected
                 </span>
@@ -399,13 +401,15 @@ export default function SavedCandidatesPage() {
                 <h3 className="text-lg font-semibold text-[var(--text)]">
                   {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
                 </h3>
-                <button
-                  onClick={() => setJobPickerOpen(false)}
-                  title="Close"
-                  className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <Tooltip content="Close">
+                  <button
+                    onClick={() => setJobPickerOpen(false)}
+                    aria-label="Close"
+                    className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </Tooltip>
               </div>
               <div className="p-4">
                 <div className="relative mb-3">
@@ -426,31 +430,31 @@ export default function SavedCandidatesPage() {
                         job.title.toLowerCase().includes(jobSearch.toLowerCase()),
                     )
                     .map((job: { id: string; title: string; location: string }) => (
-                      <button
-                        key={job.id}
-                        type="button"
-                        title={`Select ${job.title}`}
-                        onClick={() => {
-                          if (jobPickerAction === 'shortlist') {
-                            shortlistMutation.mutate({
-                              candidateId: jobPickerCandidateId,
-                              jobId: job.id,
-                            });
-                          } else {
-                            selectMutation.mutate({
-                              candidateId: jobPickerCandidateId,
-                              jobId: job.id,
-                            });
-                          }
-                        }}
-                        disabled={shortlistMutation.isPending || selectMutation.isPending}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-                      >
-                        <div>
-                          <p className="font-medium text-[var(--text)]">{job.title}</p>
-                          <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
-                        </div>
-                      </button>
+                      <Tooltip key={job.id} content={`Select ${job.title}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (jobPickerAction === 'shortlist') {
+                              shortlistMutation.mutate({
+                                candidateId: jobPickerCandidateId,
+                                jobId: job.id,
+                              });
+                            } else {
+                              selectMutation.mutate({
+                                candidateId: jobPickerCandidateId,
+                                jobId: job.id,
+                              });
+                            }
+                          }}
+                          disabled={shortlistMutation.isPending || selectMutation.isPending}
+                          className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                        >
+                          <div>
+                            <p className="font-medium text-[var(--text)]">{job.title}</p>
+                            <p className="text-xs text-[var(--text-muted)]">{job.location}</p>
+                          </div>
+                        </button>
+                      </Tooltip>
                     ))}
                   {(myJobsData?.data?.items || []).filter(
                     (job: { status: string; title: string }) =>
@@ -544,18 +548,20 @@ function SavedCandidateCard({
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-1 gap-4">
-          <button
-            type="button"
-            onClick={onToggleSelect}
-            className="hover:text-primary mt-1 shrink-0 cursor-pointer text-[var(--text-muted)]"
-            title={isSelected ? 'Deselect' : 'Select'}
-          >
-            {isSelected ? (
-              <CheckSquare className="text-primary h-5 w-5" />
-            ) : (
-              <Square className="h-5 w-5" />
-            )}
-          </button>
+          <Tooltip content={isSelected ? 'Deselect' : 'Select'} className="mt-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleSelect}
+              aria-label={isSelected ? 'Deselect' : 'Select'}
+              className="hover:text-primary cursor-pointer text-[var(--text-muted)]"
+            >
+              {isSelected ? (
+                <CheckSquare className="text-primary h-5 w-5" />
+              ) : (
+                <Square className="h-5 w-5" />
+              )}
+            </button>
+          </Tooltip>
           <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-full">
             {candidate.user?.avatar ? (
               <img
@@ -686,52 +692,56 @@ function SavedCandidateCard({
             </Badge>
           )}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={onShortlist}
-              title="Shortlist for a job"
-              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                actionedStatus === 'shortlisted'
-                  ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <Star className="h-3.5 w-3.5" /> Shortlist
-            </button>
-            <button
-              type="button"
-              onClick={onSelect}
-              title="Select for a job"
-              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                actionedStatus === 'selected'
-                  ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <UserCheck className="h-3.5 w-3.5" /> Select
-            </button>
-            <button
-              type="button"
-              onClick={onToggleCompare}
-              title={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-              aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
-              className={`rounded-lg border p-2 transition-colors ${
-                isComparing
-                  ? 'border-primary bg-primary-light text-primary'
-                  : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <GitCompareArrows className="h-4 w-4" />
-            </button>
-            <div className="relative">
+            <Tooltip content="Shortlist for a job">
               <button
                 type="button"
-                onClick={() => setContactOpen(!contactOpen)}
-                title="Contact candidate"
-                className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                onClick={onShortlist}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  actionedStatus === 'shortlisted'
+                    ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                }`}
               >
-                <Phone className="h-3.5 w-3.5" /> Contact <ChevronDown className="h-3 w-3" />
+                <Star className="h-3.5 w-3.5" /> Shortlist
               </button>
+            </Tooltip>
+            <Tooltip content="Select for a job">
+              <button
+                type="button"
+                onClick={onSelect}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  actionedStatus === 'selected'
+                    ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" /> Select
+              </button>
+            </Tooltip>
+            <Tooltip content={isComparing ? 'Remove from comparison' : 'Add to comparison'}>
+              <button
+                type="button"
+                onClick={onToggleCompare}
+                aria-label={isComparing ? 'Remove from comparison' : 'Add to comparison'}
+                className={`rounded-lg border p-2 transition-colors ${
+                  isComparing
+                    ? 'border-primary bg-primary-light text-primary'
+                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <GitCompareArrows className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <div className="relative">
+              <Tooltip content="Contact candidate">
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(!contactOpen)}
+                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
+                >
+                  <Phone className="h-3.5 w-3.5" /> Contact <ChevronDown className="h-3 w-3" />
+                </button>
+              </Tooltip>
               {contactOpen && (
                 <>
                   <div
@@ -803,36 +813,40 @@ function SavedCandidateCard({
                 // When locked, open the unlock prompt (the Contact dropdown
                 // reads "Unlock contact & resume") rather than linking
                 // straight to the file.
-                <button
-                  type="button"
-                  onClick={() => setContactOpen(true)}
-                  title="Unlock this candidate (1 CV unlock) to download their resume"
-                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-                >
-                  <Lock className="h-4 w-4" />
-                  Resume
-                </button>
+                <Tooltip content="Unlock this candidate (1 CV unlock) to download their resume">
+                  <button
+                    type="button"
+                    onClick={() => setContactOpen(true)}
+                    className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Resume
+                  </button>
+                </Tooltip>
               ) : (
-                <a
-                  href={candidate.resume}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Download resume"
-                  className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
-                >
-                  <FileText className="h-4 w-4" />
-                  Resume
-                </a>
+                <Tooltip content="Download resume">
+                  <a
+                    href={candidate.resume}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Resume
+                  </a>
+                </Tooltip>
               ))}
-            <button
-              type="button"
-              onClick={onRemove}
-              disabled={isRemoving}
-              title="Remove from saved"
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--error)] hover:bg-red-50 hover:text-[var(--error)] disabled:opacity-50"
-            >
-              <BookmarkX className="h-4 w-4" />
-            </button>
+            <Tooltip content="Remove from saved">
+              <button
+                type="button"
+                onClick={onRemove}
+                disabled={isRemoving}
+                aria-label="Remove from saved"
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--error)] hover:bg-red-50 hover:text-[var(--error)] disabled:opacity-50"
+              >
+                <BookmarkX className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
 
           {candidate.expectedSalaryMin && (
@@ -856,64 +870,81 @@ function SavedCandidateCard({
 
           {/* Verification Status */}
           <div className="flex items-center gap-2">
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'}
+            <Tooltip
+              content={candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'}
             >
-              <Mail className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isEmailVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'}
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isEmailVerified ? 'Email verified' : 'Email not verified'
+                }
+              >
+                <Mail className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isEmailVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'}
             >
-              <Phone className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isMobileVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
-            <span
-              className="flex items-center gap-0.5 text-xs"
-              title={
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isMobileVerified ? 'Mobile verified' : 'Mobile not verified'
+                }
+              >
+                <Phone className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isMobileVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={
                 candidate.user?.isWhatsappVerified ? 'WhatsApp verified' : 'WhatsApp not verified'
               }
             >
-              <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
-              {candidate.user?.isWhatsappVerified ? (
-                <CheckCircle className="h-3 w-3 text-[var(--success)]" />
-              ) : (
-                <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
-              )}
-            </span>
+              <span
+                className="flex items-center gap-0.5 text-xs"
+                aria-label={
+                  candidate.user?.isWhatsappVerified ? 'WhatsApp verified' : 'WhatsApp not verified'
+                }
+              >
+                <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
+                {candidate.user?.isWhatsappVerified ? (
+                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                ) : (
+                  <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
+                )}
+              </span>
+            </Tooltip>
           </div>
 
           {/* Profile Completeness */}
-          <div
-            className="flex items-center gap-1.5"
-            title={`Profile ${candidate.profileCompleteness}% complete`}
-          >
-            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  candidate.profileCompleteness >= 80
-                    ? 'bg-[var(--success)]'
-                    : candidate.profileCompleteness >= 50
-                      ? 'bg-[var(--warning)]'
-                      : 'bg-[var(--error)]'
-                }`}
-                style={{ width: `${candidate.profileCompleteness}%` }}
-              />
+          <Tooltip content={`Profile ${candidate.profileCompleteness}% complete`}>
+            <div className="flex items-center gap-1.5">
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    candidate.profileCompleteness >= 80
+                      ? 'bg-[var(--success)]'
+                      : candidate.profileCompleteness >= 50
+                        ? 'bg-[var(--warning)]'
+                        : 'bg-[var(--error)]'
+                  }`}
+                  style={{ width: `${candidate.profileCompleteness}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                {candidate.profileCompleteness}%
+              </span>
             </div>
-            <span className="text-[10px] font-medium text-[var(--text-muted)]">
-              {candidate.profileCompleteness}%
-            </span>
-          </div>
+          </Tooltip>
         </div>
       </div>
     </Card>

@@ -472,54 +472,57 @@ export default function EmployerDashboard() {
                 </Card>
               ))
             : statCards.map((stat) => (
-                <Link key={stat.label} href={stat.href} title={`View ${stat.label} details`}>
-                  <Card className="cursor-pointer transition-shadow hover:shadow-md">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <div
-                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${stat.color}`}
-                        >
-                          <stat.icon className="h-6 w-6" />
+                <Tooltip key={stat.label} content={`View ${stat.label} details`}>
+                  <Link href={stat.href}>
+                    <Card className="cursor-pointer transition-shadow hover:shadow-md">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                          <div
+                            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${stat.color}`}
+                          >
+                            <stat.icon className="h-6 w-6" />
+                          </div>
+                          <div>
+                            <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
+                            <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
+                            {weekDeltas &&
+                              stat.deltaKey &&
+                              weekDeltas[stat.deltaKey] !== undefined && (
+                                <span
+                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                                >
+                                  {weekDeltas[stat.deltaKey] >= 0 ? (
+                                    <ArrowUpRight className="h-3 w-3" />
+                                  ) : (
+                                    <ArrowDownRight className="h-3 w-3" />
+                                  )}
+                                  {Math.abs(weekDeltas[stat.deltaKey])}% vs last week
+                                </span>
+                              )}
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
-                          <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
-                          {weekDeltas &&
-                            stat.deltaKey &&
-                            weekDeltas[stat.deltaKey] !== undefined && (
-                              <span
-                                className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
-                              >
-                                {weekDeltas[stat.deltaKey] >= 0 ? (
-                                  <ArrowUpRight className="h-3 w-3" />
-                                ) : (
-                                  <ArrowDownRight className="h-3 w-3" />
-                                )}
-                                {Math.abs(weekDeltas[stat.deltaKey])}% vs last week
-                              </span>
-                            )}
-                        </div>
+                        {sparkline &&
+                          (stat.label === 'Total Applications' ||
+                            stat.label === 'Profile Views') && (
+                            <svg width="60" height="20" className="shrink-0 opacity-60">
+                              <polyline
+                                points={
+                                  stat.label === 'Total Applications'
+                                    ? sparkline.applications
+                                    : sparkline.views
+                                }
+                                fill="none"
+                                stroke={stat.label === 'Total Applications' ? '#10B981' : '#3B82F6'}
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          )}
                       </div>
-                      {sparkline &&
-                        (stat.label === 'Total Applications' || stat.label === 'Profile Views') && (
-                          <svg width="60" height="20" className="shrink-0 opacity-60">
-                            <polyline
-                              points={
-                                stat.label === 'Total Applications'
-                                  ? sparkline.applications
-                                  : sparkline.views
-                              }
-                              fill="none"
-                              stroke={stat.label === 'Total Applications' ? '#10B981' : '#3B82F6'}
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        )}
-                    </div>
-                  </Card>
-                </Link>
+                    </Card>
+                  </Link>
+                </Tooltip>
               ))}
         </div>
 
@@ -727,47 +730,55 @@ export default function EmployerDashboard() {
           }
         >
           <div className="grid gap-3 sm:grid-cols-3">
-            <Link href={ROUTES.EMPLOYER.CANDIDATES} title="Search candidates in the talent pool">
-              <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
-                <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                  <Search className="text-primary h-5 w-5" />
+            <Tooltip content="Search candidates in the talent pool">
+              <Link href={ROUTES.EMPLOYER.CANDIDATES}>
+                <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
+                  <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
+                    <Search className="text-primary h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
+                      Search Candidates
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">Browse the talent pool</p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
-                    Search Candidates
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">Browse the talent pool</p>
+              </Link>
+            </Tooltip>
+            <Tooltip content="View your saved candidates">
+              <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES}>
+                <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
+                  <div className="bg-secondary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
+                    <Bookmark className="text-secondary h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
+                      Saved Candidates
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Review your shortlisted talent
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES} title="View your saved candidates">
-              <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
-                <div className="bg-secondary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                  <Bookmark className="text-secondary h-5 w-5" />
+              </Link>
+            </Tooltip>
+            <Tooltip content="Manage all job applications">
+              <Link href={ROUTES.EMPLOYER.APPLICATIONS}>
+                <div className="group border-primary/20 bg-primary-50/20 hover:border-primary/40 flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-all hover:shadow-sm">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
+                    <FileText className="h-5 w-5 text-[var(--success)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
+                      All Applications
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Manage applications across all jobs
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
-                    Saved Candidates
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">Review your shortlisted talent</p>
-                </div>
-              </div>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.APPLICATIONS} title="Manage all job applications">
-              <div className="group border-primary/20 bg-primary-50/20 hover:border-primary/40 flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-all hover:shadow-sm">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                  <FileText className="h-5 w-5 text-[var(--success)]" />
-                </div>
-                <div className="min-w-0">
-                  <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
-                    All Applications
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Manage applications across all jobs
-                  </p>
-                </div>
-              </div>
-            </Link>
+              </Link>
+            </Tooltip>
           </div>
         </Card>
 
@@ -844,22 +855,22 @@ export default function EmployerDashboard() {
             ) : stats?.jobPerformance && stats.jobPerformance.length > 0 ? (
               <div className="divide-y divide-[var(--border)]">
                 {stats.jobPerformance.map((job) => (
-                  <Link
-                    key={job.jobId}
-                    href={ROUTES.EMPLOYER.JOB_DETAIL(job.jobId)}
-                    title="View job performance details"
-                    className="-mx-2 flex items-center justify-between rounded-lg px-2 py-3 transition-colors first:pt-0 last:pb-0 hover:bg-[var(--bg-secondary)]"
-                  >
-                    <p className="truncate font-medium text-[var(--text)]">{job.jobTitle}</p>
-                    <div className="flex shrink-0 items-center gap-4 text-sm">
-                      <span className="flex items-center gap-1 text-[var(--text-muted)]">
-                        <Eye className="h-3.5 w-3.5" /> {job.views}
-                      </span>
-                      <span className="text-primary flex items-center gap-1">
-                        <Users className="h-3.5 w-3.5" /> {job.applications}
-                      </span>
-                    </div>
-                  </Link>
+                  <Tooltip key={job.jobId} content="View job performance details">
+                    <Link
+                      href={ROUTES.EMPLOYER.JOB_DETAIL(job.jobId)}
+                      className="-mx-2 flex items-center justify-between rounded-lg px-2 py-3 transition-colors first:pt-0 last:pb-0 hover:bg-[var(--bg-secondary)]"
+                    >
+                      <p className="truncate font-medium text-[var(--text)]">{job.jobTitle}</p>
+                      <div className="flex shrink-0 items-center gap-4 text-sm">
+                        <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                          <Eye className="h-3.5 w-3.5" /> {job.views}
+                        </span>
+                        <span className="text-primary flex items-center gap-1">
+                          <Users className="h-3.5 w-3.5" /> {job.applications}
+                        </span>
+                      </div>
+                    </Link>
+                  </Tooltip>
                 ))}
               </div>
             ) : (
@@ -1216,102 +1227,114 @@ export default function EmployerDashboard() {
         <div>
           <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Link href={ROUTES.EMPLOYER.POST_JOB} title="Create a new job listing">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <Plus className="text-primary h-5 w-5" />
+            <Tooltip content="Create a new job listing">
+              <Link href={ROUTES.EMPLOYER.POST_JOB}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                      <Plus className="text-primary h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Post a Job
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">Create a new listing</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Post a Job
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">Create a new listing</p>
+                </Card>
+              </Link>
+            </Tooltip>
+            <Tooltip content="Search the talent pool for candidates">
+              <Link href={ROUTES.EMPLOYER.CANDIDATES}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
+                      <Users className="h-5 w-5 text-[var(--success)]" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Find Candidates
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">Search talent pool</p>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.CANDIDATES} title="Search the talent pool for candidates">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <Users className="h-5 w-5 text-[var(--success)]" />
+                </Card>
+              </Link>
+            </Tooltip>
+            <Tooltip content="Review your shortlisted talent">
+              <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                      <Bookmark className="text-secondary h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Saved Candidates
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Review your shortlisted talent
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Find Candidates
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">Search talent pool</p>
+                </Card>
+              </Link>
+            </Tooltip>
+            <Tooltip content="Track your hiring performance analytics">
+              <Link href={ROUTES.EMPLOYER.ANALYTICS}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
+                      <BarChart3 className="text-accent h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Analytics
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Track your hiring performance
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES} title="Review your shortlisted talent">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <Bookmark className="text-secondary h-5 w-5" />
+                </Card>
+              </Link>
+            </Tooltip>
+            <Tooltip content="Manage account, security and preferences">
+              <Link href={ROUTES.EMPLOYER.SETTINGS}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
+                      <Settings className="h-5 w-5 text-[var(--text-muted)]" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Settings
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Account, security & preferences
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Saved Candidates
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Review your shortlisted talent
-                    </p>
+                </Card>
+              </Link>
+            </Tooltip>
+            <Tooltip content="Get help with FAQs and support tickets">
+              <Link href={ROUTES.EMPLOYER.HELP}>
+                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
+                      <HelpCircle className="text-accent h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                        Help & Support
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">FAQs and support tickets</p>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.ANALYTICS} title="Track your hiring performance analytics">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <BarChart3 className="text-accent h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Analytics
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Track your hiring performance
-                    </p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.SETTINGS} title="Manage account, security and preferences">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
-                    <Settings className="h-5 w-5 text-[var(--text-muted)]" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Settings
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Account, security & preferences
-                    </p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
-            <Link href={ROUTES.EMPLOYER.HELP} title="Get help with FAQs and support tickets">
-              <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
-                    <HelpCircle className="text-accent h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                      Help & Support
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">FAQs and support tickets</p>
-                  </div>
-                </div>
-              </Card>
-            </Link>
+                </Card>
+              </Link>
+            </Tooltip>
           </div>
         </div>
       </div>

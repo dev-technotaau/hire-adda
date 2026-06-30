@@ -1,7 +1,7 @@
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { Prisma } from '@prisma/client';
-import type { WaOptInStatus } from '@prisma/client';
+import type { WaOptInStatus, Role } from '@prisma/client';
 import { deleteFileFromR2 } from './storage.service';
 
 /** Normalize any phone string to E.164 (`+<digits>`). */
@@ -208,6 +208,118 @@ export async function listContacts(filters: {
     }),
     prisma.waContact.count({ where }),
   ]);
+  return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+}
+
+/** A platform User reachable on WhatsApp (has a whatsapp/mobile number), with any linked contact/conversation. */
+export interface WaPlatformUser {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+  role: Role;
+  mobileNumber: string | null;
+  whatsappNumber: string | null;
+  isWhatsappVerified: boolean;
+  resolvedNumber: string;
+  numberSource: 'whatsapp' | 'mobile';
+  contactId: string | null;
+  conversationId: string | null;
+}
+
+/**
+ * List platform User accounts that have at least one number (whatsappNumber or
+ * mobileNumber) — i.e. are reachable on WhatsApp. Enriches each with its linked
+ * WaContact id and most-recent conversation id (when on-platform via WaContact).
+ */
+export async function listPlatformUsers(opts: {
+  q?: string;
+  role?: Role;
+  page?: number;
+  limit?: number;
+}): Promise<{
+  items: WaPlatformUser[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const page = Math.max(1, opts.page ?? 1);
+  const limit = Math.min(100, opts.limit ?? 50);
+  const where: Prisma.UserWhereInput = {
+    AND: [{ OR: [{ whatsappNumber: { not: null } }, { mobileNumber: { not: null } }] }],
+    ...(opts.role ? { role: opts.role } : {}),
+    ...(opts.q
+      ? {
+          OR: [
+            { firstName: { contains: opts.q, mode: 'insensitive' } },
+            { lastName: { contains: opts.q, mode: 'insensitive' } },
+            { email: { contains: opts.q, mode: 'insensitive' } },
+            { mobileNumber: { contains: opts.q, mode: 'insensitive' } },
+            { whatsappNumber: { contains: opts.q, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+  const [total, users] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        role: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isWhatsappVerified: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
+
+  // Enrich with linked WaContact + most-recent conversation (keyed by userId @unique).
+  const userIds = users.map((u) => u.id);
+  const contacts = userIds.length
+    ? await prisma.waContact.findMany({
+        where: { userId: { in: userIds } },
+        select: {
+          id: true,
+          userId: true,
+          conversations: { select: { id: true }, orderBy: { lastMessageAt: 'desc' }, take: 1 },
+        },
+      })
+    : [];
+  const linkByUserId = new Map<string, { contactId: string; conversationId: string | null }>();
+  for (const c of contacts) {
+    if (!c.userId) continue;
+    linkByUserId.set(c.userId, {
+      contactId: c.id,
+      conversationId: c.conversations[0]?.id ?? null,
+    });
+  }
+
+  const items: WaPlatformUser[] = users.map((u) => {
+    const link = linkByUserId.get(u.id);
+    return {
+      id: u.id,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      email: u.email,
+      role: u.role,
+      mobileNumber: u.mobileNumber,
+      whatsappNumber: u.whatsappNumber,
+      isWhatsappVerified: u.isWhatsappVerified,
+      resolvedNumber: (u.whatsappNumber ?? u.mobileNumber) as string,
+      numberSource: u.whatsappNumber ? 'whatsapp' : 'mobile',
+      contactId: link?.contactId ?? null,
+      conversationId: link?.conversationId ?? null,
+    };
+  });
+
   return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
 }
 

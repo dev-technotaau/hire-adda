@@ -15,6 +15,7 @@ import Tabs from '@/components/ui/Tabs';
 import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { ticketService } from '@/services/ticket.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
@@ -132,19 +133,20 @@ function FaqSection() {
       <div className="divide-y divide-[var(--border)]">
         {FAQS.map((faq, index) => (
           <div key={index}>
-            <button
-              type="button"
-              onClick={() => toggle(index)}
-              title="Toggle answer"
-              className="hover:text-primary flex w-full cursor-pointer items-center justify-between py-4 text-left transition-colors"
-            >
-              <span className="pr-4 text-sm font-medium text-[var(--text)]">{faq.question}</span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${
-                  openIndex === index ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+            <Tooltip content="Toggle answer" className="w-full">
+              <button
+                type="button"
+                onClick={() => toggle(index)}
+                className="hover:text-primary flex w-full cursor-pointer items-center justify-between py-4 text-left transition-colors"
+              >
+                <span className="pr-4 text-sm font-medium text-[var(--text)]">{faq.question}</span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${
+                    openIndex === index ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </Tooltip>
             {openIndex === index && (
               <p className="pb-4 text-sm leading-relaxed text-[var(--text-secondary)]">
                 {faq.answer}
@@ -344,23 +346,27 @@ function TicketsSection() {
                 </div>
                 <div className="ml-4 flex shrink-0 items-center gap-4">
                   {ticket._count?.messages !== undefined && (
+                    <Tooltip content="Messages">
+                      <div
+                        className="flex items-center gap-1 text-[var(--text-muted)]"
+                        aria-label="Messages"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span className="text-xs">{ticket._count.messages}</span>
+                      </div>
+                    </Tooltip>
+                  )}
+                  <Tooltip content="Last updated">
                     <div
                       className="flex items-center gap-1 text-[var(--text-muted)]"
-                      title="Messages"
+                      aria-label="Last updated"
                     >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      <span className="text-xs">{ticket._count.messages}</span>
+                      <Clock className="h-3.5 w-3.5" />
+                      <span className="text-xs whitespace-nowrap">
+                        {formatRelativeDate(ticket.updatedAt)}
+                      </span>
                     </div>
-                  )}
-                  <div
-                    className="flex items-center gap-1 text-[var(--text-muted)]"
-                    title="Last updated"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    <span className="text-xs whitespace-nowrap">
-                      {formatRelativeDate(ticket.updatedAt)}
-                    </span>
-                  </div>
+                  </Tooltip>
                 </div>
               </div>
             ))}

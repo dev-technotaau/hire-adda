@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Trash2, FileText, MessageSquareText } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaScheduledMessage } from '@/types/whatsapp';
@@ -65,16 +66,17 @@ export default function ScheduledMessagesPanel({ conversationId }: { conversatio
                 Sends {fmtDateTime(m.sendAt)}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => cancelMut.mutate(m.id)}
-              disabled={cancelMut.isPending}
-              className="shrink-0 text-[var(--text-muted)] transition-colors hover:text-[var(--error)] disabled:opacity-50"
-              aria-label="Cancel scheduled message"
-              title="Cancel scheduled message"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            <Tooltip content="Cancel scheduled message" className="shrink-0">
+              <button
+                type="button"
+                onClick={() => cancelMut.mutate(m.id)}
+                disabled={cancelMut.isPending}
+                className="text-[var(--text-muted)] transition-colors hover:text-[var(--error)] disabled:opacity-50"
+                aria-label="Cancel scheduled message"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
           </div>
         ))}
       </div>

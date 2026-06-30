@@ -24,6 +24,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
 import Avatar from '@/components/ui/Avatar';
 import Pagination from '@/components/ui/Pagination';
+import Tooltip from '@/components/ui/Tooltip';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import { superAdminFollowsService } from '@/services/super-admin-follows.service';
 
@@ -140,15 +141,16 @@ export default function SuperAdminFollowsPage() {
                       <span className="shrink-0 rounded-full bg-[var(--primary)]/10 px-2.5 py-0.5 text-xs font-bold text-[var(--primary)]">
                         {row.followers.toLocaleString('en-IN')}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setDrillCompany(c.id)}
-                        className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                        aria-label="View followers"
-                        title="View followers"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
+                      <Tooltip content="View followers">
+                        <button
+                          type="button"
+                          onClick={() => setDrillCompany(c.id)}
+                          className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                          aria-label="View followers"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      </Tooltip>
                     </li>
                   );
                 })}
@@ -204,15 +206,16 @@ export default function SuperAdminFollowsPage() {
                       <span className="shrink-0 rounded-full bg-[var(--primary)]/10 px-2.5 py-0.5 text-xs font-bold text-[var(--primary)]">
                         {row.following.toLocaleString('en-IN')}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setDrillUser(u.id)}
-                        className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                        aria-label="View following"
-                        title="View following"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
+                      <Tooltip content="View following">
+                        <button
+                          type="button"
+                          onClick={() => setDrillUser(u.id)}
+                          className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                          aria-label="View following"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      </Tooltip>
                     </li>
                   );
                 })}

@@ -33,6 +33,7 @@ import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { JOB_STATUS_LABELS } from '@/constants/enums';
 import { formatDate } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -240,16 +241,17 @@ export default function JobModerationPage() {
                       <p className="text-sm text-[var(--text-muted)]">
                         {job.company?.companyName || 'Unknown Company'}
                         {job.company?.isVerified ? (
-                          <span className="ml-1 inline-block" title="GST Verified">
-                            <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
-                          </span>
+                          <Tooltip content="GST Verified" inline>
+                            <span className="ml-1 inline-block">
+                              <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
+                            </span>
+                          </Tooltip>
                         ) : (
-                          <span
-                            className="ml-1 text-[10px] text-[var(--text-muted)]"
-                            title="Not Verified"
-                          >
-                            (Not Verified)
-                          </span>
+                          <Tooltip content="Not Verified" inline>
+                            <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                              (Not Verified)
+                            </span>
+                          </Tooltip>
                         )}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
@@ -275,15 +277,17 @@ export default function JobModerationPage() {
                       {JOB_STATUS_LABELS[job.status] || job.status}
                     </Badge>
                     <div className="flex items-center gap-2">
-                      <Link href={`/admin/jobs/${job.id}`} title="View job details">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          leftIcon={<Eye className="h-3.5 w-3.5" />}
-                        >
-                          View
-                        </Button>
-                      </Link>
+                      <Tooltip content="View job details">
+                        <Link href={`/admin/jobs/${job.id}`}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            leftIcon={<Eye className="h-3.5 w-3.5" />}
+                          >
+                            View
+                          </Button>
+                        </Link>
+                      </Tooltip>
                       <Button
                         variant="outline"
                         size="sm"

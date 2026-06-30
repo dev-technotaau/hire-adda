@@ -57,6 +57,21 @@ export const createTemplate = async (
   }
 };
 
+export const uploadHeaderSample = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const file = req.file;
+    if (!file) throw new AppError('A file is required', 400, 'WA_MEDIA_REQUIRED');
+    const handle = await templateService.uploadHeaderSampleHandle(file.buffer, file.mimetype);
+    res.json({ success: true, data: { handle } });
+  } catch (e) {
+    next(e);
+  }
+};
+
 export const syncTemplates = async (
   _req: Request,
   res: Response,

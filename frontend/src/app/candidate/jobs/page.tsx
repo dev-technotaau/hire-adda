@@ -1236,45 +1236,51 @@ export default function JobSearchPage() {
               <div className="flex items-center gap-2">
                 {/* View toggle */}
                 <div className="flex rounded-lg border border-[var(--border)] bg-white p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('list')}
-                    className={cn(
-                      'cursor-pointer rounded-md p-1.5 transition-colors',
-                      viewMode === 'list'
-                        ? 'bg-primary text-white'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-                    )}
-                    title="List view"
-                  >
-                    <LayoutList className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('compact')}
-                    className={cn(
-                      'cursor-pointer rounded-md p-1.5 transition-colors',
-                      viewMode === 'compact'
-                        ? 'bg-primary text-white'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-                    )}
-                    title="Compact view"
-                  >
-                    <LayoutGrid className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('map')}
-                    className={cn(
-                      'cursor-pointer rounded-md p-1.5 transition-colors',
-                      viewMode === 'map'
-                        ? 'bg-primary text-white'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-                    )}
-                    title="Map view"
-                  >
-                    <MapIcon className="h-4 w-4" />
-                  </button>
+                  <Tooltip content="List view">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('list')}
+                      aria-label="List view"
+                      className={cn(
+                        'cursor-pointer rounded-md p-1.5 transition-colors',
+                        viewMode === 'list'
+                          ? 'bg-primary text-white'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                      )}
+                    >
+                      <LayoutList className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Compact view">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('compact')}
+                      aria-label="Compact view"
+                      className={cn(
+                        'cursor-pointer rounded-md p-1.5 transition-colors',
+                        viewMode === 'compact'
+                          ? 'bg-primary text-white'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                      )}
+                    >
+                      <LayoutGrid className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Map view">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('map')}
+                      aria-label="Map view"
+                      className={cn(
+                        'cursor-pointer rounded-md p-1.5 transition-colors',
+                        viewMode === 'map'
+                          ? 'bg-primary text-white'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                      )}
+                    >
+                      <MapIcon className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
                 </div>
 
                 {/* Sort */}

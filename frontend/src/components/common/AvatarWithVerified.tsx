@@ -1,6 +1,7 @@
 'use client';
 
 import { Check } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 import { useAuthStore } from '@/store/auth.store';
 import { useEntitlements } from '@/hooks/use-entitlements';
 
@@ -72,17 +73,18 @@ export default function AvatarWithVerified({ children, verified, size = 'md' }: 
   return (
     <span className="relative inline-flex shrink-0">
       {children}
-      <span
-        aria-label="Verified"
-        title="Verified candidate"
-        // Halo: white ring lifts the tick off the avatar edge so it
-        // reads cleanly on any avatar background (photo, initials,
-        // dark-mode chrome). Brand-blue fill matches the full
-        // VerifiedBadge for visual consistency across surfaces.
-        className={`absolute z-10 flex items-center justify-center rounded-full bg-[#1d4ed8] text-white shadow-sm ring-2 ring-white ${s.wrap}`}
-      >
-        <Check className={s.icon} strokeWidth={3} />
-      </span>
+      <Tooltip content="Verified candidate">
+        <span
+          aria-label="Verified"
+          // Halo: white ring lifts the tick off the avatar edge so it
+          // reads cleanly on any avatar background (photo, initials,
+          // dark-mode chrome). Brand-blue fill matches the full
+          // VerifiedBadge for visual consistency across surfaces.
+          className={`absolute z-10 flex items-center justify-center rounded-full bg-[#1d4ed8] text-white shadow-sm ring-2 ring-white ${s.wrap}`}
+        >
+          <Check className={s.icon} strokeWidth={3} />
+        </span>
+      </Tooltip>
     </span>
   );
 }

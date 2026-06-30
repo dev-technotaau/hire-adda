@@ -186,6 +186,7 @@ const envSchema = z
     META_WHATSAPP_TOKEN: z.string().optional(),
     // WhatsApp system (super-admin inbox + campaigns) — Cloud API webhook + management
     META_WHATSAPP_WABA_ID: z.string().optional(),
+    META_WHATSAPP_APP_ID: z.string().optional(), // Meta App ID — resumable-upload session URL (media-header samples)
     META_WHATSAPP_APP_SECRET: z.string().optional(), // webhook X-Hub-Signature-256 HMAC
     META_WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(), // GET hub.challenge handshake
     META_WHATSAPP_API_VERSION: z.string().default('v21.0'), // pinned Graph version (bumped from v17.0)

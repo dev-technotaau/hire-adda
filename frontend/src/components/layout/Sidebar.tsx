@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, useMemo, Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUnreadCount } from '@/hooks/use-notifications';
+import { useSocket } from '@/hooks/use-socket';
 import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.service';
 import {
   LayoutDashboard,
@@ -47,6 +48,7 @@ import {
   Handshake,
   Send,
   Network,
+  UserCheck,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -406,6 +408,11 @@ function superAdminStructure(): NavStructure {
           },
           { label: 'Templates', href: ROUTES.SUPER_ADMIN.WHATSAPP_TEMPLATES, icon: FileText },
           { label: 'Contacts', href: ROUTES.SUPER_ADMIN.WHATSAPP_CONTACTS, icon: Users },
+          {
+            label: 'Platform Users',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_PLATFORM_USERS,
+            icon: UserCheck,
+          },
           { label: 'Campaigns', href: ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS, icon: Send },
           { label: 'Analytics', href: ROUTES.SUPER_ADMIN.WHATSAPP_ANALYTICS, icon: BarChart3 },
           { label: 'Settings', href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS, icon: Settings },
@@ -819,14 +826,42 @@ function NavItemUnreadBadge({ category }: { category: string }) {
  */
 function WhatsappUnreadBadge() {
   const { user } = useAuthStore();
+  const { socket } = useSocket();
+  const qc = useQueryClient();
   const enabled = user?.role === 'SUPER_ADMIN';
   const { data } = useQuery({
     queryKey: ['wa-inbox-unread-total'],
     queryFn: () => superAdminWhatsappService.listConversations({ unread: true, limit: 1 }),
     enabled,
+    // The poll is only a fallback (e.g. if the socket is down). Real-time
+    // updates come from the socket subscription below; refetch on focus so a
+    // tab returning to the foreground reconciles anything missed while hidden.
     refetchInterval: 60_000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
+  // Real-time sync: refresh the unread total the instant a message arrives or a
+  // conversation's read state changes — no waiting for the 60s poll. Both
+  // events fan out to the `wa:inbox` room this SUPER_ADMIN socket auto-joins
+  // (backend markRead emits `wa:conversation`; new inbound emits both).
+  useEffect(() => {
+    if (!socket || !enabled) return;
+    const onMessage = (d: { message?: { direction?: string } }) => {
+      // Only inbound messages can raise the unread total; ignore outbound echoes.
+      if (d?.message?.direction === 'INBOUND') {
+        qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
+      }
+    };
+    const onConversation = () => {
+      // Covers mark-read (unread → 0), inbound unread bumps, and status changes.
+      qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
+    };
+    socket.on('wa:message', onMessage);
+    socket.on('wa:conversation', onConversation);
+    return () => {
+      socket.off('wa:message', onMessage);
+      socket.off('wa:conversation', onConversation);
+    };
+  }, [socket, enabled, qc]);
   const count = data?.data?.total ?? 0;
   if (!enabled || count <= 0) return null;
   return (

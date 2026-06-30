@@ -554,10 +554,7 @@ export default function CandidateProfilePage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Link
-              href={ROUTES.CANDIDATE.PROFILE_PREVIEW}
-              title="See how employers view your profile"
-            >
+            <Link href={ROUTES.CANDIDATE.PROFILE_PREVIEW}>
               <Button variant="outline" tooltip="Preview your profile as an employer">
                 <Eye className="mr-1.5 h-4 w-4" /> Preview as Employer
               </Button>
@@ -616,20 +613,20 @@ export default function CandidateProfilePage() {
             <Card padding="sm">
               <nav className="space-y-1">
                 {visibleSections.map(({ key, label, icon: Icon }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handleSectionChange(key)}
-                    title={`Go to ${label} section`}
-                    className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                      activeSection === key
-                        ? 'bg-primary-light text-primary'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </button>
+                  <Tooltip key={key} content={`Go to ${label} section`} className="w-full">
+                    <button
+                      type="button"
+                      onClick={() => handleSectionChange(key)}
+                      className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                        activeSection === key
+                          ? 'bg-primary-light text-primary'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {label}
+                    </button>
+                  </Tooltip>
                 ))}
               </nav>
             </Card>

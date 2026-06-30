@@ -22,6 +22,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Check, X, Users, Loader2 } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 import { useAuthStore } from '@/store/auth.store';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { useActionTrigger } from '@/hooks/use-action-trigger';
@@ -139,13 +140,14 @@ export default function CompanyFollowButton({
   // the action button.
   if (isOwner) {
     return (
-      <span
-        className={`inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] ${className ?? ''}`}
-        title={`${followersCount} ${followersCount === 1 ? 'follower' : 'followers'}`}
-      >
-        <Users className="h-3 w-3" />
-        {followersCount.toLocaleString('en-IN')} {followersCount === 1 ? 'follower' : 'followers'}
-      </span>
+      <Tooltip content={`${followersCount} ${followersCount === 1 ? 'follower' : 'followers'}`}>
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] ${className ?? ''}`}
+        >
+          <Users className="h-3 w-3" />
+          {followersCount.toLocaleString('en-IN')} {followersCount === 1 ? 'follower' : 'followers'}
+        </span>
+      </Tooltip>
     );
   }
 
@@ -214,13 +216,12 @@ export default function CompanyFollowButton({
       </button>
 
       {/* Followers count badge — always visible, even pre-auth */}
-      <span
-        className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)]"
-        title={`${followersCount} ${followersCount === 1 ? 'follower' : 'followers'}`}
-      >
-        <Users className="h-3 w-3" />
-        {followersCount.toLocaleString('en-IN')}
-      </span>
+      <Tooltip content={`${followersCount} ${followersCount === 1 ? 'follower' : 'followers'}`}>
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)]">
+          <Users className="h-3 w-3" />
+          {followersCount.toLocaleString('en-IN')}
+        </span>
+      </Tooltip>
     </div>
   );
 }

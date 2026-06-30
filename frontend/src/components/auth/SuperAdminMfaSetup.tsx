@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import OtpInput from '@/components/auth/OtpInput';
 import { showToast } from '@/components/ui/Toast';
+import Tooltip from '@/components/ui/Tooltip';
 import { useAuth } from '@/hooks/use-auth';
 import { useAuthStore } from '@/store/auth.store';
 import { authService } from '@/services/auth.service';
@@ -231,15 +232,16 @@ export default function SuperAdminMfaSetup() {
             )}
 
             {/* Sign out — always visible */}
-            <button
-              type="button"
-              onClick={() => logout()}
-              className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
-              title="Sign out of your account"
-            >
-              <LogOut className="h-4 w-4" />
-              Sign Out
-            </button>
+            <Tooltip content="Sign out of your account" className="mt-4">
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                <LogOut className="h-4 w-4" />
+                Sign Out
+              </button>
+            </Tooltip>
           </div>
         </div>
       </main>

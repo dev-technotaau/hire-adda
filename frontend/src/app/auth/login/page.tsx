@@ -19,6 +19,7 @@ import { Building2, GraduationCap, ArrowRight } from 'lucide-react';
 import AuthLayout from '@/components/layout/AuthLayout';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import JsonLd from '@/components/seo/JsonLd';
+import Tooltip from '@/components/ui/Tooltip';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
 import { ROUTES } from '@/constants/routes';
 
@@ -116,13 +117,14 @@ function LoginChooserContent() {
 
       <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
         Don&apos;t have an account?{' '}
-        <Link
-          href={ROUTES.AUTH.REGISTER}
-          className="text-primary hover:text-primary-hover font-medium"
-          title="Create a new account"
-        >
-          Sign Up
-        </Link>
+        <Tooltip content="Create a new account" inline>
+          <Link
+            href={ROUTES.AUTH.REGISTER}
+            className="text-primary hover:text-primary-hover font-medium"
+          >
+            Sign Up
+          </Link>
+        </Tooltip>
       </p>
     </div>
   );

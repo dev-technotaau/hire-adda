@@ -126,6 +126,7 @@ export const ROUTES = {
     WHATSAPP: '/super-admin/whatsapp',
     WHATSAPP_TEMPLATES: '/super-admin/whatsapp/templates',
     WHATSAPP_CONTACTS: '/super-admin/whatsapp/contacts',
+    WHATSAPP_PLATFORM_USERS: '/super-admin/whatsapp/platform-users',
     WHATSAPP_CAMPAIGNS: '/super-admin/whatsapp/campaigns',
     WHATSAPP_CAMPAIGN_NEW: '/super-admin/whatsapp/campaigns/new',
     WHATSAPP_CAMPAIGN_DETAIL: (id: string) => `/super-admin/whatsapp/campaigns/${id}`,

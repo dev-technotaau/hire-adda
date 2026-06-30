@@ -178,7 +178,7 @@ export default function SavedJobsPage() {
                         </Link>
                       </Tooltip>
                     )}
-                    <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)} title="View job details">
+                    <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}>
                       <Button size="sm" tooltip="View job details">
                         View
                       </Button>
@@ -203,7 +203,7 @@ export default function SavedJobsPage() {
               title="No saved jobs"
               description="Save jobs you're interested in to review them later."
               action={
-                <Link href={ROUTES.CANDIDATE.JOBS} title="Browse available job listings">
+                <Link href={ROUTES.CANDIDATE.JOBS}>
                   <Button size="sm" tooltip="Browse available jobs">
                     Browse Jobs
                   </Button>

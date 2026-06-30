@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Crown } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
@@ -77,26 +78,30 @@ export default function QuotaBar({
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className ?? ''}`}>
       {primary && (
-        <Link
-          // /billing/credits is the universal "your active plan + live
-          // quotas" page (titled "Active plans" inside). It's the only
-          // billing page guaranteed to be in EVERY role's sidebar.
-          // /billing/subscriptions is hidden for candidate/employer
-          // since their plans are ONE_TIME (no subscription to manage)
-          // — see Sidebar.tsx buildBillingNav comment.
-          href="/billing/credits"
-          // Solid brand-primary background so it reads as a positive
-          // status pill (mirrors the amber "no plan" CTA visually but
-          // in the brand colour). No `dark:` variants — the recently-
-          // fixed verified badge / whatsapp card established that
-          // pattern reliably renders in both light and prefers-dark
-          // browser modes.
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-[var(--primary)]/20 shadow-sm transition-colors hover:bg-[var(--primary-hover)]"
-          title={`Active plan: ${primary.planName} · ends ${new Date(primary.validUntil).toLocaleDateString()}`}
+        <Tooltip
+          content={`Active plan: ${primary.planName} · ends ${new Date(primary.validUntil).toLocaleDateString()}`}
+          inline
         >
-          <Crown className="h-3.5 w-3.5" />
-          {primary.planName}
-        </Link>
+          <Link
+            // /billing/credits is the universal "your active plan + live
+            // quotas" page (titled "Active plans" inside). It's the only
+            // billing page guaranteed to be in EVERY role's sidebar.
+            // /billing/subscriptions is hidden for candidate/employer
+            // since their plans are ONE_TIME (no subscription to manage)
+            // — see Sidebar.tsx buildBillingNav comment.
+            href="/billing/credits"
+            // Solid brand-primary background so it reads as a positive
+            // status pill (mirrors the amber "no plan" CTA visually but
+            // in the brand colour). No `dark:` variants — the recently-
+            // fixed verified badge / whatsapp card established that
+            // pattern reliably renders in both light and prefers-dark
+            // browser modes.
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-[var(--primary)]/20 shadow-sm transition-colors hover:bg-[var(--primary-hover)]"
+          >
+            <Crown className="h-3.5 w-3.5" />
+            {primary.planName}
+          </Link>
+        </Tooltip>
       )}
       {units.map((unit) => {
         const r = snap.resources[unit];
@@ -109,13 +114,11 @@ export default function QuotaBar({
               ? 'bg-amber-50 text-amber-800'
               : 'bg-blue-50 text-blue-700';
         return (
-          <span
-            key={unit}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium ${tone}`}
-            title={`${r.totalRemaining} remaining of ${r.totalAllocated}`}
-          >
-            {UNIT_LABEL[unit] ?? unit}: <strong>{remaining}</strong>
-          </span>
+          <Tooltip key={unit} content={`${r.totalRemaining} remaining of ${r.totalAllocated}`}>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${tone}`}>
+              {UNIT_LABEL[unit] ?? unit}: <strong>{remaining}</strong>
+            </span>
+          </Tooltip>
         );
       })}
     </div>
