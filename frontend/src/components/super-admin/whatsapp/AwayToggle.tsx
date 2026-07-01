@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
+import BrandIcon from '@/components/common/BrandIcon';
 import { useAuthStore } from '@/store/auth.store';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { ApiError } from '@/types/api';
@@ -43,22 +44,47 @@ export default function AwayToggle() {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={!away}
       onClick={() => mut.mutate(!away)}
       disabled={mut.isPending}
-      aria-label={away ? 'Status: Away — tap to go Online' : 'Status: Online — tap to go Away'}
+      aria-label={
+        away
+          ? 'WhatsApp status: Away — tap to go Online'
+          : 'WhatsApp status: Online — tap to set Away'
+      }
+      title={
+        away
+          ? 'WhatsApp — Away: away auto-reply is forced on inbound. Tap to go Online.'
+          : 'WhatsApp — Online: normal business-hours behavior. Tap to set Away.'
+      }
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60',
+        'inline-flex shrink-0 items-center gap-2 rounded-full border py-1 pr-1 pl-2 text-xs font-semibold transition-colors disabled:opacity-60',
         away
           ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
           : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
       )}
     >
-      {mut.isPending ? (
-        <Loader2 className="h-3 w-3 animate-spin" />
-      ) : (
-        <span className={cn('h-2 w-2 rounded-full', away ? 'bg-amber-500' : 'bg-emerald-500')} />
-      )}
-      {away ? 'Away' : 'Online'}
+      {/* WhatsApp brand mark — identifies which channel this status controls. */}
+      <BrandIcon name="whatsapp" brandColor className="h-4 w-4 shrink-0" title="WhatsApp" />
+      <span className="hidden sm:inline">{away ? 'Away' : 'Online'}</span>
+      {/* Sliding-knob track — makes it read as an interactive switch, not a
+          status chip. Knob right + green = Online; knob left + amber = Away. */}
+      <span
+        className={cn(
+          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
+          away ? 'bg-amber-400' : 'bg-emerald-500',
+        )}
+      >
+        <span
+          className={cn(
+            'inline-flex h-4 w-4 items-center justify-center rounded-full bg-white shadow-sm transition-transform',
+            away ? 'translate-x-0.5' : 'translate-x-[18px]',
+          )}
+        >
+          {mut.isPending && <Loader2 className="h-3 w-3 animate-spin text-[var(--text-muted)]" />}
+        </span>
+      </span>
     </button>
   );
 }

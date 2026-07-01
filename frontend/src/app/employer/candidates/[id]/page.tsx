@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useParams, useRouter, notFound, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -42,6 +42,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useClickOutside } from '@/hooks/use-click-outside';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -130,6 +131,8 @@ export default function EmployerCandidateDetailPage() {
   const [jobPickerAction, setJobPickerAction] = useState<'shortlist' | 'select'>('shortlist');
   const [jobSearch, setJobSearch] = useState('');
   const [contactOpen, setContactOpen] = useState(false);
+  const contactMenuRef = useRef<HTMLDivElement>(null);
+  useClickOutside(contactMenuRef, () => setContactOpen(false), contactOpen);
   const [actionedStatus, setActionedStatus] = useState<'shortlisted' | 'selected' | null>(null);
   const { hasFeature } = useEntitlements();
   const [unlockedContact, setUnlockedContact] = useState<UnlockResult | null>(null);
@@ -299,7 +302,7 @@ export default function EmployerCandidateDetailPage() {
             )}
 
             {/* Contact dropdown */}
-            <div className="relative">
+            <div ref={contactMenuRef} className="relative">
               <Button
                 variant="outline"
                 size="sm"
@@ -310,73 +313,66 @@ export default function EmployerCandidateDetailPage() {
                 <ChevronDown className="ml-1 h-3 w-3" />
               </Button>
               {contactOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setContactOpen(false)}
-                    aria-hidden="true"
-                  />
-                  <div className="absolute top-full right-0 z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-lg">
-                    {effectiveContact ? (
-                      <div className="space-y-1.5">
-                        {effectiveContact.email && (
-                          <a
-                            href={`mailto:${effectiveContact.email}`}
-                            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-                            onClick={() => setContactOpen(false)}
-                          >
-                            <Mail className="h-4 w-4 flex-shrink-0" /> {effectiveContact.email}
-                          </a>
-                        )}
-                        {effectiveContact.phone && (
-                          <a
-                            href={`tel:${effectiveContact.phone}`}
-                            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-                            onClick={() => setContactOpen(false)}
-                          >
-                            <Phone className="h-4 w-4 flex-shrink-0" /> {effectiveContact.phone}
-                          </a>
-                        )}
-                        {effectiveContact.phone && (
-                          <a
-                            href={`https://wa.me/${effectiveContact.phone.replace(/\D/g, '')}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-                            onClick={() => setContactOpen(false)}
-                          >
-                            <BrandIcon name="whatsapp" className="h-4 w-4 flex-shrink-0" /> WhatsApp
-                          </a>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-2 p-2">
-                        <p className="text-xs text-[var(--text-secondary)]">
-                          Unlock this candidate&apos;s contact details using 1 CV unlock from your
-                          plan.
-                        </p>
-                        <UnlockContactButton candidateId={profile?.userId ?? String(id)} />
-                        {hasFeature('feature.cv_db_access') ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                const res = await cvUnlockService.unlock(
-                                  profile?.userId ?? String(id),
-                                );
-                                setUnlockedContact(res);
-                              } catch {
-                                /* error surfaced by UnlockContactButton retry */
-                              }
-                            }}
-                            className="hidden"
-                            aria-hidden
-                          />
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                </>
+                <div className="absolute top-full right-0 z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-lg">
+                  {effectiveContact ? (
+                    <div className="space-y-1.5">
+                      {effectiveContact.email && (
+                        <a
+                          href={`mailto:${effectiveContact.email}`}
+                          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+                          onClick={() => setContactOpen(false)}
+                        >
+                          <Mail className="h-4 w-4 flex-shrink-0" /> {effectiveContact.email}
+                        </a>
+                      )}
+                      {effectiveContact.phone && (
+                        <a
+                          href={`tel:${effectiveContact.phone}`}
+                          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+                          onClick={() => setContactOpen(false)}
+                        >
+                          <Phone className="h-4 w-4 flex-shrink-0" /> {effectiveContact.phone}
+                        </a>
+                      )}
+                      {effectiveContact.phone && (
+                        <a
+                          href={`https://wa.me/${effectiveContact.phone.replace(/\D/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+                          onClick={() => setContactOpen(false)}
+                        >
+                          <BrandIcon name="whatsapp" className="h-4 w-4 flex-shrink-0" /> WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 p-2">
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Unlock this candidate&apos;s contact details using 1 CV unlock from your
+                        plan.
+                      </p>
+                      <UnlockContactButton candidateId={profile?.userId ?? String(id)} />
+                      {hasFeature('feature.cv_db_access') ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await cvUnlockService.unlock(
+                                profile?.userId ?? String(id),
+                              );
+                              setUnlockedContact(res);
+                            } catch {
+                              /* error surfaced by UnlockContactButton retry */
+                            }
+                          }}
+                          className="hidden"
+                          aria-hidden
+                        />
+                      ) : null}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 

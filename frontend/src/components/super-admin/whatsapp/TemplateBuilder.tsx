@@ -34,6 +34,7 @@ import Textarea from '@/components/ui/Textarea';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
+import { useClickOutside } from '@/hooks/use-click-outside';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import MarketingTemplateAddOns, {
   useMarketingAddOnState,
@@ -270,6 +271,8 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
   // ── Buttons ──
   const [buttons, setButtons] = useState<ButtonDraft[]>([]);
   const [buttonMenuOpen, setButtonMenuOpen] = useState(false);
+  const buttonMenuRef = useRef<HTMLDivElement>(null);
+  useClickOutside(buttonMenuRef, () => setButtonMenuOpen(false), buttonMenuOpen);
 
   // ── Authentication-only options (ported verbatim from the page) ──
   const [addSecurityNote, setAddSecurityNote] = useState(true);
@@ -907,7 +910,7 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
                     <p className="text-xs font-semibold text-[var(--text-muted)]">
                       Buttons (optional)
                     </p>
-                    <div className="relative">
+                    <div ref={buttonMenuRef} className="relative">
                       <Button
                         size="sm"
                         variant="outline"
@@ -917,36 +920,26 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
                         Add button
                       </Button>
                       {buttonMenuOpen && (
-                        <>
-                          <button
-                            type="button"
-                            aria-hidden
-                            className="fixed inset-0 z-10 cursor-default"
-                            onClick={() => setButtonMenuOpen(false)}
-                          />
-                          <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg">
-                            {(Object.keys(BUTTON_KIND_META) as ButtonKind[]).map((kind) => (
-                              <button
-                                key={kind}
-                                type="button"
-                                onClick={() => addButton(kind)}
-                                className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-secondary)]"
-                              >
-                                <span className="mt-0.5 shrink-0">
-                                  {BUTTON_KIND_META[kind].icon}
+                        <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg">
+                          {(Object.keys(BUTTON_KIND_META) as ButtonKind[]).map((kind) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={() => addButton(kind)}
+                              className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-secondary)]"
+                            >
+                              <span className="mt-0.5 shrink-0">{BUTTON_KIND_META[kind].icon}</span>
+                              <span className="min-w-0">
+                                <span className="block text-sm font-medium text-[var(--text)]">
+                                  {BUTTON_KIND_META[kind].label}
                                 </span>
-                                <span className="min-w-0">
-                                  <span className="block text-sm font-medium text-[var(--text)]">
-                                    {BUTTON_KIND_META[kind].label}
-                                  </span>
-                                  <span className="block text-[11px] text-[var(--text-muted)]">
-                                    {BUTTON_KIND_META[kind].hint}
-                                  </span>
+                                <span className="block text-[11px] text-[var(--text-muted)]">
+                                  {BUTTON_KIND_META[kind].hint}
                                 </span>
-                              </button>
-                            ))}
-                          </div>
-                        </>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>

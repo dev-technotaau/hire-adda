@@ -296,6 +296,44 @@ export const getMe = async (req: Request, res: Response, next: NextFunction): Pr
 };
 
 // ===============================
+// UI preferences (sidebar pins / section expansion / collapsed rail)
+// ===============================
+export const getUiPreferences = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const uiPreferences = await authService.getUiPreferences(req.user.id);
+    res.status(200).json({ status: 'success', data: { uiPreferences } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateUiPreferences = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const uiPreferences = await authService.updateUiPreferences(
+      req.user.id,
+      req.body as Record<string, unknown>
+    );
+    res.status(200).json({ status: 'success', data: { uiPreferences } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ===============================
 // MFA: Setup
 // ===============================
 export const mfaSetup = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useClickOutside } from '@/hooks/use-click-outside';
 import { usePathname } from 'next/navigation';
 import {
   Menu,
@@ -222,6 +223,11 @@ export default function Header() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [pricingMenuOpen, resourcesMenuOpen]);
+
+  // User-menu close-on-outside — a document listener (not a fixed overlay) so it
+  // never blocks page scroll while the menu is open.
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  useClickOutside(userMenuRef, () => setUserMenuOpen(false), userMenuOpen);
 
   const unreadCount = unreadData?.data?.count || 0;
 
@@ -520,7 +526,7 @@ export default function Header() {
               </Tooltip>
 
               {/* User Menu */}
-              <div className="relative">
+              <div ref={userMenuRef} className="relative">
                 <Tooltip content="Open user menu">
                   <button
                     onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -547,57 +553,50 @@ export default function Header() {
                 </Tooltip>
 
                 {userMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setUserMenuOpen(false)}
-                      aria-hidden="true"
-                    />
-                    <div className="animate-scale-in absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
-                      <div className="border-b border-[var(--border)] px-4 py-3">
-                        <p className="text-sm font-medium text-[var(--text)]">
-                          {user.firstName} {user.lastName}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
-                      </div>
-                      <Link
-                        href={dashboardPath}
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                        onClick={() => setUserMenuOpen(false)}
-                      >
-                        <LayoutDashboard className="h-4 w-4" />
-                        Dashboard
-                      </Link>
-                      <Link
-                        href={`${dashboardPath}/profile`}
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                        onClick={() => setUserMenuOpen(false)}
-                      >
-                        <User className="h-4 w-4" />
-                        Profile
-                      </Link>
-                      <Link
-                        href={`${dashboardPath}/settings`}
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                        onClick={() => setUserMenuOpen(false)}
-                      >
-                        <Settings className="h-4 w-4" />
-                        Settings
-                      </Link>
-                      <div className="border-t border-[var(--border)]">
-                        <button
-                          onClick={() => {
-                            setUserMenuOpen(false);
-                            logout();
-                          }}
-                          className="text-error hover:bg-error-light flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors"
-                        >
-                          <LogOut className="h-4 w-4" />
-                          Logout
-                        </button>
-                      </div>
+                  <div className="animate-scale-in absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
+                    <div className="border-b border-[var(--border)] px-4 py-3">
+                      <p className="text-sm font-medium text-[var(--text)]">
+                        {user.firstName} {user.lastName}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
                     </div>
-                  </>
+                    <Link
+                      href={dashboardPath}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <LayoutDashboard className="h-4 w-4" />
+                      Dashboard
+                    </Link>
+                    <Link
+                      href={`${dashboardPath}/profile`}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <User className="h-4 w-4" />
+                      Profile
+                    </Link>
+                    <Link
+                      href={`${dashboardPath}/settings`}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <Settings className="h-4 w-4" />
+                      Settings
+                    </Link>
+                    <div className="border-t border-[var(--border)]">
+                      <button
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          logout();
+                        }}
+                        className="text-error hover:bg-error-light flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        Logout
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             </>

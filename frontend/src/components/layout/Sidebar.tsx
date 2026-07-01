@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, useMemo, Fragment } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,6 +33,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   FileBarChart,
   HelpCircle,
   Mail,
@@ -49,13 +57,19 @@ import {
   Send,
   Network,
   UserCheck,
+  Activity,
+  TrendingUp,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import { ROUTES } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
+import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
 import { getRolePricingHref } from '@/lib/pricing-href';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
@@ -68,22 +82,16 @@ export interface NavItem {
    * Optional feature key this nav item requires. When set, the item is
    * hidden from users whose active entitlement snapshot does not include
    * the feature. Items without a `requiresFeature` are always shown.
-   *
-   * Mirrors backend plan-gate keys (e.g. `feature.job_post`, `feature.cv_db_access`).
    */
   requiresFeature?: string;
   /**
-   * When set, the sidebar fetches the unread count for this
-   * notification category and renders a small badge next to the
-   * label. 30s polling, pauses when tab is hidden — same as the
-   * top-bar global notifications bell.
+   * When set, the sidebar fetches the unread count for this notification
+   * category and renders a small badge next to the label.
    */
   notificationCategory?: string;
   /**
-   * When true, the sidebar fetches the count of unread WhatsApp
-   * conversations and renders a small badge next to the label.
-   * Used by the super-admin WhatsApp Inbox item. Polls every 60s and
-   * is only queried for SUPER_ADMIN users.
+   * When true, the sidebar fetches the count of unread WhatsApp conversations
+   * and renders a small badge next to the label (SUPER_ADMIN only).
    */
   whatsappUnread?: boolean;
 }
@@ -91,14 +99,16 @@ export interface NavItem {
 /** A collapsible accordion section of the sidebar. */
 export interface NavGroup {
   label: string;
+  /** Section glyph — shown on the header + the collapsed rail. */
+  icon: LucideIcon;
+  /** Optional brand mark (e.g. 'whatsapp') rendered instead of `icon`. */
+  brandIcon?: string;
   items: NavItem[];
 }
 
 /**
- * The full sidebar layout for a role: a handful of always-visible "top"
- * tabs followed by named, collapsible accordion groups. This replaces the
- * old flat per-role arrays so the (otherwise huge) dashboard nav stays
- * compact — only the group that owns the current route is expanded.
+ * The full sidebar layout for a role: a handful of always-visible "top" tabs
+ * followed by named, collapsible accordion groups.
  */
 export interface NavStructure {
   top: NavItem[];
@@ -108,20 +118,10 @@ export interface NavStructure {
 // ───────────────────────────────────────────────────────────────────────
 // Billing nav (built per role — two items vary by role)
 // ───────────────────────────────────────────────────────────────────────
-//
-//   - Plans: routes to the role-scoped /pricing/{candidate,employer} page
-//     so the user doesn't land on the catch-all and have to scroll past
-//     plans that don't apply to them.
-//
-//   - Subscriptions: the only recurring SKU is VENDOR_CONNECT (MONTHLY;
-//     every other plan is ONE_TIME — see backend/src/scripts/seed-plans.ts),
-//     which employers hold. The tab is feature-gated on feature.vendor_leads
-//     so candidates / non-subscribed employers don't navigate to an
-//     always-empty page.
 function buildBillingNav(role: Role | undefined): NavItem[] {
   const items: NavItem[] = [
     { label: 'Plans', href: getRolePricingHref(role), icon: Tag },
-    { label: 'Credits & quotas', href: ROUTES.BILLING.CREDITS, icon: Coins },
+    { label: 'Credits & Quotas', href: ROUTES.BILLING.CREDITS, icon: Coins },
   ];
   if (role === 'EMPLOYER') {
     items.push({
@@ -132,25 +132,25 @@ function buildBillingNav(role: Role | undefined): NavItem[] {
     });
   }
   items.push(
-    { label: 'Order history', href: ROUTES.BILLING.ORDERS, icon: Receipt },
+    { label: 'Order History', href: ROUTES.BILLING.ORDERS, icon: Receipt },
     { label: 'Invoices', href: ROUTES.BILLING.INVOICES, icon: FileText },
-    { label: 'Payment methods', href: ROUTES.BILLING.PAYMENT_METHODS, icon: CreditCard },
+    { label: 'Payment Methods', href: ROUTES.BILLING.PAYMENT_METHODS, icon: CreditCard },
   );
   return items;
 }
 
 // Super-admin financial centre — its own grouped section.
 const superAdminBillingNav: NavItem[] = [
-  { label: 'Financial centre', href: '/super-admin/billing', icon: DollarSign },
+  { label: 'Financial Centre', href: '/super-admin/billing', icon: DollarSign },
   { label: 'Transactions', href: '/super-admin/billing/transactions', icon: Receipt },
   { label: 'Refunds', href: '/super-admin/billing/refunds', icon: AlertCircle },
   { label: 'Settlements', href: '/super-admin/billing/settlements', icon: DollarSign },
   { label: 'Disputes', href: '/super-admin/billing/disputes', icon: AlertCircle },
-  { label: 'Plan catalog', href: '/super-admin/billing/plans', icon: Tag },
+  { label: 'Plan Catalog', href: '/super-admin/billing/plans', icon: Tag },
   { label: 'Coupons', href: '/super-admin/billing/coupons', icon: Tag },
-  { label: 'Quote requests', href: '/super-admin/billing/quotes', icon: MessageSquare },
-  { label: 'Fraud queue', href: '/super-admin/billing/fraud', icon: Shield },
-  { label: 'Billing settings', href: '/super-admin/billing/settings', icon: Settings },
+  { label: 'Quote Requests', href: '/super-admin/billing/quotes', icon: MessageSquare },
+  { label: 'Fraud Queue', href: '/super-admin/billing/fraud', icon: Shield },
+  { label: 'Billing Settings', href: '/super-admin/billing/settings', icon: Settings },
 ];
 
 // ───────────────────────────────────────────────────────────────────────
@@ -166,6 +166,7 @@ function candidateStructure(): NavStructure {
     groups: [
       {
         label: 'Job Search',
+        icon: Search,
         items: [
           { label: 'Search Jobs', href: ROUTES.CANDIDATE.JOBS, icon: Search },
           { label: 'Find Companies', href: '/candidate/companies', icon: Building2 },
@@ -176,6 +177,7 @@ function candidateStructure(): NavStructure {
       },
       {
         label: 'My Activity',
+        icon: Activity,
         items: [
           { label: 'Applications', href: ROUTES.CANDIDATE.APPLICATIONS, icon: FileText },
           {
@@ -184,13 +186,14 @@ function candidateStructure(): NavStructure {
             icon: Heart,
             notificationCategory: 'followed_company_new_job',
           },
-          { label: 'My reviews', href: '/candidate/reviews', icon: Star },
+          { label: 'My Reviews', href: '/candidate/reviews', icon: Star },
           { label: 'Analytics', href: ROUTES.CANDIDATE.ANALYTICS, icon: BarChart3 },
         ],
       },
-      { label: 'Billing', items: buildBillingNav('CANDIDATE') },
+      { label: 'Billing', icon: Coins, items: buildBillingNav('CANDIDATE') },
       {
         label: 'Account',
+        icon: Settings,
         items: [
           { label: 'Verification', href: ROUTES.CANDIDATE.VERIFICATION, icon: ShieldCheck },
           { label: 'Settings', href: ROUTES.CANDIDATE.SETTINGS, icon: Settings },
@@ -210,6 +213,7 @@ function employerStructure(): NavStructure {
     groups: [
       {
         label: 'Hiring',
+        icon: Briefcase,
         items: [
           {
             label: 'Post Job',
@@ -251,6 +255,7 @@ function employerStructure(): NavStructure {
       },
       {
         label: 'Brand & Insights',
+        icon: TrendingUp,
         items: [
           {
             label: 'Followers',
@@ -268,13 +273,9 @@ function employerStructure(): NavStructure {
         ],
       },
       {
-        // Vendor Connect — an employer capability, not a separate role. The
-        // hub is always visible (it carries the subscribe upsell); the
-        // working surfaces appear once the VENDOR_CONNECT plan grants
-        // feature.vendor_leads. "My Vendor Requests" + "Recruitment
-        // Partners" are open to any employer (hiring/sending a lead from
-        // the public /vendors directory isn't plan-gated).
+        // Vendor Connect — an employer capability, not a separate role.
         label: 'Vendor Connect',
+        icon: Handshake,
         items: [
           { label: 'Vendor Connect', href: ROUTES.EMPLOYER.VENDOR_HUB, icon: Handshake },
           { label: 'My Vendor Requests', href: ROUTES.EMPLOYER.VENDOR_REQUESTS, icon: Send },
@@ -299,9 +300,10 @@ function employerStructure(): NavStructure {
           { label: 'Recruitment Partners', href: ROUTES.VENDORS_PUBLIC.LIST, icon: Network },
         ],
       },
-      { label: 'Billing', items: buildBillingNav('EMPLOYER') },
+      { label: 'Billing', icon: Coins, items: buildBillingNav('EMPLOYER') },
       {
         label: 'Account',
+        icon: Settings,
         items: [
           { label: 'Team', href: ROUTES.EMPLOYER.TEAM, icon: Users },
           { label: 'Verification', href: ROUTES.EMPLOYER.VERIFICATION, icon: ShieldCheck },
@@ -322,6 +324,7 @@ function adminStructure(): NavStructure {
     groups: [
       {
         label: 'Management',
+        icon: Users,
         items: [
           { label: 'Users', href: ROUTES.ADMIN.USERS, icon: Users },
           { label: 'Jobs', href: ROUTES.ADMIN.JOBS, icon: Briefcase },
@@ -330,6 +333,7 @@ function adminStructure(): NavStructure {
       },
       {
         label: 'Trust & Safety',
+        icon: ShieldCheck,
         items: [
           { label: 'Verifications', href: ROUTES.ADMIN.VERIFICATIONS, icon: ShieldCheck },
           { label: 'Moderation', href: ROUTES.ADMIN.MODERATION, icon: Shield },
@@ -337,6 +341,7 @@ function adminStructure(): NavStructure {
       },
       {
         label: 'Operations',
+        icon: SlidersHorizontal,
         items: [
           { label: 'Audit Logs', href: ROUTES.ADMIN.AUDIT_LOGS, icon: ClipboardList },
           { label: 'Reports', href: ROUTES.ADMIN.REPORTS, icon: FileBarChart },
@@ -358,6 +363,7 @@ function superAdminStructure(): NavStructure {
     groups: [
       {
         label: 'People & Access',
+        icon: Users,
         items: [
           { label: 'Manage Users', href: ROUTES.SUPER_ADMIN.USERS, icon: Users },
           { label: 'Manage Admins', href: ROUTES.SUPER_ADMIN.ADMINS, icon: Shield },
@@ -366,6 +372,7 @@ function superAdminStructure(): NavStructure {
       },
       {
         label: 'Content & Moderation',
+        icon: Shield,
         items: [
           { label: 'Jobs', href: ROUTES.SUPER_ADMIN.JOBS, icon: Briefcase },
           { label: 'Post a Job', href: ROUTES.SUPER_ADMIN.JOB_NEW, icon: PlusCircle },
@@ -384,6 +391,7 @@ function superAdminStructure(): NavStructure {
       },
       {
         label: 'Vendors & Hiring',
+        icon: Handshake,
         items: [
           { label: 'Vendors', href: '/super-admin/vendors', icon: Building2 },
           { label: 'Assisted Hiring', href: '/super-admin/assisted-hiring', icon: Headphones },
@@ -391,6 +399,7 @@ function superAdminStructure(): NavStructure {
       },
       {
         label: 'Support',
+        icon: Headphones,
         items: [
           { label: 'Support Tickets', href: ROUTES.ADMIN.TICKETS, icon: MessageSquare },
           { label: 'Ticket Analytics', href: ROUTES.SUPER_ADMIN.TICKETS, icon: BarChart3 },
@@ -399,6 +408,8 @@ function superAdminStructure(): NavStructure {
       },
       {
         label: 'WhatsApp',
+        icon: MessageCircle,
+        brandIcon: 'whatsapp',
         items: [
           {
             label: 'Inbox',
@@ -418,9 +429,10 @@ function superAdminStructure(): NavStructure {
           { label: 'Settings', href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS, icon: Settings },
         ],
       },
-      { label: 'Billing & Finance', items: superAdminBillingNav },
+      { label: 'Billing & Finance', icon: Coins, items: superAdminBillingNav },
       {
         label: 'Platform',
+        icon: SlidersHorizontal,
         items: [
           { label: 'Audit Logs', href: ROUTES.ADMIN.AUDIT_LOGS, icon: ClipboardList },
           { label: 'Reports', href: ROUTES.ADMIN.REPORTS, icon: FileBarChart },
@@ -449,9 +461,9 @@ export function getNavStructure(role: string | undefined): NavStructure {
 }
 
 /**
- * Drop feature-gated items the user can't access, then drop any group
- * that became empty. Shared by the desktop + mobile sidebars so they stay
- * in lockstep.
+ * Drop feature-gated items the user can't access, then drop any group that
+ * became empty. Preserves each group's `icon`. Shared by the desktop + mobile
+ * sidebars so they stay in lockstep.
  */
 export function filterStructureByFeature(
   structure: NavStructure,
@@ -460,9 +472,14 @@ export function filterStructureByFeature(
   return {
     top: structure.top.filter(keep),
     groups: structure.groups
-      .map((g) => ({ label: g.label, items: g.items.filter(keep) }))
+      .map((g) => ({ ...g, items: g.items.filter(keep) }))
       .filter((g) => g.items.length > 0),
   };
+}
+
+/** Flat list of every navigable item (top + all group items). */
+export function flattenNav(structure: NavStructure): NavItem[] {
+  return [...structure.top, ...structure.groups.flatMap((g) => g.items)];
 }
 
 // ───────────────────────────────────────────────────────────────────────
@@ -470,176 +487,362 @@ export function filterStructureByFeature(
 // ───────────────────────────────────────────────────────────────────────
 
 /**
- * Renders the grouped, accordion sidebar nav. Used by both the desktop
- * Sidebar and the MobileSidebar so highlighting / grouping / badges stay
- * identical across breakpoints.
+ * Renders the sidebar nav: an optional filter box + pinned zone, the always-
+ * visible top items, then the grouped accordion sections (or, when
+ * `collapsed`, an icon rail with hover/focus flyouts).
  *
- * Expansion rule: the group that owns the active route is ALWAYS expanded
- * (so the highlighted tab can never be hidden); every other group is
- * collapsed by default and freely toggle-able within the current view.
- * The component remounts on every navigation (DashboardLayout lives inside
- * each page), so manual toggles naturally reset to "active group only" on
- * the next page — keeping the nav compact without any persistence quirks.
+ * Expansion is MULTI-OPEN and PERSISTED per role (via useSidebarPrefs → backend
+ * + localStorage): the user's stored open-set wins; absent that, a role-scoped
+ * default opens either all sections (≤5-group roles) or the active + first two
+ * (denser roles). The section owning the active route is always force-open so
+ * the highlighted item is never hidden — and its header carries an active accent
+ * even when other sections are collapsed.
  */
 export function SidebarNavTree({
   structure,
   pathname,
   collapsed,
+  role,
   onNavigate,
+  onExpandRail,
+  showTools = true,
 }: {
   structure: NavStructure;
   pathname: string;
   collapsed: boolean;
+  role?: string;
   onNavigate?: () => void;
+  /** Desktop only: expand the collapsed rail (called when a rail section is activated). */
+  onExpandRail?: () => void;
+  /** Whether to render the filter box + pinned zone (off for the collapsed rail). */
+  showTools?: boolean;
 }) {
-  // Active href resolved GLOBALLY across every visible item (top + all
-  // groups) via longest-prefix match, so exactly one tab highlights even
-  // when a parent route prefixes a child in another group.
-  const activeHref = useMemo(() => {
-    const hrefs = [...structure.top, ...structure.groups.flatMap((g) => g.items)].map(
-      (i) => i.href,
-    );
-    return resolveActiveNavHref(hrefs, pathname);
-  }, [structure, pathname]);
+  const prefs = useSidebarPrefs(role);
+  const [filter, setFilter] = useState('');
 
+  // Active href resolved GLOBALLY via longest-prefix match, so exactly one tab
+  // highlights even when a parent route prefixes a child in another group.
+  const activeHref = useMemo(
+    () =>
+      resolveActiveNavHref(
+        flattenNav(structure).map((i) => i.href),
+        pathname,
+      ),
+    [structure, pathname],
+  );
   const activeGroup = useMemo(
     () => structure.groups.find((g) => g.items.some((i) => i.href === activeHref))?.label ?? null,
     [structure.groups, activeHref],
   );
 
-  // Per-group expand override the user set this view (label -> open?).
-  // Absent ⇒ default: the group that owns the active route is open, the
-  // rest collapsed. DERIVED during render (not via an effect), so it tracks
-  // the active route correctly even when the auth / entitlement snapshot
-  // resolves AFTER mount — no setState-in-effect, no dead toggle, and the
-  // active group stays freely collapsible. State resets per navigation (the
-  // tree remounts), so each page falls back to "its active group open".
-  const [override, setOverride] = useState<Map<string, boolean>>(() => new Map());
-  const isGroupOpen = (label: string) =>
-    override.has(label) ? (override.get(label) as boolean) : label === activeGroup;
-  const toggleGroup = (label: string) =>
-    setOverride((prev) => {
-      const open = prev.has(label) ? (prev.get(label) as boolean) : label === activeGroup;
-      const next = new Map(prev);
-      next.set(label, !open);
-      return next;
-    });
+  // Resolve pinned hrefs → live items (drop stale / feature-gated-out ones).
+  const pinnedItems = useMemo(() => {
+    if (!prefs.pins.length) return [];
+    const map = new Map(flattenNav(structure).map((i) => [i.href, i]));
+    return prefs.pins.map((href) => map.get(href)).filter((i): i is NavItem => Boolean(i));
+  }, [prefs.pins, structure]);
 
-  // Collapsed (icon-only) rail — accordion headers need text, so flatten
-  // every group into a divided icon list. Every tab stays reachable.
+  // Base open-set (user override, else role default). The active group is
+  // unioned in at render so the highlighted item is never hidden.
+  const baseOpen = useMemo(() => {
+    if (prefs.expandedOverride) return new Set(prefs.expandedOverride);
+    if (structure.groups.length <= 5) return new Set(structure.groups.map((g) => g.label));
+    const s = new Set<string>();
+    if (activeGroup) s.add(activeGroup);
+    structure.groups.slice(0, 2).forEach((g) => s.add(g.label));
+    return s;
+  }, [prefs.expandedOverride, structure.groups, activeGroup]);
+
+  const q = filter.trim().toLowerCase();
+  const isGroupOpen = (label: string) => baseOpen.has(label) || label === activeGroup;
+  const toggleGroup = (label: string) => {
+    const next = new Set(baseOpen);
+    if (next.has(label)) next.delete(label);
+    else next.add(label);
+    prefs.setExpanded([...next]);
+  };
+  const expandToSection = (label: string) => {
+    if (!baseOpen.has(label)) prefs.setExpanded([...baseOpen, label]);
+    onExpandRail?.();
+  };
+
+  // ── Collapsed icon rail ──
   if (collapsed) {
     return (
-      <>
-        <NavItemsList
-          items={structure.top}
-          activeHref={activeHref}
-          collapsed
-          onNavigate={onNavigate}
-        />
-        {structure.groups.map((g) => (
-          <Fragment key={g.label}>
-            <div className="my-3 border-t border-[var(--border)]" />
-            <NavItemsList
-              items={g.items}
-              activeHref={activeHref}
-              collapsed
-              onNavigate={onNavigate}
-            />
-          </Fragment>
-        ))}
-      </>
+      <RailNav
+        structure={structure}
+        activeHref={activeHref}
+        activeGroup={activeGroup}
+        pinnedItems={pinnedItems}
+        onExpandToSection={expandToSection}
+        onNavigate={onNavigate}
+      />
     );
   }
 
+  // ── Expanded tree ──
+  const headerKeydown = (e: ReactKeyboardEvent) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const headers = Array.from(
+      (e.currentTarget.closest('[data-nav-tree]') ?? document).querySelectorAll<HTMLElement>(
+        '[data-section-header]',
+      ),
+    );
+    const idx = headers.indexOf(e.currentTarget as HTMLElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    const target =
+      e.key === 'Home'
+        ? headers[0]
+        : e.key === 'End'
+          ? headers[headers.length - 1]
+          : e.key === 'ArrowDown'
+            ? headers[(idx + 1) % headers.length]
+            : headers[(idx - 1 + headers.length) % headers.length];
+    target?.focus();
+  };
+
   return (
-    <>
+    <div data-nav-tree>
+      {showTools && (
+        <div className="mb-2 px-1">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter nav…"
+              aria-label="Filter navigation"
+              className="focus:border-primary focus:ring-primary/20 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] py-1.5 pr-7 pl-8 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:outline-none"
+            />
+            {filter && (
+              <button
+                type="button"
+                onClick={() => setFilter('')}
+                aria-label="Clear filter"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showTools && !q && pinnedItems.length > 0 && (
+        <PinnedZone
+          items={pinnedItems}
+          activeHref={activeHref}
+          prefs={prefs}
+          onNavigate={onNavigate}
+        />
+      )}
+
       <NavItemsList
-        items={structure.top}
+        items={q ? structure.top.filter((i) => i.label.toLowerCase().includes(q)) : structure.top}
         activeHref={activeHref}
-        collapsed={false}
+        prefs={prefs}
         onNavigate={onNavigate}
       />
+
       <div className="mt-2 space-y-0.5">
-        {structure.groups.map((g) => (
-          <AccordionGroup
-            key={g.label}
-            group={g}
-            expanded={isGroupOpen(g.label)}
-            activeHref={activeHref}
-            onToggle={() => toggleGroup(g.label)}
-            onNavigate={onNavigate}
-          />
-        ))}
+        {structure.groups.map((g) => {
+          const matched = q ? g.items.filter((i) => i.label.toLowerCase().includes(q)) : g.items;
+          if (q && matched.length === 0) return null;
+          return (
+            <AccordionGroup
+              key={g.label}
+              group={g}
+              items={matched}
+              expanded={q ? true : isGroupOpen(g.label)}
+              isActiveSection={g.label === activeGroup}
+              activeHref={activeHref}
+              prefs={prefs}
+              onToggle={() => toggleGroup(g.label)}
+              onNavigate={onNavigate}
+              onHeaderKeyDown={headerKeydown}
+              // During a filter the panels are forced open + non-collapsible.
+              staticOpen={Boolean(q)}
+            />
+          );
+        })}
       </div>
-    </>
+    </div>
   );
+}
+
+type SidebarPrefsApi = ReturnType<typeof useSidebarPrefs>;
+
+function PinnedZone({
+  items,
+  activeHref,
+  prefs,
+  onNavigate,
+}: {
+  items: NavItem[];
+  activeHref: string | null;
+  prefs: SidebarPrefsApi;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="mb-2">
+      <p className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
+        Pinned
+      </p>
+      <ul className="space-y-1">
+        {items.map((item, idx) => {
+          const Icon = item.icon;
+          const isActive = item.href === activeHref;
+          return (
+            <li key={item.href} className="group/pin relative">
+              <Link
+                href={item.href}
+                onClick={onNavigate}
+                className={cn(
+                  'focus-visible:ring-primary flex items-center gap-3 rounded-lg py-2 pr-14 pl-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                  isActive
+                    ? 'bg-primary-light text-primary font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+                )}
+              >
+                {isActive && (
+                  <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
+                )}
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="flex-1 truncate">{item.label}</span>
+                {item.notificationCategory && (
+                  <NavItemUnreadBadge category={item.notificationCategory} />
+                )}
+                {item.whatsappUnread && <WhatsappUnreadBadge />}
+              </Link>
+              {/* Reorder / unpin controls — appear on hover/focus of the row. */}
+              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/pin:opacity-100 group-hover/pin:opacity-100">
+                <button
+                  type="button"
+                  onClick={() => prefs.movePin(item.href, -1)}
+                  disabled={idx === 0}
+                  aria-label={`Move ${item.label} up`}
+                  className="rounded p-0.5 text-[var(--text-muted)] hover:bg-white hover:text-[var(--text)] disabled:opacity-30"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => prefs.movePin(item.href, 1)}
+                  disabled={idx === items.length - 1}
+                  aria-label={`Move ${item.label} down`}
+                  className="rounded p-0.5 text-[var(--text-muted)] hover:bg-white hover:text-[var(--text)] disabled:opacity-30"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => prefs.togglePin(item.href)}
+                  aria-label={`Unpin ${item.label}`}
+                  className="text-primary rounded p-0.5 hover:bg-white"
+                >
+                  <Star className="h-3.5 w-3.5 fill-current" />
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mx-3 mt-2 border-t border-[var(--border)]" />
+    </div>
+  );
+}
+
+/**
+ * Renders a section's glyph — a brand mark (e.g. WhatsApp) when the group
+ * declares `brandIcon`, otherwise its lucide `icon`. Inherits currentColor so
+ * it tracks the header's muted / active-section colour.
+ */
+function SectionGlyph({ group, className }: { group: NavGroup; className?: string }) {
+  if (group.brandIcon) return <BrandIcon name={group.brandIcon} className={className} />;
+  const Icon = group.icon;
+  return <Icon className={className} />;
 }
 
 function AccordionGroup({
   group,
+  items,
   expanded,
+  isActiveSection,
   activeHref,
+  prefs,
   onToggle,
   onNavigate,
+  onHeaderKeyDown,
+  staticOpen,
 }: {
   group: NavGroup;
+  items: NavItem[];
   expanded: boolean;
+  isActiveSection: boolean;
   activeHref: string | null;
+  prefs: SidebarPrefsApi;
   onToggle: () => void;
   onNavigate?: () => void;
+  onHeaderKeyDown: (e: ReactKeyboardEvent) => void;
+  staticOpen?: boolean;
 }) {
-  // Stable, valid HTML id for the disclosure panel (labels carry spaces
-  // and `&`, which aren't valid in an id).
   const panelId = `navgrp-${group.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  const badgedItems = group.items.filter((i) => i.notificationCategory);
+  const badgedItems = group.items.filter((i) => i.notificationCategory || i.whatsappUnread);
   return (
     <div>
       <button
         type="button"
+        data-section-header
         onClick={onToggle}
+        onKeyDown={onHeaderKeyDown}
         aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text-secondary)]"
+        aria-controls={panelId}
+        className={cn(
+          'focus-visible:ring-primary relative flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none',
+          isActiveSection
+            ? 'text-primary'
+            : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-secondary)]',
+        )}
       >
-        <span className="truncate">{group.label}</span>
+        {isActiveSection && (
+          <span className="bg-primary absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r" />
+        )}
+        <SectionGlyph group={group} className="h-4 w-4 shrink-0" />
+        <span className="flex-1 truncate text-left">{group.label}</span>
         <span className="flex shrink-0 items-center gap-1.5">
-          {/* While collapsed, roll the items' unread counts up onto the
-              header so the notification signal isn't hidden inside the
-              folded group. (When expanded, the per-item badges show.) */}
           {!expanded &&
-            badgedItems.map((i) => (
-              <HeaderUnreadBadge key={i.href} category={i.notificationCategory as string} />
-            ))}
-          <ChevronDown
-            className={cn(
-              'h-3.5 w-3.5 transition-transform duration-200',
-              expanded && 'rotate-180',
+            badgedItems.map((i) =>
+              i.whatsappUnread ? (
+                <WhatsappUnreadBadge key={i.href} compact />
+              ) : (
+                <HeaderUnreadBadge key={i.href} category={i.notificationCategory as string} />
+              ),
             )}
-          />
+          {!staticOpen && (
+            <ChevronDown
+              className={cn('h-4 w-4 transition-transform duration-200', expanded && 'rotate-180')}
+            />
+          )}
         </span>
       </button>
-      {/* `initial={false}` keeps the active group open instantly on mount
-          (no enter animation) — important so the scroll-restore reads the
-          final height. User toggles after mount animate smoothly; collapsed
-          content unmounts so its links leave the tab order. */}
       <AnimatePresence initial={false}>
         {expanded && (
           <motion.div
             key="body"
             id={panelId}
-            role="region"
-            aria-label={group.label}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+            transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
             className="overflow-hidden"
           >
-            <div className="pt-0.5 pb-1">
+            <div className="pt-0.5 pb-1 pl-2.5">
               <NavItemsList
-                items={group.items}
+                items={items}
                 activeHref={activeHref}
-                collapsed={false}
+                prefs={prefs}
                 onNavigate={onNavigate}
               />
             </div>
@@ -653,12 +856,12 @@ function AccordionGroup({
 function NavItemsList({
   items,
   activeHref,
-  collapsed,
+  prefs,
   onNavigate,
 }: {
   items: NavItem[];
   activeHref: string | null;
-  collapsed: boolean;
+  prefs?: SidebarPrefsApi;
   onNavigate?: () => void;
 }) {
   if (items.length === 0) return null;
@@ -667,35 +870,134 @@ function NavItemsList({
       {items.map((item) => {
         const isActive = item.href === activeHref;
         const Icon = item.icon;
+        const pinned = prefs?.isPinned(item.href) ?? false;
+        return (
+          <li key={item.href} className="group/row relative">
+            <Link
+              href={item.href}
+              onClick={onNavigate}
+              aria-current={isActive ? 'page' : undefined}
+              className={cn(
+                'focus-visible:ring-primary flex items-center gap-3 rounded-lg py-2 pr-8 pl-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                isActive
+                  ? 'bg-primary-light text-primary font-semibold'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+              )}
+            >
+              {isActive && (
+                <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
+              )}
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="flex-1 truncate">{item.label}</span>
+              {item.notificationCategory && (
+                <NavItemUnreadBadge category={item.notificationCategory} />
+              )}
+              {item.whatsappUnread && <WhatsappUnreadBadge />}
+            </Link>
+            {prefs && (
+              <button
+                type="button"
+                onClick={() => prefs.togglePin(item.href)}
+                aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
+                aria-pressed={pinned}
+                className={cn(
+                  'absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 transition-opacity hover:bg-white',
+                  pinned
+                    ? 'text-primary opacity-100'
+                    : 'text-[var(--text-muted)] opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-[var(--text)]',
+                )}
+              >
+                <Star className={cn('h-3.5 w-3.5', pinned && 'fill-current')} />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// Collapsed icon rail (one glyph per section + hover/focus flyout)
+// ───────────────────────────────────────────────────────────────────────
+
+function RailNav({
+  structure,
+  activeHref,
+  activeGroup,
+  pinnedItems,
+  onExpandToSection,
+  onNavigate,
+}: {
+  structure: NavStructure;
+  activeHref: string | null;
+  activeGroup: string | null;
+  pinnedItems: NavItem[];
+  onExpandToSection: (label: string) => void;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-stretch gap-1">
+      <RailIconList items={structure.top} activeHref={activeHref} onNavigate={onNavigate} />
+      {pinnedItems.length > 0 && (
+        <>
+          <div className="mx-2 my-1 border-t border-[var(--border)]" />
+          <RailIconList items={pinnedItems} activeHref={activeHref} onNavigate={onNavigate} />
+        </>
+      )}
+      <div className="mx-2 my-1 border-t border-[var(--border)]" />
+      <ul className="space-y-1">
+        {structure.groups.map((g) => (
+          <RailSection
+            key={g.label}
+            group={g}
+            activeHref={activeHref}
+            isActiveSection={g.label === activeGroup}
+            onActivate={() => onExpandToSection(g.label)}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function RailIconList({
+  items,
+  activeHref,
+  onNavigate,
+}: {
+  items: NavItem[];
+  activeHref: string | null;
+  onNavigate?: () => void;
+}) {
+  return (
+    <ul className="space-y-1">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const isActive = item.href === activeHref;
         return (
           <li key={item.href}>
-            <Tooltip
-              content={collapsed ? item.label : `Navigate to ${item.label}`}
-              position={collapsed ? 'right' : 'top'}
-            >
+            <Tooltip content={item.label} position="right">
               <Link
                 href={item.href}
                 onClick={onNavigate}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
+                  'focus-visible:ring-primary relative flex items-center justify-center rounded-lg px-2 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none',
                   isActive
                     ? 'bg-primary-light text-primary'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
-                  collapsed && 'justify-center px-2',
                 )}
               >
-                <Icon className="h-5 w-5 shrink-0" />
-                {!collapsed && <span className="flex-1">{item.label}</span>}
-                {/* Unread badge — only renders when the nav item declares a
-                    notificationCategory. Polls every 30s and pauses when
-                    the tab is hidden. */}
-                {item.notificationCategory && !collapsed && (
-                  <NavItemUnreadBadge category={item.notificationCategory} />
+                {isActive && (
+                  <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
                 )}
-                {/* WhatsApp inbox unread badge — counts unread WA
-                    conversations. Only renders for the flagged item and
-                    only queries for SUPER_ADMIN users. */}
-                {item.whatsappUnread && !collapsed && <WhatsappUnreadBadge />}
+                <Icon className="h-5 w-5 shrink-0" />
+                {item.whatsappUnread && (
+                  <span className="bg-primary absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-white" />
+                )}
               </Link>
             </Tooltip>
           </li>
@@ -705,13 +1007,115 @@ function NavItemsList({
   );
 }
 
-// sessionStorage key for persisting sidebar scrollTop. DashboardLayout
-// is wrapped *inside* each page (rather than living in a Next.js
-// `layout.tsx`), so the chrome unmounts on every navigation and the
-// nav's native scroll position resets to 0. Saving on scroll +
-// restoring on mount makes the sidebar feel like a persistent layout.
-// Session-scoped (not local) so the position resets across tabs/days
-// instead of pinning the user mid-list forever.
+function RailSection({
+  group,
+  activeHref,
+  isActiveSection,
+  onActivate,
+  onNavigate,
+}: {
+  group: NavGroup;
+  activeHref: string | null;
+  isActiveSection: boolean;
+  onActivate: () => void;
+  onNavigate?: () => void;
+}) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const open = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.top, left: r.right + 8 });
+  };
+  const scheduleClose = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setPos(null), 140);
+  };
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  return (
+    <li className="relative" onMouseEnter={open} onMouseLeave={scheduleClose}>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={onActivate}
+        onFocus={open}
+        onBlur={scheduleClose}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setPos(null);
+        }}
+        aria-haspopup="menu"
+        aria-label={`${group.label} section`}
+        className={cn(
+          'focus-visible:ring-primary relative flex w-full items-center justify-center rounded-lg px-2 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none',
+          isActiveSection
+            ? 'bg-primary-light text-primary'
+            : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+        )}
+      >
+        {isActiveSection && (
+          <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
+        )}
+        <SectionGlyph group={group} className="h-5 w-5 shrink-0" />
+      </button>
+      {pos &&
+        typeof window !== 'undefined' &&
+        createPortal(
+          <div
+            role="menu"
+            aria-label={group.label}
+            onMouseEnter={open}
+            onMouseLeave={scheduleClose}
+            style={{ position: 'fixed', top: pos.top, left: pos.left }}
+            className="animate-slide-down z-[60] min-w-[204px] rounded-xl border border-[var(--border)] bg-white p-1 shadow-lg"
+          >
+            <p className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-[var(--text-muted)]">
+              <SectionGlyph group={group} className="h-3.5 w-3.5" />
+              {group.label}
+            </p>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.href === activeHref;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  role="menuitem"
+                  onClick={() => {
+                    setPos(null);
+                    onNavigate?.();
+                  }}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
+                    isActive
+                      ? 'bg-primary-light text-primary font-medium'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {item.notificationCategory && (
+                    <NavItemUnreadBadge category={item.notificationCategory} />
+                  )}
+                  {item.whatsappUnread && <WhatsappUnreadBadge />}
+                </Link>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
+    </li>
+  );
+}
+
+// sessionStorage key for persisting sidebar scrollTop (chrome remounts per nav).
 const SIDEBAR_SCROLL_KEY = 'ha:sidebar-scroll';
 
 export default function Sidebar() {
@@ -721,11 +1125,6 @@ export default function Sidebar() {
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
   const navRef = useRef<HTMLElement>(null);
 
-  // Restore the saved scroll position once the nav element exists. We
-  // depend on `entitlementsLoading` so when the snapshot settles and
-  // the items list shrinks/grows we re-apply — otherwise a value saved
-  // against the larger pre-settle layout could overshoot the post-
-  // settle scrollHeight and silently clamp to a different visible row.
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
@@ -734,19 +1133,12 @@ export default function Sidebar() {
     if (saved === null) return;
     const top = Number(saved);
     if (!Number.isFinite(top)) return;
-    // Defer one frame so the items list has its final height before
-    // we clamp the scrollTop against scrollHeight.
     const id = window.requestAnimationFrame(() => {
       if (nav.isConnected) nav.scrollTop = top;
     });
     return () => window.cancelAnimationFrame(id);
   }, [entitlementsLoading]);
 
-  // Items without `requiresFeature` always show. Items with one are kept
-  // only when the active entitlement snapshot resolves the flag to true.
-  // While the snapshot is still loading we keep gated items visible to
-  // avoid a flash of disappearing nav — the page itself will guard
-  // access via PlanGate / EmployerPlanGuard.
   const keep = (it: NavItem) =>
     !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature);
   const structure = filterStructureByFeature(getNavStructure(user?.role), keep);
@@ -761,10 +1153,6 @@ export default function Sidebar() {
       <nav
         ref={navRef}
         data-lenis-prevent
-        // Cheap direct write — scrollTop fires often, but writing a
-        // short string to sessionStorage on each event is well under
-        // the budget (single-digit µs). Avoids the complication of a
-        // debounce timer that has to be cleared on unmount.
         onScroll={(e) => {
           if (typeof window === 'undefined') return;
           window.sessionStorage.setItem(
@@ -774,7 +1162,13 @@ export default function Sidebar() {
         }}
         className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
       >
-        <SidebarNavTree structure={structure} pathname={pathname} collapsed={sidebarCollapsed} />
+        <SidebarNavTree
+          structure={structure}
+          pathname={pathname}
+          collapsed={sidebarCollapsed}
+          role={user?.role}
+          onExpandRail={sidebarCollapsed ? toggleSidebarCollapsed : undefined}
+        />
       </nav>
 
       {/* Collapse toggle */}
@@ -785,6 +1179,7 @@ export default function Sidebar() {
         >
           <button
             onClick={toggleSidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="flex w-full items-center justify-center rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
           >
             {sidebarCollapsed ? (
@@ -800,9 +1195,8 @@ export default function Sidebar() {
 }
 
 /**
- * Inline unread-count badge for sidebar nav items. Polls every 30s
- * via the existing useUnreadCount hook (paused when tab is hidden).
- * Hides itself when count is 0 to avoid visual noise.
+ * Inline unread-count badge for sidebar nav items. Polls every 30s via the
+ * existing useUnreadCount hook (paused when tab hidden). Hides at zero.
  */
 function NavItemUnreadBadge({ category }: { category: string }) {
   const { data } = useUnreadCount(category);
@@ -810,7 +1204,7 @@ function NavItemUnreadBadge({ category }: { category: string }) {
   if (count <= 0) return null;
   return (
     <span
-      className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold text-white"
+      className="bg-primary ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
       aria-label={`${count} unread`}
     >
       {count > 99 ? '99+' : count}
@@ -819,42 +1213,30 @@ function NavItemUnreadBadge({ category }: { category: string }) {
 }
 
 /**
- * Unread badge for the super-admin WhatsApp Inbox nav item. Reads the
- * `total` of unread conversations via a lightweight listConversations
- * query (limit 1, just for the count). Polls every 60s, refetches in the
- * background, and only runs for SUPER_ADMIN users. Hides itself at zero.
+ * Unread badge for the super-admin WhatsApp Inbox nav item. Real-time via
+ * socket + 60s poll fallback; SUPER_ADMIN only; hides at zero. `compact` renders
+ * the smaller header/rollup variant.
  */
-function WhatsappUnreadBadge() {
+function WhatsappUnreadBadge({ compact = false }: { compact?: boolean }) {
   const { user } = useAuthStore();
   const { socket } = useSocket();
   const qc = useQueryClient();
   const enabled = user?.role === 'SUPER_ADMIN';
   const { data } = useQuery({
     queryKey: ['wa-inbox-unread-total'],
-    // Single lightweight aggregate (sum of unread messages) — fast enough to
-    // refetch instantly on every socket event, so the badge stays real-time.
     queryFn: () => superAdminWhatsappService.getUnreadTotal(),
     enabled,
-    // The poll is only a fallback (e.g. if the socket is down). Real-time
-    // updates come from the socket subscription below; refetch on focus so a
-    // tab returning to the foreground reconciles anything missed while hidden.
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
-  // Real-time sync: refresh the unread total the instant a message arrives or a
-  // conversation's read state changes — no waiting for the 60s poll. Both
-  // events fan out to the `wa:inbox` room this SUPER_ADMIN socket auto-joins
-  // (backend markRead emits `wa:conversation`; new inbound emits both).
   useEffect(() => {
     if (!socket || !enabled) return;
     const onMessage = (d: { message?: { direction?: string } }) => {
-      // Only inbound messages can raise the unread total; ignore outbound echoes.
       if (d?.message?.direction === 'INBOUND') {
         qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
       }
     };
     const onConversation = () => {
-      // Covers mark-read (unread → 0), inbound unread bumps, and status changes.
       qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
     };
     socket.on('wa:message', onMessage);
@@ -866,9 +1248,19 @@ function WhatsappUnreadBadge() {
   }, [socket, enabled, qc]);
   const count = data?.data?.total ?? 0;
   if (!enabled || count <= 0) return null;
+  if (compact) {
+    return (
+      <span
+        className="bg-primary inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+        aria-label={`${count} unread WhatsApp messages`}
+      >
+        {count > 99 ? '99+' : count}
+      </span>
+    );
+  }
   return (
     <span
-      className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold text-white"
+      className="bg-primary ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
       aria-label={`${count} unread WhatsApp messages`}
     >
       {count > 99 ? '99+' : count}
@@ -877,9 +1269,8 @@ function WhatsappUnreadBadge() {
 }
 
 /**
- * Compact unread badge rolled up onto a collapsed accordion group header
- * so a folded group still surfaces its items' unread signal. Same 30s
- * poll as the per-item badge; hides itself at zero.
+ * Compact unread badge rolled up onto a collapsed accordion header so a folded
+ * group still surfaces its items' unread signal. Same 30s poll; hides at zero.
  */
 function HeaderUnreadBadge({ category }: { category: string }) {
   const { data } = useUnreadCount(category);
@@ -887,7 +1278,7 @@ function HeaderUnreadBadge({ category }: { category: string }) {
   if (count <= 0) return null;
   return (
     <span
-      className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--primary)] px-1 text-[9px] font-bold text-white"
+      className="bg-primary inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
       aria-label={`${count} unread`}
     >
       {count > 99 ? '99+' : count}

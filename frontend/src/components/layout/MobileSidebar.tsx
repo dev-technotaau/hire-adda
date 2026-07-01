@@ -178,6 +178,7 @@ export default function MobileSidebar() {
             structure={structure}
             pathname={pathname}
             collapsed={false}
+            role={user?.role}
             onNavigate={() => setSidebarOpen(false)}
           />
         </nav>

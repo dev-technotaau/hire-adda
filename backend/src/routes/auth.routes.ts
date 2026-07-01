@@ -36,6 +36,7 @@ import {
   mfaRecoveryRequestSchema,
   mfaRecoveryVerifySchema,
   updateProfileSchema,
+  updateUiPreferencesSchema,
 } from '../schemas/auth.schema';
 
 const router = Router();
@@ -47,6 +48,13 @@ const router = Router();
 // ===============================
 
 router.get('/me', protect, authController.getMe);
+router.get('/me/ui-preferences', protect, authController.getUiPreferences);
+router.put(
+  '/me/ui-preferences',
+  protect,
+  validate(updateUiPreferencesSchema),
+  authController.updateUiPreferences
+);
 router.patch(
   '/me/profile',
   protect,

@@ -354,3 +354,20 @@ export const updateProfileSchema = z.object({
 });
 
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>['body'];
+
+// Sidebar / UI preferences — a small, bounded client-managed blob. Kept loose
+// (all optional) since the exact shape is owned by the frontend; the caps just
+// stop a malicious client from persisting unbounded data.
+export const updateUiPreferencesSchema = z.object({
+  body: z.object({
+    sidebar: z
+      .object({
+        pins: z.array(z.string().max(256)).max(50).optional(),
+        expanded: z.record(z.string().max(32), z.array(z.string().max(80)).max(30)).optional(),
+        collapsed: z.boolean().optional(),
+      })
+      .optional(),
+  }),
+});
+
+export type UpdateUiPreferencesInput = z.infer<typeof updateUiPreferencesSchema>['body'];

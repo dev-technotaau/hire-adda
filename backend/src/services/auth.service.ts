@@ -31,7 +31,7 @@ import type {
   ConfirmChangePasswordInput,
   ForgotPasswordInput,
 } from '../schemas/auth.schema';
-import type { Role } from '@prisma/client';
+import type { Role, Prisma } from '@prisma/client';
 import { emailQueue } from '../jobs/email.queue';
 import {
   verifyEmail as verifyEmailTemplate,
@@ -934,6 +934,35 @@ export const confirmChangePassword = async (
     .catch(() => {});
 
   logger.info(`Password changed for user ${userId}`);
+};
+
+// ===============================
+// UI preferences (sidebar pins / section expansion / collapsed rail)
+// ===============================
+/**
+ * Client-managed UI preferences. Stored as an opaque JSON blob on the user; the
+ * shape is owned by the frontend. Returns {} when unset.
+ */
+export const getUiPreferences = async (userId: string): Promise<Record<string, unknown>> => {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { uiPreferences: true },
+  });
+  return (user?.uiPreferences as Record<string, unknown> | null) ?? {};
+};
+
+/** Shallow-merge a preferences patch (e.g. `{ sidebar: {...} }`) onto the stored blob. */
+export const updateUiPreferences = async (
+  userId: string,
+  patch: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  const existing = await getUiPreferences(userId);
+  const next = { ...existing, ...patch };
+  await prisma.user.update({
+    where: { id: userId },
+    data: { uiPreferences: next as Prisma.InputJsonValue },
+  });
+  return next;
 };
 
 // ===============================

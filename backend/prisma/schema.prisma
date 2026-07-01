@@ -25,6 +25,11 @@ model User {
   lastName  String?
   avatar    String?
 
+  // Client-managed UI preferences (sidebar pins / section expansion /
+  // collapsed rail, etc.) — an opaque JSON blob whose shape is owned by the
+  // frontend.
+  uiPreferences Json?
+
   // Social Auth
   googleId   String? @unique
   linkedinId String? @unique

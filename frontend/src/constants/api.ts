@@ -5,6 +5,7 @@ export const API = {
     LOGOUT: '/auth/logout',
     ME: '/auth/me',
     UPDATE_PROFILE: '/auth/me/profile',
+    UI_PREFERENCES: '/auth/me/ui-preferences',
     REFRESH_TOKEN: '/auth/refresh-token',
     VERIFY_EMAIL: '/auth/verify-email',
     RESEND_EMAIL_VERIFICATION: '/auth/resend-email-verification',

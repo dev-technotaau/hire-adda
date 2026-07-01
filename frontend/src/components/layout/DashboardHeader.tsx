@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useClickOutside } from '@/hooks/use-click-outside';
 import Link from 'next/link';
 import { Menu, ChevronDown, LogOut, ExternalLink, Keyboard, Home, Search } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -56,6 +57,8 @@ export default function DashboardHeader() {
   const { user, logout } = useAuth();
   const { setSidebarOpen } = useUIStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  useClickOutside(userMenuRef, () => setUserMenuOpen(false), userMenuOpen);
   // Keyword is now tracked locally instead of letting <SearchBar>
   // navigate on its own — see the submit-only flow below. The hero
   // search bar uses the same pattern so selecting a suggestion or
@@ -408,7 +411,7 @@ export default function DashboardHeader() {
           <NotificationBell />
 
           {/* User menu */}
-          <div className="relative">
+          <div ref={userMenuRef} className="relative">
             <Tooltip content="Open user menu">
               <button
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -448,60 +451,54 @@ export default function DashboardHeader() {
             </Tooltip>
 
             {userMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setUserMenuOpen(false)}
-                  aria-hidden="true"
-                />
-                <div className="animate-scale-in absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
-                  {/* User info */}
-                  <div className="border-b border-[var(--border)] px-4 py-3">
-                    <p className="text-sm font-medium text-[var(--text)]">
-                      {user.firstName} {user.lastName}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
-                    <Badge
-                      variant={ROLE_BADGE_VARIANT[user.role] || 'info'}
-                      size="sm"
-                      className="mt-1.5"
-                    >
-                      {ROLE_LABELS[user.role] || user.role}
-                    </Badge>
-                  </div>
-
-                  {/* View Public Profile — candidates & employers only */}
-                  {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (
-                    <Link
-                      href={
-                        user.role === 'CANDIDATE'
-                          ? ROUTES.CANDIDATE.PROFILE_PREVIEW
-                          : ROUTES.EMPLOYER.PROFILE
-                      }
-                      className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                      onClick={() => setUserMenuOpen(false)}
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      View Public Profile
-                    </Link>
-                  )}
-
-                  {/* Keyboard Shortcuts */}
-                  <button
-                    onClick={() => {
-                      setUserMenuOpen(false);
-                      openCommandPalette();
-                    }}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+              <div className="animate-scale-in absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
+                {/* User info */}
+                <div className="border-b border-[var(--border)] px-4 py-3">
+                  <p className="text-sm font-medium text-[var(--text)]">
+                    {user.firstName} {user.lastName}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
+                  <Badge
+                    variant={ROLE_BADGE_VARIANT[user.role] || 'info'}
+                    size="sm"
+                    className="mt-1.5"
                   >
-                    <Keyboard className="h-4 w-4" />
-                    <span className="flex-1 text-left">Keyboard Shortcuts</span>
-                    <kbd className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                      Ctrl K
-                    </kbd>
-                  </button>
+                    {ROLE_LABELS[user.role] || user.role}
+                  </Badge>
+                </div>
 
-                  {/* Visit Homepage — explicit opt-out from the
+                {/* View Public Profile — candidates & employers only */}
+                {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (
+                  <Link
+                    href={
+                      user.role === 'CANDIDATE'
+                        ? ROUTES.CANDIDATE.PROFILE_PREVIEW
+                        : ROUTES.EMPLOYER.PROFILE
+                    }
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                    onClick={() => setUserMenuOpen(false)}
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    View Public Profile
+                  </Link>
+                )}
+
+                {/* Keyboard Shortcuts */}
+                <button
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    openCommandPalette();
+                  }}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                >
+                  <Keyboard className="h-4 w-4" />
+                  <span className="flex-1 text-left">Keyboard Shortcuts</span>
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    Ctrl K
+                  </kbd>
+                </button>
+
+                {/* Visit Homepage — explicit opt-out from the
                       auth → dashboard auto-redirect that fires on `/`.
                       The `?stayhome=1` flag is honoured by both the
                       middleware (proxy.ts) and AuthHomeRedirect; any
@@ -510,29 +507,28 @@ export default function DashboardHeader() {
                       AuthHomeRedirect strips the query param after
                       first paint so it doesn't linger in the URL bar
                       or get shared. */}
-                  <Link
-                    href={`${ROUTES.PUBLIC.HOME}?stayhome=1`}
-                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-                    onClick={() => setUserMenuOpen(false)}
-                  >
-                    <Home className="h-4 w-4" />
-                    Visit Homepage
-                  </Link>
+                <Link
+                  href={`${ROUTES.PUBLIC.HOME}?stayhome=1`}
+                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                  onClick={() => setUserMenuOpen(false)}
+                >
+                  <Home className="h-4 w-4" />
+                  Visit Homepage
+                </Link>
 
-                  <div className="border-t border-[var(--border)]">
-                    <button
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        logout();
-                      }}
-                      className="text-error hover:bg-error-light flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      Logout
-                    </button>
-                  </div>
+                <div className="border-t border-[var(--border)]">
+                  <button
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      logout();
+                    }}
+                    className="text-error hover:bg-error-light flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Logout
+                  </button>
                 </div>
-              </>
+              </div>
             )}
           </div>
         </div>
