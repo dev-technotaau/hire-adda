@@ -4,4 +4,5 @@
 // Trigger CI/CD rebuild — verify deploy-k8s SSH after MaxAuthTries fix and IdentitiesOnly flag
 // Trigger CI/CD rebuild — alertmanager webhook 403 fix (mount route before CSRF)
 // Trigger CI/CD rebuild — re-run full pipeline after SiLinkedin → FaLinkedinIn fix
+// Trigger CI/CD rebuild — full pipeline (backend + frontend) with command-palette SSR fix
 import './server';

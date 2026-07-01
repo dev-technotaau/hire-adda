@@ -568,6 +568,10 @@ export default async function RootLayout({
               {children}
             </div>
           </SmoothScroll>
+          {/* Command palette (⌘K) lives INSIDE Providers because it now
+              consumes React Query (sidebar prefs + entitlements). It renders a
+              fixed overlay, so its position in the tree is otherwise irrelevant. */}
+          <KeyboardShortcuts />
         </Providers>
         <WebVitals />
         {/* ── Analytics providers ────────────────────────────────────
@@ -602,7 +606,6 @@ export default async function RootLayout({
         <CloudflareAnalytics nonce={nonce} />
         <AdobeAnalytics nonce={nonce} />
         <BackToTop />
-        <KeyboardShortcuts />
         <CookieConsent />
       </body>
     </html>
