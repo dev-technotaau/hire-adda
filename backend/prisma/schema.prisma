@@ -199,6 +199,12 @@ model User {
   waAssignedConversations WaConversation[] @relation("WaAssignee")
   waCampaigns             WaCampaign[]     @relation("WaCampaignCreator")
 
+  // Email system (super-admin operated)
+  emailContact         EmailContact?
+  emailAssignedThreads EmailThread[]   @relation("EmailAssignee")
+  emailCampaigns       EmailCampaign[] @relation("EmailCampaignCreator")
+  emailAccounts        EmailAccount[]  @relation("EmailAccountOwner")
+
   @@index([email])
   @@index([role])
   @@index([emailVerificationToken])
@@ -4140,4 +4146,808 @@ model WaConversion {
 
   @@index([campaignId])
   @@index([contactId])
+}
+
+// ============================================================================
+// EMAIL SYSTEM (super-admin operated bulk/marketing email — mirrors WhatsApp)
+// ============================================================================
+
+enum EmailSubscribeStatus {
+  SUBSCRIBED
+  UNSUBSCRIBED
+  PENDING
+  CLEANED // hard-bounced / removed
+  UNKNOWN
+}
+
+enum EmailTemplateCategory {
+  MARKETING
+  TRANSACTIONAL
+  NOTIFICATION
+  NEWSLETTER
+  ANNOUNCEMENT
+  OTHER
+}
+
+enum EmailTemplateStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum EmailCampaignStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// Monotonic per-recipient state machine (only moves forward).
+enum EmailCampaignRecipientStatus {
+  PENDING
+  SENT
+  DELIVERED
+  OPENED
+  CLICKED
+  BOUNCED
+  COMPLAINED
+  FAILED
+  SKIPPED
+}
+
+enum EmailCampaignType {
+  BROADCAST
+  SEQUENCE // drip
+}
+
+enum EmailDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum EmailMessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  OPENED
+  CLICKED
+  BOUNCED
+  COMPLAINED
+  FAILED
+  RECEIVED // inbound
+}
+
+enum EmailThreadStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum EmailEventType {
+  SENT
+  DELIVERED
+  OPEN
+  CLICK
+  BOUNCE
+  COMPLAINT
+  UNSUBSCRIBE
+  FAILED
+  DEFERRED
+}
+
+enum EmailScheduledMessageStatus {
+  PENDING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+/// A from-address / sending identity + deliverability posture (DKIM/SPF/DMARC)
+/// and per-sender send caps. Analog of WaChannel.
+model EmailSender {
+  id              String    @id @default(uuid())
+  fromEmail       String    @unique // e.g. noreply@hireadda.in
+  fromName        String
+  replyTo         String?
+  domain          String // hireadda.in
+  dkimVerified    Boolean   @default(false)
+  spfVerified     Boolean   @default(false)
+  dmarcVerified   Boolean   @default(false)
+  mtaStsVerified  Boolean   @default(false) // _mta-sts TXT (v=STSv1)
+  tlsRptVerified  Boolean   @default(false) // _smtp._tls TXT (v=TLSRPTv1)
+  dkimSelector    String?
+  reputationScore Int? // 0-100, from the deliverability verify job
+  hourlyCap       Int? // null = use global EMAIL_MAX_SEND_PER_HOUR
+  dailyCap        Int?
+  warmupDay       Int       @default(0) // current warm-up day index
+  isDefault       Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  lastVerifiedAt  DateTime?
+  createdBy       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  campaigns EmailCampaign[]
+  threads   EmailThread[]
+  messages  EmailMessage[]
+
+  @@index([isDefault])
+  @@index([domain])
+}
+
+/// An email recipient, keyed by normalized (lowercase) address. Analog of WaContact.
+model EmailContact {
+  id              String               @id @default(uuid())
+  email           String               @unique // normalized lowercase
+  name            String?
+  userId          String?              @unique // link to platform User (on-platform)
+  user            User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subscribeStatus EmailSubscribeStatus @default(SUBSCRIBED)
+  subscribedAt    DateTime?
+  subscribeSource String? // form | reply | import | api | platform
+  unsubscribedAt  DateTime?
+  tags            String[]             @default([])
+  attributes      Json? // arbitrary fields for personalization / merge
+  lastOpenedAt    DateTime?
+  lastClickedAt   DateTime?
+  lastEmailedAt   DateTime?
+  lastMarketingAt DateTime? // per-contact marketing frequency cap
+  bounceCount     Int                  @default(0)
+  complaintCount  Int                  @default(0)
+  consentEvidence Json? // provenance: source channel, opt-in timestamp, ip/ref
+  isBlocked       Boolean              @default(false)
+  welcomedAt      DateTime? // first-contact welcome auto-reply sent (once per contact)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  threads            EmailThread[]
+  messages           EmailMessage[]
+  campaignRecipients EmailCampaignRecipient[]
+  setMemberships     EmailContactSetMember[]
+
+  @@index([userId])
+  @@index([subscribeStatus])
+  @@index([tags])
+  @@index([lastEmailedAt])
+}
+
+/// A saved, reusable audience segment (tag/subscribe/attribute/role filter).
+model EmailSegment {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  filter      Json // { tags?, subscribeStatus?, onPlatform?, roles? }
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+}
+
+/// A static, named list of contacts (explicit membership) — targetable by campaigns.
+model EmailContactSet {
+  id          String                  @id @default(uuid())
+  name        String
+  description String?
+  createdBy   String?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  members     EmailContactSetMember[]
+
+  @@index([name])
+}
+
+model EmailContactSetMember {
+  id        String          @id @default(uuid())
+  setId     String
+  set       EmailContactSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  contactId String
+  contact   EmailContact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  addedAt   DateTime        @default(now())
+
+  @@unique([setId, contactId])
+  @@index([contactId])
+}
+
+/// Global do-not-contact suppression list (emails never messaged by campaigns).
+model EmailSuppression {
+  id        String   @id @default(uuid())
+  email     String   @unique // normalized lowercase
+  reason    String? // hard_bounce | complaint | unsubscribe | manual
+  source    String?
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([reason])
+}
+
+/// DB-backed email template (subject + html/text body + merge variables).
+/// Simpler than WaTemplate — no external approval lifecycle.
+model EmailTemplate {
+  id              String                @id @default(uuid())
+  name            String
+  subject         String
+  preheader       String?
+  htmlBody        String
+  textBody        String?
+  category        EmailTemplateCategory @default(MARKETING)
+  status          EmailTemplateStatus   @default(DRAFT)
+  variables       Json? // schema: [{ key, label, required, sample }]
+  variableSample  Json?
+  version         Int                   @default(1) // bumped on each save; snapshots in EmailTemplateVersion
+  // Reusable footer attached to this template — rendered at the bottom of every
+  // send (above the compliance footer). A footer-category EmailSnippet.
+  footerSnippetId String?
+  footerSnippet   EmailSnippet?         @relation("TemplateFooter", fields: [footerSnippetId], references: [id], onDelete: SetNull)
+  createdBy       String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  campaigns EmailCampaign[]
+  versions  EmailTemplateVersion[]
+
+  @@index([status])
+  @@index([category])
+}
+
+/// Immutable snapshot of an EmailTemplate at a point in time (revision history + restore).
+model EmailTemplateVersion {
+  id         String        @id @default(uuid())
+  templateId String
+  template   EmailTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  version    Int
+  subject    String
+  preheader  String?
+  htmlBody   String
+  textBody   String?
+  createdBy  String?
+  createdAt  DateTime      @default(now())
+
+  @@unique([templateId, version])
+  @@index([templateId, version])
+}
+
+/// A reusable content block/snippet (header/footer/CTA) insertable into any template.
+model EmailSnippet {
+  id        String   @id @default(uuid())
+  name      String
+  category  String? // header | footer | cta | hero | other
+  html      String
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  footerOfTemplates EmailTemplate[] @relation("TemplateFooter")
+
+  @@index([category])
+}
+
+model EmailCampaign {
+  id               String              @id @default(uuid())
+  name             String
+  description      String?
+  senderId         String
+  sender           EmailSender         @relation(fields: [senderId], references: [id])
+  templateId       String?
+  template         EmailTemplate?      @relation(fields: [templateId], references: [id])
+  subjectOverride  String?
+  fromNameOverride String? // overrides the sender's fromName for this campaign
+  replyToOverride  String? // overrides the sender's replyTo for this campaign
+  status           EmailCampaignStatus @default(DRAFT)
+  // UTM auto-tagging (appended to outbound links before click-wrapping)
+  utmSource        String?
+  utmMedium        String?
+  utmCampaign      String?
+  utmTerm          String?
+  utmContent       String?
+  // Audience
+  audienceType     String // segment | upload | manual | platform
+  audienceFilter   Json?
+  segmentId        String?
+  variableMapping  Json? // template var -> contact attribute mapping
+  attachments      Json? // [{ key, filename, mime, size }] staged in R2, attached to every send
+  // Scheduling + throttle
+  scheduledAt      DateTime?
+  sendTimezone     String? // IANA tz — scheduledAt is interpreted as local time in this zone
+  batchSize        Int                 @default(200)
+  sendRate         Int                 @default(20) // per second
+
+  // Counters (denormalized for the dashboard)
+  totalRecipients   Int @default(0)
+  sentCount         Int @default(0)
+  deliveredCount    Int @default(0)
+  openedCount       Int @default(0)
+  clickedCount      Int @default(0)
+  bouncedCount      Int @default(0)
+  complainedCount   Int @default(0)
+  unsubscribedCount Int @default(0)
+  failedCount       Int @default(0)
+  skippedCount      Int @default(0)
+  repliedCount      Int @default(0)
+  convertedCount    Int @default(0)
+
+  type             EmailCampaignType @default(BROADCAST)
+  isAbTest         Boolean           @default(false)
+  recurrenceDays   Int? // re-run every N days (null = one-off)
+  nextRunAt        DateTime?
+  parentCampaignId String? // lineage when a recurring campaign spawns re-runs
+  autoPausedReason String? // bounce_rate | complaint_rate (circuit-breaker)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  archivedAt       DateTime? // soft-archive: hidden from the default list, preserves real status
+  createdBy        String?
+  creator          User?             @relation("EmailCampaignCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  recipients EmailCampaignRecipient[]
+  steps      EmailCampaignStep[]
+  variants   EmailCampaignVariant[]
+  messages   EmailMessage[]
+
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([nextRunAt])
+  @@index([senderId])
+  @@index([archivedAt])
+}
+
+/// A reusable campaign blueprint (sender + template + audience + settings) —
+/// "save as template" so a known-good campaign can be re-launched in one click.
+model EmailCampaignBlueprint {
+  id              String            @id @default(uuid())
+  name            String
+  description     String?
+  senderId        String?
+  templateId      String?
+  subjectOverride String?
+  audienceType    String?
+  audienceFilter  Json?
+  segmentId       String?
+  variableMapping Json?
+  type            EmailCampaignType @default(BROADCAST)
+  batchSize       Int               @default(200)
+  sendRate        Int               @default(20)
+  recurrenceDays  Int?
+  isAbTest        Boolean           @default(false)
+  variants        Json? // snapshot: [{ label, templateId, subjectOverride, weight }]
+  steps           Json? // snapshot: [{ stepOrder, templateId, delayHours, condition }]
+  createdBy       String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([createdAt])
+}
+
+model EmailCampaignRecipient {
+  id                String                       @id @default(uuid())
+  campaignId        String
+  campaign          EmailCampaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId         String
+  contact           EmailContact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  email             String // denormalized target (survives contact edits)
+  status            EmailCampaignRecipientStatus @default(PENDING)
+  variantId         String? // A/B variant assigned
+  variables         Json? // resolved merge variables for this recipient
+  isSeed            Boolean                      @default(false) // seed/monitoring inbox — excluded from audience metrics
+  trackingToken     String                       @unique // HMAC-signed open/click/unsub key
+  providerMessageId String? // RFC Message-ID we stamped on the send
+  errorMessage      String?
+  bounceType        String? // hard | soft
+  // Drip sequence progress
+  currentStep       Int                          @default(0)
+  nextStepAt        DateTime?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  openedAt          DateTime?
+  clickedAt         DateTime?
+  bouncedAt         DateTime?
+  complainedAt      DateTime?
+  unsubscribedAt    DateTime?
+  repliedAt         DateTime?
+  openCount         Int                          @default(0)
+  clickCount        Int                          @default(0)
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+
+  @@unique([campaignId, contactId])
+  @@index([campaignId, status])
+  @@index([contactId])
+  @@index([status])
+  @@index([nextStepAt])
+  @@index([variantId])
+}
+
+/// One drip step in a SEQUENCE campaign (delay + optional condition branch).
+model EmailCampaignStep {
+  id         String        @id @default(uuid())
+  campaignId String
+  campaign   EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  stepOrder  Int
+  templateId String?
+  subject    String?
+  delayHours Int           @default(24)
+  condition  String        @default("any") // any | no_open | opened | no_click | clicked
+  sentCount  Int           @default(0)
+  createdAt  DateTime      @default(now())
+
+  @@index([campaignId, stepOrder])
+}
+
+/// One A/B variant of a campaign (template + subject + weight); recipients split across variants.
+model EmailCampaignVariant {
+  id              String        @id @default(uuid())
+  campaignId      String
+  campaign        EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  label           String
+  templateId      String?
+  subjectOverride String?
+  weight          Int           @default(1)
+  sentCount       Int           @default(0)
+  deliveredCount  Int           @default(0)
+  openedCount     Int           @default(0)
+  clickedCount    Int           @default(0)
+  bouncedCount    Int           @default(0)
+  createdAt       DateTime      @default(now())
+
+  @@index([campaignId])
+}
+
+/// A raw open/click/bounce/complaint/unsubscribe event (analytics source of truth).
+model EmailEvent {
+  id                String         @id @default(uuid())
+  eventType         EmailEventType
+  campaignId        String?
+  recipientId       String?
+  contactId         String?
+  providerMessageId String?
+  url               String? // for CLICK
+  bounceType        String? // for BOUNCE: hard | soft
+  reason            String?
+  ip                String?
+  userAgent         String?
+  machineOpen       Boolean        @default(false) // OPEN from a prefetch/proxy (Apple MPP, Google image proxy)
+  payload           Json?
+  createdAt         DateTime       @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([campaignId])
+  @@index([recipientId])
+  @@index([contactId])
+}
+
+/// A trackable rewritten link embedded in campaign emails.
+model EmailLink {
+  id         String           @id @default(uuid())
+  code       String           @unique
+  targetUrl  String
+  campaignId String?
+  label      String?
+  clickCount Int              @default(0)
+  createdAt  DateTime         @default(now())
+  clicks     EmailLinkClick[]
+
+  @@index([campaignId])
+}
+
+/// A single click on an EmailLink (for CTR analytics).
+model EmailLinkClick {
+  id          String    @id @default(uuid())
+  linkId      String
+  link        EmailLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  contactId   String?
+  recipientId String?
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([linkId, createdAt])
+}
+
+/// Audit trail of every unsubscribe (one-click, link, reply STOP, manual).
+model EmailUnsubscribe {
+  id          String   @id @default(uuid())
+  email       String
+  contactId   String?
+  campaignId  String?
+  recipientId String?
+  method      String   @default("link") // one_click | link | reply_stop | manual
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([email])
+  @@index([campaignId])
+  @@index([createdAt])
+}
+
+/// Async bulk-action job — large select-all-across-filter mutations are offloaded
+/// here (chunked in the worker) so the request returns immediately and the UI can
+/// poll live progress. Small ops run synchronously and never create a row.
+model EmailBulkJob {
+  id        String   @id @default(uuid())
+  kind      String // contact.delete | contact.tag | contact.update | thread.action | suppression.delete | unsubscribe.resubscribe | unsubscribe.delete
+  status    String   @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED
+  total     Int      @default(0)
+  processed Int      @default(0)
+  succeeded Int      @default(0)
+  failed    Int      @default(0)
+  error     String?
+  input     Json? // { scope: {ids|filter}, action?, payload? }
+  result    Json? // { summary, undoToken? }
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// Undo snapshot for a destructive bulk op — the affected rows are serialized
+/// BEFORE deletion so an admin can restore them within the TTL. Swept after
+/// `expiresAt`.
+model EmailBulkUndo {
+  id         String    @id @default(uuid())
+  entity     String // contact | suppression | unsubscribe | set | template | campaign | setMember
+  action     String // delete | remove
+  label      String? // human summary for the undo toast
+  snapshot   Json // serialized rows (+ children where relevant)
+  count      Int       @default(0)
+  restoredAt DateTime?
+  expiresAt  DateTime
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@index([createdAt])
+}
+
+/// Per-send SMTP transaction log (accepted/rejected/error + latency).
+model EmailSendLog {
+  id                String   @id @default(uuid())
+  toEmail           String
+  campaignId        String?
+  recipientId       String?
+  providerMessageId String?
+  status            String // ACCEPTED | REJECTED | ERROR
+  smtpResponse      String?
+  acceptedRcpts     String[] @default([])
+  rejectedRcpts     String[] @default([])
+  latencyMs         Int?
+  errorMessage      String?
+  createdAt         DateTime @default(now())
+
+  @@index([campaignId])
+  @@index([status, createdAt])
+  @@index([toEmail])
+}
+
+/// A read-only replies inbox thread (IMAP-ingested). Analog of WaConversation.
+model EmailThread {
+  id                 String            @id @default(uuid())
+  senderId           String
+  sender             EmailSender       @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  contactId          String
+  contact            EmailContact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  threadSubject      String?
+  rootMessageId      String? // RFC Message-ID of the first message in the thread
+  status             EmailThreadStatus @default(OPEN)
+  assignedTo         String? // super-admin User id
+  assignee           User?             @relation("EmailAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  campaignId         String? // attribution when a reply threads to a campaign send
+  unreadCount        Int               @default(0)
+  lastReadAt         DateTime?
+  firstResponseAt    DateTime?
+  resolvedAt         DateTime?
+  snoozedUntil       DateTime?
+  labels             String[]          @default([])
+  archivedAt         DateTime?
+  csatScore          Int?
+  csatComment        String?
+  csatAt             DateTime?
+  lastMessageAt      DateTime?
+  lastMessagePreview String?
+  lastAutoReplyAt    DateTime? // debounce for the away/business-hours auto-responder
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  messages EmailMessage[]
+  notes    EmailThreadNote[]
+
+  @@index([status])
+  @@index([assignedTo])
+  @@index([contactId])
+  @@index([lastMessageAt])
+  @@index([status, lastMessageAt])
+  @@index([snoozedUntil])
+}
+
+/// A single inbox email (inbound reply or an agent's outbound reply). Analog of WaMessage.
+model EmailMessage {
+  id                  String             @id @default(uuid())
+  providerMessageId   String?            @unique // RFC 5322 Message-ID — dedup + threading
+  senderId            String?
+  sender              EmailSender?       @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  threadId            String?
+  thread              EmailThread?       @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  contactId           String
+  contact             EmailContact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  campaignId          String?
+  campaign            EmailCampaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  recipientId         String?
+  direction           EmailDirection
+  status              EmailMessageStatus @default(QUEUED)
+  fromEmail           String?
+  toEmail             String?
+  subject             String?
+  htmlBody            String?
+  textBody            String?
+  snippet             String?
+  attachments         Json? // [{ filename, mime, size, r2Url }]
+  inReplyTo           String? // In-Reply-To header (threading)
+  references          String[]           @default([]) // References header chain
+  bounceType          String?
+  complaintFeedbackId String?
+  errorMessage        String?
+  sentByUserId        String? // which super-admin sent the reply
+  sentAt              DateTime?
+  deliveredAt         DateTime?
+  openedAt            DateTime?
+  clickedAt           DateTime?
+  bouncedAt           DateTime?
+  readAt              DateTime?
+  deletedAt           DateTime? // soft-delete: hidden from the admin inbox
+  createdAt           DateTime           @default(now())
+
+  @@index([threadId, createdAt])
+  @@index([contactId])
+  @@index([campaignId])
+  @@index([status])
+  @@index([direction])
+  @@index([inReplyTo])
+}
+
+/// An internal note attached to an inbox thread (agent-only, never sent).
+model EmailThreadNote {
+  id        String      @id @default(uuid())
+  threadId  String
+  thread    EmailThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorId  String?
+  body      String
+  createdAt DateTime    @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+/// A reusable canned reply / snippet for the inbox.
+model EmailCannedReply {
+  id        String   @id @default(uuid())
+  title     String
+  subject   String?
+  body      String
+  shortcut  String? // /shortcut expander
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([title])
+}
+
+/// An inbound auto-responder / triage rule (keyword -> action).
+model EmailRule {
+  id           String   @id @default(uuid())
+  name         String
+  enabled      Boolean  @default(true)
+  matchType    String   @default("contains") // contains | equals | regex | starts_with
+  keywords     String[] @default([])
+  matchSubject Boolean  @default(true)
+  matchBody    Boolean  @default(false)
+  action       String   @default("auto_reply") // auto_reply | label | assign | resolve
+  replyBody    String?
+  label        String?
+  assignTo     String?
+  priority     Int      @default(0)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([enabled, priority])
+}
+
+/// A reply queued to send to a thread at a future time (send-later).
+model EmailScheduledMessage {
+  id          String                      @id @default(uuid())
+  threadId    String
+  subject     String?
+  body        String
+  html        String?
+  attachments Json? // [{ key, filename, mime, size }] staged in R2
+  sendAt      DateTime
+  status    EmailScheduledMessageStatus @default(PENDING)
+  createdBy String?
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime                    @default(now())
+
+  @@index([status, sendAt])
+  @@index([threadId])
+}
+
+/// Raw IMAP-ingested message (reply / bounce DSN / complaint ARF) — replay + dedup.
+model EmailInboundMessage {
+  id           String    @id @default(uuid())
+  messageId    String    @unique // RFC Message-ID
+  imapUid      Int?
+  mailbox      String? // INBOX | bounce
+  kind         String // reply | bounce | complaint | autoreply | unknown
+  fromEmail    String?
+  toEmail      String?
+  subject      String?
+  dsnStatus    String? // e.g. 5.1.1
+  dsnRecipient String? // failed recipient extracted from the DSN
+  recipientId  String? // resolved EmailCampaignRecipient id (VERP)
+  raw          Json? // parsed headers/structure summary
+  processedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([kind, createdAt])
+  @@index([recipientId])
+}
+
+/// Singleton email-system settings (inbox behaviour, caps, CAN-SPAM footer, tracking).
+model EmailSettings {
+  id                  String   @id @default("default")
+  businessHours       Json? // { tz, days: [{ day, open, close }] }
+  awayMessage         String?
+  welcomeMessage      String?
+  autoReplyEnabled    Boolean  @default(false)
+  awayMode            Boolean  @default(false)
+  marketingCapPer24h  Int      @default(1) // max marketing emails per contact / rolling 24h (0 = unlimited)
+  retentionDays       Int? // null = keep forever; else prune events/messages older than this
+  unsubscribeKeywords String[] @default(["STOP", "UNSUBSCRIBE", "CANCEL"])
+  footerAddress       String? // CAN-SPAM / DPDP physical mailing address
+  footerHtml          String? // optional custom footer HTML
+  defaultFromName     String?
+  defaultReplyTo      String?
+  trackOpens          Boolean  @default(true)
+  trackClicks         Boolean  @default(true)
+  warmupSchedule      Json? // [{ day, cap }]
+  seedAddresses       String[] @default([]) // seed inboxes injected into every campaign
+  updatedAt           DateTime @updatedAt
+}
+
+/// A personal IMAP+SMTP mailbox connected to the one-on-one webmail client
+/// (Roundcube/Gmail-style). Credentials are AES-256-GCM encrypted at rest.
+model EmailAccount {
+  id          String    @id @default(uuid())
+  userId      String // owner (super-admin operator)
+  user        User      @relation("EmailAccountOwner", fields: [userId], references: [id], onDelete: Cascade)
+  name        String // display name shown as From
+  email       String // the mailbox address
+  // IMAP (inbound)
+  imapHost    String
+  imapPort    Int       @default(993)
+  imapSecure  Boolean   @default(true)
+  imapUser    String
+  imapPassEnc String // encryptField()
+  // SMTP (outbound)
+  smtpHost    String
+  smtpPort    Int       @default(465)
+  smtpSecure  Boolean   @default(true)
+  smtpUser    String
+  smtpPassEnc String // encryptField()
+  signature   String? // HTML signature appended in the composer
+  color       String? // UI accent for multi-account
+  isDefault   Boolean   @default(false)
+  lastError   String? // last connection error surfaced in the UI
+  lastSyncAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
 }

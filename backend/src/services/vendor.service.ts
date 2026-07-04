@@ -533,7 +533,18 @@ export async function sendLeadToVendor(args: {
 async function notifyVendorOfNewLead(vendorProfileId: string, leadId: string): Promise<void> {
   const vendor = await prisma.vendorProfile.findUnique({
     where: { id: vendorProfileId },
-    include: { user: { select: { id: true, email: true, firstName: true } } },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          whatsappNumber: true,
+          mobileNumber: true,
+          isWhatsappVerified: true,
+        },
+      },
+    },
   });
   if (!vendor?.user) return;
   const lead = await prisma.vendorLead.findUnique({
@@ -559,8 +570,9 @@ async function notifyVendorOfNewLead(vendorProfileId: string, leadId: string): P
     inboxUrl,
   });
   // Multi-channel fan-out (in-app + push + email) via the central
-  // notification service, replacing the prior email-only send. SMS/WA are
-  // intentionally omitted — they require Meta/DLT-approved templates.
+  // notification service, replacing the prior email-only send. WhatsApp is
+  // sent separately below now that the Meta-approved `vendor_new_lead`
+  // template exists.
   await notificationService.send({
     userId: vendor.user.id,
     title: 'New hiring lead received',
@@ -577,6 +589,30 @@ async function notifyVendorOfNewLead(vendorProfileId: string, leadId: string): P
       text: tmpl.text,
     },
   });
+
+  // Best-effort WhatsApp notify via the Meta-approved `vendor_new_lead`
+  // template. Fire-and-forget — never let it break the lead flow.
+  try {
+    const target = vendor.user.isWhatsappVerified
+      ? vendor.user.whatsappNumber || vendor.user.mobileNumber
+      : null;
+    if (target) {
+      const { vendorNewLeadWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const waTmpl = vendorNewLeadWhatsapp(
+        employerName ?? 'A company',
+        lead.jobPost?.title ?? 'a role',
+        inboxUrl
+      );
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: waTmpl.templateName,
+        components: waTmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp vendor_new_lead', waErr);
+  }
 }
 
 // =====================================================================

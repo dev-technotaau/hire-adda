@@ -7,6 +7,8 @@ import logger from './config/logger';
 import { redis } from './config/redis';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { markUserOnline, markUserOffline } from './utils/online-users';
+import { getAccountRow, resolveImapCreds } from './services/email-account.service';
+import { watchMailbox } from './services/email-idle.service';
 
 let io: Server;
 
@@ -67,6 +69,9 @@ export const initSocket = (httpServer: HttpServer) => {
     const userRole = (socket as any).userRole;
     if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
       socket.join('wa:inbox');
+      // Email replies inbox — same auto-join pattern; opening a thread joins a
+      // per-thread room for live message/status updates.
+      socket.join('email:inbox');
     }
     socket.on('wa:open', (conversationId: string) => {
       if (typeof conversationId === 'string' && conversationId) {
@@ -78,9 +83,57 @@ export const initSocket = (httpServer: HttpServer) => {
         socket.leave(`wa:conv:${conversationId}`);
       }
     });
+    socket.on('email:open', (threadId: string) => {
+      if (typeof threadId === 'string' && threadId) socket.join(`email:thread:${threadId}`);
+    });
+    socket.on('email:close', (threadId: string) => {
+      if (typeof threadId === 'string' && threadId) socket.leave(`email:thread:${threadId}`);
+    });
+
+    // ── One-on-one webmail: live IMAP IDLE push ──
+    // Subscribe to real-time updates for a personal mailbox folder. Ownership is
+    // enforced (getAccountRow throws unless the account belongs to this user);
+    // the pooled idle watcher relays new-mail/expunge/flag changes to this socket.
+    const mailboxUnsubs = new Map<string, () => void>();
+    socket.on('mailbox:subscribe', async (payload: { accountId?: string; folder?: string }) => {
+      const accountId = payload?.accountId;
+      const folder = payload?.folder;
+      if (typeof accountId !== 'string' || typeof folder !== 'string' || !accountId || !folder)
+        return;
+      if (userRole !== 'SUPER_ADMIN') return;
+      const key = `${accountId}::${folder}`;
+      if (mailboxUnsubs.has(key)) return;
+      mailboxUnsubs.set(key, () => {}); // reserve synchronously against concurrent subscribes
+      try {
+        const account = await getAccountRow(userId, accountId);
+        const unwatch = await watchMailbox(resolveImapCreds(account), folder, (update) => {
+          socket.emit('mailbox:update', { accountId, ...update });
+        });
+        // Unsubscribed/disconnected during connect → the reservation was removed.
+        if (!mailboxUnsubs.has(key) || socket.disconnected) {
+          unwatch();
+          mailboxUnsubs.delete(key);
+          return;
+        }
+        mailboxUnsubs.set(key, unwatch);
+      } catch {
+        // not owned / connect failed — drop the reservation; UI keeps its poll fallback
+        mailboxUnsubs.delete(key);
+      }
+    });
+    socket.on('mailbox:unsubscribe', (payload: { accountId?: string; folder?: string }) => {
+      const key = `${payload?.accountId}::${payload?.folder}`;
+      const unwatch = mailboxUnsubs.get(key);
+      if (unwatch) {
+        unwatch();
+        mailboxUnsubs.delete(key);
+      }
+    });
 
     socket.on('disconnect', () => {
       logger.info(`Client disconnected: ${socket.id}`);
+      for (const unwatch of mailboxUnsubs.values()) unwatch();
+      mailboxUnsubs.clear();
       if (userId) {
         markUserOffline(userId).catch(() => {});
       }

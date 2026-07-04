@@ -387,7 +387,13 @@ async function sendOwnershipTransferEmail(args: {
   const [target, prev] = await Promise.all([
     prisma.user.findUnique({
       where: { id: args.targetUserId },
-      select: { email: true, firstName: true },
+      select: {
+        email: true,
+        firstName: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+      },
     }),
     prisma.user.findUnique({
       where: { id: args.previousOwnerUserId },
@@ -414,6 +420,25 @@ async function sendOwnershipTransferEmail(args: {
     html: tmpl.html,
     text: tmpl.text,
   });
+
+  // Fire the ownership-transfer WhatsApp (best-effort — never break the flow).
+  try {
+    const waTarget = target.isWhatsappVerified
+      ? target.whatsappNumber || target.mobileNumber
+      : null;
+    if (waTarget) {
+      const { teamOwnershipTransferredWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const waTmpl = teamOwnershipTransferredWhatsapp(args.companyName, dashboardUrl);
+      await whatsappQueue.add('send-whatsapp', {
+        to: waTarget,
+        templateName: waTmpl.templateName,
+        components: waTmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp team_ownership_transferred', waErr);
+  }
 }
 
 async function sendInviteEmail(args: {

@@ -449,7 +449,18 @@ class TicketService {
       where: { id: ticketId },
       data: updateData,
       include: {
-        user: { select: { id: true, email: true, firstName: true, lastName: true, role: true } },
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            role: true,
+            whatsappNumber: true,
+            mobileNumber: true,
+            isWhatsappVerified: true,
+          },
+        },
       },
     });
 
@@ -877,7 +888,14 @@ class TicketService {
       ticketNumber: string;
       subject: string;
       userId: string | null;
-      user: { id: string; email: string; role: Role } | null;
+      user: {
+        id: string;
+        email: string;
+        role: Role;
+        whatsappNumber?: string | null;
+        mobileNumber?: string | null;
+        isWhatsappVerified?: boolean;
+      } | null;
     },
     newStatus: TicketStatus
   ) {
@@ -914,6 +932,24 @@ class TicketService {
         },
       })
       .catch(() => {});
+
+    // WhatsApp notification (fire-and-forget)
+    const waTarget = ticket.user.whatsappNumber || ticket.user.mobileNumber;
+    if (ticket.user.isWhatsappVerified && waTarget) {
+      import('../templates/whatsapp')
+        .then(({ ticketStatusUpdateWhatsapp }) => {
+          const tmpl = ticketStatusUpdateWhatsapp(ticket.ticketNumber, statusLabel);
+          return import('../jobs/whatsapp.queue').then(({ addWhatsAppJob }) =>
+            addWhatsAppJob({
+              to: waTarget,
+              templateName: tmpl.templateName,
+              languageCode: tmpl.languageCode,
+              components: tmpl.components,
+            })
+          );
+        })
+        .catch(() => {});
+    }
   }
 
   private async escalateNotSatisfied(ticket: {

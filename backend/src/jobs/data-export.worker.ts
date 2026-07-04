@@ -64,6 +64,33 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             })
             .catch(() => {});
 
+          // Also notify via WhatsApp (fire-and-forget)
+          try {
+            const waUser = await prisma.user.findUnique({
+              where: { id: userId },
+              select: {
+                isWhatsappVerified: true,
+                whatsappNumber: true,
+                mobileNumber: true,
+              },
+            });
+            const target = waUser?.isWhatsappVerified
+              ? waUser.whatsappNumber || waUser.mobileNumber
+              : null;
+            if (target) {
+              const { dataExportReadyWhatsapp } = await import('../templates/whatsapp');
+              const { whatsappQueue } = await import('./whatsapp.queue');
+              const tmpl = dataExportReadyWhatsapp('account data', '/candidate/settings');
+              await whatsappQueue.add('send-whatsapp', {
+                to: target,
+                templateName: tmpl.templateName,
+                components: tmpl.components,
+              });
+            }
+          } catch (waErr) {
+            logger.error('Failed to enqueue WhatsApp data export ready', waErr);
+          }
+
           logger.info(`User data export completed and emailed for user ${userId}`);
           return { success: true };
         }

@@ -37,8 +37,11 @@ export const waCreateTemplateSchema = z.object({
 const templateSendBody = {
   templateId: z.string().uuid(),
   bodyParams: z.array(z.string()).optional(),
+  bodyNamedParams: z.array(z.object({ name: z.string(), text: z.string() })).optional(),
   headerText: z.string().optional(),
   headerImageId: z.string().optional(),
+  headerMediaUrl: z.string().url().optional(),
+  headerMediaType: z.enum(['image', 'video', 'document']).optional(),
   buttonUrlParam: z.string().optional(),
 };
 

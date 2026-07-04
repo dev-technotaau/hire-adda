@@ -158,6 +158,16 @@ app.get('/l/:code', async (req: Request, res: Response) => {
   }
 });
 
+// ----------------------------------------------------------
+// Public email tracking + unsubscribe endpoints — open pixel, click redirect,
+// and RFC 8058 one-click unsubscribe. Mounted here (BEFORE CSRF + the API rate
+// limiter) next to the other public webhook routes; covered by the ingress
+// ModSecurity `/api/v1/webhooks/` exemption. No auth — these are the tracking
+// URLs embedded in outbound campaign mail (HMAC-signed tokens are the guard).
+// ----------------------------------------------------------
+import emailTrackingRoutes from './routes/email-tracking.routes';
+app.use('/api/v1/webhooks/email', emailTrackingRoutes);
+
 // Apply rate limits
 // authLimiter is applied inside auth.routes.ts via router.use(authLimiter)
 app.use('/api', apiLimiter);
@@ -434,6 +444,8 @@ apiV1Router.use('/plans', planRoutes);
 apiV1Router.use('/super-admin/plans', superAdminPlanRouter);
 import superAdminWhatsappRoutes from './routes/super-admin-whatsapp.routes';
 apiV1Router.use('/super-admin/whatsapp', superAdminWhatsappRoutes);
+import superAdminEmailRoutes from './routes/super-admin-email.routes';
+apiV1Router.use('/super-admin/email', superAdminEmailRoutes);
 import whatsappOptinRoutes from './routes/whatsapp-optin.routes';
 apiV1Router.use('/whatsapp-optin', whatsappOptinRoutes);
 apiV1Router.use('/billing/orders', orderRoutes);

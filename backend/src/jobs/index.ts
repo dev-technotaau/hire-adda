@@ -30,6 +30,7 @@ import './search-history.queue';
 import './follower-notify.queue';
 import './review-cron.queue';
 import './whatsapp-cron.queue';
+import './email-cron.queue';
 
 // Scheduler queue for stale job cleanup
 import { schedulerQueue } from './scheduler.queue';

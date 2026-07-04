@@ -1,6 +1,7 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import type { ApiResponse } from '@/types/api';
+import type { TemplateSendPayload } from '@/lib/whatsapp-template-vars';
 import type {
   WaAgent,
   WaAgentProductivity,
@@ -230,18 +231,16 @@ export const superAdminWhatsappService = {
   },
 
   // ── Template-based sends ──
-  async startConversation(body: {
-    phone: string;
-    templateId: string;
-    bodyParams?: string[];
-  }): Promise<ApiResponse<{ conversationId: string; message: WaMessage }>> {
+  async startConversation(
+    body: { phone: string } & TemplateSendPayload,
+  ): Promise<ApiResponse<{ conversationId: string; message: WaMessage }>> {
     const res = await api.post(API.SUPER_ADMIN.WA_START_CONVERSATION, body);
     return res.data;
   },
 
   async sendTemplate(
     conversationId: string,
-    body: { templateId: string; bodyParams?: string[] },
+    body: TemplateSendPayload,
   ): Promise<ApiResponse<WaMessage>> {
     const res = await api.post(API.SUPER_ADMIN.WA_SEND_TEMPLATE(conversationId), body);
     return res.data;

@@ -89,6 +89,21 @@ const envSchema = z
     EMAIL_MAX_SEND_PER_HOUR: z.string().default('100'),
     EMAIL_MAX_SEND_PER_DAY: z.string().default('300'),
 
+    // Email — bulk campaign system (super-admin) + tracking + IMAP inbound (new)
+    EMAIL_CAMPAIGN_RATE_PER_SEC: z.string().default('20'),
+    BULLMQ_EMAIL_CAMPAIGN_CONCURRENCY: z.string().default('1'),
+    EMAIL_TRACKING_BASE_URL: z.string().optional(), // e.g. https://api.hireadda.in
+    EMAIL_UNSUBSCRIBE_SECRET: z.string().optional(), // HMAC secret for unsubscribe/tracking tokens
+    EMAIL_BOUNCE_DOMAIN: z.string().optional(), // VERP return-path domain, e.g. bounce.hireadda.in
+    IMAP_HOST: z.string().optional(),
+    IMAP_PORT: z.string().default('993'),
+    IMAP_USER: z.string().optional(),
+    IMAP_PASS: z.string().optional(),
+    IMAP_SECURE: z.string().default('true'),
+    EMAIL_BOUNCE_MAILBOX: z.string().default('INBOX'),
+    EMAIL_REPLIES_MAILBOX: z.string().default('INBOX'),
+    IMAP_POLL_INTERVAL_MS: z.string().default('60000'),
+
     // File Upload
     UPLOAD_MAX_SIZE: z.string().default('5242880'), // 5MB
     UPLOAD_DIR: z.string().default('uploads'),

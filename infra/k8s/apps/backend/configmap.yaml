@@ -86,6 +86,19 @@ data:
   EMAIL_MAX_SEND_PER_HOUR: '25000'
   EMAIL_MAX_SEND_PER_DAY: '1000000'
 
+  # ── Email — bulk campaign system (super-admin) ──
+  EMAIL_CAMPAIGN_RATE_PER_SEC: '20'
+  BULLMQ_EMAIL_CAMPAIGN_CONCURRENCY: '1'
+  EMAIL_TRACKING_BASE_URL: 'https://api.hireadda.in'
+  EMAIL_BOUNCE_DOMAIN: 'bounce.hireadda.in'
+  # IMAP inbound (bounces + replies) — IMAP_USER / IMAP_PASS are in SealedSecret
+  IMAP_HOST: 'mailserver-external'
+  IMAP_PORT: '993'
+  IMAP_SECURE: 'true'
+  EMAIL_BOUNCE_MAILBOX: 'INBOX'
+  EMAIL_REPLIES_MAILBOX: 'INBOX'
+  IMAP_POLL_INTERVAL_MS: '60000'
+
   # ── SMS & WhatsApp ──
   # TWILIO_*, META_WHATSAPP_* credentials are in SealedSecret
   ENABLE_TRANSACTIONAL_SMS: 'true'

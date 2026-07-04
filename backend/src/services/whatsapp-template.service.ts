@@ -288,8 +288,13 @@ export async function uploadHeaderSampleHandle(buffer: Buffer, mime: string): Pr
  */
 export function buildTemplateSendComponents(opts: {
   bodyParams?: string[];
+  /** Named body params ({{name}} templates) — Cloud API requires `parameter_name`. */
+  bodyNamedParams?: Array<{ name: string; text: string }>;
   headerText?: string;
   headerImageId?: string;
+  /** Header media by public URL (image/video/document) when no uploaded media id. */
+  headerMediaUrl?: string;
+  headerMediaType?: 'image' | 'video' | 'document';
   buttonUrlParam?: string;
   couponCode?: string;
   ltoExpirationMs?: number;
@@ -311,10 +316,27 @@ export function buildTemplateSendComponents(opts: {
       type: 'header',
       parameters: [{ type: 'image', image: { id: opts.headerImageId } }],
     });
+  } else if (opts.headerMediaUrl && opts.headerMediaType) {
+    const t = opts.headerMediaType;
+    components.push({
+      type: 'header',
+      parameters: [{ type: t, [t]: { link: opts.headerMediaUrl } }],
+    });
   } else if (opts.headerText) {
     components.push({ type: 'header', parameters: [{ type: 'text', text: opts.headerText }] });
   }
-  if (opts.bodyParams?.length) {
+  if (opts.bodyNamedParams?.length) {
+    // Named-parameter templates ({{name}}): each parameter MUST carry
+    // `parameter_name`, else Meta rejects with (#131008) Required parameter is missing.
+    components.push({
+      type: 'body',
+      parameters: opts.bodyNamedParams.map((p) => ({
+        type: 'text',
+        parameter_name: p.name,
+        text: p.text,
+      })),
+    });
+  } else if (opts.bodyParams?.length) {
     components.push({
       type: 'body',
       parameters: opts.bodyParams.map((text) => ({ type: 'text', text })),
@@ -341,4 +363,39 @@ export function buildTemplateSendComponents(opts: {
     });
   }
   return components;
+}
+
+/**
+ * Render a template's BODY text with the runtime variable values substituted —
+ * the human-readable message we store on the outbound record so the chat bubble
+ * shows the actual content (not an empty bubble). Handles both positional
+ * ({{1}}) and named ({{name}}) placeholders; leaves any unmatched placeholder
+ * as-is. Returns the raw body text when there are no variables (e.g. hello_world).
+ */
+export function renderTemplateBody(
+  components: unknown,
+  opts: { bodyParams?: string[]; bodyNamedParams?: Array<{ name: string; text: string }> } = {}
+): string {
+  const comps = Array.isArray(components)
+    ? (components as Array<{ type?: string; text?: string }>)
+    : [];
+  const body = comps.find((c) => (c.type ?? '').toUpperCase() === 'BODY');
+  let text = body?.text ?? '';
+  if (!text) return '';
+  if (opts.bodyNamedParams?.length) {
+    for (const p of opts.bodyNamedParams) {
+      text = text.replace(
+        new RegExp(`\\{\\{\\s*${escapeRegExp(p.name)}\\s*\\}\\}`, 'g'),
+        p.text ?? ''
+      );
+    }
+  }
+  if (opts.bodyParams?.length) {
+    text = text.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n) => opts.bodyParams?.[Number(n) - 1] ?? _m);
+  }
+  return text;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -16,6 +16,15 @@ function getKey(): Buffer | null {
 }
 
 /**
+ * Whether field encryption is configured (FIELD_ENCRYPTION_KEY present).
+ * Callers that store third-party secrets (e.g. mailbox IMAP/SMTP passwords)
+ * should refuse to persist rather than silently fall back to plaintext.
+ */
+export function isEncryptionEnabled(): boolean {
+  return getKey() !== null;
+}
+
+/**
  * Encrypt a plaintext string using AES-256-GCM.
  * Returns format: iv:authTag:ciphertext (all base64).
  * Returns plaintext unchanged if encryption key is not configured.

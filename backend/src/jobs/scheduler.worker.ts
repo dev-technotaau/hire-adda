@@ -44,6 +44,16 @@ import {
   handleWaScheduledTick,
   handleWaRecurringTick,
 } from './whatsapp-cron.worker';
+import {
+  handleEmailScheduledCampaigns,
+  handleEmailRecurringTick,
+  handleEmailDripTick,
+  handleEmailScheduledTick,
+  handleEmailCampaignRecovery,
+  handleEmailPruneRetention,
+  handleEmailDeliverabilityVerify,
+  handleEmailBulkCleanup,
+} from './email-cron.worker';
 
 /**
  * Combined scheduler worker — processes ALL periodic/cron jobs through
@@ -137,6 +147,22 @@ export function createSchedulerWorker(): Worker {
               return handleWaScheduledTick();
             case 'wa-recurring-tick':
               return handleWaRecurringTick();
+            case 'email-run-scheduled-campaigns':
+              return handleEmailScheduledCampaigns();
+            case 'email-drip-tick':
+              return handleEmailDripTick();
+            case 'email-scheduled-tick':
+              return handleEmailScheduledTick();
+            case 'email-campaign-recovery':
+              return handleEmailCampaignRecovery();
+            case 'email-recurring-tick':
+              return handleEmailRecurringTick();
+            case 'email-prune-retention':
+              return handleEmailPruneRetention();
+            case 'email-deliverability-verify':
+              return handleEmailDeliverabilityVerify();
+            case 'email-bulk-cleanup':
+              return handleEmailBulkCleanup();
             default:
               logger.warn(`Unknown scheduler job name: ${job.name}`);
               return null;

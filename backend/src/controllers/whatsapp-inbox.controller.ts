@@ -664,8 +664,11 @@ export const startConversation = async (
       actorUserId: req.user!.id,
       templateId: String(req.body.templateId),
       bodyParams: req.body.bodyParams,
+      bodyNamedParams: req.body.bodyNamedParams,
       headerText: req.body.headerText,
       headerImageId: req.body.headerImageId,
+      headerMediaUrl: req.body.headerMediaUrl,
+      headerMediaType: req.body.headerMediaType,
       buttonUrlParam: req.body.buttonUrlParam,
     });
     res.status(201).json({ success: true, data: result });
@@ -684,8 +687,11 @@ export const sendTemplate = async (
     const message = await sendTemplateToConversation(String(req.params.id), req.user!.id, {
       templateId: String(req.body.templateId),
       bodyParams: req.body.bodyParams,
+      bodyNamedParams: req.body.bodyNamedParams,
       headerText: req.body.headerText,
       headerImageId: req.body.headerImageId,
+      headerMediaUrl: req.body.headerMediaUrl,
+      headerMediaType: req.body.headerMediaType,
       buttonUrlParam: req.body.buttonUrlParam,
     });
     res.status(201).json({ success: true, data: message });

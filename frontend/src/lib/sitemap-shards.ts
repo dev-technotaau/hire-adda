@@ -6,8 +6,9 @@
  *   - `app/sitemap.ts`            → Next.js's `generateSitemaps()` +
  *                                    default `sitemap()` route handler.
  *                                    Picks the SHARD content per id.
- *   - `app/sitemap.xml/route.ts`  → The top-level `<sitemapindex>` that
- *                                    references every shard.
+ *   - `app/sitemap-index.xml/route.ts` → The canonical top-level
+ *                                    `<sitemapindex>` (robots primary) that
+ *                                    references every shard + the news sitemap.
  *
  * Before this module both files duplicated `SHARD_PAGE_SIZE`,
  * `JOBS_SHARD_BASE`, `fetchPublicCount`, and the entire shard-ID
@@ -94,7 +95,7 @@ const SHARD_CACHE_TTL_MS = 10 * 60 * 1000;
  *   3. A push into `getShardIds()` below
  *   4. A new branch in `sitemap.ts` default function
  *
- * The `sitemap.xml/route.ts` index automatically picks up the new ID
+ * The `sitemap-index.xml/route.ts` index automatically picks up the new ID
  * because it iterates `getShardIds()` directly.
  */
 export async function getShardMap(): Promise<ShardMap> {
@@ -134,7 +135,7 @@ export async function getShardMap(): Promise<ShardMap> {
 /**
  * Flat list of every shard ID, in render order. Both consumers
  * iterate this — sitemap.ts maps each to a `{id}` for Next.js's
- * `generateSitemaps()`, and sitemap.xml/route.ts maps each to a
+ * `generateSitemaps()`, and sitemap-index.xml/route.ts maps each to a
  * `<sitemap>` index entry.
  */
 export async function getShardIds(): Promise<number[]> {

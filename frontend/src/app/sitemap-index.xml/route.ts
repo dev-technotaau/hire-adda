@@ -1,15 +1,17 @@
 /**
- * /sitemap.xml — Sitemap Index
+ * /sitemap-index.xml — Canonical Sitemap Index
  *
- * Next.js 16 with `generateSitemaps()` generates shard files at
- * `/sitemap/[id].xml` but does NOT auto-generate the top-level index
- * at `/sitemap.xml` (despite what the docs imply). This Route Handler
- * fills that gap by emitting a spec-compliant `<sitemapindex>` that
- * references every shard.
+ * Next.js 16 emits the shard files at `/sitemap/[id].xml` via
+ * `app/sitemap.ts` + `generateSitemaps()`, and (as of 16.2.x) also serves a
+ * bare shard index at `/sitemap.xml` natively. This hand-written index is the
+ * CANONICAL one advertised in robots.txt: it references every shard AND the
+ * standalone sitemaps (e.g. Google News), and carries our own cache headers.
+ * It lives at `/sitemap-index.xml` to avoid colliding with the metadata route
+ * Next now registers at `/sitemap.xml`.
  *
- * The shard layout is defined ONCE in `lib/sitemap-shards.ts` and
- * consumed by both this route handler AND `app/sitemap.ts`. Adding a
- * new shard there auto-propagates here without code changes.
+ * The shard layout is defined ONCE in `lib/sitemap-shards.ts` and consumed by
+ * both this route handler AND `app/sitemap.ts`. Adding a new shard there
+ * auto-propagates here without code changes.
  *
  * @see https://www.sitemaps.org/protocol.html#index
  */

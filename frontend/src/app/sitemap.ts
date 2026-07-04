@@ -376,7 +376,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  *   N+6     = news-articles (Google News sitemap candidate)
  *
  * Constants, shard counters, and ID arithmetic live in
- * `@/lib/sitemap-shards` so this file and `app/sitemap.xml/route.ts`
+ * `@/lib/sitemap-shards` so this file and `app/sitemap-index.xml/route.ts`
  * share a single source of truth — adding a new shard there propagates
  * to both consumers without code-level drift.
  */

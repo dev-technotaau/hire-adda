@@ -12,7 +12,10 @@ import {
   documentRequestWhatsapp,
   newApplicationWhatsapp,
   applicationSubmittedWhatsapp,
-  accountAlertWhatsapp,
+  accountStatusChangedWhatsapp,
+  jobPostedWhatsapp,
+  applicationWithdrawnWhatsapp,
+  verificationResultWhatsapp,
   interviewWhatsapp,
   jobOfferWhatsapp,
   jobMatchWhatsapp,
@@ -615,7 +618,7 @@ class NotificationService {
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyUserSuspended');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const tmpl = accountAlertWhatsapp(
+      const tmpl = accountStatusChangedWhatsapp(
         `Your account has been suspended${reason ? `. Reason: ${reason}` : ''}`
       );
       whatsappOptions = {
@@ -677,7 +680,9 @@ class NotificationService {
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyUserActivated');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const tmpl = accountAlertWhatsapp('Your account has been reactivated. You can now sign in');
+      const tmpl = accountStatusChangedWhatsapp(
+        'Your account has been reactivated. You can now sign in'
+      );
       whatsappOptions = {
         to: whatsappTarget,
         templateName: tmpl.templateName,
@@ -802,8 +807,7 @@ class NotificationService {
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyVerificationReviewed');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const verLink = `${process.env.FRONTEND_URL}/candidate/verification`;
-      const tmpl = documentRequestWhatsapp(`${verificationType} verification ${status}`, verLink);
+      const tmpl = verificationResultWhatsapp(verificationType, status);
       whatsappOptions = {
         to: whatsappTarget,
         templateName: tmpl.templateName,
@@ -975,7 +979,7 @@ class NotificationService {
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyAccountDeletionRequested');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const waTmpl = accountAlertWhatsapp(
+      const waTmpl = accountStatusChangedWhatsapp(
         'Your account deletion request has been received. It will be deleted in 30 days. Log in to cancel'
       );
       whatsappOptions = {
@@ -1030,7 +1034,10 @@ class NotificationService {
     const whatsappTarget = this.getWhatsappTarget(user, employerUserId, 'notifyJobPosted');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const waTmpl = accountAlertWhatsapp(`Your job posting "${jobTitle}" is now live`);
+      const waTmpl = jobPostedWhatsapp(
+        jobTitle,
+        `${process.env.FRONTEND_URL}/employer/jobs/${jobId}`
+      );
       whatsappOptions = {
         to: whatsappTarget,
         templateName: waTmpl.templateName,
@@ -1255,7 +1262,7 @@ class NotificationService {
     );
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const waTmpl = newApplicationWhatsapp(candidateName, jobTitle);
+      const waTmpl = applicationWithdrawnWhatsapp(candidateName, jobTitle);
       whatsappOptions = {
         to: whatsappTarget,
         templateName: waTmpl.templateName,

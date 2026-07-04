@@ -68,7 +68,14 @@ export function sessionCookieOptions(rememberMe = true) {
     secure: IS_PRODUCTION,
     sameSite: 'lax' as const,
     path: '/',
-    ...(rememberMe ? { maxAge: daysToSeconds(ACCESS_MAX_AGE_DAYS) } : {}),
+    // Persist as long as the REFRESH token (not the 7-day access window). These
+    // cookies are the client's auth-state indicator (`ha_auth_session`) and the
+    // remember-me flag — if they expire before the refresh token, an active
+    // session silently downgrades: `rememberMe` reads false on the next refresh,
+    // every auth cookie is re-issued WITHOUT maxAge (session cookie), and the
+    // user is logged out the next time the browser closes. Keeping them aligned
+    // with the refresh token (and re-armed on every refresh) prevents that.
+    ...(rememberMe ? { maxAge: daysToSeconds(REFRESH_MAX_AGE_DAYS) } : {}),
   };
 }
 

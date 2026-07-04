@@ -4,6 +4,8 @@ import logger from './config/logger';
 import { initTelemetry } from './config/telemetry';
 import { initializeServices, shutdownServices } from './config/service-init';
 import { initializeWorkers, closeAllWorkers } from './jobs';
+import { closeAllImap } from './services/email-imap-pool';
+import { closeAllWatchers } from './services/email-idle.service';
 
 // Initialize OpenTelemetry (must be before other imports that need tracing)
 initTelemetry();
@@ -37,6 +39,8 @@ const startServer = async () => {
 
       // Shutdown all services and workers
       await closeAllWorkers();
+      await closeAllImap();
+      await closeAllWatchers();
       await shutdownServices();
 
       logger.info('All connections closed. Exiting.');

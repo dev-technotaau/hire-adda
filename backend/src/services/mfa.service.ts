@@ -141,7 +141,13 @@ export const enableMfa = async (
   // Notify user
   const enabledUser = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, isEmailVerified: true },
+    select: {
+      email: true,
+      isEmailVerified: true,
+      isWhatsappVerified: true,
+      whatsappNumber: true,
+      mobileNumber: true,
+    },
   });
   if (enabledUser?.isEmailVerified) {
     void import('../templates/email/security')
@@ -157,6 +163,25 @@ export const enableMfa = async (
         });
       })
       .catch(() => {});
+  }
+
+  // Also notify via WhatsApp (fire-and-forget)
+  try {
+    const target = enabledUser?.isWhatsappVerified
+      ? enabledUser.whatsappNumber || enabledUser.mobileNumber
+      : null;
+    if (target) {
+      const { twoFactorChangedWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = twoFactorChangedWhatsapp('enabled', 'authenticator app');
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp two_factor_changed', waErr);
   }
 
   return {
@@ -235,7 +260,13 @@ export const disableMfa = async (
   // Notify user
   const disabledUser = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, isEmailVerified: true },
+    select: {
+      email: true,
+      isEmailVerified: true,
+      isWhatsappVerified: true,
+      whatsappNumber: true,
+      mobileNumber: true,
+    },
   });
   if (disabledUser?.isEmailVerified) {
     void import('../templates/email/security')
@@ -251,6 +282,25 @@ export const disableMfa = async (
         });
       })
       .catch(() => {});
+  }
+
+  // Also notify via WhatsApp (fire-and-forget)
+  try {
+    const target = disabledUser?.isWhatsappVerified
+      ? disabledUser.whatsappNumber || disabledUser.mobileNumber
+      : null;
+    if (target) {
+      const { twoFactorChangedWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = twoFactorChangedWhatsapp('disabled', 'authenticator app');
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp two_factor_changed', waErr);
   }
 
   return { success: true };
@@ -503,7 +553,16 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
 
   const user = await prisma.user.findUnique({
     where: { email: normalizedEmail },
-    select: { id: true, email: true, role: true, mfaEnabled: true, lockUntil: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      mfaEnabled: true,
+      lockUntil: true,
+      isWhatsappVerified: true,
+      whatsappNumber: true,
+      mobileNumber: true,
+    },
   });
 
   // Silent return — prevent enumeration
@@ -550,6 +609,23 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
     });
   } catch (error) {
     logger.error(`Failed to queue MFA recovery email for ${normalizedEmail}`, error);
+  }
+
+  // Also send recovery OTP via WhatsApp (fire-and-forget)
+  try {
+    const target = user.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
+    if (target) {
+      const { mfaRecoveryOtpWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = mfaRecoveryOtpWhatsapp(otp);
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp mfa_recovery_otp', waErr);
   }
 
   if (env.NODE_ENV !== 'production') {

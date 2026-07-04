@@ -61,6 +61,78 @@ export const sendEmail = async (options: EmailOptions): Promise<any> => {
   }
 };
 
+export interface RawEmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
+export interface RawEmailOptions {
+  fromName?: string;
+  fromEmail?: string;
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  replyTo?: string;
+  headers?: Record<string, string>;
+  messageId?: string;
+  /** VERP envelope-from (Return-Path) so a bounce DSN maps to the recipient. */
+  envelopeFrom?: string;
+  /** File attachments (already loaded into memory) — passed through to nodemailer. */
+  attachments?: RawEmailAttachment[];
+}
+
+export interface RawEmailResult {
+  messageId: string;
+  accepted: string[];
+  rejected: string[];
+  response: string;
+}
+
+/**
+ * Low-level send for the bulk/campaign path: supports a per-sender from-address,
+ * custom headers (List-Unsubscribe / Precedence / X-HA-*), a stamped Message-ID,
+ * and a VERP envelope-from. The transactional `sendEmail` above is unchanged.
+ */
+export const sendRawEmail = async (options: RawEmailOptions): Promise<RawEmailResult> => {
+  if (!(await isFeatureEnabled('enableEmailNotifications'))) {
+    logger.debug('Email disabled via feature flag — skipping raw send');
+    return {
+      messageId: 'flag-disabled',
+      accepted: [],
+      rejected: [options.to],
+      response: 'disabled',
+    };
+  }
+  if (env.NODE_ENV === 'test') {
+    logger.info(`[TEST] Raw email to ${options.to}: ${options.subject}`);
+    return { messageId: 'test-id', accepted: [options.to], rejected: [], response: 'test' };
+  }
+
+  const fromName = options.fromName || env.SMTP_FROM_NAME;
+  const fromEmail = options.fromEmail || env.EMAIL_FROM;
+  const info = await transporter.sendMail({
+    from: `"${fromName}" <${fromEmail}>`,
+    to: options.to,
+    replyTo: options.replyTo || env.EMAIL_REPLY_TO || fromEmail,
+    subject: options.subject,
+    text: options.text,
+    html: options.html,
+    headers: options.headers,
+    ...(options.messageId ? { messageId: options.messageId } : {}),
+    ...(options.envelopeFrom ? { envelope: { from: options.envelopeFrom, to: options.to } } : {}),
+    ...(options.attachments?.length ? { attachments: options.attachments } : {}),
+  });
+
+  return {
+    messageId: info.messageId,
+    accepted: (info.accepted as string[]) || [],
+    rejected: (info.rejected as string[]) || [],
+    response: info.response || '',
+  };
+};
+
 /**
  * Verify transporter connection
  */

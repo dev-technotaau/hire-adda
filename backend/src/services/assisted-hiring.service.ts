@@ -357,7 +357,16 @@ export async function deliverMatches(args: {
     where: { id: args.requestId },
     include: {
       matchedProfiles: { orderBy: { createdAt: 'asc' } },
-      employer: { select: { id: true, email: true, firstName: true } },
+      employer: {
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          whatsappNumber: true,
+          mobileNumber: true,
+          isWhatsappVerified: true,
+        },
+      },
     },
   });
   if (!request) throw new NotFoundError('Request not found');
@@ -399,6 +408,30 @@ export async function deliverMatches(args: {
       err: err instanceof Error ? err.message : err,
     })
   );
+
+  // Fire-and-forget WhatsApp notification to the employer (never blocks delivery).
+  try {
+    const target = request.employer.isWhatsappVerified
+      ? request.employer.whatsappNumber || request.employer.mobileNumber
+      : null;
+    if (target) {
+      const { assistedHiringDeliveredWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const reviewUrl = `${process.env.FRONTEND_URL || 'https://hireadda.in'}/employer/assisted-hiring`;
+      const tmpl = assistedHiringDeliveredWhatsapp(
+        String(request.matchedProfiles.length),
+        request.roleTitle,
+        reviewUrl
+      );
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp assisted_hiring_delivered', waErr);
+  }
 
   const updated = await prisma.assistedHiringRequest.update({
     where: { id: request.id },

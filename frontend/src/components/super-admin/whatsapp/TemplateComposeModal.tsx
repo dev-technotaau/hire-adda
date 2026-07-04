@@ -9,19 +9,8 @@ import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
-import type { WaTemplate } from '@/types/whatsapp';
+import { analyzeTemplate, type TemplateSendPayload } from '@/lib/whatsapp-template-vars';
 import type { ApiError } from '@/types/api';
-
-/** Highest {{n}} placeholder index in a template's BODY component (0 = none). */
-function bodyVarCount(t: WaTemplate): number {
-  const comps = Array.isArray(t.components)
-    ? (t.components as Array<{ type?: string; text?: string }>)
-    : [];
-  const body = comps.find((c) => (c.type ?? '').toUpperCase() === 'BODY');
-  if (!body?.text) return 0;
-  const nums = [...body.text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
-  return nums.length ? Math.max(...nums) : 0;
-}
 
 /**
  * Compose + send an approved template — either to start a NEW conversation
@@ -44,7 +33,12 @@ export default function TemplateComposeModal({
   const qc = useQueryClient();
   const [phone, setPhone] = useState(initialPhone ?? '');
   const [templateId, setTemplateId] = useState('');
+  // Positional body vars (by index) + all named-ish params keyed by field id.
   const [params, setParams] = useState<string[]>([]);
+  const [named, setNamed] = useState<Record<string, string>>({});
+  const [headerText, setHeaderText] = useState('');
+  const [headerMediaUrl, setHeaderMediaUrl] = useState('');
+  const [buttonUrlParam, setButtonUrlParam] = useState('');
 
   const { data } = useQuery({
     queryKey: ['wa-templates', 'approved'],
@@ -52,17 +46,61 @@ export default function TemplateComposeModal({
   });
   const templates = data?.data?.items ?? [];
   const selected = templates.find((t) => t.id === templateId) ?? null;
-  const varCount = selected ? bodyVarCount(selected) : 0;
+  const spec = selected ? analyzeTemplate(selected) : null;
   const options = templates.map((t) => ({ value: t.id, label: `${t.name} (${t.language})` }));
+
+  const resetParams = () => {
+    setParams([]);
+    setNamed({});
+    setHeaderText('');
+    setHeaderMediaUrl('');
+    setButtonUrlParam('');
+  };
+
+  /** Build the full send payload from the template's variable spec. */
+  const buildPayload = (): TemplateSendPayload => {
+    const payload: TemplateSendPayload = { templateId };
+    if (!spec) return payload;
+    if (spec.bodyNamed.length) {
+      payload.bodyNamedParams = spec.bodyNamed.map((name) => ({
+        name,
+        text: (named[name] ?? '').trim(),
+      }));
+    } else if (spec.bodyPositional > 0) {
+      payload.bodyParams = Array.from(
+        { length: spec.bodyPositional },
+        (_, i) => params[i]?.trim() || '',
+      );
+    }
+    if (spec.headerHasTextVar) payload.headerText = headerText.trim();
+    if (spec.headerNeedsMedia) {
+      payload.headerMediaUrl = headerMediaUrl.trim();
+      payload.headerMediaType = spec.headerFormat.toLowerCase() as 'image' | 'video' | 'document';
+    }
+    if (spec.buttonUrlVar) payload.buttonUrlParam = buttonUrlParam.trim();
+    return payload;
+  };
+
+  /** Every required field must be filled before Meta will accept the send. */
+  const missingRequired = (): boolean => {
+    if (!spec) return false;
+    if (spec.bodyNamed.length) return spec.bodyNamed.some((n) => !(named[n] ?? '').trim());
+    if (spec.bodyPositional > 0)
+      return Array.from({ length: spec.bodyPositional }).some((_, i) => !(params[i] ?? '').trim());
+    if (spec.headerHasTextVar && !headerText.trim()) return true;
+    if (spec.headerNeedsMedia && !headerMediaUrl.trim()) return true;
+    if (spec.buttonUrlVar && !buttonUrlParam.trim()) return true;
+    return false;
+  };
 
   const mutation = useMutation({
     mutationFn: async (): Promise<{ conversationId?: string }> => {
-      const bodyParams = Array.from({ length: varCount }, (_, i) => params[i]?.trim() || '');
+      const payload = buildPayload();
       if (mode === 'new') {
-        const res = await svc.startConversation({ phone, templateId, bodyParams });
+        const res = await svc.startConversation({ phone, ...payload });
         return { conversationId: res.data?.conversationId };
       }
-      await svc.sendTemplate(conversationId as string, { templateId, bodyParams });
+      await svc.sendTemplate(conversationId as string, payload);
       return { conversationId };
     },
     onSuccess: (result) => {
@@ -82,6 +120,9 @@ export default function TemplateComposeModal({
       return showToast.error('Enter a valid phone number with country code');
     }
     if (!templateId) return showToast.error('Pick an approved template');
+    if (missingRequired()) {
+      return showToast.error('Fill every template parameter (header, body, and button)');
+    }
     mutation.mutate();
   };
 
@@ -111,7 +152,7 @@ export default function TemplateComposeModal({
             value={templateId}
             onChange={(v) => {
               setTemplateId(v);
-              setParams([]);
+              resetParams();
             }}
             placeholder={
               templates.length
@@ -119,25 +160,60 @@ export default function TemplateComposeModal({
                 : 'No approved templates — sync first'
             }
           />
-          {varCount > 0 && (
-            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+          {spec && !spec.none && (
+            <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
               <p className="text-xs font-semibold text-[var(--text-muted)]">
-                Fill template variables
+                Fill template parameters
               </p>
-              {Array.from({ length: varCount }, (_, i) => (
+
+              {spec.headerNeedsMedia && (
                 <Input
-                  key={i}
-                  label={`{{${i + 1}}}`}
-                  value={params[i] ?? ''}
-                  onChange={(e) =>
-                    setParams((p) => {
-                      const next = [...p];
-                      next[i] = e.target.value;
-                      return next;
-                    })
-                  }
+                  label={`Header ${spec.headerFormat.toLowerCase()} URL`}
+                  placeholder={`https://… (public ${spec.headerFormat.toLowerCase()} link)`}
+                  value={headerMediaUrl}
+                  onChange={(e) => setHeaderMediaUrl(e.target.value)}
                 />
-              ))}
+              )}
+              {spec.headerHasTextVar && (
+                <Input
+                  label="Header variable {{1}}"
+                  value={headerText}
+                  onChange={(e) => setHeaderText(e.target.value)}
+                />
+              )}
+
+              {spec.bodyNamed.length > 0
+                ? spec.bodyNamed.map((name) => (
+                    <Input
+                      key={name}
+                      label={`Body {{${name}}}`}
+                      value={named[name] ?? ''}
+                      onChange={(e) => setNamed((n) => ({ ...n, [name]: e.target.value }))}
+                    />
+                  ))
+                : Array.from({ length: spec.bodyPositional }, (_, i) => (
+                    <Input
+                      key={i}
+                      label={`Body {{${i + 1}}}`}
+                      value={params[i] ?? ''}
+                      onChange={(e) =>
+                        setParams((p) => {
+                          const next = [...p];
+                          next[i] = e.target.value;
+                          return next;
+                        })
+                      }
+                    />
+                  ))}
+
+              {spec.buttonUrlVar && (
+                <Input
+                  label="URL button variable {{1}}"
+                  placeholder="e.g. the dynamic part of the button link"
+                  value={buttonUrlParam}
+                  onChange={(e) => setButtonUrlParam(e.target.value)}
+                />
+              )}
             </div>
           )}
         </div>

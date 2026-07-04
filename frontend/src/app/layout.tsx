@@ -525,7 +525,7 @@ export default async function RootLayout({
         />
 
         {/* ── Discovery hints for crawlers + browsers + password managers ── */}
-        <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+        <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
         {/* OpenSearch — "add hireadda.in as browser search engine" support */}
         <link
           rel="search"

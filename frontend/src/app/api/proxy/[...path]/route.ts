@@ -89,8 +89,13 @@ async function proxyRequest(
     });
   }
 
-  // On 401, attempt silent refresh then retry once
-  if (res.status === 401 && accessToken) {
+  // On 401, attempt silent refresh then retry once. Note we do NOT gate on the
+  // access token being present: after the 7-day access-cookie window lapses the
+  // browser still holds a valid 30-day refresh cookie, and `attemptServerRefresh`
+  // is a no-op (returns null) when there is no refresh token — so this is safe
+  // for genuinely-anonymous calls while recovering sessions whose access cookie
+  // has expired.
+  if (res.status === 401) {
     const tokens = await attemptServerRefresh();
     if (tokens) {
       headers.set('Authorization', `Bearer ${tokens.accessToken}`);
@@ -124,6 +129,15 @@ async function proxyRequest(
         refreshTokenCookieOptions(rememberMe),
       );
       response.cookies.set(COOKIE_NAMES.AUTH_SESSION, '1', sessionCookieOptions(rememberMe));
+      // Re-arm the remember-me flag too (login sets it once; without this it
+      // counts down from login and, on expiry, downgrades every auth cookie to
+      // a session cookie → logout on the next browser close despite an active,
+      // daily-used session). Slide it in lockstep with the tokens.
+      response.cookies.set(
+        COOKIE_NAMES.REMEMBER_ME,
+        rememberMe ? '1' : '0',
+        sessionCookieOptions(rememberMe),
+      );
 
       return response;
     }

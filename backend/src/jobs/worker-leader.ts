@@ -18,6 +18,9 @@ import { createWhatsappWorker } from './whatsapp.worker';
 import { createWhatsappInboundWorker } from './whatsapp-inbound.worker';
 import { createWhatsappMediaWorker } from './whatsapp-media.worker';
 import { createWhatsappCampaignWorker } from './whatsapp-campaign.worker';
+import { createEmailCampaignWorker } from './email-campaign.worker';
+import { createEmailBulkWorker } from './email-bulk.worker';
+import { startEmailImapPoller, stopEmailImapPoller } from './email-imap.poller';
 import { createWebhookWorker } from './webhook.worker';
 import { createMatchingWorker } from './matching.worker';
 import { createGeocodingWorker } from './geocoding.worker';
@@ -46,6 +49,7 @@ import { whatsappQueue } from './whatsapp.queue';
 import { whatsappInboundQueue } from './whatsapp-inbound.queue';
 import { whatsappMediaQueue } from './whatsapp-media.queue';
 import { whatsappCampaignQueue } from './whatsapp-campaign.queue';
+import { emailCampaignQueue } from './email-campaign.queue';
 import { webhookQueue } from './webhook.queue';
 import { matchingQueue } from './matching.queue';
 import { geocodingQueue } from './geocoding.queue';
@@ -72,6 +76,7 @@ const ALL_QUEUES: Queue<any>[] = [
   whatsappInboundQueue,
   whatsappMediaQueue,
   whatsappCampaignQueue,
+  emailCampaignQueue,
   webhookQueue,
   matchingQueue,
   geocodingQueue,
@@ -152,6 +157,8 @@ class WorkerLeaderManager {
       createWhatsappInboundWorker(),
       createWhatsappMediaWorker(),
       createWhatsappCampaignWorker(),
+      createEmailCampaignWorker(),
+      createEmailBulkWorker(),
       createWebhookWorker(),
       createMatchingWorker(),
       createGeocodingWorker(),
@@ -168,6 +175,9 @@ class WorkerLeaderManager {
       createFollowerNotifyWorker(),
       createReviewAggregateWorker(),
     ];
+    // Long-running IMAP IDLE poller (not a BullMQ Worker) — bounces + replies.
+    // Best-effort and self-guarded (no-op until IMAP is configured).
+    startEmailImapPoller();
     logger.info(`Worker leader elected — started ${this.workers.length} BullMQ workers`);
   }
 
@@ -265,6 +275,7 @@ class WorkerLeaderManager {
 
   private async stopWorkers(): Promise<void> {
     this.stopMetricsCollection();
+    await stopEmailImapPoller();
     await Promise.allSettled(this.workers.map((w) => w.close()));
     this.workers = [];
     logger.info('Stopped all BullMQ workers');

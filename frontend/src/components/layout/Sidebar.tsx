@@ -15,11 +15,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUnreadCount } from '@/hooks/use-notifications';
 import { useSocket } from '@/hooks/use-socket';
 import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.service';
+import { superAdminEmailService } from '@/services/super-admin-email.service';
 import {
   LayoutDashboard,
   User,
   Briefcase,
   FileText,
+  Inbox,
   Bookmark,
   Settings,
   Building2,
@@ -37,6 +39,8 @@ import {
   FileBarChart,
   HelpCircle,
   Mail,
+  MailX,
+  AtSign,
   MessageSquare,
   MessageCircle,
   ToggleLeft,
@@ -94,6 +98,11 @@ export interface NavItem {
    * and renders a small badge next to the label (SUPER_ADMIN only).
    */
   whatsappUnread?: boolean;
+  /**
+   * When true, the sidebar fetches the count of unread email replies and
+   * renders a small badge next to the label (SUPER_ADMIN only).
+   */
+  emailUnread?: boolean;
 }
 
 /** A collapsible accordion section of the sidebar. */
@@ -429,6 +438,27 @@ function superAdminStructure(): NavStructure {
           { label: 'Settings', href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS, icon: Settings },
         ],
       },
+      {
+        label: 'Email',
+        icon: Mail,
+        items: [
+          { label: 'Inbox', href: ROUTES.SUPER_ADMIN.EMAIL, icon: Inbox, emailUnread: true },
+          { label: 'Mailbox', href: ROUTES.SUPER_ADMIN.EMAIL_MAIL, icon: AtSign },
+          { label: 'Templates', href: ROUTES.SUPER_ADMIN.EMAIL_TEMPLATES, icon: FileText },
+          { label: 'Campaigns', href: ROUTES.SUPER_ADMIN.EMAIL_CAMPAIGNS, icon: Send },
+          { label: 'Contacts', href: ROUTES.SUPER_ADMIN.EMAIL_CONTACTS, icon: Users },
+          { label: 'Sets', href: ROUTES.SUPER_ADMIN.EMAIL_SETS, icon: ListPlus },
+          {
+            label: 'Platform Users',
+            href: ROUTES.SUPER_ADMIN.EMAIL_PLATFORM_USERS,
+            icon: UserCheck,
+          },
+          { label: 'Analytics', href: ROUTES.SUPER_ADMIN.EMAIL_ANALYTICS, icon: BarChart3 },
+          { label: 'Suppression', href: ROUTES.SUPER_ADMIN.EMAIL_SUPPRESSION, icon: Shield },
+          { label: 'Unsubscribes', href: ROUTES.SUPER_ADMIN.EMAIL_UNSUBSCRIBES, icon: MailX },
+          { label: 'Settings', href: ROUTES.SUPER_ADMIN.EMAIL_SETTINGS, icon: Settings },
+        ],
+      },
       { label: 'Billing & Finance', icon: Coins, items: superAdminBillingNav },
       {
         label: 'Platform',
@@ -715,6 +745,7 @@ function PinnedZone({
                   <NavItemUnreadBadge category={item.notificationCategory} />
                 )}
                 {item.whatsappUnread && <WhatsappUnreadBadge />}
+                {item.emailUnread && <EmailUnreadBadge />}
               </Link>
               {/* Reorder / unpin controls — appear on hover/focus of the row. */}
               <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/pin:opacity-100 group-hover/pin:opacity-100">
@@ -789,7 +820,9 @@ function AccordionGroup({
   staticOpen?: boolean;
 }) {
   const panelId = `navgrp-${group.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  const badgedItems = group.items.filter((i) => i.notificationCategory || i.whatsappUnread);
+  const badgedItems = group.items.filter(
+    (i) => i.notificationCategory || i.whatsappUnread || i.emailUnread,
+  );
   return (
     <div>
       <button
@@ -816,6 +849,8 @@ function AccordionGroup({
             badgedItems.map((i) =>
               i.whatsappUnread ? (
                 <WhatsappUnreadBadge key={i.href} compact />
+              ) : i.emailUnread ? (
+                <EmailUnreadBadge key={i.href} compact />
               ) : (
                 <HeaderUnreadBadge key={i.href} category={i.notificationCategory as string} />
               ),
@@ -893,6 +928,7 @@ function NavItemsList({
                 <NavItemUnreadBadge category={item.notificationCategory} />
               )}
               {item.whatsappUnread && <WhatsappUnreadBadge />}
+              {item.emailUnread && <EmailUnreadBadge />}
             </Link>
             {prefs && (
               <button
@@ -995,7 +1031,7 @@ function RailIconList({
                   <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
                 )}
                 <Icon className="h-5 w-5 shrink-0" />
-                {item.whatsappUnread && (
+                {(item.whatsappUnread || item.emailUnread) && (
                   <span className="bg-primary absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-white" />
                 )}
               </Link>
@@ -1105,6 +1141,7 @@ function RailSection({
                     <NavItemUnreadBadge category={item.notificationCategory} />
                   )}
                   {item.whatsappUnread && <WhatsappUnreadBadge />}
+                  {item.emailUnread && <EmailUnreadBadge />}
                 </Link>
               );
             })}
@@ -1262,6 +1299,55 @@ function WhatsappUnreadBadge({ compact = false }: { compact?: boolean }) {
     <span
       className="bg-primary ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
       aria-label={`${count} unread WhatsApp messages`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+/**
+ * Unread badge for the super-admin Email Inbox nav item. Real-time via socket +
+ * 60s poll fallback; SUPER_ADMIN only; hides at zero. `compact` renders the
+ * smaller header/rollup variant.
+ */
+function EmailUnreadBadge({ compact = false }: { compact?: boolean }) {
+  const { user } = useAuthStore();
+  const { socket } = useSocket();
+  const qc = useQueryClient();
+  const enabled = user?.role === 'SUPER_ADMIN';
+  const { data } = useQuery({
+    queryKey: ['email-inbox-unread-total'],
+    queryFn: () => superAdminEmailService.getUnreadCount(),
+    enabled,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  useEffect(() => {
+    if (!socket || !enabled) return;
+    const invalidate = () => qc.invalidateQueries({ queryKey: ['email-inbox-unread-total'] });
+    socket.on('email:message', invalidate);
+    socket.on('email:thread', invalidate);
+    return () => {
+      socket.off('email:message', invalidate);
+      socket.off('email:thread', invalidate);
+    };
+  }, [socket, enabled, qc]);
+  const count = data?.data?.count ?? 0;
+  if (!enabled || count <= 0) return null;
+  if (compact) {
+    return (
+      <span
+        className="bg-primary inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+        aria-label={`${count} unread email replies`}
+      >
+        {count > 99 ? '99+' : count}
+      </span>
+    );
+  }
+  return (
+    <span
+      className="bg-primary ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
+      aria-label={`${count} unread email replies`}
     >
       {count > 99 ? '99+' : count}
     </span>

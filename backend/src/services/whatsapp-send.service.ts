@@ -9,7 +9,11 @@ import {
 } from './whatsapp-conversation.service';
 import { getDefaultChannel } from './whatsapp-channel.service';
 import { upsertContactByPhone } from './whatsapp-contact.service';
-import { getTemplate, buildTemplateSendComponents } from './whatsapp-template.service';
+import {
+  getTemplate,
+  buildTemplateSendComponents,
+  renderTemplateBody,
+} from './whatsapp-template.service';
 import { emitWa } from '../utils/whatsapp-realtime';
 import { waMessagesTotal, waSendFailuresTotal, waSendDuration } from '../utils/whatsapp-metrics';
 import type { WaMessageType } from '@prisma/client';
@@ -143,8 +147,11 @@ export async function sendSessionMessage(
 interface TemplateSendInput {
   templateId: string;
   bodyParams?: string[];
+  bodyNamedParams?: Array<{ name: string; text: string }>;
   headerText?: string;
   headerImageId?: string;
+  headerMediaUrl?: string;
+  headerMediaType?: 'image' | 'video' | 'document';
   buttonUrlParam?: string;
   campaignId?: string;
 }
@@ -184,10 +191,22 @@ export async function sendTemplateToConversation(
 
   const components = buildTemplateSendComponents({
     bodyParams: input.bodyParams,
+    bodyNamedParams: input.bodyNamedParams,
     headerText: input.headerText,
     headerImageId: input.headerImageId,
+    headerMediaUrl: input.headerMediaUrl,
+    headerMediaType: input.headerMediaType,
     buttonUrlParam: input.buttonUrlParam,
   });
+
+  // Render the body with variables substituted so the chat bubble shows the
+  // actual message (an empty `text` renders as an empty bubble). Falls back to a
+  // labelled preview only if the template has no body text.
+  const renderedBody =
+    renderTemplateBody(tpl.components, {
+      bodyParams: input.bodyParams,
+      bodyNamedParams: input.bodyNamedParams,
+    }) || `[template] ${tpl.name}`;
 
   return dispatchOutbound({
     conversationId: conv.id,
@@ -196,8 +215,8 @@ export async function sendTemplateToConversation(
     contactPhone: conv.contact.phone,
     actorUserId,
     type: 'TEMPLATE',
-    text: null,
-    preview: `[template] ${tpl.name}`,
+    text: renderedBody,
+    preview: renderedBody.slice(0, 120),
     templateName: tpl.name,
     campaignId: input.campaignId,
     message: {
@@ -598,8 +617,11 @@ export async function startConversationWithTemplate(input: {
   actorUserId: string;
   templateId: string;
   bodyParams?: string[];
+  bodyNamedParams?: Array<{ name: string; text: string }>;
   headerText?: string;
   headerImageId?: string;
+  headerMediaUrl?: string;
+  headerMediaType?: 'image' | 'video' | 'document';
   buttonUrlParam?: string;
 }) {
   const channel = await getDefaultChannel();
@@ -609,8 +631,11 @@ export async function startConversationWithTemplate(input: {
   const message = await sendTemplateToConversation(conversation.id, input.actorUserId, {
     templateId: input.templateId,
     bodyParams: input.bodyParams,
+    bodyNamedParams: input.bodyNamedParams,
     headerText: input.headerText,
     headerImageId: input.headerImageId,
+    headerMediaUrl: input.headerMediaUrl,
+    headerMediaType: input.headerMediaType,
     buttonUrlParam: input.buttonUrlParam,
   });
   return { conversationId: conversation.id, message };

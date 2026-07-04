@@ -95,6 +95,37 @@ const RETRYABLE_META_CODES = new Set(['131056', '131048', '130429', '368']);
  */
 const SKIP_META_CODES = new Set(['131049', '131047']);
 
+/**
+ * Turn a Meta send error into a clear, actionable message for the agent. Known
+ * re-engagement failures get a plain explanation; everything else prefers Meta's
+ * specific `error_data.details` (which names the exact parameter for #131008)
+ * over the generic top-level message.
+ */
+function describeMetaSendError(code: string | undefined, err: any, status: number): string {
+  const details: string | undefined = err?.error_data?.details;
+  const message: string | undefined = err?.message;
+  switch (code) {
+    case '131049':
+      return 'Not delivered — Meta caps how many MARKETING templates a recipient receives (per-user "healthy ecosystem" limit). Re-engage with a UTILITY-category template instead.';
+    case '131047':
+      return 'Not delivered — re-engagement needs an approved template the recipient can receive. If this keeps failing, the recipient may have blocked messages or the template is not eligible.';
+    case '131008':
+      return details
+        ? `(#131008) Required parameter is missing — ${details}`
+        : (message ??
+            '(#131008) Required parameter is missing — check the template variables/header/buttons.');
+    case '132000':
+    case '132001':
+      return (
+        details ??
+        message ??
+        'Template not found or its language/parameters do not match the approved version.'
+      );
+    default:
+      return details ?? message ?? `HTTP ${status}`;
+  }
+}
+
 // --- Tiny in-module circuit breaker -----------------------------------------
 // After N consecutive hard failures we short-circuit sends for a cooldown so a
 // Meta outage doesn't burn an entire campaign batch as FAILED. Successful (or
@@ -180,14 +211,19 @@ export async function sendWhatsappRaw(message: Record<string, any>): Promise<WaS
   if (!response.ok) {
     const err = data?.error ?? {};
     const code = err.code != null ? String(err.code) : undefined;
+    // Surface Meta's SPECIFIC detail (error_data.details names the exact missing
+    // param for #131008, etc.) instead of the generic message, and give the two
+    // most common re-engagement failures a plain, actionable explanation.
+    const title = describeMetaSendError(code, err, response.status);
+    // Full detail to the logs so an ambiguous send failure is diagnosable.
+    logger.warn(
+      `Meta WhatsApp send error code=${code ?? '?'} status=${response.status} ` +
+        `message="${err.message ?? ''}" details="${err.error_data?.details ?? ''}"`
+    );
     const result: WaSendResult = {
       wamid: null,
       ok: false,
-      error: {
-        code,
-        title: err.message ?? err.error_data?.details ?? `HTTP ${response.status}`,
-        status: response.status,
-      },
+      error: { code, title, status: response.status },
     };
 
     // Honor Retry-After header (seconds or HTTP-date) where present.

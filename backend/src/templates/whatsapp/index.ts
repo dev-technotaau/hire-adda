@@ -1,5 +1,20 @@
 import type { WhatsappTemplate } from '../../types/notification-templates';
 
+/**
+ * Meta dynamic URL buttons are configured as `https://hireadda.in/{{1}}` — the
+ * button variable is the PATH SUFFIX, not the full URL. Callers pass absolute
+ * app URLs, so strip the origin (and leading slash) down to the suffix Meta
+ * expects (falls back to a best-effort strip for non-absolute inputs).
+ */
+function urlPath(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.pathname.replace(/^\//, '')}${u.search}${u.hash}`;
+  } catch {
+    return url.replace(/^https?:\/\/[^/]+\//, '');
+  }
+}
+
 // ===============================
 // Authentication & Onboarding
 // ===============================
@@ -72,7 +87,7 @@ export const jobAlertWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: link }],
+      parameters: [{ type: 'text', text: urlPath(link) }],
     },
   ],
   text: `New job match: ${jobTitle} at ${company}. Apply now: ${link}`,
@@ -97,7 +112,7 @@ export const interviewWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: link }],
+      parameters: [{ type: 'text', text: urlPath(link) }],
     },
   ],
   text: `Interview scheduled for ${jobTitle} on ${date}. Join here: ${link}`,
@@ -142,7 +157,7 @@ export const jobOfferWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: link }],
+      parameters: [{ type: 'text', text: urlPath(link) }],
     },
   ],
   text: `Congratulations! You've received an offer for ${jobTitle} at ${company}. View details: ${link}`,
@@ -165,7 +180,7 @@ export const jobMatchWhatsapp = (
       ],
     },
   ],
-  text: `New job match (${matchPercentage}): ${jobTitle} at ${companyName}. View details on Hire Adda.`,
+  text: `New job match: ${jobTitle} at ${companyName} — ${matchPercentage} match. View details on Hire Adda.`,
 });
 
 // ===============================
@@ -219,7 +234,7 @@ export const documentRequestWhatsapp = (docName: string, link: string): Whatsapp
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: link }],
+      parameters: [{ type: 'text', text: urlPath(link) }],
     },
   ],
   text: `Action required: Please upload your ${docName} to continue your verification. Upload here: ${link}`,
@@ -266,22 +281,6 @@ export const applicationSubmittedWhatsapp = (
 });
 
 // ===============================
-// Account
-// ===============================
-
-export const accountAlertWhatsapp = (action: string): WhatsappTemplate => ({
-  templateName: 'account_alert',
-  languageCode: 'en',
-  components: [
-    {
-      type: 'body',
-      parameters: [{ type: 'text', text: action }],
-    },
-  ],
-  text: `Account update: ${action}. Contact support if you did not request this.`,
-});
-
-// ===============================
 // Security
 // ===============================
 
@@ -318,7 +317,12 @@ export const orderPlacedWhatsapp = (
         { type: 'text', text: inrWa(amountPaise) },
       ],
     },
-    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: payUrl }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(payUrl) }],
+    },
   ],
   text: `Order created — ${planName} (${inrWa(amountPaise)}). Complete payment: ${payUrl}`,
 });
@@ -340,7 +344,7 @@ export const paymentSuccessWhatsapp = (
       ],
     },
   ],
-  text: `Payment of ${inrWa(amountPaise)} received. ${planName} is active until ${validUntil}.`,
+  text: `Payment received for ${planName} — ${inrWa(amountPaise)} paid. Your plan is active until ${validUntil}.`,
 });
 
 export const paymentFailedWhatsapp = (planName: string, retryUrl: string): WhatsappTemplate => ({
@@ -348,7 +352,12 @@ export const paymentFailedWhatsapp = (planName: string, retryUrl: string): Whats
   languageCode: 'en',
   components: [
     { type: 'body', parameters: [{ type: 'text', text: planName }] },
-    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: retryUrl }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(retryUrl) }],
+    },
   ],
   text: `Payment failed for ${planName}. No money debited. Retry: ${retryUrl}`,
 });
@@ -392,7 +401,7 @@ export const subscriptionFailedWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: updateUrl }],
+      parameters: [{ type: 'text', text: urlPath(updateUrl) }],
     },
   ],
   text: `Renewal failed for ${planName}. Update payment method by ${graceUntil}: ${updateUrl}`,
@@ -410,7 +419,7 @@ export const subscriptionActivatedWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: manageUrl }],
+      parameters: [{ type: 'text', text: urlPath(manageUrl) }],
     },
   ],
   text: `${planName} subscription activated. Manage: ${manageUrl}`,
@@ -449,7 +458,12 @@ export const renewalReminderWhatsapp = (
         { type: 'text', text: String(daysLeft) },
       ],
     },
-    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: renewUrl }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(renewUrl) }],
+    },
   ],
   text: `${planName} expires in ${daysLeft} day(s). Renew: ${renewUrl}`,
 });
@@ -459,7 +473,12 @@ export const planExpiredWhatsapp = (planName: string, renewUrl: string): Whatsap
   languageCode: 'en',
   components: [
     { type: 'body', parameters: [{ type: 'text', text: planName }] },
-    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: renewUrl }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(renewUrl) }],
+    },
   ],
   text: `Your ${planName} has expired. Renew to restore access: ${renewUrl}`,
 });
@@ -501,7 +520,7 @@ export const customQuoteReadyWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: acceptUrl }],
+      parameters: [{ type: 'text', text: urlPath(acceptUrl) }],
     },
   ],
   text: `Custom quote for ${companyName}: ${inrWa(totalPaise)}. Accept: ${acceptUrl}`,
@@ -526,10 +545,10 @@ export const fraudAlertWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: reviewUrl }],
+      parameters: [{ type: 'text', text: urlPath(reviewUrl) }],
     },
   ],
-  text: `[FRAUD ${severity}] ${signal} — Review: ${reviewUrl}`,
+  text: `Fraud alert (${severity}): ${signal}. Review: ${reviewUrl}`,
 });
 
 export const quoteReceivedWhatsapp = (
@@ -551,7 +570,7 @@ export const quoteReceivedWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: reviewUrl }],
+      parameters: [{ type: 'text', text: urlPath(reviewUrl) }],
     },
   ],
   text: `New CV Enterprise quote from ${companyName} (${contactPerson}). Open: ${reviewUrl}`,
@@ -576,7 +595,7 @@ export const planUpgradedWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: manageUrl }],
+      parameters: [{ type: 'text', text: urlPath(manageUrl) }],
     },
   ],
   text: `Upgraded from ${fromPlanName} to ${toPlanName}. Manage: ${manageUrl}`,
@@ -601,8 +620,256 @@ export const planDowngradedWhatsapp = (
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: manageUrl }],
+      parameters: [{ type: 'text', text: urlPath(manageUrl) }],
     },
   ],
   text: `Switched from ${fromPlanName} to ${toPlanName} as scheduled. Manage: ${manageUrl}`,
+});
+
+// ===============================
+// Security / Auth (additional)
+// ===============================
+
+export const passwordResetWhatsapp = (otp: string): WhatsappTemplate => ({
+  templateName: 'password_reset',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: otp }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: otp }] },
+  ],
+  text: `Your Hire Adda password reset code is ${otp}. Valid for 1 hour. If you didn't request this, ignore this message.`,
+});
+
+export const mfaRecoveryOtpWhatsapp = (otp: string): WhatsappTemplate => ({
+  templateName: 'mfa_recovery_otp',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: otp }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: otp }] },
+  ],
+  text: `Your Hire Adda MFA recovery code is ${otp}. Valid for 10 minutes. Do not share this code.`,
+});
+
+export const twoFactorChangedWhatsapp = (state: string, method: string): WhatsappTemplate => ({
+  templateName: 'two_factor_changed',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: state },
+        { type: 'text', text: method },
+      ],
+    },
+  ],
+  text: `Two-factor authentication was ${state} on your Hire Adda account (${method}). If this wasn't you, secure your account immediately.`,
+});
+
+export const emailChangedWhatsapp = (newEmail: string): WhatsappTemplate => ({
+  templateName: 'email_changed',
+  languageCode: 'en',
+  components: [{ type: 'body', parameters: [{ type: 'text', text: newEmail }] }],
+  text: `The email on your Hire Adda account was changed to ${newEmail}. If this wasn't you, contact support immediately.`,
+});
+
+export const sessionsRevokedWhatsapp = (): WhatsappTemplate => ({
+  templateName: 'sessions_revoked',
+  languageCode: 'en',
+  components: [],
+  text: `All active sessions on your Hire Adda account have been signed out. If this wasn't you, reset your password immediately.`,
+});
+
+// ===============================
+// Engagement / Workflow (additional)
+// ===============================
+
+export const ticketStatusUpdateWhatsapp = (
+  ticketNumber: string,
+  status: string
+): WhatsappTemplate => ({
+  templateName: 'ticket_status_update',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: ticketNumber },
+        { type: 'text', text: status },
+      ],
+    },
+  ],
+  text: `Your support ticket #${ticketNumber} status is now: ${status}. Open Hire Adda to view.`,
+});
+
+export const teamInviteWhatsapp = (
+  company: string,
+  role: string,
+  acceptUrl: string
+): WhatsappTemplate => ({
+  templateName: 'team_invite',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: company },
+        { type: 'text', text: role },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(acceptUrl) }],
+    },
+  ],
+  text: `You've been invited to join ${company} on Hire Adda as ${role}. Accept: ${acceptUrl}`,
+});
+
+export const teamOwnershipTransferredWhatsapp = (
+  company: string,
+  dashboardUrl: string
+): WhatsappTemplate => ({
+  templateName: 'team_ownership_transferred',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: company }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(dashboardUrl) }],
+    },
+  ],
+  text: `You are now the owner of the ${company} team on Hire Adda. Manage: ${dashboardUrl}`,
+});
+
+export const vendorNewLeadWhatsapp = (
+  company: string,
+  jobTitle: string,
+  inboxUrl: string
+): WhatsappTemplate => ({
+  templateName: 'vendor_new_lead',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: company },
+        { type: 'text', text: jobTitle },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(inboxUrl) }],
+    },
+  ],
+  text: `New hiring lead from ${company} for ${jobTitle}. Open your lead inbox: ${inboxUrl}`,
+});
+
+export const assistedHiringDeliveredWhatsapp = (
+  count: string,
+  roleTitle: string,
+  reviewUrl: string
+): WhatsappTemplate => ({
+  templateName: 'assisted_hiring_delivered',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: count },
+        { type: 'text', text: roleTitle },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(reviewUrl) }],
+    },
+  ],
+  text: `${count} matched candidate(s) delivered for your ${roleTitle} role. Review: ${reviewUrl}`,
+});
+
+export const dataExportReadyWhatsapp = (
+  exportType: string,
+  downloadUrl: string
+): WhatsappTemplate => ({
+  templateName: 'data_export_ready',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: exportType }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(downloadUrl) }],
+    },
+  ],
+  text: `Your ${exportType} export is ready to download. Get it here: ${downloadUrl}`,
+});
+
+// ===============================
+// Dedicated replacements for generic stand-ins
+// ===============================
+
+export const jobPostedWhatsapp = (jobTitle: string, jobUrl: string): WhatsappTemplate => ({
+  templateName: 'job_posted',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: jobTitle }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(jobUrl) }],
+    },
+  ],
+  text: `Your job posting "${jobTitle}" is now live on Hire Adda. View: ${jobUrl}`,
+});
+
+export const accountStatusChangedWhatsapp = (action: string): WhatsappTemplate => ({
+  templateName: 'account_status_changed',
+  languageCode: 'en',
+  components: [{ type: 'body', parameters: [{ type: 'text', text: action }] }],
+  text: `Account update: ${action}. Contact support if you did not request this.`,
+});
+
+export const applicationWithdrawnWhatsapp = (
+  candidateName: string,
+  jobTitle: string
+): WhatsappTemplate => ({
+  templateName: 'application_withdrawn',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: candidateName },
+        { type: 'text', text: jobTitle },
+      ],
+    },
+  ],
+  text: `${candidateName} has withdrawn their application for ${jobTitle}. Review on Hire Adda.`,
+});
+
+export const verificationResultWhatsapp = (
+  verificationType: string,
+  result: string
+): WhatsappTemplate => ({
+  templateName: 'verification_result',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: verificationType },
+        { type: 'text', text: result },
+      ],
+    },
+  ],
+  text: `Your ${verificationType} verification has been ${result}. Open Hire Adda for details.`,
 });

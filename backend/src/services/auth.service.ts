@@ -43,6 +43,7 @@ import { sessionService } from './session.service';
 import { checkImpossibleTravel } from '../utils/impossible-travel';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
+import { sendWelcomeEmail, sendWelcomeWhatsapp, sendWelcomeSms } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
@@ -533,7 +534,14 @@ export const logoutEverywhere = async (userId: string): Promise<void> => {
   // Notify user via email
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, firstName: true, isEmailVerified: true },
+    select: {
+      email: true,
+      firstName: true,
+      isEmailVerified: true,
+      isWhatsappVerified: true,
+      whatsappNumber: true,
+      mobileNumber: true,
+    },
   });
   if (user?.isEmailVerified) {
     void import('../templates/email/security')
@@ -547,6 +555,24 @@ export const logoutEverywhere = async (userId: string): Promise<void> => {
         });
       })
       .catch(() => {});
+  }
+
+  // Also notify via WhatsApp (fire-and-forget)
+  try {
+    const target =
+      user && user.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
+    if (target) {
+      const { sessionsRevokedWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = sessionsRevokedWhatsapp();
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp sessions revoked', waErr);
   }
 
   logger.info(`User logged out from all devices: ${userId}`);
@@ -677,6 +703,10 @@ export const verifyEmail = async (
   logger.info(`Email verified: ${user.email}`);
   reindexCandidateIfExists(user.id).catch(() => {});
 
+  // Fire the welcome EMAIL now that email is verified — the registration-time
+  // welcome skipped it because email wasn't verified yet. Fire-and-forget.
+  sendWelcomeEmail(user.id).catch(() => {});
+
   // Generate tokens so user is auto-logged-in after verification (session created inside)
   const { accessToken, refreshToken, sessionId } = await generateTokens(user, userAgent, ipAddress);
 
@@ -766,6 +796,23 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
     } catch (error) {
       logger.error(`Failed to queue password reset email for ${email}`, error);
     }
+  }
+
+  // Also notify via WhatsApp (fire-and-forget)
+  try {
+    const target = user.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
+    if (target) {
+      const { passwordResetWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = passwordResetWhatsapp(otp);
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp password reset', waErr);
   }
 };
 
@@ -1090,6 +1137,9 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
 
   logger.info(`Mobile verified: ${mobileNumber}`);
   reindexCandidateIfExists(user.id).catch(() => {});
+
+  // Fire the welcome SMS on first mobile verification (respects the SMS flag).
+  if (!user.isMobileVerified) sendWelcomeSms(user.id).catch(() => {});
 };
 
 // ===============================
@@ -1266,6 +1316,9 @@ export const confirmWhatsappOtp = async (
   const verifiedNumber = whatsappNumber || user.mobileNumber;
   logger.info(`WhatsApp verified for ${verifiedNumber}`);
   reindexCandidateIfExists(userId).catch(() => {});
+
+  // Fire the WhatsApp welcome on FIRST verification only (not on number change).
+  if (!user.isWhatsappVerified) sendWelcomeWhatsapp(userId).catch(() => {});
 };
 
 // ===============================
@@ -1466,10 +1519,12 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
     });
   });
 
+  const newEmail = user.pendingEmail!;
+
   // Notify old email address using template
   try {
     const { emailChanged } = await import('../templates/email/security');
-    const tmpl = emailChanged(user.firstName || 'there', user.pendingEmail!);
+    const tmpl = emailChanged(user.firstName || 'there', newEmail);
     await emailQueue.add('send-email', {
       to: oldEmail,
       subject: tmpl.subject,
@@ -1480,7 +1535,24 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
     logger.error('Failed to send email change notification', error);
   }
 
-  logger.info(`Email changed for user ${userId} from ${oldEmail} to ${user.pendingEmail}`);
+  // Also notify via WhatsApp (fire-and-forget)
+  try {
+    const target = user.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
+    if (target) {
+      const { emailChangedWhatsapp } = await import('../templates/whatsapp');
+      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+      const tmpl = emailChangedWhatsapp(newEmail);
+      await whatsappQueue.add('send-whatsapp', {
+        to: target,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      });
+    }
+  } catch (waErr) {
+    logger.error('Failed to enqueue WhatsApp email changed', waErr);
+  }
+
+  logger.info(`Email changed for user ${userId} from ${oldEmail} to ${newEmail}`);
   reindexCandidateIfExists(userId).catch(() => {});
 };
 

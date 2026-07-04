@@ -372,6 +372,7 @@ function buildRobotsTxt(): string {
         '/feed.json',
         '/llms.txt',
         '/sitemap.xml',
+        '/sitemap-index.xml',
       ],
       [...PRIVATE_DISALLOW_PATHS],
     ),
@@ -382,8 +383,9 @@ function buildRobotsTxt(): string {
     `Clean-param: ${YANDEX_CLEAN_PARAMS.join('&')} /`,
     '',
 
-    // Sitemap references — main index + Google News sitemap.
-    `Sitemap: ${BASE_URL}/sitemap.xml`,
+    // Sitemap references — canonical index (references every shard + the news
+    // sitemap) followed by the standalone Google News sitemap.
+    `Sitemap: ${BASE_URL}/sitemap-index.xml`,
     `Sitemap: ${BASE_URL}/sitemap-news.xml`,
     // Yandex `Host:` directive — explicit canonical-host hint.
     'Host: hireadda.in',
