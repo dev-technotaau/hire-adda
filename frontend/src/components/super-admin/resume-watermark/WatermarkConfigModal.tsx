@@ -407,6 +407,47 @@ export default function WatermarkConfigModal({
   );
 }
 
+/**
+ * One watermark "unit" = the logo lockup + the website URL beneath it, matching
+ * the baked backend asset. `container-type: inline-size` lets the URL font size
+ * track the unit width (cqw), so it scales with the logo at any size/position.
+ * brightness(0) renders the white SVG as a solid silhouette; opacity controls
+ * faintness. The URL is drawn black at the same opacity for a consistent look.
+ */
+function WatermarkUnit({
+  opacity,
+  className,
+  style,
+}: {
+  opacity: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <div className={className} style={{ ...style, containerType: 'inline-size' }}>
+      <img
+        src={LOGO_SRC}
+        alt=""
+        style={{ filter: 'brightness(0)', opacity, width: '100%', display: 'block' }}
+      />
+      <div
+        style={{
+          color: '#000',
+          opacity,
+          fontWeight: 700,
+          fontSize: '7.5cqw',
+          lineHeight: 1,
+          textAlign: 'center',
+          marginTop: '3cqw',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        https://www.hireadda.in
+      </div>
+    </div>
+  );
+}
+
 /** Build the watermark overlay JSX for the live preview. */
 function renderWatermark(
   position: WatermarkPosition,
@@ -414,51 +455,41 @@ function renderWatermark(
   scale: number,
   rotation: number,
 ) {
-  // brightness(0) turns the (white) SVG into a solid black silhouette so it's
-  // visible on the white page; opacity then controls the faintness.
-  const base: CSSProperties = { filter: 'brightness(0)', opacity };
   const widthPct = `${Math.round(scale * 100)}%`;
 
-  // Tiled — a repeating grid of small logos.
+  // Tiled — a repeating grid of small logo+URL units.
   if (position === 'tiled') {
     return (
       <div className="grid h-full w-full grid-cols-3 grid-rows-4 place-items-center">
         {Array.from({ length: 12 }).map((_, i) => (
-          <img
+          <WatermarkUnit
             key={i}
-            src={LOGO_SRC}
-            alt=""
-            style={{ ...base, width: '60%', transform: `rotate(${rotation}deg)` }}
+            opacity={opacity}
+            style={{ width: '60%', transform: `rotate(${rotation}deg)` }}
           />
         ))}
       </div>
     );
   }
 
-  // Background / Diagonal — one large centered logo (diagonal forces -45°).
+  // Background / Diagonal — one large centered unit (diagonal forces -45°).
   if (position === 'background' || position === 'diagonal') {
     const deg = position === 'diagonal' ? -45 : rotation;
     return (
-      <img
-        src={LOGO_SRC}
-        alt=""
+      <WatermarkUnit
+        opacity={opacity}
         className="absolute top-1/2 left-1/2"
-        style={{
-          ...base,
-          width: widthPct,
-          transform: `translate(-50%, -50%) rotate(${deg}deg)`,
-        }}
+        style={{ width: widthPct, transform: `translate(-50%, -50%) rotate(${deg}deg)` }}
       />
     );
   }
 
   // Anchored — corners, edges and center (no rotation).
   return (
-    <img
-      src={LOGO_SRC}
-      alt=""
+    <WatermarkUnit
+      opacity={opacity}
       className={cn('absolute', ANCHOR_CLASS[position])}
-      style={{ ...base, width: widthPct }}
+      style={{ width: widthPct }}
     />
   );
 }

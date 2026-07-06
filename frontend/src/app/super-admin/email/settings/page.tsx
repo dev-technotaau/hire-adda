@@ -18,6 +18,8 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
+import TimePicker from '@/components/ui/TimePicker';
 import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
@@ -441,19 +443,21 @@ export default function SuperAdminEmailSettingsPage() {
                         </label>
                         {slot ? (
                           <>
-                            <input
-                              type="time"
-                              value={slot.open}
-                              onChange={(e) => setDayTime(d, 'open', e.target.value)}
-                              className="rounded-lg border border-[var(--border)] px-2 py-1 text-sm"
-                            />
+                            <div className="w-32">
+                              <TimePicker
+                                value={slot.open}
+                                onChange={(v) => setDayTime(d, 'open', v)}
+                                inputSize="sm"
+                              />
+                            </div>
                             <span className="text-[var(--text-muted)]">–</span>
-                            <input
-                              type="time"
-                              value={slot.close}
-                              onChange={(e) => setDayTime(d, 'close', e.target.value)}
-                              className="rounded-lg border border-[var(--border)] px-2 py-1 text-sm"
-                            />
+                            <div className="w-32">
+                              <TimePicker
+                                value={slot.close}
+                                onChange={(v) => setDayTime(d, 'close', v)}
+                                inputSize="sm"
+                              />
+                            </div>
                           </>
                         ) : (
                           <span className="text-xs text-[var(--text-muted)]">Closed</span>
@@ -1369,11 +1373,12 @@ function ConditionValueInput({
   }
   if (cond.field === 'openedSince' || cond.field === 'notEmailedSince') {
     return (
-      <input
-        type="date"
+      <DatePicker
+        mode="date"
         value={cond.value}
-        onChange={(e) => onChange(e.target.value)}
-        className="flex-1 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 text-sm"
+        onChange={(v) => onChange(v)}
+        inputSize="sm"
+        className="flex-1"
       />
     );
   }

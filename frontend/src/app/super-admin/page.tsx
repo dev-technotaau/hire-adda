@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import DatePicker from '@/components/ui/DatePicker';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import PieChart from '@/components/charts/PieChart';
@@ -1592,23 +1593,13 @@ export default function SuperAdminDashboard() {
               <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
                 Start Time
               </label>
-              <input
-                type="datetime-local"
-                value={replayStart}
-                onChange={(e) => setReplayStart(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)]"
-              />
+              <DatePicker mode="datetime" value={replayStart} onChange={setReplayStart} />
             </div>
             <div className="flex-1">
               <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
                 End Time
               </label>
-              <input
-                type="datetime-local"
-                value={replayEnd}
-                onChange={(e) => setReplayEnd(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)]"
-              />
+              <DatePicker mode="datetime" value={replayEnd} onChange={setReplayEnd} />
             </div>
             <div className="flex-1">
               <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">

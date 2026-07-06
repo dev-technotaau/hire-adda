@@ -7,6 +7,7 @@ import { Copy, Save, Send, CalendarClock } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
+import DatePicker from '@/components/ui/DatePicker';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaCampaign } from '@/types/whatsapp';
@@ -154,12 +155,7 @@ export default function CampaignManageActions({
             <label className="mb-1 block text-sm font-medium text-[var(--text)]">
               Scheduled time (empty = draft / send now)
             </label>
-            <input
-              type="datetime-local"
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
-            />
+            <DatePicker mode="datetime" value={scheduledAt} onChange={setScheduledAt} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Input

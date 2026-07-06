@@ -30,6 +30,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
 import Pagination from '@/components/ui/Pagination';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
@@ -292,23 +293,11 @@ export default function SuperAdminEmailAnalyticsPage() {
 
         {/* Date range */}
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--border)] bg-white p-4">
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-muted)]">From</label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)]"
-            />
+          <div className="w-44">
+            <DatePicker label="From" value={fromDate} onChange={setFromDate} inputSize="sm" />
           </div>
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-muted)]">To</label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)]"
-            />
+          <div className="w-44">
+            <DatePicker label="To" value={toDate} onChange={setToDate} inputSize="sm" />
           </div>
           {(fromDate || toDate) && (
             <Button

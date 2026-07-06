@@ -1,10 +1,12 @@
 /**
  * Resume Watermark engine.
  *
- * Stamps the Hire Adda logo onto resume PDFs at a configurable position/opacity.
- * The logo asset (`src/assets/watermark-logo.png`, brand-tinted, transparent
- * background) is embedded via pdf-lib. DOC/DOCX sources are first normalised to
- * PDF (mammoth -> HTML -> Puppeteer -> PDF) so the output is always a PDF.
+ * Stamps the Hire Adda watermark onto resume PDFs at a configurable
+ * position/opacity. The asset (`src/assets/watermark-logo.png`) is the brand
+ * lockup — mascot + "HIRE ADDA" + tagline + the website URL
+ * https://www.hireadda.in — as a brand-tinted, transparent-background PNG,
+ * embedded via pdf-lib. DOC/DOCX sources are first normalised to PDF
+ * (mammoth -> HTML -> Puppeteer -> PDF) so the output is always a PDF.
  *
  * Defaults live in the generic `SystemConfig` key/value store under
  * `watermark.defaults` and are editable from the super-admin toolkit UI.
@@ -148,68 +150,60 @@ function drawWatermark(
   cfg: WatermarkConfig
 ): void {
   const opacity = clamp(cfg.opacity, 0.02, 1);
-  const size = clamp(cfg.scale, 0.05, 1) * pw; // square logo
+  // The watermark asset (logo + tagline + URL) is not square — derive the drawn
+  // height from the embedded image's real aspect ratio so nothing is stretched.
+  const w = clamp(cfg.scale, 0.05, 1) * pw;
+  const h = w * (logo.height / logo.width);
   const rot = clamp(cfg.rotation, -90, 90);
   const margin = 24;
 
   switch (cfg.position) {
     case 'background':
-      drawCentered(page, logo, pw / 2, ph / 2, size, size, rot, opacity);
+      drawCentered(page, logo, pw / 2, ph / 2, w, h, rot, opacity);
       break;
     case 'diagonal':
-      drawCentered(page, logo, pw / 2, ph / 2, size, size, -45, opacity);
+      drawCentered(page, logo, pw / 2, ph / 2, w, h, -45, opacity);
       break;
     case 'center':
-      drawCentered(page, logo, pw / 2, ph / 2, size, size, 0, opacity);
+      drawCentered(page, logo, pw / 2, ph / 2, w, h, 0, opacity);
       break;
     case 'tiled': {
-      const step = size * 1.7;
+      const stepX = w * 1.7;
+      const stepY = h * 1.7;
       const tileRot = rot || -30;
-      for (let y = step / 2; y < ph + step; y += step) {
-        for (let x = step / 2; x < pw + step; x += step) {
-          drawCentered(page, logo, x, y, size, size, tileRot, opacity);
+      for (let y = stepY / 2; y < ph + stepY; y += stepY) {
+        for (let x = stepX / 2; x < pw + stepX; x += stepX) {
+          drawCentered(page, logo, x, y, w, h, tileRot, opacity);
         }
       }
       break;
     }
     case 'top-left':
-      page.drawImage(logo, {
-        x: margin,
-        y: ph - size - margin,
-        width: size,
-        height: size,
-        opacity,
-      });
+      page.drawImage(logo, { x: margin, y: ph - h - margin, width: w, height: h, opacity });
       break;
     case 'top-right':
       page.drawImage(logo, {
-        x: pw - size - margin,
-        y: ph - size - margin,
-        width: size,
-        height: size,
+        x: pw - w - margin,
+        y: ph - h - margin,
+        width: w,
+        height: h,
         opacity,
       });
       break;
     case 'bottom-left':
-      page.drawImage(logo, { x: margin, y: margin, width: size, height: size, opacity });
+      page.drawImage(logo, { x: margin, y: margin, width: w, height: h, opacity });
       break;
     case 'bottom-right':
-      page.drawImage(logo, {
-        x: pw - size - margin,
-        y: margin,
-        width: size,
-        height: size,
-        opacity,
-      });
+      page.drawImage(logo, { x: pw - w - margin, y: margin, width: w, height: h, opacity });
       break;
     case 'top-center':
-      drawCentered(page, logo, pw / 2, ph - size / 2 - margin, size, size, 0, opacity);
+      drawCentered(page, logo, pw / 2, ph - h / 2 - margin, w, h, 0, opacity);
       break;
     case 'bottom-center':
-      drawCentered(page, logo, pw / 2, size / 2 + margin, size, size, 0, opacity);
+      drawCentered(page, logo, pw / 2, h / 2 + margin, w, h, 0, opacity);
       break;
     default:
-      drawCentered(page, logo, pw / 2, ph / 2, size, size, rot, opacity);
+      drawCentered(page, logo, pw / 2, ph / 2, w, h, rot, opacity);
   }
 }
 

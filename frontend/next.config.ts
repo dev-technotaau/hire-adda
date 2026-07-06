@@ -231,6 +231,21 @@ const nextConfig: NextConfig = {
    */
   trailingSlash: false,
 
+  async rewrites() {
+    return {
+      // `/sitemap.xml` is the conventional path crawlers — and Google Search
+      // Console submissions — try first. But `app/sitemap.ts` uses
+      // generateSitemaps(), so Next serves the shard files at
+      // `/sitemap/{id}.xml` and leaves a bare `/sitemap.xml` 404ing. Serve the
+      // canonical <sitemapindex> there instead. A rewrite (not a redirect)
+      // keeps it a direct 200 XML response, which Google prefers for sitemaps.
+      // The real index route still lives at /sitemap-index.xml (robots.txt
+      // primary); we can't add app/sitemap.xml/route.ts — it collides with the
+      // metadata route Next reserves for that path.
+      beforeFiles: [{ source: '/sitemap.xml', destination: '/sitemap-index.xml' }],
+    };
+  },
+
   async redirects() {
     return [
       // ── Canonical / well-known ─────────────────────────────────────────

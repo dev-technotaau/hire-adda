@@ -18,6 +18,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import DatePicker from '@/components/ui/DatePicker';
 import Textarea from '@/components/ui/Textarea';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
@@ -428,11 +429,11 @@ export default function SuperAdminAssistedHiringDetailPage() {
         }
       >
         <div className="space-y-4">
-          <Input
+          <DatePicker
             label="Call date & time"
-            type="datetime-local"
+            mode="datetime"
             value={callAt}
-            onChange={(e) => setCallAt(e.target.value)}
+            onChange={setCallAt}
           />
           <Textarea
             label="Internal notes (optional)"

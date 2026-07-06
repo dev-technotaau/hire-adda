@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import TimePicker from '@/components/ui/TimePicker';
 import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
@@ -337,19 +338,21 @@ function BusinessHoursSection({
               </label>
               {row.enabled ? (
                 <div className="flex items-center gap-2">
-                  <input
-                    type="time"
-                    value={row.open}
-                    onChange={(e) => updateRow(day, 'open', e.target.value)}
-                    className="focus:border-primary focus:ring-primary/20 h-9 rounded-lg border border-[var(--border)] bg-white px-2 text-sm text-[var(--text)] focus:ring-2 focus:outline-none"
-                  />
+                  <div className="w-32">
+                    <TimePicker
+                      value={row.open}
+                      onChange={(v) => updateRow(day, 'open', v)}
+                      inputSize="sm"
+                    />
+                  </div>
                   <span className="text-xs text-[var(--text-muted)]">to</span>
-                  <input
-                    type="time"
-                    value={row.close}
-                    onChange={(e) => updateRow(day, 'close', e.target.value)}
-                    className="focus:border-primary focus:ring-primary/20 h-9 rounded-lg border border-[var(--border)] bg-white px-2 text-sm text-[var(--text)] focus:ring-2 focus:outline-none"
-                  />
+                  <div className="w-32">
+                    <TimePicker
+                      value={row.close}
+                      onChange={(v) => updateRow(day, 'close', v)}
+                      inputSize="sm"
+                    />
+                  </div>
                 </div>
               ) : (
                 <span className="text-xs text-[var(--text-muted)]">Closed</span>
