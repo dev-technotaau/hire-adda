@@ -7,6 +7,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
+import { promptDialog } from '@/components/ui/dialog-service';
 import {
   Bold,
   Italic,
@@ -79,9 +80,13 @@ function ToolbarButton({
 const Divider = () => <div className="mx-1 h-5 w-px bg-[var(--border)]" />;
 
 function Toolbar({ editor }: { editor: Editor }) {
-  const setLink = () => {
+  const setLink = async () => {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('URL', previousUrl || 'https://');
+    const url = await promptDialog({
+      title: 'Insert link',
+      label: 'URL',
+      defaultValue: previousUrl || 'https://',
+    });
     if (url === null) return;
     if (url === '') {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();

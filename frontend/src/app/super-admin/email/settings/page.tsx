@@ -21,6 +21,7 @@ import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import type {
   EmailSettings,
   EmailSender,
@@ -150,10 +151,22 @@ export default function SuperAdminEmailSettingsPage() {
   }
 
   async function addSender() {
-    const fromEmail = window.prompt('From address (e.g. noreply@hireadda.in)');
+    const fromEmail = await promptDialog({
+      title: 'Add sender',
+      label: 'From address (e.g. noreply@hireadda.in)',
+    });
     if (!fromEmail) return;
-    const fromName = window.prompt('From name', 'Hire Adda') || 'Hire Adda';
-    const dkimSelector = window.prompt('DKIM selector (optional, e.g. default)') || undefined;
+    const fromName =
+      (await promptDialog({
+        title: 'Add sender',
+        label: 'From name',
+        defaultValue: 'Hire Adda',
+      })) || 'Hire Adda';
+    const dkimSelector =
+      (await promptDialog({
+        title: 'Add sender',
+        label: 'DKIM selector (optional, e.g. default)',
+      })) || undefined;
     try {
       await svc.createSender({ fromEmail, fromName, dkimSelector } as Partial<EmailSender>);
       showToast.success('Sender added — verify DNS');
@@ -164,7 +177,15 @@ export default function SuperAdminEmailSettingsPage() {
   }
 
   async function deleteSender(id: string) {
-    if (!window.confirm('Delete this sender? Campaigns using it can no longer send.')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete sender',
+        message: 'Delete this sender? Campaigns using it can no longer send.',
+        confirmLabel: 'Delete',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await svc.deleteSender(id);
       showToast.success('Sender deleted');
@@ -700,23 +721,40 @@ function RulesSection() {
   const rules = data?.data ?? [];
   const [editing, setEditing] = useState<EmailRule | null>(null);
   async function add() {
-    const name = window.prompt('Rule name');
+    const name = await promptDialog({ title: 'New rule', label: 'Rule name' });
     if (!name) return;
-    const keywords = (window.prompt('Trigger keywords (comma-separated)') || '')
+    const keywords = (
+      (await promptDialog({
+        title: 'New rule',
+        label: 'Trigger keywords (comma-separated)',
+      })) || ''
+    )
       .split(',')
       .map((k) => k.trim())
       .filter(Boolean);
     const action =
-      window.prompt('Action: auto_reply | label | assign | resolve', 'auto_reply') || 'auto_reply';
+      (await promptDialog({
+        title: 'New rule',
+        label: 'Action: auto_reply | label | assign | resolve',
+        defaultValue: 'auto_reply',
+      })) || 'auto_reply';
     const replyBody =
-      action === 'auto_reply' ? window.prompt('Auto-reply body') || undefined : undefined;
+      action === 'auto_reply'
+        ? (await promptDialog({ title: 'New rule', label: 'Auto-reply body', multiline: true })) ||
+          undefined
+        : undefined;
     if (action === 'auto_reply' && !replyBody?.trim()) {
       showToast.error('Auto-reply rules need a reply body');
       return;
     }
-    const label = action === 'label' ? window.prompt('Label to apply') || undefined : undefined;
+    const label =
+      action === 'label'
+        ? (await promptDialog({ title: 'New rule', label: 'Label to apply' })) || undefined
+        : undefined;
     const assignTo =
-      action === 'assign' ? window.prompt('Assign to (user id)') || undefined : undefined;
+      action === 'assign'
+        ? (await promptDialog({ title: 'New rule', label: 'Assign to (user id)' })) || undefined
+        : undefined;
     try {
       await svc.createRule({ name, keywords, action, replyBody, label, assignTo });
       showToast.success('Rule created');
@@ -888,9 +926,11 @@ function CannedSection() {
   const canned = data?.data ?? [];
   const [editing, setEditing] = useState<EmailCannedReply | null>(null);
   async function add() {
-    const title = window.prompt('Snippet title');
+    const title = await promptDialog({ title: 'New canned reply', label: 'Snippet title' });
     if (!title) return;
-    const body = window.prompt('Snippet body') || '';
+    const body =
+      (await promptDialog({ title: 'New canned reply', label: 'Snippet body', multiline: true })) ||
+      '';
     if (!title.trim() || !body.trim()) {
       showToast.error('Title and body are required');
       return;

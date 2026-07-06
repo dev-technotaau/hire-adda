@@ -40,6 +40,7 @@ import {
 import Link from 'next/link';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import Button from '@/components/ui/Button';
 import ProgressBar from '@/components/ui/ProgressBar';
 import FileUpload from '@/components/ui/FileUpload';
@@ -808,12 +809,15 @@ export default function CandidateProfilePage() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => {
-                                  const confirmed = window.confirm(
-                                    isGenerated
+                                onClick={async () => {
+                                  const confirmed = await confirmDialog({
+                                    title: 'Delete resume',
+                                    message: isGenerated
                                       ? 'Are you sure you want to delete your generated resume? This action cannot be undone.'
                                       : 'Are you sure you want to delete your resume? This action cannot be undone.',
-                                  );
+                                    confirmLabel: 'Delete',
+                                    variant: 'danger',
+                                  });
                                   if (confirmed) {
                                     deleteResumeMutation.mutate(
                                       isGenerated ? 'generated' : 'uploaded',
@@ -1201,11 +1205,15 @@ export default function CandidateProfilePage() {
                               {!isAlreadyActive && (
                                 <Button
                                   size="sm"
-                                  onClick={() => {
+                                  onClick={async () => {
                                     if (hasUploadedResume) {
-                                      const confirmed = window.confirm(
-                                        "This will replace your currently uploaded resume as the active profile resume. The uploaded file will still exist but won't be your active resume. Continue?",
-                                      );
+                                      const confirmed = await confirmDialog({
+                                        title: 'Use as profile resume',
+                                        message:
+                                          "This will replace your currently uploaded resume as the active profile resume. The uploaded file will still exist but won't be your active resume. Continue?",
+                                        confirmLabel: 'Continue',
+                                        variant: 'warning',
+                                      });
                                       if (!confirmed) return;
                                     }
                                     useGeneratedResumeMutation.mutate();
@@ -1219,11 +1227,16 @@ export default function CandidateProfilePage() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => {
+                                onClick={async () => {
                                   const message = isAlreadyActive
                                     ? 'This is your active profile resume. Deleting it will remove it from your profile. Continue?'
                                     : 'Are you sure you want to delete this generated resume? This action cannot be undone.';
-                                  const confirmed = window.confirm(message);
+                                  const confirmed = await confirmDialog({
+                                    title: 'Delete resume',
+                                    message,
+                                    confirmLabel: 'Delete',
+                                    variant: 'danger',
+                                  });
                                   if (confirmed) {
                                     deleteResumeMutation.mutate('generated');
                                   }

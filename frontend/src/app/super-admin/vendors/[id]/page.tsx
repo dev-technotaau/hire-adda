@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import { promptDialog } from '@/components/ui/dialog-service';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Spinner from '@/components/ui/Spinner';
@@ -188,12 +189,16 @@ export default function SuperAdminVendorDetailPage() {
                 <span className="text-sm">Public</span>
                 <Switch
                   checked={vendor.isPublic}
-                  onChange={(e) => {
-                    const reason = e.target.checked
+                  onChange={async (e) => {
+                    const nextPublic = e.target.checked;
+                    const reason = nextPublic
                       ? undefined
-                      : (prompt('Reason for force-hiding this vendor (optional, audit log):', '') ??
-                        undefined);
-                    visibilityToggle.mutate({ next: e.target.checked, reason });
+                      : ((await promptDialog({
+                          title: 'Hide vendor',
+                          label: 'Reason for force-hiding this vendor (optional, audit log):',
+                          defaultValue: '',
+                        })) ?? undefined);
+                    visibilityToggle.mutate({ next: nextPublic, reason });
                   }}
                 />
               </div>
@@ -369,11 +374,12 @@ export default function SuperAdminVendorDetailPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        const reason = prompt(
-                          'Reason for deleting this review (audit log)',
-                          'spam',
-                        );
+                      onClick={async () => {
+                        const reason = await promptDialog({
+                          title: 'Delete review',
+                          label: 'Reason for deleting this review (audit log)',
+                          defaultValue: 'spam',
+                        });
                         if (reason !== null) deleteReview.mutate({ reviewId: r.id, reason });
                       }}
                       isLoading={

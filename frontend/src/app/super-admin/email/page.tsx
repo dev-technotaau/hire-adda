@@ -28,6 +28,7 @@ import { useSocket } from '@/hooks/use-socket';
 import { useAuthStore } from '@/store/auth.store';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { promptDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
@@ -110,12 +111,12 @@ export default function SuperAdminEmailInboxPage() {
     }
   }
 
-  function addLabel() {
-    const l = window.prompt('Label to add')?.trim();
+  async function addLabel() {
+    const l = (await promptDialog({ title: 'Add label', label: 'Label to add' }))?.trim();
     if (l) runBulk({ action: 'addLabels', labels: [l] });
   }
-  function removeLabel() {
-    const l = window.prompt('Label to remove')?.trim();
+  async function removeLabel() {
+    const l = (await promptDialog({ title: 'Remove label', label: 'Label to remove' }))?.trim();
     if (l) runBulk({ action: 'removeLabels', labels: [l] });
   }
 
@@ -525,7 +526,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
           <Tooltip content="Add label">
             <button
               onClick={async () => {
-                const l = window.prompt('Add a label');
+                const l = await promptDialog({ title: 'Add label', label: 'Add a label' });
                 if (l)
                   act(
                     () => svc.setThreadLabels(threadId, [...(thread.labels ?? []), l]),
@@ -540,7 +541,11 @@ function ThreadDetail({ threadId }: { threadId: string }) {
           <Tooltip content="Snooze">
             <button
               onClick={async () => {
-                const h = window.prompt('Snooze for how many hours?', '24');
+                const h = await promptDialog({
+                  title: 'Snooze',
+                  label: 'Snooze for how many hours?',
+                  defaultValue: '24',
+                });
                 if (h && Number(h) > 0)
                   act(
                     () =>

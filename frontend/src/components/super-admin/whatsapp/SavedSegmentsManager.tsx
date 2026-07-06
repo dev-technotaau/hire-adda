@@ -6,6 +6,7 @@ import { Loader2, Plus, Trash2, Users } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSegment } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
@@ -65,8 +66,14 @@ export default function SavedSegmentsManager() {
       showToast.error((e as unknown as ApiError).message || 'Failed to delete segment'),
   });
 
-  const handleDelete = (segment: WaSegment) => {
-    if (window.confirm(`Delete the "${segment.name}" segment?`)) deleteMut.mutate(segment.id);
+  const handleDelete = async (segment: WaSegment) => {
+    const ok = await confirmDialog({
+      title: 'Delete segment',
+      message: `Delete the "${segment.name}" segment?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (ok) deleteMut.mutate(segment.id);
   };
 
   return (

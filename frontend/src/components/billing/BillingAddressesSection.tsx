@@ -10,6 +10,8 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Checkbox from '@/components/ui/Checkbox';
 import { GST_STATES, GST_STATE_OPTIONS } from '@/constants/gst-states';
+import { confirmDialog } from '@/components/ui/dialog-service';
+import { showToast } from '@/components/ui/Toast';
 import {
   billingAddressService,
   type BillingAddress,
@@ -73,21 +75,28 @@ export default function BillingAddressesSection() {
       await billingAddressService.setDefault(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Failed to set default');
+      showToast.error((err as Error).message ?? 'Failed to set default');
     } finally {
       setBusy(null);
     }
   }
 
   async function remove(id: string) {
-    if (!confirm('Remove this billing address? Future invoices will fall back to your default.'))
+    if (
+      !(await confirmDialog({
+        title: 'Remove billing address',
+        message: 'Remove this billing address? Future invoices will fall back to your default.',
+        confirmLabel: 'Remove',
+        variant: 'danger',
+      }))
+    )
       return;
     setBusy(id);
     try {
       await billingAddressService.remove(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Failed to remove address');
+      showToast.error((err as Error).message ?? 'Failed to remove address');
     } finally {
       setBusy(null);
     }
@@ -297,7 +306,7 @@ function AddressFormModal({
       }
       await onSaved();
     } catch (err) {
-      alert((err as Error).message ?? 'Failed to save address');
+      showToast.error((err as Error).message ?? 'Failed to save address');
     } finally {
       setSubmitting(false);
     }

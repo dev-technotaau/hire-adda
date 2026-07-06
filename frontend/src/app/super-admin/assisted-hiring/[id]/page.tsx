@@ -24,6 +24,7 @@ import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { assistedHiringService } from '@/services/assisted-hiring.service';
 import type { ApiError } from '@/types/api';
 
@@ -262,8 +263,12 @@ export default function SuperAdminAssistedHiringDetailPage() {
                   {req.status !== 'COMPLETED' && req.status !== 'CANCELLED' && (
                     <Button
                       variant="ghost"
-                      onClick={() => {
-                        const r = window.prompt('Cancellation reason (optional):');
+                      onClick={async () => {
+                        const r = await promptDialog({
+                          title: 'Cancel',
+                          label: 'Cancellation reason (optional):',
+                          multiline: true,
+                        });
                         if (r === null) return;
                         cancel.mutate(r || undefined);
                       }}
@@ -375,8 +380,15 @@ export default function SuperAdminAssistedHiringDetailPage() {
                         {req.status !== 'COMPLETED' && req.status !== 'CANCELLED' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              if (confirm('Remove this matched profile?')) {
+                            onClick={async () => {
+                              if (
+                                await confirmDialog({
+                                  title: 'Remove profile',
+                                  message: 'Remove this matched profile?',
+                                  confirmLabel: 'Remove',
+                                  variant: 'danger',
+                                })
+                              ) {
                                 removeProfile.mutate(p.id);
                               }
                             }}

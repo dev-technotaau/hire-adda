@@ -6,6 +6,7 @@ import { Loader2, MessageSquareText, Pencil, Plus, Trash2, X } from 'lucide-reac
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaCannedReply } from '@/types/whatsapp';
@@ -91,8 +92,14 @@ export default function SavedRepliesManager() {
     updateMut.mutate({ id, title: editTitle, text: editText });
   };
 
-  const handleDelete = (reply: WaCannedReply) => {
-    if (window.confirm(`Delete the "${reply.title}" saved reply?`)) deleteMut.mutate(reply.id);
+  const handleDelete = async (reply: WaCannedReply) => {
+    const ok = await confirmDialog({
+      title: 'Delete saved reply',
+      message: `Delete the "${reply.title}" saved reply?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (ok) deleteMut.mutate(reply.id);
   };
 
   return (

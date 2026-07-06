@@ -6,6 +6,7 @@ import { Loader2, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaKeywordRule } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
@@ -60,8 +61,14 @@ export default function KeywordRulesManager() {
     onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to delete rule'),
   });
 
-  const handleDelete = (rule: WaKeywordRule) => {
-    if (window.confirm(`Delete the "${rule.name}" rule?`)) deleteMut.mutate(rule.id);
+  const handleDelete = async (rule: WaKeywordRule) => {
+    const ok = await confirmDialog({
+      title: 'Delete rule',
+      message: `Delete the "${rule.name}" rule?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (ok) deleteMut.mutate(rule.id);
   };
 
   return (

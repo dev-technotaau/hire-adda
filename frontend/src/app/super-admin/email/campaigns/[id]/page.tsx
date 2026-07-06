@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils';
 import { useSocket } from '@/hooks/use-socket';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import {
   EMAIL_CAMPAIGN_STATUS_STYLE,
   EMAIL_RECIPIENT_STATUS_STYLE,
@@ -354,7 +355,10 @@ export default function SuperAdminEmailCampaignDetailPage() {
               variant="ghost"
               leftIcon={<FlaskConical className="h-4 w-4" />}
               onClick={async () => {
-                const to = window.prompt('Send a test to?');
+                const to = await promptDialog({
+                  title: 'Send test email',
+                  label: 'Send a test to?',
+                });
                 if (to) act(() => svc.testSendCampaign(id, to), `Test sent to ${to}`);
               }}
             >
@@ -373,7 +377,11 @@ export default function SuperAdminEmailCampaignDetailPage() {
               variant="ghost"
               leftIcon={<Save className="h-4 w-4" />}
               onClick={async () => {
-                const name = window.prompt('Blueprint name', c.name);
+                const name = await promptDialog({
+                  title: 'Save as blueprint',
+                  label: 'Blueprint name',
+                  defaultValue: c.name,
+                });
                 if (name) act(() => svc.saveAsBlueprint(id, name), 'Saved as blueprint');
               }}
             >
@@ -385,7 +393,14 @@ export default function SuperAdminEmailCampaignDetailPage() {
                 variant="ghost"
                 leftIcon={<Trash2 className="h-4 w-4 text-red-500" />}
                 onClick={async () => {
-                  if (!window.confirm('Permanently delete this campaign and its recipient list?'))
+                  if (
+                    !(await confirmDialog({
+                      title: 'Delete campaign',
+                      message: 'Permanently delete this campaign and its recipient list?',
+                      confirmLabel: 'Delete',
+                      variant: 'danger',
+                    }))
+                  )
                     return;
                   try {
                     await svc.deleteCampaign(id);

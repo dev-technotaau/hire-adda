@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { formatDate } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSuppression } from '@/types/whatsapp';
@@ -55,8 +56,14 @@ export default function SuppressionListManager() {
     addMut.mutate();
   };
 
-  const handleRemove = (entry: WaSuppression) => {
-    if (window.confirm(`Remove ${entry.phone} from the suppression list?`)) {
+  const handleRemove = async (entry: WaSuppression) => {
+    const ok = await confirmDialog({
+      title: 'Remove from suppression list',
+      message: `Remove ${entry.phone} from the suppression list?`,
+      confirmLabel: 'Remove',
+      variant: 'danger',
+    });
+    if (ok) {
       removeMut.mutate(entry.id);
     }
   };

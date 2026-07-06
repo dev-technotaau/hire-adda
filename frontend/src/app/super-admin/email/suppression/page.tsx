@@ -13,6 +13,7 @@ import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
 import {
   BulkBar,
@@ -227,9 +228,12 @@ export default function SuperAdminEmailSuppressionPage() {
                 <button
                   onClick={async () => {
                     if (
-                      !window.confirm(
-                        `Remove ${r.email} from the suppression list? It will be able to receive campaigns again.`,
-                      )
+                      !(await confirmDialog({
+                        title: 'Remove from suppression',
+                        message: `Remove ${r.email} from the suppression list? It will be able to receive campaigns again.`,
+                        confirmLabel: 'Remove',
+                        variant: 'danger',
+                      }))
                     )
                       return;
                     await svc.removeSuppression(r.id);

@@ -13,6 +13,8 @@ import {
   superAdminBillingService,
   type AdminQuoteRow,
 } from '@/services/super-admin-billing.service';
+import { promptDialog } from '@/components/ui/dialog-service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -57,18 +59,22 @@ export default function QuoteDetailPage() {
       await superAdminBillingService.markQuoteContacted(id, 'Contacted via super-admin');
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Action failed');
+      showToast.error((err as Error).message ?? 'Action failed');
     }
   }
 
   async function reject() {
-    const reason = prompt('Rejection reason (visible to employer):');
+    const reason = await promptDialog({
+      title: 'Reject quote',
+      label: 'Rejection reason (visible to employer):',
+      multiline: true,
+    });
     if (!reason) return;
     try {
       await superAdminBillingService.rejectQuote(id, reason);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Action failed');
+      showToast.error((err as Error).message ?? 'Action failed');
     }
   }
 
@@ -85,7 +91,7 @@ export default function QuoteDetailPage() {
       setShowOffer(false);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Offer creation failed');
+      showToast.error((err as Error).message ?? 'Offer creation failed');
     } finally {
       setSubmitting(false);
     }

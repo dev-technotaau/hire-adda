@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { useSocket } from '@/hooks/use-socket';
 import { mailboxService } from '@/services/mailbox.service';
 import type { MailAccount, MailDetail, MailAddress } from '@/types/email-mailbox';
@@ -564,7 +565,7 @@ export default function SuperAdminWebmailPage() {
   // ── Folder management ──
   const createFolderPrompt = async () => {
     if (!activeAccountId) return;
-    const name = window.prompt('New folder name');
+    const name = await promptDialog({ title: 'New folder', label: 'New folder name' });
     if (!name) return;
     try {
       await mailboxService.createFolder(activeAccountId, name.trim());
@@ -576,7 +577,11 @@ export default function SuperAdminWebmailPage() {
   };
   const renameFolderPrompt = async (path: string) => {
     if (!activeAccountId) return;
-    const next = window.prompt('Rename folder to', path);
+    const next = await promptDialog({
+      title: 'Rename folder',
+      label: 'Rename folder to',
+      defaultValue: path,
+    });
     if (!next || next.trim() === path) return;
     try {
       await mailboxService.renameFolder(activeAccountId, path, next.trim());
@@ -589,7 +594,15 @@ export default function SuperAdminWebmailPage() {
   };
   const deleteFolderConfirm = async (path: string) => {
     if (!activeAccountId) return;
-    if (!window.confirm(`Delete folder "${path}"? Messages inside it will be removed.`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete folder',
+        message: `Delete folder "${path}"? Messages inside it will be removed.`,
+        confirmLabel: 'Delete',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await mailboxService.deleteFolder(activeAccountId, path);
       showToast.success('Folder deleted');

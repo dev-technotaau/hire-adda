@@ -16,6 +16,7 @@ import {
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
@@ -130,8 +131,14 @@ export default function FaqManager() {
     reorderMut.mutate(ids);
   };
 
-  const handleDelete = (faq: WaFaq) => {
-    if (window.confirm(`Delete the FAQ "${faq.question}"?`)) deleteMut.mutate(faq.id);
+  const handleDelete = async (faq: WaFaq) => {
+    const ok = await confirmDialog({
+      title: 'Delete FAQ',
+      message: `Delete the FAQ "${faq.question}"?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (ok) deleteMut.mutate(faq.id);
   };
 
   return (

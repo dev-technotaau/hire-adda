@@ -59,6 +59,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import BrandIcon from '@/components/common/BrandIcon';
 import { SiWhatsapp } from 'react-icons/si';
 import Card from '@/components/ui/Card';
+import { promptDialog } from '@/components/ui/dialog-service';
 import Badge from '@/components/ui/Badge';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Button from '@/components/ui/Button';
@@ -3420,8 +3421,12 @@ export default function SuperAdminUserDetailPage() {
                                   <Button
                                     size="sm"
                                     variant="destructive"
-                                    onClick={() => {
-                                      const reason = prompt('Reason for rejection:');
+                                    onClick={async () => {
+                                      const reason = await promptDialog({
+                                        title: 'Reject verification',
+                                        label: 'Reason for rejection:',
+                                        required: true,
+                                      });
                                       if (reason) {
                                         updateVerificationMutation.mutate({
                                           verificationId: verification.id,

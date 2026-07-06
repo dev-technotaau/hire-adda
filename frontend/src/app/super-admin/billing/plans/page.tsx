@@ -10,6 +10,8 @@ import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
+import { confirmDialog } from '@/components/ui/dialog-service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise, type AdminPlan } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -44,22 +46,38 @@ export default function SuperAdminPlans() {
   }, []);
 
   async function publish(id: string) {
-    if (!confirm('Publish this plan to public catalog?')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Publish plan',
+        message: 'Publish this plan to public catalog?',
+        confirmLabel: 'Publish',
+        variant: 'warning',
+      }))
+    )
+      return;
     try {
       await superAdminBillingService.publishPlanAdmin(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Publish failed');
+      showToast.error((err as Error).message ?? 'Publish failed');
     }
   }
 
   async function archive(id: string) {
-    if (!confirm('Archive this plan? It will be removed from public catalog.')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Archive plan',
+        message: 'Archive this plan? It will be removed from public catalog.',
+        confirmLabel: 'Archive',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await superAdminBillingService.archivePlanAdmin(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Archive failed');
+      showToast.error((err as Error).message ?? 'Archive failed');
     }
   }
 

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { getQueryClient } from '@/lib/query-client';
 import { Toaster } from '@/components/ui/Toast';
+import { DialogHost } from '@/components/ui/dialog-service';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useAuthStore } from '@/store/auth.store';
 import { useMaintenanceStore } from '@/store/maintenance.store';
@@ -258,6 +259,7 @@ export default function Providers({ children }: { children: ReactNode }) {
           </FeatureFlagPrefetcher>
         </ServiceWorkerRegistrar>
         <Toaster />
+        <DialogHost />
       </QueryClientProvider>
     </ErrorBoundary>
   );

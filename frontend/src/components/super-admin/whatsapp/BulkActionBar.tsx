@@ -15,6 +15,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { showToast } from '@/components/ui/Toast';
+import { promptDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { ApiError } from '@/types/api';
 
@@ -286,8 +287,13 @@ export default function BulkActionBar({
 
         <button
           type="button"
-          onClick={() => {
-            const label = window.prompt('Label to add to the selected conversations')?.trim();
+          onClick={async () => {
+            const label = (
+              await promptDialog({
+                title: 'Add label',
+                label: 'Label to add to the selected conversations',
+              })
+            )?.trim();
             if (label) run('addLabel', { label });
           }}
           disabled={busy}

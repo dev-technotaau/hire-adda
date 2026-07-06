@@ -16,6 +16,7 @@ import {
   type FraudSeverity,
   type FraudAction,
 } from '@/services/super-admin-billing.service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -106,7 +107,7 @@ function FlagsPanel() {
       });
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Review failed');
+      showToast.error((err as Error).message ?? 'Review failed');
     }
   }
 
@@ -265,7 +266,7 @@ function RulesPanel() {
       await superAdminBillingService.updateFraudRule(rule.id, changes);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Update failed');
+      showToast.error((err as Error).message ?? 'Update failed');
     }
   }
 

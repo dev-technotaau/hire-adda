@@ -30,6 +30,7 @@ import { API } from '@/constants/api';
 import { ROUTES } from '@/constants/routes';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import { handleBulkResult } from '@/lib/email-bulk';
 import {
@@ -125,7 +126,10 @@ export default function SuperAdminEmailContactsPage() {
   }
 
   async function bulkTag(add: boolean) {
-    const t = window.prompt(add ? 'Tag to add' : 'Tag to remove');
+    const t = await promptDialog({
+      title: add ? 'Add tag' : 'Remove tag',
+      label: add ? 'Tag to add' : 'Tag to remove',
+    });
     if (!t) return;
     try {
       const res = await svc.bulkTag({
@@ -225,7 +229,7 @@ export default function SuperAdminEmailContactsPage() {
   }
 
   async function saveSegment() {
-    const name = window.prompt('Name this segment');
+    const name = await promptDialog({ title: 'Save segment', label: 'Name this segment' });
     if (!name?.trim()) return;
     const filter: Record<string, unknown> = {};
     if (tag) filter.tag = tag;
@@ -525,7 +529,15 @@ export default function SuperAdminEmailContactsPage() {
                 <Tooltip content="Delete">
                   <button
                     onClick={async () => {
-                      if (!window.confirm('Delete this contact permanently?')) return;
+                      if (
+                        !(await confirmDialog({
+                          title: 'Delete contact',
+                          message: 'Delete this contact permanently?',
+                          confirmLabel: 'Delete',
+                          variant: 'danger',
+                        }))
+                      )
+                        return;
                       await svc.deleteContact(c.id);
                       showToast.success('Contact deleted');
                       qc.invalidateQueries({ queryKey: ['email-contacts'] });
@@ -538,7 +550,15 @@ export default function SuperAdminEmailContactsPage() {
                 <Tooltip content="Erase (DPDP)">
                   <button
                     onClick={async () => {
-                      if (!window.confirm('Erase this contact (DPDP right-to-erasure)?')) return;
+                      if (
+                        !(await confirmDialog({
+                          title: 'Erase contact',
+                          message: 'Erase this contact (DPDP right-to-erasure)?',
+                          confirmLabel: 'Erase',
+                          variant: 'danger',
+                        }))
+                      )
+                        return;
                       await svc.eraseContact(c.id);
                       showToast.success('Contact erased');
                       qc.invalidateQueries({ queryKey: ['email-contacts'] });

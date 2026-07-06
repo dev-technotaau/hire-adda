@@ -23,6 +23,7 @@ import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import Avatar from '@/components/ui/Avatar';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
@@ -223,23 +224,29 @@ export default function EmployerTeamPage() {
                     roleMutation.variables?.memberId === m.id ||
                     transferMutation.variables === m.user?.id
                   }
-                  onRemove={() => {
+                  onRemove={async () => {
                     if (m.isOwner) return;
                     if (
-                      confirm(
-                        `Remove ${m.user?.firstName ?? m.invitedEmail} from your team? They'll lose access immediately.`,
-                      )
+                      await confirmDialog({
+                        title: 'Remove team member',
+                        message: `Remove ${m.user?.firstName ?? m.invitedEmail} from your team? They'll lose access immediately.`,
+                        confirmLabel: 'Remove',
+                        variant: 'danger',
+                      })
                     ) {
                       removeMutation.mutate(m.id);
                     }
                   }}
                   onRoleChange={(role) => roleMutation.mutate({ memberId: m.id, role })}
-                  onTransferOwnership={() => {
+                  onTransferOwnership={async () => {
                     if (!m.user?.id || m.isOwner) return;
                     if (
-                      confirm(
-                        `Transfer company ownership to ${m.user.firstName ?? m.invitedEmail}? You'll be demoted to Admin and lose owner-only privileges. This cannot be reversed automatically.`,
-                      )
+                      await confirmDialog({
+                        title: 'Transfer ownership',
+                        message: `Transfer company ownership to ${m.user.firstName ?? m.invitedEmail}? You'll be demoted to Admin and lose owner-only privileges. This cannot be reversed automatically.`,
+                        confirmLabel: 'Transfer',
+                        variant: 'warning',
+                      })
                     ) {
                       transferMutation.mutate(m.user.id);
                     }

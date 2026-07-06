@@ -16,6 +16,8 @@ import {
   type AdminCoupon,
   type CouponStatus,
 } from '@/services/super-admin-billing.service';
+import { confirmDialog } from '@/components/ui/dialog-service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -62,12 +64,20 @@ export default function SuperAdminCoupons() {
   const totalPages = Math.ceil(total / limit);
 
   async function archive(id: string) {
-    if (!confirm('Archive this coupon? Existing redemptions stay intact.')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Archive coupon',
+        message: 'Archive this coupon? Existing redemptions stay intact.',
+        confirmLabel: 'Archive',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await superAdminBillingService.archiveCouponAdmin(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Archive failed');
+      showToast.error((err as Error).message ?? 'Archive failed');
     }
   }
 

@@ -12,6 +12,7 @@ import {
   superAdminBillingService,
   type AdminSettlement,
 } from '@/services/super-admin-billing.service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -55,7 +56,7 @@ export default function SuperAdminSettlements() {
       await superAdminBillingService.syncSettlements();
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Sync failed');
+      showToast.error((err as Error).message ?? 'Sync failed');
     } finally {
       setSyncing(false);
     }

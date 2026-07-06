@@ -19,6 +19,8 @@ import Spinner from '@/components/ui/Spinner';
 import BillingAddressesSection from '@/components/billing/BillingAddressesSection';
 import { paymentMethodService } from '@/services/payment-method.service';
 import { usePricingHref } from '@/lib/pricing-href';
+import { confirmDialog } from '@/components/ui/dialog-service';
+import { showToast } from '@/components/ui/Toast';
 import type { PaymentMethodToken } from '@/types/payment-method';
 
 export default function PaymentMethodsPage() {
@@ -50,21 +52,28 @@ export default function PaymentMethodsPage() {
       await paymentMethodService.setDefault(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Failed to update default');
+      showToast.error((err as Error).message ?? 'Failed to update default');
     } finally {
       setBusy(null);
     }
   }
 
   async function remove(id: string) {
-    if (!confirm('Remove this payment method? Auto-renew subscriptions using it will fail.'))
+    if (
+      !(await confirmDialog({
+        title: 'Remove payment method',
+        message: 'Remove this payment method? Auto-renew subscriptions using it will fail.',
+        confirmLabel: 'Remove',
+        variant: 'danger',
+      }))
+    )
       return;
     setBusy(id);
     try {
       await paymentMethodService.remove(id);
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Failed to remove');
+      showToast.error((err as Error).message ?? 'Failed to remove');
     } finally {
       setBusy(null);
     }

@@ -15,6 +15,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/ui/Pagination';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
 import type {
@@ -342,8 +343,15 @@ export default function JobAlertsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => {
-                        if (confirm('Delete this alert?')) {
+                      onClick={async () => {
+                        if (
+                          await confirmDialog({
+                            title: 'Delete alert',
+                            message: 'Delete this alert?',
+                            confirmLabel: 'Delete',
+                            variant: 'danger',
+                          })
+                        ) {
                           deleteMutation.mutate(alert.id);
                         }
                       }}

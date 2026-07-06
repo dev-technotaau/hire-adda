@@ -25,6 +25,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import type { EmailSubscribeStatus } from '@/types/email';
 
@@ -154,7 +155,15 @@ export default function SuperAdminEmailContactDetailPage() {
 
   async function erase() {
     if (!id) return;
-    if (!window.confirm('Erase all personal data for this contact? This cannot be undone.')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Erase contact',
+        message: 'Erase all personal data for this contact? This cannot be undone.',
+        confirmLabel: 'Erase',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await svc.eraseContact(id);
       showToast.success('Contact erased (GDPR)');

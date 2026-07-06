@@ -8,6 +8,7 @@ import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
 import Checkbox from '@/components/ui/Checkbox';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { cn } from '@/lib/utils';
 import { mailboxService } from '@/services/mailbox.service';
 import type { MailAccountInput, MailConnectivityResult } from '@/types/email-mailbox';
@@ -179,9 +180,12 @@ export default function MailAccountModal(props: MailAccountModalProps) {
 
   async function handleDelete() {
     if (!account) return;
-    const ok = window.confirm(
-      `Remove the mail account "${account.email}"? This disconnects it here; messages on the server are not affected.`,
-    );
+    const ok = await confirmDialog({
+      title: 'Remove mail account',
+      message: `Remove the mail account "${account.email}"? This disconnects it here; messages on the server are not affected.`,
+      confirmLabel: 'Remove',
+      variant: 'danger',
+    });
     if (!ok) return;
     setDeleting(true);
     try {

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import { promptDialog } from '@/components/ui/dialog-service';
 import Button from '@/components/ui/Button';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
@@ -257,11 +258,12 @@ function MemberRow({
           size="sm"
           isLoading={busy}
           disabled={busy}
-          onClick={() => {
-            const reason = prompt(
-              `Force-revoke ${member.name}? Optionally enter a reason for the audit log:`,
-              '',
-            );
+          onClick={async () => {
+            const reason = await promptDialog({
+              title: 'Force-revoke member',
+              label: `Force-revoke ${member.name}? Optionally enter a reason for the audit log:`,
+              defaultValue: '',
+            });
             if (reason !== null) onRevoke(reason);
           }}
         >

@@ -31,6 +31,7 @@ import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
@@ -411,7 +412,7 @@ function TemplateBuilder({
   }
 
   async function testSend() {
-    const to = window.prompt('Send a test to which address?');
+    const to = await promptDialog({ title: 'Send test', label: 'Send a test to which address?' });
     if (!to) return;
     try {
       await svc.testSendTemplate({
@@ -557,7 +558,15 @@ function TemplateBuilder({
                 <Tooltip content="Delete">
                   <button
                     onClick={async () => {
-                      if (!window.confirm('Delete template?')) return;
+                      if (
+                        !(await confirmDialog({
+                          title: 'Delete template',
+                          message: 'Delete template?',
+                          confirmLabel: 'Delete',
+                          variant: 'danger',
+                        }))
+                      )
+                        return;
                       await svc.deleteTemplate(template.id!);
                       onSaved();
                     }}
@@ -711,13 +720,17 @@ function TemplateBuilder({
                 <div className="flex overflow-hidden rounded-lg border border-[var(--border)] text-xs">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (
                         editorMode !== 'visual' &&
                         isComplexHtml(htmlBody) &&
-                        !window.confirm(
-                          'This template contains tables/images/inline styles that the visual editor may simplify. Switch anyway?',
-                        )
+                        !(await confirmDialog({
+                          title: 'Switch to visual editor',
+                          message:
+                            'This template contains tables/images/inline styles that the visual editor may simplify. Switch anyway?',
+                          confirmLabel: 'Switch',
+                          variant: 'warning',
+                        }))
                       ) {
                         return;
                       }
@@ -969,7 +982,15 @@ function VersionHistory({
   const [restoring, setRestoring] = useState<number | null>(null);
 
   async function restore(version: number) {
-    if (!window.confirm(`Restore version ${version}? Current content will be replaced.`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Restore version',
+        message: `Restore version ${version}? Current content will be replaced.`,
+        confirmLabel: 'Restore',
+        variant: 'danger',
+      }))
+    )
+      return;
     setRestoring(version);
     try {
       const res = await svc.restoreTemplate(templateId, version);

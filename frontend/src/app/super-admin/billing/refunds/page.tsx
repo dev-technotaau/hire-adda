@@ -13,6 +13,7 @@ import {
   superAdminBillingService,
   type AdminRefundRow,
 } from '@/services/super-admin-billing.service';
+import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
 const ROLE = ['SUPER_ADMIN'];
@@ -91,7 +92,7 @@ export default function SuperAdminRefunds() {
       });
       await load();
     } catch (err) {
-      alert((err as Error).message ?? 'Refund initiation failed');
+      showToast.error((err as Error).message ?? 'Refund initiation failed');
     } finally {
       setInitiating(false);
     }

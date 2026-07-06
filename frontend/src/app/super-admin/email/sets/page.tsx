@@ -28,6 +28,7 @@ import api from '@/lib/api';
 import { ROUTES } from '@/constants/routes';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
@@ -118,7 +119,15 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
   }
 
   async function remove(set: EmailContactSet) {
-    if (!window.confirm(`Delete set "${set.name}"? This cannot be undone.`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete set',
+        message: `Delete set "${set.name}"? This cannot be undone.`,
+        confirmLabel: 'Delete',
+        variant: 'danger',
+      }))
+    )
+      return;
     try {
       await svc.deleteSet(set.id);
       showToast.success('Set deleted');
