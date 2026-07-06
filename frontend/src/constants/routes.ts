@@ -119,6 +119,7 @@ export const ROUTES = {
     ADMIN_DETAIL: (id: string) => `/super-admin/admins/${id}`,
     USERS: '/super-admin/users',
     USER_DETAIL: (id: string) => `/super-admin/users/${id}`,
+    RESUME_WATERMARK: '/super-admin/resume-watermark',
     JOBS: '/super-admin/jobs',
     JOB_NEW: '/super-admin/jobs/new',
     JOB_DETAIL: (id: string) => `/super-admin/jobs/${id}`,

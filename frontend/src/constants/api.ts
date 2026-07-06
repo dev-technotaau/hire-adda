@@ -167,6 +167,23 @@ export const API = {
     CREATE_ADMIN: '/super-admin/admins',
     LIST_ADMINS: '/super-admin/admins',
     REMOVE_ADMIN: (id: string) => `/super-admin/admins/${id}`,
+    // Resume Watermark Toolkit
+    RESUME_WM_CONFIG: '/super-admin/resume-watermark/config',
+    RESUME_WM_ON_PLATFORM: '/super-admin/resume-watermark/on-platform',
+    RESUME_WM_ON_PLATFORM_DOWNLOAD: (id: string) =>
+      `/super-admin/resume-watermark/on-platform/${id}/download`,
+    RESUME_WM_ON_PLATFORM_BULK_DOWNLOAD: '/super-admin/resume-watermark/on-platform/bulk-download',
+    RESUME_WM_OFF_PLATFORM: '/super-admin/resume-watermark/off-platform',
+    RESUME_WM_OFF_PLATFORM_ONE: (id: string) => `/super-admin/resume-watermark/off-platform/${id}`,
+    RESUME_WM_OFF_PLATFORM_RESUMES: (id: string) =>
+      `/super-admin/resume-watermark/off-platform/${id}/resumes`,
+    RESUME_WM_OFF_PLATFORM_RESUME: (id: string, resumeId: string) =>
+      `/super-admin/resume-watermark/off-platform/${id}/resumes/${resumeId}`,
+    RESUME_WM_OFF_PLATFORM_RESUME_DOWNLOAD: (id: string, resumeId: string) =>
+      `/super-admin/resume-watermark/off-platform/${id}/resumes/${resumeId}/download`,
+    RESUME_WM_OFF_PLATFORM_BULK_DELETE: '/super-admin/resume-watermark/off-platform/bulk-delete',
+    RESUME_WM_OFF_PLATFORM_BULK_DOWNLOAD:
+      '/super-admin/resume-watermark/off-platform/bulk-download',
     GET_CONFIG: '/super-admin/config',
     UPDATE_CONFIG: '/super-admin/config',
     CREATE_USER: '/super-admin/users',

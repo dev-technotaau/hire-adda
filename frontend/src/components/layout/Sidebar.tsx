@@ -64,6 +64,7 @@ import {
   Activity,
   TrendingUp,
   SlidersHorizontal,
+  Stamp,
   X,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
@@ -395,6 +396,11 @@ function superAdminStructure(): NavStructure {
             notificationCategory: 'review_auto_flagged',
           },
           { label: 'Curated Listings', href: '/super-admin/curated-listings', icon: ListPlus },
+          {
+            label: 'Resume Watermark',
+            href: ROUTES.SUPER_ADMIN.RESUME_WATERMARK,
+            icon: Stamp,
+          },
           { label: 'Follow Graph', href: '/super-admin/follows', icon: Heart },
         ],
       },

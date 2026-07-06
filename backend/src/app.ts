@@ -403,6 +403,7 @@ import superAdminVendorsRoutes from './routes/super-admin-vendors.routes';
 import assistedHiringRoutes from './routes/assisted-hiring.routes';
 import superAdminAssistedHiringRoutes from './routes/super-admin-assisted-hiring.routes';
 import superAdminCuratedRoutes from './routes/super-admin-curated.routes';
+import superAdminResumeWatermarkRoutes from './routes/super-admin-resume-watermark.routes';
 import widgetRoutes from './routes/widget.routes';
 import companyFollowRoutes from './routes/company-follow.routes';
 import superAdminFollowsRoutes from './routes/super-admin-follows.routes';
@@ -465,6 +466,7 @@ apiV1Router.use('/super-admin/vendors', superAdminVendorsRoutes);
 apiV1Router.use('/assisted-hiring', assistedHiringRoutes);
 apiV1Router.use('/super-admin/assisted-hiring', superAdminAssistedHiringRoutes);
 apiV1Router.use('/super-admin/curated-listings', superAdminCuratedRoutes);
+apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes);
 apiV1Router.use('/widgets', widgetRoutes);
 // Company follow routes (mix of /companies/:slug/follow,
 // /candidate/following/*, /employer/followers — kept in one file

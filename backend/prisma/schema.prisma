@@ -4951,3 +4951,44 @@ model EmailAccount {
 
   @@index([userId])
 }
+
+// ── Resume Watermark Toolkit ──────────────────────────────────────────────
+// Off-platform candidates are people whose CVs a super-admin manages for the
+// watermark toolkit. They are deliberately NOT platform Users / CandidateProfiles
+// (no account, no login, never mixed with on-platform candidates). createdBy /
+// uploadedBy are plain super-admin User ids, intentionally not FK relations.
+model OffPlatformCandidate {
+  id        String   @id @default(uuid())
+  name      String
+  email     String?
+  phone     String?
+  headline  String? // current title / role, free-text
+  notes     String?
+  tags      String[] // free-form labels
+  source    String? // where the CV came from (referral, job fair, import…)
+  createdBy String // super-admin User.id who added this record
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  resumes OffPlatformResume[]
+
+  @@index([createdAt])
+  @@index([name])
+}
+
+model OffPlatformResume {
+  id           String               @id @default(uuid())
+  candidateId  String
+  candidate    OffPlatformCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  url          String // R2 public URL
+  r2Key        String // R2 object key (folder prefix: off-platform-resumes/)
+  originalName String
+  mimeType     String
+  size         Int
+  isPrimary    Boolean              @default(false)
+  uploadedBy   String // super-admin User.id
+  createdAt    DateTime             @default(now())
+
+  @@index([candidateId])
+  @@index([createdAt])
+}
