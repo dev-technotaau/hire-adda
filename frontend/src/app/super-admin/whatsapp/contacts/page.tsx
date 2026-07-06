@@ -16,6 +16,7 @@ import { parseContactsText, parseContactsFile, type ImportRow } from '@/lib/pars
 import ContactDpdpActions from '@/components/super-admin/whatsapp/ContactDpdpActions';
 import ContactBulkActionBar from '@/components/super-admin/whatsapp/ContactBulkActionBar';
 import ContactSegmentBar from '@/components/super-admin/whatsapp/ContactSegmentBar';
+import Pagination from '@/components/ui/Pagination';
 import { ROLE_LABELS } from '@/constants/enums';
 import type { WaContact } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
@@ -250,6 +251,7 @@ export default function SuperAdminWhatsappContactsPage() {
   const [onPlatform, setOnPlatform] = useState(''); // '' | 'on' | 'off'
   const [tag, setTag] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<WaContact | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -258,7 +260,7 @@ export default function SuperAdminWhatsappContactsPage() {
 
   const onPlatformBool = onPlatform === 'on' ? true : onPlatform === 'off' ? false : undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['wa-contacts', { search, optInStatus, role, onPlatform, tag, page }],
+    queryKey: ['wa-contacts', { search, optInStatus, role, onPlatform, tag, page, limit }],
     queryFn: () =>
       svc.listContacts({
         q: search,
@@ -267,7 +269,7 @@ export default function SuperAdminWhatsappContactsPage() {
         onPlatform: onPlatformBool,
         tag: tag || undefined,
         page,
-        limit: 50,
+        limit,
       }),
   });
   const contacts = data?.data?.items ?? [];
@@ -538,23 +540,17 @@ export default function SuperAdminWhatsappContactsPage() {
           />
         )}
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3 text-sm">
-            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              Prev
-            </Button>
-            <span className="text-[var(--text-muted)]">
-              Page {page} / {totalPages}
-            </span>
-            <Button
-              variant="secondary"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        )}
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={totalMatching}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       {importing && <ImportModal onClose={() => setImporting(false)} />}

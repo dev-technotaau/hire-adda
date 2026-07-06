@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Pagination from '@/components/ui/Pagination';
 import {
   superAdminBillingService,
   type AdminSettlement,
@@ -26,13 +27,17 @@ export default function SuperAdminSettlements() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(100);
+  const [total, setTotal] = useState(0);
 
   async function load() {
     setLoading(true);
     setError(null);
     try {
-      const res = await superAdminBillingService.listSettlementsAdmin({ limit: 100 });
+      const res = await superAdminBillingService.listSettlementsAdmin({ page, limit });
       setItems(res.items);
+      setTotal(res.total ?? 0);
     } catch (err) {
       setError((err as Error).message ?? 'Failed to load settlements');
     } finally {
@@ -41,7 +46,8 @@ export default function SuperAdminSettlements() {
   }
   useEffect(() => {
     void load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, limit]);
 
   async function sync() {
     setSyncing(true);
@@ -65,7 +71,7 @@ export default function SuperAdminSettlements() {
           <div>
             <h1 className="text-3xl font-bold text-[var(--text)]">Settlements</h1>
             <p className="text-sm text-[var(--text-muted)]">
-              Net (last 100): <strong>{formatPaise(totalNet)}</strong>
+              Net (this page): <strong>{formatPaise(totalNet)}</strong>
             </p>
           </div>
           <Button variant="outline" onClick={() => void sync()} isLoading={syncing}>
@@ -129,6 +135,21 @@ export default function SuperAdminSettlements() {
               <p className="py-8 text-center text-sm text-[var(--text-muted)]">
                 No settlements yet — they appear T+2/T+3 after Razorpay payouts.
               </p>
+            )}
+            {total > 0 && (
+              <div className="mt-4 border-t border-[var(--border)] pt-4">
+                <Pagination
+                  currentPage={page}
+                  totalPages={Math.max(1, Math.ceil(total / limit))}
+                  onPageChange={setPage}
+                  totalItems={total}
+                  pageSize={limit}
+                  onPageSizeChange={(s) => {
+                    setLimit(s);
+                    setPage(1);
+                  }}
+                />
+              </div>
             )}
           </Card>
         )}

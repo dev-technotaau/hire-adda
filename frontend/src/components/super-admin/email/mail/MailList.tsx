@@ -8,8 +8,6 @@ import {
   StarOff,
   Trash2,
   Paperclip,
-  ChevronLeft,
-  ChevronRight,
   Inbox,
   Mail,
   MailOpen,
@@ -18,6 +16,8 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Checkbox from '@/components/ui/Checkbox';
 import Badge from '@/components/ui/Badge';
+import Select from '@/components/ui/Select';
+import Pagination from '@/components/ui/Pagination';
 import { cn } from '@/lib/utils';
 import type { MailListProps, MailFilter } from '@/components/super-admin/email/mail/props';
 import type { MailSummary } from '@/types/email-mailbox';
@@ -198,40 +198,28 @@ export default function MailList({
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
-              <select
-                value=""
-                aria-label="Move selected to folder"
-                onChange={(e) => {
-                  const target = e.target.value;
-                  if (target) onBulkMove(target);
-                  e.currentTarget.value = '';
-                }}
-                className="focus:border-primary ml-auto h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 text-sm text-[var(--text)] focus:outline-none"
-              >
-                <option value="">Move to…</option>
-                {moveTargets.map((f) => (
-                  <option key={f.path} value={f.path}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value=""
-                aria-label="Copy selected to folder"
-                onChange={(e) => {
-                  const target = e.target.value;
-                  if (target) onBulkCopy(target);
-                  e.currentTarget.value = '';
-                }}
-                className="focus:border-primary h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 text-sm text-[var(--text)] focus:outline-none"
-              >
-                <option value="">Copy to…</option>
-                {moveTargets.map((f) => (
-                  <option key={f.path} value={f.path}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
+              <div className="ml-auto w-40">
+                <Select
+                  size="sm"
+                  options={moveTargets.map((f) => ({ value: f.path, label: f.name }))}
+                  value=""
+                  onChange={(v) => {
+                    if (v) onBulkMove(v);
+                  }}
+                  placeholder="Move to…"
+                />
+              </div>
+              <div className="w-40">
+                <Select
+                  size="sm"
+                  options={moveTargets.map((f) => ({ value: f.path, label: f.name }))}
+                  value=""
+                  onChange={(v) => {
+                    if (v) onBulkCopy(v);
+                  }}
+                  placeholder="Copy to…"
+                />
+              </div>
             </div>
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -419,27 +407,11 @@ export default function MailList({
         <span className="truncate">
           {total} message{total === 1 ? '' : 's'}
         </span>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<ChevronLeft className="h-4 w-4" />}
-            disabled={page <= 1}
-            onClick={() => onPageChange(page - 1)}
-          >
-            Prev
-          </Button>
-          <span className="whitespace-nowrap text-[var(--text-secondary)]">Page {page}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            rightIcon={<ChevronRight className="h-4 w-4" />}
-            disabled={page * limit >= total}
-            onClick={() => onPageChange(page + 1)}
-          >
-            Next
-          </Button>
-        </div>
+        <Pagination
+          currentPage={page}
+          totalPages={Math.max(1, Math.ceil(total / limit))}
+          onPageChange={onPageChange}
+        />
       </div>
     </div>
   );

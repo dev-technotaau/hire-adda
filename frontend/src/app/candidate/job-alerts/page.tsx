@@ -14,6 +14,7 @@ import Modal from '@/components/ui/Modal';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
+import Pagination from '@/components/ui/Pagination';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
 import type {
@@ -395,31 +396,14 @@ export default function JobAlertsPage() {
                   </div>
                 </div>
               ))}
-              {matches.totalPages > 1 && (
-                <div className="flex items-center justify-between pt-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={matchesPage <= 1}
-                    onClick={() => setMatchesPage((p) => p - 1)}
-                    tooltip="Previous page"
-                  >
-                    Previous
-                  </Button>
-                  <span className="text-sm text-[var(--text-muted)]">
-                    Page {matchesPage} of {matches.totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!matches.hasMore}
-                    onClick={() => setMatchesPage((p) => p + 1)}
-                    tooltip="Next page"
-                  >
-                    Next
-                  </Button>
-                </div>
-              )}
+              <Pagination
+                className="pt-2"
+                currentPage={matchesPage}
+                totalPages={matches.totalPages}
+                onPageChange={setMatchesPage}
+                totalItems={matches.total}
+                pageSize={10}
+              />
             </div>
           ) : (
             <EmptyState

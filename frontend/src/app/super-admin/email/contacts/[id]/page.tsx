@@ -22,6 +22,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import { ROUTES } from '@/constants/routes';
@@ -293,21 +294,14 @@ export default function SuperAdminEmailContactDetailPage() {
             <div className="rounded-xl border border-[var(--border)] bg-white p-4">
               <h2 className="mb-3 text-sm font-semibold text-[var(--text)]">Manage contact</h2>
               <div className="flex flex-wrap items-end gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-                    Subscribe status
-                  </label>
-                  <select
+                <div className="w-52">
+                  <Select
+                    label="Subscribe status"
+                    options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
                     value={status}
-                    onChange={(e) => setStatus(e.target.value as EmailSubscribeStatus)}
-                    className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-                  >
-                    {SUBSCRIBE_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setStatus(v as EmailSubscribeStatus)}
+                    clearable={false}
+                  />
                 </div>
                 <div className="min-w-[16rem] flex-1">
                   <Input

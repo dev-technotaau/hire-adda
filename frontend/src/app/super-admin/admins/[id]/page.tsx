@@ -37,6 +37,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Breadcrumb from '@/components/ui/Breadcrumb';
+import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { ROUTES } from '@/constants/routes';
@@ -55,6 +56,7 @@ export default function AdminDetailPage() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('account');
   const [activityPage, setActivityPage] = useState(1);
+  const [activityLimit, setActivityLimit] = useState(20);
   const [showSuspendModal, setShowSuspendModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showResetMfaModal, setShowResetMfaModal] = useState(false);
@@ -71,8 +73,9 @@ export default function AdminDetailPage() {
 
   // Fetch activity logs
   const { data: activityData, isLoading: activityLoading } = useQuery({
-    queryKey: ['super-admin', 'admin-activity', id, activityPage],
-    queryFn: () => adminService.getAuditLogs({ performedBy: id, page: activityPage, limit: 20 }),
+    queryKey: ['super-admin', 'admin-activity', id, activityPage, activityLimit],
+    queryFn: () =>
+      adminService.getAuditLogs({ performedBy: id, page: activityPage, limit: activityLimit }),
     enabled: !!id && activeTab === 'activity',
   });
 
@@ -473,6 +476,24 @@ export default function AdminDetailPage() {
                 <p className="text-center text-sm text-[var(--text-muted)]">
                   No activity logs found
                 </p>
+              )}
+              {(activityData?.data?.total ?? 0) > 0 && (
+                <div className="mt-6">
+                  <Pagination
+                    currentPage={activityPage}
+                    totalPages={
+                      activityData?.data?.totalPages ??
+                      Math.ceil((activityData?.data?.total ?? 0) / activityLimit)
+                    }
+                    onPageChange={setActivityPage}
+                    totalItems={activityData?.data?.total ?? 0}
+                    pageSize={activityLimit}
+                    onPageSizeChange={(size) => {
+                      setActivityLimit(size);
+                      setActivityPage(1);
+                    }}
+                  />
+                </div>
               )}
             </Card>
           )}

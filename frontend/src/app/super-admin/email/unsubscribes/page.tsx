@@ -2,18 +2,12 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  MailX,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  RotateCcw,
-  Trash2,
-  Download,
-} from 'lucide-react';
+import { MailX, Search, RotateCcw, Trash2, Download } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { handleBulkResult } from '@/lib/email-bulk';
@@ -25,8 +19,6 @@ import {
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
 
-const LIMIT = 50;
-
 /** Opt-out methods recorded by the backend. */
 const METHOD_OPTIONS = ['link', 'one_click', 'reply_stop', 'manual'] as const;
 
@@ -35,24 +27,25 @@ export default function SuperAdminEmailUnsubscribesPage() {
   const [q, setQ] = useState('');
   const [method, setMethod] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const sel = useBulkSelect();
   const [confirmResubscribe, setConfirmResubscribe] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['email-unsubscribes', q, method, page],
+    queryKey: ['email-unsubscribes', q, method, page, limit],
     queryFn: () =>
       svc.listUnsubscribes({
         q: q || undefined,
         method: method || undefined,
         page,
-        limit: LIMIT,
+        limit,
       }),
   });
 
   const rows = data?.data?.items ?? [];
   const total = data?.data?.total ?? 0;
-  const hasNext = page * LIMIT < total;
+  const totalPages = Math.ceil(total / limit);
   const pageIds = rows.map((r) => r.id);
 
   /** Current list filter (no pagination) — used for select-all-across-filter + export. */
@@ -134,21 +127,17 @@ export default function SuperAdminEmailUnsubscribesPage() {
               className="w-64 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
             />
           </div>
-          <select
-            value={method}
-            onChange={(e) => {
-              setMethod(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All methods</option>
-            {METHOD_OPTIONS.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <div className="w-44">
+            <Select
+              options={METHOD_OPTIONS.map((m) => ({ value: m, label: m }))}
+              value={method}
+              onChange={(v) => {
+                setMethod(v);
+                setPage(1);
+              }}
+              placeholder="All methods"
+            />
+          </div>
         </div>
 
         {sel.active && (
@@ -228,31 +217,17 @@ export default function SuperAdminEmailUnsubscribesPage() {
           </table>
         </div>
 
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-[var(--text-muted)]">
-            {total} total • page {page}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<ChevronLeft className="h-4 w-4" />}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-            >
-              Prev
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<ChevronRight className="h-4 w-4" />}
-              onClick={() => setPage((p) => p + 1)}
-              disabled={!hasNext}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={total}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       <ConfirmDialog

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Paperclip, X, Loader2, FileText } from 'lucide-react';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
+import Tooltip from '@/components/ui/Tooltip';
 import type { OutboundAttachmentRef } from '@/types/email';
 
 /**
@@ -71,20 +72,21 @@ export default function AttachmentPicker({
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
-      <button
-        type="button"
-        disabled={disabled || busy}
-        onClick={() => inputRef.current?.click()}
-        className={
-          compact
-            ? 'inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text)] disabled:opacity-50'
-            : 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-black/5 disabled:opacity-50'
-        }
-        title="Attach files"
-      >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
-        {compact ? (value.length > 0 ? value.length : '') : 'Attach files'}
-      </button>
+      <Tooltip content="Attach files">
+        <button
+          type="button"
+          disabled={disabled || busy}
+          onClick={() => inputRef.current?.click()}
+          className={
+            compact
+              ? 'inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text)] disabled:opacity-50'
+              : 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-black/5 disabled:opacity-50'
+          }
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
+          {compact ? (value.length > 0 ? value.length : '') : 'Attach files'}
+        </button>
+      </Tooltip>
 
       {value.length > 0 && (
         <div className={compact ? 'flex flex-wrap gap-1.5' : 'flex flex-wrap gap-2'}>
@@ -100,14 +102,15 @@ export default function AttachmentPicker({
               {a.size ? (
                 <span className="shrink-0 text-[var(--text-muted)]">{humanSize(a.size)}</span>
               ) : null}
-              <button
-                type="button"
-                onClick={() => remove(a.key)}
-                className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-black/10 hover:text-[var(--text)]"
-                title="Remove"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              <Tooltip inline content="Remove">
+                <button
+                  type="button"
+                  onClick={() => remove(a.key)}
+                  className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-black/10 hover:text-[var(--text)]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Tooltip>
             </span>
           ))}
         </div>

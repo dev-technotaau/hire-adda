@@ -20,6 +20,7 @@ import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import Pagination from '@/components/ui/Pagination';
 import TemplateBuilder from '@/components/super-admin/whatsapp/TemplateBuilder';
 import type {
   WaTemplate,
@@ -240,17 +241,22 @@ export default function SuperAdminWhatsappTemplatesPage() {
   const [analyticsFor, setAnalyticsFor] = useState<WaTemplate | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['wa-templates', search, categoryFilter],
+    queryKey: ['wa-templates', search, categoryFilter, page, limit],
     queryFn: () =>
       svc.listTemplates({
         q: search || undefined,
         category: categoryFilter || undefined,
-        limit: 100,
+        page,
+        limit,
       }),
   });
   const templates = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
 
   const syncMut = useMutation({
     mutationFn: () => svc.syncTemplates(),
@@ -299,7 +305,10 @@ export default function SuperAdminWhatsappTemplatesPage() {
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search templates…"
               className="pl-9"
             />
@@ -307,7 +316,10 @@ export default function SuperAdminWhatsappTemplatesPage() {
           <div className="w-48">
             <Select
               value={categoryFilter}
-              onChange={setCategoryFilter}
+              onChange={(v) => {
+                setCategoryFilter(v);
+                setPage(1);
+              }}
               options={[{ value: '', label: 'All categories' }, ...CATEGORY_OPTIONS]}
             />
           </div>
@@ -326,6 +338,21 @@ export default function SuperAdminWhatsappTemplatesPage() {
           {templates.map((t) => (
             <TemplateRow key={t.id} t={t} onAnalytics={setAnalyticsFor} />
           ))}
+          {!isLoading && total > 0 && (
+            <div className="border-t border-[var(--border)] px-4 py-3">
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={total}
+                pageSize={limit}
+                onPageSizeChange={(s) => {
+                  setLimit(s);
+                  setPage(1);
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 

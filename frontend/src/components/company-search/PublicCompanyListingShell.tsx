@@ -22,6 +22,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import Pagination from '@/components/ui/Pagination';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -279,6 +280,11 @@ export default function PublicCompanyListingShell({
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
+  // Guests can only page through up to `cap` results before the soft-wall;
+  // bound the numbered pages so we never offer pages past the guest cap.
+  const pageSize = 20;
+  const navigableTotal = cap ? Math.min(total, cap) : total;
+  const totalPages = Math.ceil(navigableTotal / pageSize);
 
   const cards = items.flatMap((it, i) => {
     const arr: Array<{ kind: 'company'; data: typeof it } | { kind: 'inline-cta' }> = [
@@ -487,25 +493,14 @@ export default function PublicCompanyListingShell({
               </div>
             )}
             {!loginRequired && total > items.length && (
-              <div className="mt-6 flex justify-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page === 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <span className="text-sm text-[var(--text-muted)]">Page {page}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => p + 1)}
-                  disabled={items.length < 20}
-                >
-                  Next
-                </Button>
-              </div>
+              <Pagination
+                className="mt-6"
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={navigableTotal}
+                pageSize={pageSize}
+              />
             )}
           </div>
 

@@ -25,6 +25,10 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
+import Pagination from '@/components/ui/Pagination';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { cn } from '@/lib/utils';
@@ -102,6 +106,7 @@ export default function SuperAdminEmailCampaignDetailPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
   const [recipientPage, setRecipientPage] = useState(1);
+  const [recipientLimit, setRecipientLimit] = useState(25);
 
   const { data: aData } = useQuery({
     queryKey: ['email-campaign-analytics', id],
@@ -109,8 +114,8 @@ export default function SuperAdminEmailCampaignDetailPage() {
     refetchInterval: 15_000,
   });
   const { data: rData } = useQuery({
-    queryKey: ['email-campaign-recipients', id, recipientPage],
-    queryFn: () => svc.getRecipients(id, { page: recipientPage, limit: 25 }),
+    queryKey: ['email-campaign-recipients', id, recipientPage, recipientLimit],
+    queryFn: () => svc.getRecipients(id, { page: recipientPage, limit: recipientLimit }),
   });
   const { data: cData } = useQuery({
     queryKey: ['email-campaign-full', id],
@@ -240,6 +245,8 @@ export default function SuperAdminEmailCampaignDetailPage() {
   const analytics = aData?.data;
   const c = analytics?.campaign;
   const recipients = rData?.data?.items ?? [];
+  const recipientTotal = rData?.data?.total ?? 0;
+  const recipientTotalPages = rData?.data?.totalPages ?? Math.ceil(recipientTotal / recipientLimit);
 
   async function act(fn: () => Promise<unknown>, msg: string) {
     try {
@@ -440,31 +447,23 @@ export default function SuperAdminEmailCampaignDetailPage() {
                     />
                   </div>
                   <EditRow label="Template">
-                    <select
+                    <Select
+                      placeholder="— None —"
+                      options={templates.map((t) => ({ value: t.id, label: t.name }))}
                       value={form.templateId ?? ''}
-                      onChange={(e) => setField('templateId', e.target.value)}
-                      className={EDIT_INPUT_CLS}
-                    >
-                      <option value="">— None —</option>
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setField('templateId', v)}
+                    />
                   </EditRow>
                   <EditRow label="Sender">
-                    <select
+                    <Select
+                      placeholder="Select sender"
+                      options={senders.map((s) => ({
+                        value: s.id,
+                        label: `${s.fromName} <${s.fromEmail}>`,
+                      }))}
                       value={form.senderId ?? ''}
-                      onChange={(e) => setField('senderId', e.target.value)}
-                      className={EDIT_INPUT_CLS}
-                    >
-                      {senders.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.fromName} &lt;{s.fromEmail}&gt;
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setField('senderId', v)}
+                    />
                   </EditRow>
                   <EditRow label="Attachments">
                     <AttachmentPicker
@@ -474,11 +473,10 @@ export default function SuperAdminEmailCampaignDetailPage() {
                     />
                   </EditRow>
                   <EditRow label="Scheduled at (empty = revert to DRAFT)">
-                    <input
-                      type="datetime-local"
+                    <DatePicker
+                      mode="datetime"
                       value={form.scheduledAt ?? ''}
-                      onChange={(e) => setField('scheduledAt', e.target.value)}
-                      className={EDIT_INPUT_CLS}
+                      onChange={(v) => setField('scheduledAt', v)}
                     />
                   </EditRow>
                   <Input
@@ -804,11 +802,11 @@ export default function SuperAdminEmailCampaignDetailPage() {
             >
               <span className="min-w-0 flex-1 truncate text-[var(--text)]">{r.email}</span>
               {r.isSeed && (
-                <span title="excluded from campaign metrics">
+                <Tooltip content="excluded from campaign metrics">
                   <Badge variant="neutral" size="sm">
                     SEED
                   </Badge>
-                </span>
+                </Tooltip>
               )}
               {r.openCount > 0 && (
                 <span className="text-xs text-[var(--text-muted)]">{r.openCount}× open</span>
@@ -828,23 +826,18 @@ export default function SuperAdminEmailCampaignDetailPage() {
               No recipients materialized yet.
             </p>
           )}
-          <div className="flex justify-end gap-2 p-3">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={recipientPage <= 1}
-              onClick={() => setRecipientPage((p) => p - 1)}
-            >
-              Prev
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={recipients.length < 25}
-              onClick={() => setRecipientPage((p) => p + 1)}
-            >
-              Next
-            </Button>
+          <div className="p-3">
+            <Pagination
+              currentPage={recipientPage}
+              totalPages={recipientTotalPages}
+              onPageChange={setRecipientPage}
+              totalItems={recipientTotal}
+              pageSize={recipientLimit}
+              onPageSizeChange={(s) => {
+                setRecipientLimit(s);
+                setRecipientPage(1);
+              }}
+            />
           </div>
         </div>
       </div>

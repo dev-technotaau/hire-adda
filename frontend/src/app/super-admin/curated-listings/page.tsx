@@ -37,6 +37,7 @@ import Select from '@/components/ui/Select';
 import Modal from '@/components/ui/Modal';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import Pagination from '@/components/ui/Pagination';
 import {
   curatedAdminService,
   type CuratedListing,
@@ -94,14 +95,15 @@ export default function CuratedListingsAdminPage() {
   const [isFeatured, setIsFeatured] = useState<'' | 'true' | 'false'>('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   const [editing, setEditing] = useState<CuratedListing | null>(null);
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const queryKey = useMemo(
-    () => ['admin-curated', { type, isPublic, isFeatured, q, page }],
-    [type, isPublic, isFeatured, q, page],
+    () => ['admin-curated', { type, isPublic, isFeatured, q, page, pageSize }],
+    [type, isPublic, isFeatured, q, page, pageSize],
   );
 
   const { data, isLoading, isFetching, refetch } = useQuery({
@@ -113,7 +115,7 @@ export default function CuratedListingsAdminPage() {
         isFeatured: isFeatured === '' ? undefined : isFeatured === 'true',
         q: q || undefined,
         page,
-        pageSize: 50,
+        pageSize,
       }),
     staleTime: 30 * 1000,
   });
@@ -403,29 +405,19 @@ export default function CuratedListingsAdminPage() {
                 </tbody>
               </table>
             </div>
-            {pagination && pagination.totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-[var(--border)] px-4 py-2 text-sm text-[var(--text-secondary)]">
-                <span>
-                  Page {pagination.page} of {pagination.totalPages} — {pagination.total} total
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={pagination.page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Prev
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={pagination.page >= pagination.totalPages}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
+            {pagination && (
+              <div className="border-t border-[var(--border)] px-4 py-3">
+                <Pagination
+                  currentPage={pagination.page}
+                  totalPages={pagination.totalPages}
+                  onPageChange={setPage}
+                  totalItems={pagination.total}
+                  pageSize={pagination.pageSize}
+                  onPageSizeChange={(s) => {
+                    setPageSize(s);
+                    setPage(1);
+                  }}
+                />
               </div>
             )}
           </Card>

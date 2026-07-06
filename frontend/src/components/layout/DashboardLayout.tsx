@@ -82,7 +82,11 @@ export default function DashboardLayout({ children, requiredRole }: DashboardLay
       <MobileSidebar />
       <div className="flex flex-1">
         <Sidebar />
-        <main className="flex flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8">
+        {/* Extra bottom padding (pb-20 at every breakpoint, set after each p-* so
+            the responsive shorthand can't override it) keeps the last row of
+            content — pagination especially — clear of the fixed BackToTop button
+            in the bottom-right corner. */}
+        <main className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20">
           {needsEmployerGuard ? <EmployerPlanGuard>{children}</EmployerPlanGuard> : children}
         </main>
       </div>

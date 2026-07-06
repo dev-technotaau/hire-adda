@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Send, Plus } from 'lucide-react';
@@ -8,6 +8,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import CampaignTemplatesSection from '@/components/super-admin/whatsapp/CampaignTemplatesSection';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import Pagination from '@/components/ui/Pagination';
 import { useSocket } from '@/hooks/use-socket';
 import { cn } from '@/lib/utils';
 import { ROUTES } from '@/constants/routes';
@@ -20,12 +21,17 @@ export default function SuperAdminWhatsappCampaignsPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
 
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['wa-campaigns'],
-    queryFn: () => svc.listCampaigns({ limit: 50 }),
+    queryKey: ['wa-campaigns', page, limit],
+    queryFn: () => svc.listCampaigns({ page, limit }),
     refetchInterval: 30_000,
   });
   const campaigns = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
 
   // Live progress: the backend emits `wa:campaign` on every counter change.
   // Invalidate the list so each row's progress bar updates without waiting
@@ -105,6 +111,21 @@ export default function SuperAdminWhatsappCampaignsPage() {
               </Link>
             );
           })}
+          {!isLoading && campaigns.length > 0 && (
+            <div className="px-4 py-3">
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={total}
+                pageSize={limit}
+                onPageSizeChange={(s) => {
+                  setLimit(s);
+                  setPage(1);
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </DashboardLayout>

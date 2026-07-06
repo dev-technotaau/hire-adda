@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
+import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import PieChart from '@/components/charts/PieChart';
 import BarChart from '@/components/charts/BarChart';
@@ -118,6 +119,7 @@ export default function SuperAdminDashboard() {
 
   // ── DLQ & Replay State ──
   const [dlqPage, setDlqPage] = useState(1);
+  const [dlqLimit, setDlqLimit] = useState(10);
   const [dlqFilter, setDlqFilter] = useState<'all' | 'pending' | 'replayed'>('all');
   const [replayStart, setReplayStart] = useState('');
   const [replayEnd, setReplayEnd] = useState('');
@@ -205,11 +207,11 @@ export default function SuperAdminDashboard() {
 
   // ── Kafka DLQ ──
   const { data: dlqData, isLoading: dlqLoading } = useQuery({
-    queryKey: ['admin', 'kafka-dlq', dlqPage, dlqFilter],
+    queryKey: ['admin', 'kafka-dlq', dlqPage, dlqFilter, dlqLimit],
     queryFn: () =>
       adminService.getDlqMessages(
         dlqPage,
-        10,
+        dlqLimit,
         dlqFilter === 'all' ? undefined : dlqFilter === 'replayed',
       ),
   });
@@ -1552,29 +1554,19 @@ export default function SuperAdminDashboard() {
                 </div>
               ))}
               {/* DLQ Pagination */}
-              {dlqTotal > 10 && (
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Page {dlqPage} of {Math.ceil(dlqTotal / 10)}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setDlqPage((p) => Math.max(1, p - 1))}
-                      disabled={dlqPage <= 1}
-                      className="rounded-lg bg-[var(--bg-secondary)] px-3 py-1 text-xs text-[var(--text)] disabled:opacity-50"
-                    >
-                      Prev
-                    </button>
-                    <button
-                      onClick={() => setDlqPage((p) => p + 1)}
-                      disabled={dlqPage >= Math.ceil(dlqTotal / 10)}
-                      className="rounded-lg bg-[var(--bg-secondary)] px-3 py-1 text-xs text-[var(--text)] disabled:opacity-50"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="pt-2">
+                <Pagination
+                  currentPage={dlqPage}
+                  totalPages={Math.max(1, Math.ceil(dlqTotal / dlqLimit))}
+                  onPageChange={setDlqPage}
+                  totalItems={dlqTotal}
+                  pageSize={dlqLimit}
+                  onPageSizeChange={(s) => {
+                    setDlqLimit(s);
+                    setDlqPage(1);
+                  }}
+                />
+              </div>
             </div>
           ) : (
             <div className="flex h-32 items-center justify-center text-sm text-[var(--text-muted)]">

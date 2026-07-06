@@ -21,6 +21,8 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import Tooltip from '@/components/ui/Tooltip';
+import DatePicker from '@/components/ui/DatePicker';
 import { cn } from '@/lib/utils';
 import { useSocket } from '@/hooks/use-socket';
 import { useAuthStore } from '@/store/auth.store';
@@ -218,7 +220,7 @@ export default function SuperAdminEmailInboxPage() {
                   className="w-full rounded-lg border border-[var(--border)] py-2 pr-3 pl-8 text-sm"
                 />
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {(['', 'OPEN', 'PENDING', 'RESOLVED'] as const).map((s) => (
                   <button
                     key={s}
@@ -234,32 +236,34 @@ export default function SuperAdminEmailInboxPage() {
                 <button
                   onClick={() => setUnread((u) => !u)}
                   className={cn(
-                    'ml-auto rounded-full px-2.5 py-1 text-xs font-medium',
+                    'rounded-full px-2.5 py-1 text-xs font-medium',
                     unread ? 'bg-blue-100 text-blue-700' : 'text-[var(--text-muted)]',
                   )}
                 >
                   Unread
                 </button>
-                <button
-                  onClick={() => setSnoozed((v) => !v)}
-                  className={cn(
-                    'rounded-full px-2.5 py-1 text-xs font-medium',
-                    snoozed ? 'bg-blue-100 text-blue-700' : 'text-[var(--text-muted)]',
-                  )}
-                  title="Show snoozed threads"
-                >
-                  Snoozed
-                </button>
-                <button
-                  onClick={() => setShowScheduled((v) => !v)}
-                  className={cn(
-                    'rounded-full px-2.5 py-1 text-xs font-medium',
-                    showScheduled ? 'bg-blue-100 text-blue-700' : 'text-[var(--text-muted)]',
-                  )}
-                  title="Pending scheduled replies"
-                >
-                  <CalendarClock className="inline h-3.5 w-3.5" />
-                </button>
+                <Tooltip content="Show snoozed threads">
+                  <button
+                    onClick={() => setSnoozed((v) => !v)}
+                    className={cn(
+                      'rounded-full px-2.5 py-1 text-xs font-medium',
+                      snoozed ? 'bg-blue-100 text-blue-700' : 'text-[var(--text-muted)]',
+                    )}
+                  >
+                    Snoozed
+                  </button>
+                </Tooltip>
+                <Tooltip content="Pending scheduled replies">
+                  <button
+                    onClick={() => setShowScheduled((v) => !v)}
+                    className={cn(
+                      'rounded-full px-2.5 py-1 text-xs font-medium',
+                      showScheduled ? 'bg-blue-100 text-blue-700' : 'text-[var(--text-muted)]',
+                    )}
+                  >
+                    <CalendarClock className="inline h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
               </div>
             </div>
             {showScheduled && <ScheduledRepliesPanel />}
@@ -499,69 +503,75 @@ function ThreadDetail({ threadId }: { threadId: string }) {
             {thread.status}
           </Badge>
           {thread.snoozedUntil && new Date(thread.snoozedUntil) > new Date() && (
-            <button
-              title="Snoozed — click to un-snooze"
-              onClick={() => act(() => svc.snoozeThread(threadId, null), 'Un-snoozed')}
-              className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 hover:bg-amber-200"
-            >
-              Snoozed until {new Date(thread.snoozedUntil).toLocaleString()} ✕
-            </button>
+            <Tooltip content="Snoozed — click to un-snooze">
+              <button
+                onClick={() => act(() => svc.snoozeThread(threadId, null), 'Un-snoozed')}
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 hover:bg-amber-200"
+              >
+                Snoozed until {new Date(thread.snoozedUntil).toLocaleString()} ✕
+              </button>
+            </Tooltip>
           )}
-          <button
-            title="Assign to me"
-            onClick={() =>
-              act(() => svc.assignThread(threadId, user?.id ?? null), 'Assigned to you')
-            }
-            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <UserPlus className="h-4 w-4" />
-          </button>
-          <button
-            title="Add label"
-            onClick={async () => {
-              const l = window.prompt('Add a label');
-              if (l)
-                act(
-                  () => svc.setThreadLabels(threadId, [...(thread.labels ?? []), l]),
-                  'Label added',
-                );
-            }}
-            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <Tag className="h-4 w-4" />
-          </button>
-          <button
-            title="Snooze"
-            onClick={async () => {
-              const h = window.prompt('Snooze for how many hours?', '24');
-              if (h && Number(h) > 0)
-                act(
-                  () =>
-                    svc.snoozeThread(
-                      threadId,
-                      new Date(Date.now() + Number(h) * 3600000).toISOString(),
-                    ),
-                  'Snoozed',
-                );
-            }}
-            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <Clock className="h-4 w-4" />
-          </button>
-          <button
-            title="Resolve"
-            onClick={() => act(() => svc.setThreadStatus(threadId, 'RESOLVED'), 'Resolved')}
-            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-          </button>
-          <button
-            title="Archive"
-            onClick={() => act(() => svc.archiveThread(threadId, true), 'Archived')}
-            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <Archive className="h-4 w-4" />
-          </button>
+          <Tooltip content="Assign to me">
+            <button
+              onClick={() =>
+                act(() => svc.assignThread(threadId, user?.id ?? null), 'Assigned to you')
+              }
+              className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <UserPlus className="h-4 w-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Add label">
+            <button
+              onClick={async () => {
+                const l = window.prompt('Add a label');
+                if (l)
+                  act(
+                    () => svc.setThreadLabels(threadId, [...(thread.labels ?? []), l]),
+                    'Label added',
+                  );
+              }}
+              className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <Tag className="h-4 w-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Snooze">
+            <button
+              onClick={async () => {
+                const h = window.prompt('Snooze for how many hours?', '24');
+                if (h && Number(h) > 0)
+                  act(
+                    () =>
+                      svc.snoozeThread(
+                        threadId,
+                        new Date(Date.now() + Number(h) * 3600000).toISOString(),
+                      ),
+                    'Snoozed',
+                  );
+              }}
+              className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <Clock className="h-4 w-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Resolve">
+            <button
+              onClick={() => act(() => svc.setThreadStatus(threadId, 'RESOLVED'), 'Resolved')}
+              className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Archive">
+            <button
+              onClick={() => act(() => svc.archiveThread(threadId, true), 'Archived')}
+              className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <Archive className="h-4 w-4" />
+            </button>
+          </Tooltip>
         </div>
         {thread.labels && thread.labels.length > 0 && (
           <div className="flex flex-wrap gap-1 px-4 pb-1">
@@ -649,13 +659,16 @@ function ThreadDetail({ threadId }: { threadId: string }) {
           <AttachmentPicker value={attach} onChange={setAttach} disabled={busy} />
         </div>
         <div className="mt-2 flex items-center gap-2">
-          <CalendarClock className="h-4 w-4 text-[var(--text-muted)]" />
-          <input
-            type="datetime-local"
-            value={scheduleAt}
-            onChange={(e) => setScheduleAt(e.target.value)}
-            className="rounded border border-[var(--border)] px-2 py-1 text-xs"
-          />
+          <CalendarClock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <div className="w-56">
+            <DatePicker
+              mode="datetime"
+              value={scheduleAt}
+              onChange={(v) => setScheduleAt(v)}
+              inputSize="sm"
+              placeholder="Schedule time"
+            />
+          </div>
           <Button size="sm" variant="ghost" disabled={!scheduleAt} onClick={schedule}>
             Schedule send
           </Button>

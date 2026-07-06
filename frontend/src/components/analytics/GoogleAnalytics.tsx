@@ -1,13 +1,16 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Script from 'next/script';
 import Cookies from 'js-cookie';
+import { isNoTrackPath } from '@/lib/analytics/no-track-path';
 
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 export default function GoogleAnalytics({ nonce }: { nonce?: string }) {
   const [consent, setConsent] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     const raw = Cookies.get('ha_cookie_consent');
@@ -21,7 +24,7 @@ export default function GoogleAnalytics({ nonce }: { nonce?: string }) {
     }
   }, []);
 
-  if (!GA_ID || !consent) return null;
+  if (!GA_ID || !consent || isNoTrackPath(pathname)) return null;
 
   return (
     <>

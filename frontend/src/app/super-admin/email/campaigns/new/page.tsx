@@ -12,6 +12,8 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { showToast } from '@/components/ui/Toast';
 import type { EmailCampaignType, OutboundAttachmentRef } from '@/types/email';
 import AttachmentPicker from '@/components/super-admin/email/AttachmentPicker';
+import Select from '@/components/ui/Select';
+import DatePicker from '@/components/ui/DatePicker';
 
 const ROLES = ['CANDIDATE', 'EMPLOYER', 'ADMIN'];
 
@@ -160,7 +162,7 @@ export default function SuperAdminEmailCampaignNewPage() {
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>
-      <div className="max-w-2xl space-y-5">
+      <div className="mx-auto max-w-3xl space-y-5">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
           <Send className="h-6 w-6 text-blue-600" /> New Email Campaign
         </h1>
@@ -173,43 +175,33 @@ export default function SuperAdminEmailCampaignNewPage() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-          <label className="block text-sm">
-            <span className="mb-1.5 block font-medium text-[var(--text)]">Template</span>
-            <select
+          <div>
+            <Select
+              label="Template"
+              placeholder="Select a template…"
+              options={templates.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${t.category})`,
+              }))}
               value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-            >
-              <option value="">Select a template…</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.category})
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setTemplateId(v)}
+            />
             {templates.length === 0 && (
               <span className="text-xs text-amber-600">
                 No ACTIVE templates — activate one first.
               </span>
             )}
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1.5 block font-medium text-[var(--text)]">
-              Sender (optional — defaults to primary)
-            </span>
-            <select
-              value={senderId}
-              onChange={(e) => setSenderId(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-            >
-              <option value="">Default sender</option>
-              {senders.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.fromEmail} {s.dkimVerified ? '✓ DKIM' : '✗ DKIM'}
-                </option>
-              ))}
-            </select>
-          </label>
+          </div>
+          <Select
+            label="Sender (optional — defaults to primary)"
+            placeholder="Default sender"
+            options={senders.map((s) => ({
+              value: s.id,
+              label: `${s.fromEmail} ${s.dkimVerified ? '✓ DKIM' : '✗ DKIM'}`,
+            }))}
+            value={senderId}
+            onChange={(v) => setSenderId(v)}
+          />
           <div>
             <span className="mb-1.5 block text-sm font-medium text-[var(--text)]">
               Attachments (optional)
@@ -294,18 +286,12 @@ export default function SuperAdminEmailCampaignNewPage() {
           )}
           {audienceType === 'segment' && (
             <div className="space-y-2">
-              <select
+              <Select
+                placeholder="Select a segment…"
+                options={segments.map((s) => ({ value: s.id, label: s.name }))}
                 value={segmentId}
-                onChange={(e) => setSegmentId(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">Select a segment…</option>
-                {segments.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setSegmentId(v)}
+              />
               {segmentId && (
                 <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
                   ≈ {(segmentSizeData?.data?.count ?? 0).toLocaleString()} recipients
@@ -315,18 +301,15 @@ export default function SuperAdminEmailCampaignNewPage() {
           )}
           {audienceType === 'set' && (
             <div className="space-y-2">
-              <select
+              <Select
+                placeholder="Select a static set…"
+                options={sets.map((s) => ({
+                  value: s.id,
+                  label: `${s.name} (${s.memberCount.toLocaleString()})`,
+                }))}
                 value={setId}
-                onChange={(e) => setSetId(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <option value="">Select a static set…</option>
-                {sets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.memberCount.toLocaleString()})
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setSetId(v)}
+              />
               {sets.length === 0 && (
                 <span className="text-xs text-amber-600">
                   No sets yet — create one from the Sets page first.
@@ -352,11 +335,11 @@ export default function SuperAdminEmailCampaignNewPage() {
 
         <section className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-4">
           <h2 className="font-semibold text-[var(--text)]">3 · Schedule</h2>
-          <Input
+          <DatePicker
+            mode="datetime"
             label="Schedule for (leave blank to launch manually)"
-            type="datetime-local"
             value={scheduledAt}
-            onChange={(e) => setScheduledAt(e.target.value)}
+            onChange={(v) => setScheduledAt(v)}
           />
           <div className="flex items-end gap-2">
             <div className="flex-1">

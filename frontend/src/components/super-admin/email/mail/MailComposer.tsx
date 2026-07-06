@@ -5,6 +5,7 @@ import { Paperclip, Send, Save, X, Loader2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
 import RichTextEditor from '@/components/ui/RichTextEditor';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
@@ -249,26 +250,17 @@ export default function MailComposer({
       <div className="space-y-4">
         {/* From */}
         {accounts.length > 1 ? (
-          <div>
-            <label
-              htmlFor="mail-composer-from"
-              className="mb-1.5 block text-sm font-medium text-[var(--text)]"
-            >
-              From
-            </label>
-            <select
-              id="mail-composer-from"
-              value={fromAccountId}
-              onChange={(e) => handleFromChange(e.target.value)}
-              className="focus:border-primary focus:ring-primary/20 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] transition-colors focus:ring-2 focus:outline-none"
-            >
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} &lt;{a.email}&gt;
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            id="mail-composer-from"
+            label="From"
+            options={accounts.map((a) => ({
+              value: a.id,
+              label: `${a.name} <${a.email}>`,
+            }))}
+            value={fromAccountId}
+            onChange={handleFromChange}
+            clearable={false}
+          />
         ) : (
           <div className="text-sm text-[var(--text-tertiary)]">
             From: <span className="text-[var(--text)]">{fromLabel}</span>

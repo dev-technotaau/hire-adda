@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
+import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -57,6 +57,7 @@ export default function SuperAdminTransactions() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [method, setMethod] = useState<PaymentMethod | ''>('');
   const [search, setSearch] = useState('');
@@ -66,7 +67,7 @@ export default function SuperAdminTransactions() {
     superAdminBillingService
       .listTransactions({
         page,
-        limit: 50,
+        limit,
         status: (status || undefined) as PaymentStatus | undefined,
         method: (method || undefined) as PaymentMethod | undefined,
         search: search.trim() || undefined,
@@ -83,7 +84,7 @@ export default function SuperAdminTransactions() {
     return () => {
       active = false;
     };
-  }, [page, status, method, search]);
+  }, [page, limit, status, method, search]);
 
   return (
     <DashboardLayout requiredRole={ROLE}>
@@ -220,31 +221,18 @@ export default function SuperAdminTransactions() {
                 No transactions match these filters.
               </p>
             )}
-            {data.total > data.limit && (
-              <div className="mt-4 flex items-center justify-between text-sm">
-                <span className="text-[var(--text-muted)]">
-                  Page {data.page} · {data.total} total
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={data.page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={data.page * data.limit >= data.total}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Pagination
+              currentPage={page}
+              totalPages={Math.ceil(data.total / limit)}
+              onPageChange={setPage}
+              totalItems={data.total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+              className="mt-4"
+            />
           </Card>
         )}
       </div>

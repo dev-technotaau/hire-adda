@@ -20,7 +20,9 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import Pagination from '@/components/ui/Pagination';
 import type { EmailCampaignStatus } from '@/types/email';
 import { useSocket } from '@/hooks/use-socket';
 import { cn } from '@/lib/utils';
@@ -55,23 +57,25 @@ export default function SuperAdminEmailCampaignsPage() {
   const [q, setQ] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(30);
   const sel = useBulkSelect();
   const [confirmAction, setConfirmAction] = useState<null | 'delete' | 'cancel'>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['email-campaigns', status, q, showArchived, page],
+    queryKey: ['email-campaigns', status, q, showArchived, page, limit],
     queryFn: () =>
       svc.listCampaigns({
         status: status || undefined,
         q: q || undefined,
         archived: showArchived || undefined,
         page,
-        limit: 30,
+        limit,
       }),
     refetchInterval: 30_000,
   });
   const campaigns = data?.data?.items ?? [];
   const total = data?.data?.total ?? 0;
+  const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
   const pageIds = campaigns.map((c) => c.id);
 
   async function runBulk(
@@ -181,21 +185,18 @@ export default function SuperAdminEmailCampaignsPage() {
               placeholder="Search campaigns…"
             />
           </div>
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as EmailCampaignStatus | '');
-              setPage(1);
-            }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)]"
-          >
-            <option value="">All statuses</option>
-            {CAMPAIGN_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <div className="w-44">
+            <Select
+              options={CAMPAIGN_STATUSES.map((s) => ({ value: s, label: s }))}
+              value={status}
+              onChange={(v) => {
+                setStatus(v as EmailCampaignStatus | '');
+                setPage(1);
+              }}
+              placeholder="All statuses"
+              size="sm"
+            />
+          </div>
           <Button
             size="sm"
             variant={showArchived ? 'primary' : 'secondary'}
@@ -326,27 +327,17 @@ export default function SuperAdminEmailCampaignsPage() {
           })}
         </div>
 
-        <div className="flex items-center justify-between text-sm text-[var(--text-muted)]">
-          <span>Page {page}</span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Prev
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={campaigns.length < 30}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={total}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       <ConfirmDialog

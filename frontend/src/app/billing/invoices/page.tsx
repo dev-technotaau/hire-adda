@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
+import Pagination from '@/components/ui/Pagination';
 import { invoiceService } from '@/services/invoice.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
@@ -26,12 +27,13 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const pricingHref = usePricingHref();
 
   useEffect(() => {
     let active = true;
     invoiceService
-      .list({ page, limit: 20 })
+      .list({ page, limit })
       .then((res) => {
         if (active) setData(res);
       })
@@ -44,7 +46,7 @@ export default function InvoicesPage() {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [page, limit]);
 
   return (
     <DashboardLayout>
@@ -90,31 +92,18 @@ export default function InvoicesPage() {
             {data!.items.map((inv) => (
               <InvoiceRow key={inv.id} invoice={inv} />
             ))}
-            {data!.totalPages > 1 && (
-              <div className="flex items-center justify-between pt-2 text-sm">
-                <span className="text-[var(--text-muted)]">
-                  Page {data!.page} of {data!.totalPages} ({data!.total} total)
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={data!.page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!data!.hasMore}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Pagination
+              currentPage={page}
+              totalPages={data!.totalPages}
+              onPageChange={setPage}
+              totalItems={data!.total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+              className="pt-2"
+            />
           </div>
         )}
       </div>

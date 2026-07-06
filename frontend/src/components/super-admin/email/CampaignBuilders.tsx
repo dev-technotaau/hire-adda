@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { Plus, Trash2, Save } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import type { EmailTemplate, EmailCampaignVariant, EmailCampaignStep } from '@/types/email';
@@ -86,18 +88,14 @@ export function VariantBuilder({
             placeholder="Label"
             className="w-16 rounded border border-[var(--border)] px-2 py-1 text-sm"
           />
-          <select
+          <Select
+            className="min-w-40 flex-1"
+            size="sm"
+            placeholder="Campaign default template"
+            options={templates.map((t) => ({ value: t.id, label: t.name }))}
             value={row.templateId}
-            onChange={(e) => set(i, { templateId: e.target.value })}
-            className="min-w-40 flex-1 rounded border border-[var(--border)] px-2 py-1 text-sm"
-          >
-            <option value="">Campaign default template</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => set(i, { templateId: v })}
+          />
           <input
             value={row.subjectOverride}
             onChange={(e) => set(i, { subjectOverride: e.target.value })}
@@ -209,18 +207,14 @@ export function StepsBuilder({
           className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] p-2"
         >
           <span className="text-xs font-semibold text-[var(--text-muted)]">#{i + 1}</span>
-          <select
+          <Select
+            className="min-w-40 flex-1"
+            size="sm"
+            placeholder="Campaign default template"
+            options={templates.map((t) => ({ value: t.id, label: t.name }))}
             value={row.templateId}
-            onChange={(e) => set(i, { templateId: e.target.value })}
-            className="min-w-40 flex-1 rounded border border-[var(--border)] px-2 py-1 text-sm"
-          >
-            <option value="">Campaign default template</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => set(i, { templateId: v })}
+          />
           <label className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
             wait
             <input
@@ -232,18 +226,16 @@ export function StepsBuilder({
             />
             h
           </label>
-          <select
-            value={row.condition}
-            onChange={(e) => set(i, { condition: e.target.value })}
-            className="rounded border border-[var(--border)] px-2 py-1 text-sm"
-            title="Send only if"
-          >
-            {CONDITIONS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <Tooltip content="Send only if">
+            <Select
+              className="w-36"
+              size="sm"
+              clearable={false}
+              options={CONDITIONS.map((c) => ({ value: c, label: c }))}
+              value={row.condition}
+              onChange={(v) => set(i, { condition: v })}
+            />
+          </Tooltip>
           <button
             onClick={() => setRows((r) => r.filter((_, idx) => idx !== i))}
             className="rounded p-1 text-red-500 hover:bg-red-50"

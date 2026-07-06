@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { mailboxService } from '@/services/mailbox.service';
@@ -217,41 +219,29 @@ export default function MailReader({
             {detail.seen ? <MailOpen className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
           </Button>
 
-          <select
-            value=""
-            onChange={(e) => {
-              const target = e.target.value;
-              if (target) onMove(target);
-              e.currentTarget.value = '';
-            }}
-            aria-label="Move to folder"
-            className="focus-visible:ring-primary h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 text-sm text-[var(--text)] hover:bg-[var(--bg-secondary)] focus-visible:ring-2 focus-visible:outline-none"
-          >
-            <option value="">Move to…</option>
-            {moveTargets.map((f) => (
-              <option key={f.path} value={f.path}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+          <div className="w-40">
+            <Select
+              size="sm"
+              options={moveTargets.map((f) => ({ value: f.path, label: f.name }))}
+              value=""
+              onChange={(v) => {
+                if (v) onMove(v);
+              }}
+              placeholder="Move to…"
+            />
+          </div>
 
-          <select
-            value=""
-            onChange={(e) => {
-              const target = e.target.value;
-              if (target) onCopy(target);
-              e.currentTarget.value = '';
-            }}
-            aria-label="Copy to folder"
-            className="focus-visible:ring-primary h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 text-sm text-[var(--text)] hover:bg-[var(--bg-secondary)] focus-visible:ring-2 focus-visible:outline-none"
-          >
-            <option value="">Copy to…</option>
-            {moveTargets.map((f) => (
-              <option key={f.path} value={f.path}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+          <div className="w-40">
+            <Select
+              size="sm"
+              options={moveTargets.map((f) => ({ value: f.path, label: f.name }))}
+              value=""
+              onChange={(v) => {
+                if (v) onCopy(v);
+              }}
+              placeholder="Copy to…"
+            />
+          </div>
 
           <Button
             variant="ghost"
@@ -337,22 +327,22 @@ export default function MailReader({
             </div>
             <div className="flex flex-wrap gap-2">
               {attachments.map((att) => (
-                <button
-                  key={att.index}
-                  type="button"
-                  onClick={() => handleDownloadAttachment(att)}
-                  className="group inline-flex max-w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-tertiary)]"
-                  title={`Download ${att.filename}`}
-                >
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {att.filename || `attachment-${att.index}`}
-                  </span>
-                  <span className="shrink-0 text-xs text-[var(--text-tertiary)]">
-                    {humanSize(att.size)}
-                  </span>
-                  <Download className="group-hover:text-primary h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
-                </button>
+                <Tooltip key={att.index} content={`Download ${att.filename}`}>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadAttachment(att)}
+                    className="group inline-flex max-w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-tertiary)]"
+                  >
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {att.filename || `attachment-${att.index}`}
+                    </span>
+                    <span className="shrink-0 text-xs text-[var(--text-tertiary)]">
+                      {humanSize(att.size)}
+                    </span>
+                    <Download className="group-hover:text-primary h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
+                  </button>
+                </Tooltip>
               ))}
             </div>
           </div>

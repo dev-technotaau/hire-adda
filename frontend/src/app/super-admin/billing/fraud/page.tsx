@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
+import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -69,6 +70,9 @@ function FlagsPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reviewedFilter, setReviewedFilter] = useState<'all' | 'unreviewed'>('unreviewed');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const [total, setTotal] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -76,9 +80,11 @@ function FlagsPanel() {
     try {
       const res = await superAdminBillingService.listFraudFlags({
         reviewed: reviewedFilter === 'unreviewed' ? false : undefined,
-        limit: 100,
+        limit,
+        page,
       });
       setItems(res.items);
+      setTotal(res.total ?? 0);
     } catch (err) {
       setError((err as Error).message ?? 'Failed to load flags');
     } finally {
@@ -87,7 +93,10 @@ function FlagsPanel() {
   }
   useEffect(() => {
     void load();
-  }, [reviewedFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedFilter, page, limit]);
+
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
   async function review(flag: AdminFraudFlag, action?: FraudAction) {
     try {
@@ -106,7 +115,10 @@ function FlagsPanel() {
       <Card padding="md" className="mb-4">
         <Select
           value={reviewedFilter}
-          onChange={(val) => setReviewedFilter(val as 'all' | 'unreviewed')}
+          onChange={(val) => {
+            setReviewedFilter(val as 'all' | 'unreviewed');
+            setPage(1);
+          }}
           options={[
             { value: 'unreviewed', label: 'Unreviewed only' },
             { value: 'all', label: 'All flags' },
@@ -207,6 +219,19 @@ function FlagsPanel() {
             <Card padding="lg" className="text-center text-sm text-[var(--text-muted)]">
               No fraud flags match.
             </Card>
+          )}
+          {total > 0 && (
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              totalItems={total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+            />
           )}
         </div>
       )}

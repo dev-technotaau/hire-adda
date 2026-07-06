@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
+import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -32,6 +33,11 @@ export default function SuperAdminQuotes() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | ''>('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const [total, setTotal] = useState(0);
+
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
   async function load() {
     setLoading(true);
@@ -39,9 +45,11 @@ export default function SuperAdminQuotes() {
     try {
       const res = await superAdminBillingService.listQuotesAdmin({
         status: (status || undefined) as Status | undefined,
-        limit: 100,
+        page,
+        limit,
       });
       setItems(res.items);
+      setTotal(res.total ?? 0);
     } catch (err) {
       setError((err as Error).message ?? 'Failed to load quotes');
     } finally {
@@ -50,7 +58,7 @@ export default function SuperAdminQuotes() {
   }
   useEffect(() => {
     void load();
-  }, [status]);
+  }, [status, page, limit]);
 
   return (
     <DashboardLayout requiredRole={ROLE}>
@@ -67,7 +75,10 @@ export default function SuperAdminQuotes() {
               <Select
                 id="quote-status"
                 value={status}
-                onChange={(val) => setStatus(val as Status | '')}
+                onChange={(val) => {
+                  setStatus(val as Status | '');
+                  setPage(1);
+                }}
                 options={[
                   { value: '', label: 'All' },
                   { value: 'NEW', label: 'New' },
@@ -166,6 +177,20 @@ export default function SuperAdminQuotes() {
               <Card padding="lg" className="text-center text-sm text-[var(--text-muted)]">
                 No quote requests yet.
               </Card>
+            )}
+            {total > 0 && (
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={total}
+                pageSize={limit}
+                onPageSizeChange={(s) => {
+                  setLimit(s);
+                  setPage(1);
+                }}
+                className="pt-2"
+              />
             )}
           </div>
         )}

@@ -27,6 +27,8 @@ import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
 import RichTextEditor from '@/components/ui/RichTextEditor';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import { handleBulkResult } from '@/lib/email-bulk';
@@ -166,30 +168,22 @@ export default function SuperAdminEmailTemplatesPage() {
               className="w-56 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
             />
           </div>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as '' | EmailTemplateCategory)}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All categories</option>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as '' | EmailTemplateStatus)}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All statuses</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <div className="w-44">
+            <Select
+              options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              value={category}
+              onChange={(v) => setCategory(v as '' | EmailTemplateCategory)}
+              placeholder="All categories"
+            />
+          </div>
+          <div className="w-40">
+            <Select
+              options={STATUSES.map((s) => ({ value: s, label: s }))}
+              value={status}
+              onChange={(v) => setStatus(v as '' | EmailTemplateStatus)}
+              placeholder="All statuses"
+            />
+          </div>
           {templates.length > 0 && (
             <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
               <HeaderCheckbox
@@ -214,20 +208,18 @@ export default function SuperAdminEmailTemplatesPage() {
             onClear={sel.clear}
             allowSelectAll={false}
           >
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) bulkStatus(e.target.value as EmailTemplateStatus);
-              }}
-              className="rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm"
-            >
-              <option value="">Set status…</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+            <div className="w-36">
+              <Select
+                options={STATUSES.map((s) => ({ value: s, label: s }))}
+                value=""
+                onChange={(v) => {
+                  if (v) bulkStatus(v as EmailTemplateStatus);
+                }}
+                placeholder="Set status…"
+                size="sm"
+                clearable={false}
+              />
+            </div>
             <BulkButton icon={Copy} onClick={bulkDuplicate}>
               Duplicate
             </BulkButton>
@@ -562,17 +554,18 @@ function TemplateBuilder({
                 >
                   History
                 </Button>
-                <button
-                  title="Delete"
-                  onClick={async () => {
-                    if (!window.confirm('Delete template?')) return;
-                    await svc.deleteTemplate(template.id!);
-                    onSaved();
-                  }}
-                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <Tooltip content="Delete">
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm('Delete template?')) return;
+                      await svc.deleteTemplate(template.id!);
+                      onSaved();
+                    }}
+                    className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </>
             )}
             <Button size="sm" variant="ghost" onClick={onClose}>
@@ -590,56 +583,41 @@ function TemplateBuilder({
               onChange={(e) => setPreheader(e.target.value)}
             />
             <div className="flex gap-2">
-              <label className="flex-1 text-sm">
-                <span className="mb-1.5 block font-medium text-[var(--text)]">Category</span>
-                <select
+              <div className="flex-1">
+                <Select
+                  label="Category"
+                  options={CATEGORIES.map((c) => ({ value: c, label: c }))}
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as EmailTemplateCategory)}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                >
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex-1 text-sm">
-                <span className="mb-1.5 block font-medium text-[var(--text)]">Status</span>
-                <select
+                  onChange={(v) => setCategory(v as EmailTemplateCategory)}
+                  clearable={false}
+                />
+              </div>
+              <div className="flex-1">
+                <Select
+                  label="Status"
+                  options={STATUSES.map((s) => ({ value: s, label: s }))}
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as EmailTemplate['status'])}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                >
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(v) => setStatus(v as EmailTemplate['status'])}
+                  clearable={false}
+                />
+              </div>
             </div>
 
             {/* Reusable footer — attached footers render at the bottom of every
                 send (above the compliance footer) and can be shared across templates. */}
             <div className="flex items-end gap-2">
-              <label className="flex-1 text-sm">
-                <span className="mb-1.5 block font-medium text-[var(--text)]">
-                  Footer (reusable)
-                </span>
-                <select
+              <div className="flex-1">
+                <Select
+                  label="Footer (reusable)"
+                  options={[
+                    { value: '', label: 'No footer' },
+                    ...footers.map((f) => ({ value: f.id, label: f.name })),
+                  ]}
                   value={footerSnippetId}
-                  onChange={(e) => setFooterSnippetId(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                >
-                  <option value="">No footer</option>
-                  {footers.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(v) => setFooterSnippetId(v)}
+                  clearable={false}
+                />
+              </div>
               <Button
                 size="sm"
                 variant="secondary"
@@ -671,22 +649,19 @@ function TemplateBuilder({
               >
                 Insert image
               </Button>
-              <label className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs">
-                <Braces className="h-4 w-4 text-[var(--text-muted)]" />
-                <select
-                  value=""
-                  onChange={(e) => {
-                    insertToken(e.target.value);
-                    e.target.value = '';
-                  }}
-                  className="bg-transparent text-xs text-[var(--text)] outline-none"
-                >
-                  <option value="">Insert token…</option>
-                  {tokenOptions.map((tk) => (
-                    <option key={tk} value={tk}>{`{{${tk}}}`}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="flex items-center gap-1.5">
+                <Braces className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                <div className="w-36">
+                  <Select
+                    options={tokenOptions.map((tk) => ({ value: tk, label: `{{${tk}}}` }))}
+                    value=""
+                    onChange={(v) => insertToken(v)}
+                    placeholder="Insert token…"
+                    size="sm"
+                    clearable={false}
+                  />
+                </div>
+              </div>
               <SnippetPicker onPick={appendSnippet} />
               <Button
                 size="sm"
@@ -830,20 +805,22 @@ function TemplateBuilder({
           </div>
           <div className="flex flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]">
             <div className="flex items-center justify-end gap-1 border-b border-[var(--border)] px-2 py-1.5">
-              <button
-                title="Desktop"
-                onClick={() => setPreviewMobile(false)}
-                className={`rounded p-1.5 ${!previewMobile ? 'bg-white text-blue-600' : 'text-[var(--text-muted)]'}`}
-              >
-                <Monitor className="h-4 w-4" />
-              </button>
-              <button
-                title="Mobile"
-                onClick={() => setPreviewMobile(true)}
-                className={`rounded p-1.5 ${previewMobile ? 'bg-white text-blue-600' : 'text-[var(--text-muted)]'}`}
-              >
-                <Smartphone className="h-4 w-4" />
-              </button>
+              <Tooltip content="Desktop">
+                <button
+                  onClick={() => setPreviewMobile(false)}
+                  className={`rounded p-1.5 ${!previewMobile ? 'bg-white text-blue-600' : 'text-[var(--text-muted)]'}`}
+                >
+                  <Monitor className="h-4 w-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Mobile">
+                <button
+                  onClick={() => setPreviewMobile(true)}
+                  className={`rounded p-1.5 ${previewMobile ? 'bg-white text-blue-600' : 'text-[var(--text-muted)]'}`}
+                >
+                  <Smartphone className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
             <div className="flex flex-1 justify-center overflow-hidden">
               {previewHtml ? (
@@ -957,25 +934,22 @@ function SnippetPicker({ onPick }: { onPick: (s: EmailSnippet) => void }) {
   const snippets = data?.data ?? [];
 
   return (
-    <label className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs">
-      <Puzzle className="h-4 w-4 text-[var(--text-muted)]" />
-      <select
-        value=""
-        onChange={(e) => {
-          const s = snippets.find((x) => x.id === e.target.value);
-          if (s) onPick(s);
-          e.target.value = '';
-        }}
-        className="bg-transparent text-xs text-[var(--text)] outline-none"
-      >
-        <option value="">Snippets…</option>
-        {snippets.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="flex items-center gap-1.5">
+      <Puzzle className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+      <div className="w-32">
+        <Select
+          options={snippets.map((s) => ({ value: s.id, label: s.name }))}
+          value=""
+          onChange={(v) => {
+            const s = snippets.find((x) => x.id === v);
+            if (s) onPick(s);
+          }}
+          placeholder="Snippets…"
+          size="sm"
+          clearable={false}
+        />
+      </div>
+    </div>
   );
 }
 

@@ -21,7 +21,10 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import Pagination from '@/components/ui/Pagination';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { ROUTES } from '@/constants/routes';
@@ -63,6 +66,7 @@ export default function SuperAdminEmailContactsPage() {
   const [setId, setSetId] = useState('');
   const [segmentSel, setSegmentSel] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const sel = useBulkSelect();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -70,7 +74,7 @@ export default function SuperAdminEmailContactsPage() {
   const [editing, setEditing] = useState<EmailContact | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['email-contacts', q, status, onPlatform, tag, setId, page],
+    queryKey: ['email-contacts', q, status, onPlatform, tag, setId, page, limit],
     queryFn: () =>
       svc.listContacts({
         q: q || undefined,
@@ -79,11 +83,12 @@ export default function SuperAdminEmailContactsPage() {
         tag: tag || undefined,
         setId: setId || undefined,
         page,
-        limit: 50,
+        limit,
       }),
   });
   const contacts = data?.data?.items ?? [];
   const total = data?.data?.total ?? 0;
+  const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
 
   const { data: segData } = useQuery({
     queryKey: ['email-segments'],
@@ -303,33 +308,32 @@ export default function SuperAdminEmailContactsPage() {
               className="w-64 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
             />
           </div>
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as EmailSubscribeStatus | '');
-              setPage(1);
-            }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All statuses</option>
-            {SUBSCRIBE_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
-            value={onPlatform}
-            onChange={(e) => {
-              setOnPlatform(e.target.value as '' | 'true' | 'false');
-              setPage(1);
-            }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">On + off platform</option>
-            <option value="true">On-platform</option>
-            <option value="false">Off-platform</option>
-          </select>
+          <div className="w-44">
+            <Select
+              placeholder="All statuses"
+              options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
+              value={status}
+              onChange={(v) => {
+                setStatus(v as EmailSubscribeStatus | '');
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="w-48">
+            <Select
+              options={[
+                { value: '', label: 'On + off platform' },
+                { value: 'true', label: 'On-platform' },
+                { value: 'false', label: 'Off-platform' },
+              ]}
+              value={onPlatform}
+              onChange={(v) => {
+                setOnPlatform(v as '' | 'true' | 'false');
+                setPage(1);
+              }}
+              clearable={false}
+            />
+          </div>
           <div className="relative">
             <Tag className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
@@ -348,18 +352,15 @@ export default function SuperAdminEmailContactsPage() {
           <span className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
             <Filter className="h-4 w-4" /> Segments &amp; sets
           </span>
-          <select
-            value={segmentSel}
-            onChange={(e) => onSegmentChange(e.target.value)}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">Apply saved segment…</option>
-            {segments.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          <div className="w-52">
+            <Select
+              size="sm"
+              placeholder="Apply saved segment…"
+              options={segments.map((s) => ({ value: s.id, label: s.name }))}
+              value={segmentSel}
+              onChange={(v) => onSegmentChange(v)}
+            />
+          </div>
           <Button
             size="sm"
             variant="secondary"
@@ -368,21 +369,21 @@ export default function SuperAdminEmailContactsPage() {
           >
             Save current filter
           </Button>
-          <select
-            value={setId}
-            onChange={(e) => {
-              setSetId(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All sets</option>
-            {sets.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.memberCount})
-              </option>
-            ))}
-          </select>
+          <div className="w-52">
+            <Select
+              size="sm"
+              placeholder="All sets"
+              options={sets.map((s) => ({
+                value: s.id,
+                label: `${s.name} (${s.memberCount})`,
+              }))}
+              value={setId}
+              onChange={(v) => {
+                setSetId(v);
+                setPage(1);
+              }}
+            />
+          </div>
         </div>
 
         {sel.active && (
@@ -401,53 +402,44 @@ export default function SuperAdminEmailContactsPage() {
             <BulkButton icon={Tag} onClick={() => bulkTag(false)}>
               Remove tag
             </BulkButton>
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) bulkSetStatus(e.target.value as EmailSubscribeStatus);
-              }}
-              className="rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm"
-            >
-              <option value="">Set status…</option>
-              {SUBSCRIBE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+            <div className="w-40">
+              <Select
+                size="sm"
+                placeholder="Set status…"
+                options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
+                value=""
+                onChange={(v) => {
+                  if (v) bulkSetStatus(v as EmailSubscribeStatus);
+                }}
+              />
+            </div>
             <BulkButton icon={Ban} onClick={() => bulkBlock(true)}>
               Block
             </BulkButton>
             <BulkButton onClick={() => bulkBlock(false)}>Unblock</BulkButton>
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) bulkAddToSet(e.target.value);
-              }}
-              className="rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm"
-            >
-              <option value="">＋ Add to set…</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            {!sel.allMatching && (
-              <select
+            <div className="w-44">
+              <Select
+                size="sm"
+                placeholder="＋ Add to set…"
+                options={sets.map((s) => ({ value: s.id, label: s.name }))}
                 value=""
-                onChange={(e) => {
-                  if (e.target.value) bulkRemoveFromSet(e.target.value);
+                onChange={(v) => {
+                  if (v) bulkAddToSet(v);
                 }}
-                className="rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm"
-              >
-                <option value="">－ Remove from set…</option>
-                {sets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              />
+            </div>
+            {!sel.allMatching && (
+              <div className="w-48">
+                <Select
+                  size="sm"
+                  placeholder="－ Remove from set…"
+                  options={sets.map((s) => ({ value: s.id, label: s.name }))}
+                  value=""
+                  onChange={(v) => {
+                    if (v) bulkRemoveFromSet(v);
+                  }}
+                />
+              </div>
             )}
             <BulkButton icon={Download} onClick={() => download(true)}>
               Export
@@ -511,73 +503,67 @@ export default function SuperAdminEmailContactsPage() {
                 </p>
               </div>
               <div className="flex shrink-0 gap-1">
-                <button
-                  title="Edit"
-                  onClick={() => setEditing(c)}
-                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  title="Block"
-                  onClick={async () => {
-                    await svc.blockContact(c.id, !c.isBlocked);
-                    qc.invalidateQueries({ queryKey: ['email-contacts'] });
-                  }}
-                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-                >
-                  <Ban className="h-4 w-4" />
-                </button>
-                <button
-                  title="Delete"
-                  onClick={async () => {
-                    if (!window.confirm('Delete this contact permanently?')) return;
-                    await svc.deleteContact(c.id);
-                    showToast.success('Contact deleted');
-                    qc.invalidateQueries({ queryKey: ['email-contacts'] });
-                  }}
-                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-                <button
-                  title="Erase (DPDP)"
-                  onClick={async () => {
-                    if (!window.confirm('Erase this contact (DPDP right-to-erasure)?')) return;
-                    await svc.eraseContact(c.id);
-                    showToast.success('Contact erased');
-                    qc.invalidateQueries({ queryKey: ['email-contacts'] });
-                  }}
-                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <Tooltip content="Edit">
+                  <button
+                    onClick={() => setEditing(c)}
+                    className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="Block">
+                  <button
+                    onClick={async () => {
+                      await svc.blockContact(c.id, !c.isBlocked);
+                      qc.invalidateQueries({ queryKey: ['email-contacts'] });
+                    }}
+                    className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                  >
+                    <Ban className="h-4 w-4" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="Delete">
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm('Delete this contact permanently?')) return;
+                      await svc.deleteContact(c.id);
+                      showToast.success('Contact deleted');
+                      qc.invalidateQueries({ queryKey: ['email-contacts'] });
+                    }}
+                    className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="Erase (DPDP)">
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm('Erase this contact (DPDP right-to-erasure)?')) return;
+                      await svc.eraseContact(c.id);
+                      showToast.success('Contact erased');
+                      qc.invalidateQueries({ queryKey: ['email-contacts'] });
+                    }}
+                    className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center justify-between text-sm text-[var(--text-muted)]">
-          <span>{total} contacts</span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Prev
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={contacts.length < 50}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={total}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
@@ -654,22 +640,13 @@ function AddContactModal({ onClose }: { onClose: () => void }) {
             value={tags}
             onChange={(e) => setTags(e.target.value)}
           />
-          <div>
-            <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-              Subscribe status
-            </label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as EmailSubscribeStatus)}
-              className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-            >
-              {SUBSCRIBE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            label="Subscribe status"
+            options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
+            value={status}
+            onChange={(v) => setStatus(v as EmailSubscribeStatus)}
+            clearable={false}
+          />
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -724,22 +701,13 @@ function EditContactModal({ contact, onClose }: { contact: EmailContact; onClose
             value={tags}
             onChange={(e) => setTags(e.target.value)}
           />
-          <div>
-            <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-              Subscribe status
-            </label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as EmailSubscribeStatus)}
-              className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-            >
-              {SUBSCRIBE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            label="Subscribe status"
+            options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
+            value={status}
+            onChange={(v) => setStatus(v as EmailSubscribeStatus)}
+            clearable={false}
+          />
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -1029,20 +997,13 @@ function ImportModal({ onClose }: { onClose: () => void }) {
               className="mt-2"
             />
             <div className="mt-2">
-              <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-                Subscribe status
-              </label>
-              <select
+              <Select
+                label="Subscribe status"
+                options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
                 value={status}
-                onChange={(e) => setStatus(e.target.value as EmailSubscribeStatus)}
-                className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-              >
-                {SUBSCRIBE_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setStatus(v as EmailSubscribeStatus)}
+                clearable={false}
+              />
             </div>
 
             <div className="mt-4 flex justify-end gap-2">

@@ -69,6 +69,7 @@ import Switch from '@/components/ui/Switch';
 import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
 import Tabs from '@/components/ui/Tabs';
+import Pagination from '@/components/ui/Pagination';
 import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
@@ -3146,31 +3147,14 @@ export default function SuperAdminUserDetailPage() {
                           </tbody>
                         </table>
                       </div>
-                      {applicationsData.data.totalPages > 1 && (
-                        <div className="mt-4 flex items-center justify-between">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setApplicationsPage((p) => Math.max(1, p - 1))}
-                            disabled={applicationsPage === 1}
-                            tooltip="Go to previous page"
-                          >
-                            Previous
-                          </Button>
-                          <span className="text-sm text-[var(--text-muted)]">
-                            Page {applicationsPage} of {applicationsData.data.totalPages}
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setApplicationsPage((p) => p + 1)}
-                            disabled={!applicationsData.data.hasMore}
-                            tooltip="Go to next page"
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      )}
+                      <Pagination
+                        className="mt-4"
+                        currentPage={applicationsPage}
+                        totalPages={applicationsData.data.totalPages}
+                        onPageChange={setApplicationsPage}
+                        totalItems={applicationsData.data.total}
+                        pageSize={20}
+                      />
                     </Card>
                   ) : (
                     <Card>
@@ -3261,31 +3245,14 @@ export default function SuperAdminUserDetailPage() {
                           </tbody>
                         </table>
                       </div>
-                      {jobsData.data.totalPages > 1 && (
-                        <div className="mt-4 flex items-center justify-between">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
-                            disabled={jobsPage === 1}
-                            tooltip="Go to previous page"
-                          >
-                            Previous
-                          </Button>
-                          <span className="text-sm text-[var(--text-muted)]">
-                            Page {jobsPage} of {jobsData.data.totalPages}
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setJobsPage((p) => p + 1)}
-                            disabled={!jobsData.data.hasMore}
-                            tooltip="Go to next page"
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      )}
+                      <Pagination
+                        className="mt-4"
+                        currentPage={jobsPage}
+                        totalPages={jobsData.data.totalPages}
+                        onPageChange={setJobsPage}
+                        totalItems={jobsData.data.total}
+                        pageSize={20}
+                      />
                     </Card>
                   ) : (
                     <Card>
@@ -3363,31 +3330,14 @@ export default function SuperAdminUserDetailPage() {
                           </div>
                         ))}
                       </div>
-                      {activityData.data.totalPages > 1 && (
-                        <div className="mt-4 flex items-center justify-between">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setActivityPage((p) => Math.max(1, p - 1))}
-                            disabled={activityPage === 1}
-                            tooltip="Go to previous page"
-                          >
-                            Previous
-                          </Button>
-                          <span className="text-sm text-[var(--text-muted)]">
-                            Page {activityPage} of {activityData.data.totalPages}
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setActivityPage((p) => p + 1)}
-                            disabled={!activityData.data.hasMore}
-                            tooltip="Go to next page"
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      )}
+                      <Pagination
+                        className="mt-4"
+                        currentPage={activityPage}
+                        totalPages={activityData.data.totalPages}
+                        onPageChange={setActivityPage}
+                        totalItems={activityData.data.total}
+                        pageSize={20}
+                      />
                     </Card>
                   )}
                 </>
@@ -3491,31 +3441,14 @@ export default function SuperAdminUserDetailPage() {
                           </div>
                         ))}
                       </div>
-                      {verificationsData.data.totalPages > 1 && (
-                        <div className="mt-4 flex items-center justify-between">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setVerificationsPage((p) => Math.max(1, p - 1))}
-                            disabled={verificationsPage === 1}
-                            tooltip="Go to previous page"
-                          >
-                            Previous
-                          </Button>
-                          <span className="text-sm text-[var(--text-muted)]">
-                            Page {verificationsPage} of {verificationsData.data.totalPages}
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setVerificationsPage((p) => p + 1)}
-                            disabled={!verificationsData.data.hasMore}
-                            tooltip="Go to next page"
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      )}
+                      <Pagination
+                        className="mt-4"
+                        currentPage={verificationsPage}
+                        totalPages={verificationsData.data.totalPages}
+                        onPageChange={setVerificationsPage}
+                        totalItems={verificationsData.data.total}
+                        pageSize={20}
+                      />
                     </Card>
                   ) : (
                     <Card>

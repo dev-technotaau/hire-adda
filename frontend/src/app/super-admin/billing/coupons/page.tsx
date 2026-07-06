@@ -10,6 +10,7 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Pagination from '@/components/ui/Pagination';
 import {
   superAdminBillingService,
   type AdminCoupon,
@@ -32,6 +33,9 @@ export default function SuperAdminCoupons() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CouponStatus | ''>('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const [total, setTotal] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -40,9 +44,11 @@ export default function SuperAdminCoupons() {
       const res = await superAdminBillingService.listCouponsAdmin({
         status: (status || undefined) as CouponStatus | undefined,
         search: search.trim() || undefined,
-        limit: 100,
+        page,
+        limit,
       });
       setItems(res.items);
+      setTotal(res.total ?? 0);
     } catch (err) {
       setError((err as Error).message ?? 'Failed to load coupons');
     } finally {
@@ -51,7 +57,9 @@ export default function SuperAdminCoupons() {
   }
   useEffect(() => {
     void load();
-  }, [search, status]);
+  }, [search, status, page, limit]);
+
+  const totalPages = Math.ceil(total / limit);
 
   async function archive(id: string) {
     if (!confirm('Archive this coupon? Existing redemptions stay intact.')) return;
@@ -83,7 +91,10 @@ export default function SuperAdminCoupons() {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
               />
             </div>
@@ -94,7 +105,10 @@ export default function SuperAdminCoupons() {
               <Select
                 id="coupon-status"
                 value={status}
-                onChange={(val) => setStatus(val as CouponStatus | '')}
+                onChange={(val) => {
+                  setStatus(val as CouponStatus | '');
+                  setPage(1);
+                }}
                 options={[
                   { value: '', label: 'All' },
                   { value: 'ACTIVE', label: 'Active' },
@@ -187,6 +201,21 @@ export default function SuperAdminCoupons() {
               <p className="py-8 text-center text-sm text-[var(--text-muted)]">
                 No coupons match these filters.
               </p>
+            )}
+            {total > 0 && (
+              <div className="mt-4 border-t border-[var(--border)] pt-4">
+                <Pagination
+                  currentPage={page}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  totalItems={total}
+                  pageSize={limit}
+                  onPageSizeChange={(s) => {
+                    setLimit(s);
+                    setPage(1);
+                  }}
+                />
+              </div>
             )}
           </Card>
         )}

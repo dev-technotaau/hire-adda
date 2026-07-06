@@ -29,6 +29,8 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
+import Select from '@/components/ui/Select';
+import Pagination from '@/components/ui/Pagination';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import type { EmailNameCount } from '@/types/email';
@@ -404,7 +406,7 @@ export default function SuperAdminEmailAnalyticsPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card title="Send volume">
             <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={224} minHeight={224}>
                 <AreaChart data={series}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} />
@@ -431,7 +433,7 @@ export default function SuperAdminEmailAnalyticsPage() {
           </Card>
           <Card title="Engagement over time">
             <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={224} minHeight={224}>
                 <LineChart data={series}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} />
@@ -692,7 +694,7 @@ export default function SuperAdminEmailAnalyticsPage() {
           </Card>
           <Card title="List growth" icon={<TrendingUp className="h-4 w-4 text-emerald-600" />}>
             <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={224} minHeight={224}>
                 <AreaChart data={growth}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} />
@@ -749,18 +751,22 @@ export default function SuperAdminEmailAnalyticsPage() {
           icon={<AlertTriangle className="h-4 w-4 text-orange-500" />}
         >
           <div className="mb-3 flex justify-end">
-            <select
-              value={bounceType}
-              onChange={(e) => {
-                setBounceType(e.target.value as '' | 'BOUNCE' | 'COMPLAINT');
-                setBouncePage(1);
-              }}
-              className="rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-sm text-[var(--text)]"
-            >
-              <option value="">All events</option>
-              <option value="BOUNCE">Bounces</option>
-              <option value="COMPLAINT">Complaints</option>
-            </select>
+            <div className="w-44">
+              <Select
+                size="sm"
+                clearable={false}
+                value={bounceType}
+                onChange={(v) => {
+                  setBounceType(v as '' | 'BOUNCE' | 'COMPLAINT');
+                  setBouncePage(1);
+                }}
+                options={[
+                  { value: '', label: 'All events' },
+                  { value: 'BOUNCE', label: 'Bounces' },
+                  { value: 'COMPLAINT', label: 'Complaints' },
+                ]}
+              />
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -816,27 +822,14 @@ export default function SuperAdminEmailAnalyticsPage() {
             </table>
           </div>
           {bounceTotal > 0 && (
-            <div className="mt-3 flex items-center justify-between text-sm text-[var(--text-muted)]">
-              <span>
-                Page {bouncePage} of {bounceTotalPages} · {bounceTotal.toLocaleString()} events
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setBouncePage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setBouncePage((p) => Math.min(bounceTotalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              className="mt-3"
+              currentPage={bouncePage}
+              totalPages={bounceTotalPages}
+              onPageChange={setBouncePage}
+              totalItems={bounceTotal}
+              pageSize={bounceLimit}
+            />
           )}
         </Card>
 

@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Pagination from '@/components/ui/Pagination';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
@@ -25,6 +26,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
   const [roles, setRoles] = useState<string[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [syncing, setSyncing] = useState(false);
   const [syncingSel, setSyncingSel] = useState(false);
   const [addToSetOpen, setAddToSetOpen] = useState(false);
@@ -33,14 +35,14 @@ export default function SuperAdminEmailPlatformUsersPage() {
 
   const rolesParam = roles.join(',') || undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['email-platform-users', q, rolesParam, verifiedOnly, page],
+    queryKey: ['email-platform-users', q, rolesParam, verifiedOnly, page, limit],
     queryFn: () =>
       svc.listPlatformUsers({
         q: q || undefined,
         roles: rolesParam,
         verifiedOnly,
         page,
-        limit: 50,
+        limit,
       }),
   });
   const { data: countData } = useQuery({
@@ -49,6 +51,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
   });
   const users = data?.data?.items ?? [];
   const matchCount = countData?.data?.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(matchCount / limit));
   const pageIds = users.map((u) => u.id);
 
   function toggleRole(r: string) {
@@ -242,24 +245,17 @@ export default function SuperAdminEmailPlatformUsersPage() {
           ))}
         </div>
 
-        <div className="flex justify-end gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Prev
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={users.length < 50}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
-        </div>
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={matchCount}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       {addToSetOpen && (

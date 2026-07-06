@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { setOpenConv } from '@/lib/wa-open-conv';
 import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import Pagination from '@/components/ui/Pagination';
 import type { WaPlatformUser } from '@/types/whatsapp';
 
 const ROLE_OPTIONS = [
@@ -47,12 +48,13 @@ export default function SuperAdminWhatsappPlatformUsersPage() {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [messaging, setMessaging] = useState<WaPlatformUser | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['wa-platform-users', { search, role, page }],
+    queryKey: ['wa-platform-users', { search, role, page, limit }],
     queryFn: () =>
-      svc.listPlatformUsers({ q: search || undefined, role: role || undefined, page, limit: 50 }),
+      svc.listPlatformUsers({ q: search || undefined, role: role || undefined, page, limit }),
   });
   const users = data?.data?.items ?? [];
   const total = data?.data?.total ?? 0;
@@ -201,23 +203,17 @@ export default function SuperAdminWhatsappPlatformUsersPage() {
           ))}
         </div>
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3 text-sm">
-            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              Prev
-            </Button>
-            <span className="text-[var(--text-muted)]">
-              Page {page} / {totalPages} · {total} users
-            </span>
-            <Button
-              variant="secondary"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        )}
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={total}
+          pageSize={limit}
+          onPageSizeChange={(s) => {
+            setLimit(s);
+            setPage(1);
+          }}
+        />
       </div>
 
       {messaging && (

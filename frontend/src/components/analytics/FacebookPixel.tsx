@@ -1,13 +1,16 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Script from 'next/script';
 import Cookies from 'js-cookie';
+import { isNoTrackPath } from '@/lib/analytics/no-track-path';
 
 const FB_PIXEL_ID = process.env.NEXT_PUBLIC_FB_PIXEL_ID;
 
 export default function FacebookPixel({ nonce }: { nonce?: string }) {
   const [consent, setConsent] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     const raw = Cookies.get('ha_cookie_consent');
@@ -21,7 +24,7 @@ export default function FacebookPixel({ nonce }: { nonce?: string }) {
     }
   }, []);
 
-  if (!FB_PIXEL_ID || !consent) return null;
+  if (!FB_PIXEL_ID || !consent || isNoTrackPath(pathname)) return null;
 
   return (
     <>

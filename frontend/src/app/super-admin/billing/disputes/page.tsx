@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Pagination from '@/components/ui/Pagination';
 import {
   superAdminBillingService,
   type AdminDispute,
@@ -26,24 +27,30 @@ export default function SuperAdminDisputes() {
   const [items, setItems] = useState<AdminDispute[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const [total, setTotal] = useState(0);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await superAdminBillingService.listDisputesAdmin({ page, limit });
+      setItems(res.items);
+      setTotal(res.total);
+    } catch (err) {
+      setError((err as Error)?.message ?? 'Failed to load disputes');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    let active = true;
-    superAdminBillingService
-      .listDisputesAdmin({ limit: 100 })
-      .then((res) => {
-        if (active) setItems(res.items);
-      })
-      .catch((err) => {
-        if (active) setError(err?.message ?? 'Failed to load disputes');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, limit]);
+
+  const totalPages = Math.ceil(total / limit);
 
   return (
     <DashboardLayout requiredRole={ROLE}>
@@ -109,6 +116,17 @@ export default function SuperAdminDisputes() {
                 No disputes — keep it that way.
               </Card>
             )}
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              totalItems={total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+            />
           </div>
         )}
       </div>

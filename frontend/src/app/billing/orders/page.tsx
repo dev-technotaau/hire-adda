@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import Button from '@/components/ui/Button';
+import Pagination from '@/components/ui/Pagination';
 import { orderService } from '@/services/order.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
@@ -32,11 +33,12 @@ export default function OrderHistoryPage() {
   const pricingHref = usePricingHref();
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
 
   useEffect(() => {
     let active = true;
     orderService
-      .list({ page, limit: 20 })
+      .list({ page, limit })
       .then((res) => {
         if (active) setOrders(res);
       })
@@ -49,7 +51,7 @@ export default function OrderHistoryPage() {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [page, limit]);
 
   return (
     <DashboardLayout>
@@ -95,31 +97,18 @@ export default function OrderHistoryPage() {
               <OrderRow key={order.id} order={order} />
             ))}
 
-            {orders!.totalPages > 1 && (
-              <div className="flex items-center justify-between pt-2 text-sm">
-                <span className="text-[var(--text-muted)]">
-                  Page {orders!.page} of {orders!.totalPages} ({orders!.total} total)
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={orders!.page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!orders!.hasMore}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Pagination
+              currentPage={page}
+              totalPages={orders!.totalPages}
+              onPageChange={setPage}
+              totalItems={orders!.total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+              className="pt-2"
+            />
           </div>
         )}
       </div>

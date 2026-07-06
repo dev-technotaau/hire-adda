@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import Tooltip from './Tooltip';
 import Select from './Select';
 
@@ -80,9 +80,14 @@ function Pagination({
 
   return (
     <div
-      className={cn('flex flex-col items-center gap-3 sm:flex-row sm:justify-between', className)}
+      className={cn(
+        // Centered (not right-aligned) so the page controls never sit under the
+        // fixed BackToTop button in the bottom-right corner.
+        'flex flex-col flex-wrap items-center justify-center gap-x-4 gap-y-3 sm:flex-row',
+        className,
+      )}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
         {totalItems !== undefined && pageSize && (
           <p className="text-sm text-[var(--text-muted)]">
             Showing <span className="font-medium text-[var(--text)]">{showingFrom}</span>-
@@ -107,6 +112,21 @@ function Pagination({
       </div>
       {totalPages > 1 && (
         <nav className="flex items-center gap-1" aria-label="Pagination">
+          <Tooltip content="First page">
+            <button
+              type="button"
+              onClick={() => onPageChange(1)}
+              disabled={currentPage === 1}
+              className={cn(
+                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                'disabled:pointer-events-none disabled:opacity-50',
+              )}
+              aria-label="First page"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+            </button>
+          </Tooltip>
           <Tooltip content="Previous page">
             <button
               type="button"
@@ -168,6 +188,21 @@ function Pagination({
               aria-label="Next page"
             >
               <ChevronRight className="h-4 w-4" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Last page">
+            <button
+              type="button"
+              onClick={() => onPageChange(totalPages)}
+              disabled={currentPage === totalPages}
+              className={cn(
+                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                'disabled:pointer-events-none disabled:opacity-50',
+              )}
+              aria-label="Last page"
+            >
+              <ChevronsRight className="h-4 w-4" />
             </button>
           </Tooltip>
         </nav>

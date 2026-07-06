@@ -6,6 +6,8 @@ import { Shield, Plus, Trash2, Search, Download, Upload, FileUp } from 'lucide-r
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
@@ -160,18 +162,14 @@ export default function SuperAdminEmailSuppressionPage() {
               className="w-56 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
             />
           </div>
-          <select
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All reasons</option>
-            {REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+          <div className="w-44">
+            <Select
+              options={REASONS.map((r) => ({ value: r, label: r }))}
+              value={reason}
+              onChange={(v) => setReason(v)}
+              placeholder="All reasons"
+            />
+          </div>
         </div>
 
         {sel.active && (
@@ -225,22 +223,23 @@ export default function SuperAdminEmailSuppressionPage() {
               >
                 {r.reason ?? 'manual'}
               </span>
-              <button
-                title="Remove"
-                onClick={async () => {
-                  if (
-                    !window.confirm(
-                      `Remove ${r.email} from the suppression list? It will be able to receive campaigns again.`,
+              <Tooltip content="Remove">
+                <button
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        `Remove ${r.email} from the suppression list? It will be able to receive campaigns again.`,
+                      )
                     )
-                  )
-                    return;
-                  await svc.removeSuppression(r.id);
-                  qc.invalidateQueries({ queryKey: ['email-suppressions'] });
-                }}
-                className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+                      return;
+                    await svc.removeSuppression(r.id);
+                    qc.invalidateQueries({ queryKey: ['email-suppressions'] });
+                  }}
+                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
           ))}
         </div>
@@ -414,20 +413,13 @@ function ImportModal({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="mt-3">
-          <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-            Reason
-          </label>
-          <select
+          <Select
+            label="Reason"
+            options={REASONS.map((r) => ({ value: r, label: r }))}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            {REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setReason(v)}
+            clearable={false}
+          />
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-2">

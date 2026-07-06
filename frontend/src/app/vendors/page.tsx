@@ -24,6 +24,7 @@ import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
+import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService } from '@/services/vendor.service';
 import { useAuth } from '@/hooks/use-auth';
@@ -41,6 +42,8 @@ export default function VendorsDirectoryPage() {
   const [q, setQ] = useState('');
   const [service, setService] = useState('');
   const [location, setLocation] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(30);
 
   // Auto-routing modal state — 2 steps:
   //   1. 'form'    → enter requirement + filters, click "Preview matches"
@@ -120,16 +123,19 @@ export default function VendorsDirectoryPage() {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['vendors', 'public', { q, service, location }],
+    queryKey: ['vendors', 'public', { q, service, location, page, limit }],
     queryFn: () =>
       vendorService.listPublic({
         q: q || undefined,
         service: service || undefined,
         location: location || undefined,
-        page: 1,
-        limit: 30,
+        page,
+        limit,
       }),
   });
+
+  const total = data?.pagination.total ?? 0;
+  const totalPages = data?.pagination.pages ?? Math.ceil(total / limit);
 
   return (
     <PublicLayout>
@@ -163,19 +169,28 @@ export default function VendorsDirectoryPage() {
                 <Input
                   placeholder="Search by name or keyword"
                   value={q}
-                  onChange={(e) => setQ(e.target.value)}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    setPage(1);
+                  }}
                   leftIcon={<Search className="h-4 w-4" />}
                 />
                 <Input
                   placeholder="Service (e.g. Permanent staffing)"
                   value={service}
-                  onChange={(e) => setService(e.target.value)}
+                  onChange={(e) => {
+                    setService(e.target.value);
+                    setPage(1);
+                  }}
                   leftIcon={<Briefcase className="h-4 w-4" />}
                 />
                 <Input
                   placeholder="Location (e.g. Mumbai)"
                   value={location}
-                  onChange={(e) => setLocation(e.target.value)}
+                  onChange={(e) => {
+                    setLocation(e.target.value);
+                    setPage(1);
+                  }}
                   leftIcon={<MapPin className="h-4 w-4" />}
                 />
               </div>
@@ -267,6 +282,20 @@ export default function VendorsDirectoryPage() {
                   </Link>
                 ))}
               </div>
+            )}
+            {!isLoading && data && data.items.length > 0 && (
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={total}
+                pageSize={limit}
+                onPageSizeChange={(s) => {
+                  setLimit(s);
+                  setPage(1);
+                }}
+                className="mt-8"
+              />
             )}
           </div>
         </section>

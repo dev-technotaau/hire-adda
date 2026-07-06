@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
+import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
@@ -34,6 +35,9 @@ const STATUS_TONE: Record<AdminRefundRow['status'], string> = {
 
 export default function SuperAdminRefunds() {
   const [items, setItems] = useState<AdminRefundRow[]>([]);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(100);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showInitiate, setShowInitiate] = useState(false);
@@ -51,8 +55,9 @@ export default function SuperAdminRefunds() {
     setLoading(true);
     setError(null);
     try {
-      const res = await superAdminBillingService.listRefundsAdmin({ limit: 100 });
+      const res = await superAdminBillingService.listRefundsAdmin({ page, limit });
       setItems(res.items);
+      setTotal(res.total ?? 0);
     } catch (err) {
       setError((err as Error).message ?? 'Failed to load refunds');
     } finally {
@@ -61,7 +66,8 @@ export default function SuperAdminRefunds() {
   }
   useEffect(() => {
     void load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, limit]);
 
   async function initiate() {
     setInitiating(true);
@@ -239,6 +245,18 @@ export default function SuperAdminRefunds() {
             {items.length === 0 && (
               <p className="py-8 text-center text-sm text-[var(--text-muted)]">No refunds yet.</p>
             )}
+            <Pagination
+              currentPage={page}
+              totalPages={Math.ceil(total / limit)}
+              onPageChange={setPage}
+              totalItems={total}
+              pageSize={limit}
+              onPageSizeChange={(s) => {
+                setLimit(s);
+                setPage(1);
+              }}
+              className="mt-4"
+            />
           </Card>
         )}
       </div>

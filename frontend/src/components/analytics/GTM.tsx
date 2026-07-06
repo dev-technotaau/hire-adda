@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Script from 'next/script';
 import Cookies from 'js-cookie';
+import { isNoTrackPath } from '@/lib/analytics/no-track-path';
 
 const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID;
 
@@ -26,8 +28,9 @@ function useAnalyticsConsent() {
 
 export function GTMHead({ nonce }: { nonce?: string }) {
   const consent = useAnalyticsConsent();
+  const pathname = usePathname();
 
-  if (!GTM_ID || !consent) return null;
+  if (!GTM_ID || !consent || isNoTrackPath(pathname)) return null;
 
   return (
     <Script id="gtm-head" strategy="afterInteractive" nonce={nonce}>
@@ -44,8 +47,9 @@ export function GTMHead({ nonce }: { nonce?: string }) {
 
 export function GTMBody() {
   const consent = useAnalyticsConsent();
+  const pathname = usePathname();
 
-  if (!GTM_ID || !consent) return null;
+  if (!GTM_ID || !consent || isNoTrackPath(pathname)) return null;
 
   return (
     <noscript>

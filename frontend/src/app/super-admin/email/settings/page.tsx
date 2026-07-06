@@ -17,6 +17,8 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import { showToast } from '@/components/ui/Toast';
 import type {
@@ -174,7 +176,7 @@ export default function SuperAdminEmailSettingsPage() {
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>
-      <div className="max-w-3xl space-y-6">
+      <div className="mx-auto max-w-3xl space-y-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
           <Settings className="h-6 w-6 text-blue-600" /> Email Settings
         </h1>
@@ -242,13 +244,14 @@ export default function SuperAdminEmailSettingsPage() {
                 >
                   Edit
                 </Button>
-                <button
-                  title="Delete sender"
-                  onClick={() => deleteSender(s.id)}
-                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <Tooltip content="Delete sender">
+                  <button
+                    onClick={() => deleteSender(s.id)}
+                    className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
             ))}
           </div>
@@ -826,20 +829,16 @@ function RuleEditModal({
           value={keywords}
           onChange={(e) => setKeywords(e.target.value)}
         />
-        <label className="block text-sm">
-          <span className="mb-1.5 block font-medium text-[var(--text)]">Action</span>
-          <select
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-          >
-            {['auto_reply', 'label', 'assign', 'resolve'].map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Action"
+          options={['auto_reply', 'label', 'assign', 'resolve'].map((a) => ({
+            value: a,
+            label: a,
+          }))}
+          value={action}
+          onChange={(v) => setAction(v)}
+          clearable={false}
+        />
         {action === 'auto_reply' && (
           <label className="block text-sm">
             <span className="mb-1.5 block font-medium text-[var(--text)]">Auto-reply body</span>
@@ -1285,46 +1284,47 @@ function ConditionValueInput({
 }) {
   if (cond.field === 'subscribeStatus') {
     return (
-      <select
+      <Select
+        className="flex-1"
+        size="sm"
+        options={['SUBSCRIBED', 'UNSUBSCRIBED', 'PENDING', 'CLEANED'].map((v) => ({
+          value: v,
+          label: v,
+        }))}
         value={cond.value}
-        onChange={(e) => onChange(e.target.value)}
-        className="flex-1 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 text-sm"
-      >
-        <option value="">— select —</option>
-        {['SUBSCRIBED', 'UNSUBSCRIBED', 'PENDING', 'CLEANED'].map((v) => (
-          <option key={v} value={v}>
-            {v}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange(v)}
+        placeholder="— select —"
+      />
     );
   }
   if (cond.field === 'role') {
     return (
-      <select
+      <Select
+        className="flex-1"
+        size="sm"
+        options={['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN'].map((v) => ({
+          value: v,
+          label: v,
+        }))}
         value={cond.value}
-        onChange={(e) => onChange(e.target.value)}
-        className="flex-1 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 text-sm"
-      >
-        <option value="">— select —</option>
-        {['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN'].map((v) => (
-          <option key={v} value={v}>
-            {v}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange(v)}
+        placeholder="— select —"
+      />
     );
   }
   if (cond.field === 'onPlatform') {
     return (
-      <select
+      <Select
+        className="flex-1"
+        size="sm"
+        options={[
+          { value: 'true', label: 'Yes' },
+          { value: 'false', label: 'No' },
+        ]}
         value={cond.value || 'true'}
-        onChange={(e) => onChange(e.target.value)}
-        className="flex-1 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 text-sm"
-      >
-        <option value="true">Yes</option>
-        <option value="false">No</option>
-      </select>
+        onChange={(v) => onChange(v)}
+        clearable={false}
+      />
     );
   }
   if (cond.field === 'openedSince' || cond.field === 'notEmailedSince') {
@@ -1453,21 +1453,22 @@ function SegmentBuilderModal({
           <div className="space-y-2">
             {conditions.map((c, i) => (
               <div key={i} className="flex items-center gap-2">
-                <select
-                  value={c.field}
-                  onChange={(e) => {
-                    const field = e.target.value as ConditionField;
-                    // onPlatform renders "Yes" by default, so its stored value must match.
-                    updateCond(i, { field, value: field === 'onPlatform' ? 'true' : '' });
-                  }}
-                  className="w-40 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 text-sm"
-                >
-                  {(Object.keys(FIELD_LABELS) as ConditionField[]).map((f) => (
-                    <option key={f} value={f}>
-                      {FIELD_LABELS[f]}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-40 shrink-0">
+                  <Select
+                    size="sm"
+                    options={(Object.keys(FIELD_LABELS) as ConditionField[]).map((f) => ({
+                      value: f,
+                      label: FIELD_LABELS[f],
+                    }))}
+                    value={c.field}
+                    onChange={(v) => {
+                      const field = v as ConditionField;
+                      // onPlatform renders "Yes" by default, so its stored value must match.
+                      updateCond(i, { field, value: field === 'onPlatform' ? 'true' : '' });
+                    }}
+                    clearable={false}
+                  />
+                </div>
                 <ConditionValueInput cond={c} onChange={(value) => updateCond(i, { value })} />
                 <button
                   onClick={() => removeCond(i)}

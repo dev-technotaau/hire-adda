@@ -23,6 +23,7 @@ import Tabs from '@/components/ui/Tabs';
 import EmptyState from '@/components/ui/EmptyState';
 import Badge from '@/components/ui/Badge';
 import Modal from '@/components/ui/Modal';
+import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService, type VendorLead, type VendorLeadStatus } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -42,6 +43,8 @@ export default function VendorLeadsPage() {
   const { hasFeature, isLoading: entLoading } = useEntitlements();
   const hasAccess = hasFeature('feature.vendor_leads');
   const [filter, setFilter] = useState<VendorLeadStatus | 'ALL'>('ALL');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [responding, setResponding] = useState<VendorLead | null>(null);
   const [responseText, setResponseText] = useState('');
   const [pendingAction, setPendingAction] = useState<'RESPONDED' | 'ACCEPTED' | 'DECLINED' | null>(
@@ -49,12 +52,12 @@ export default function VendorLeadsPage() {
   );
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['vendor', 'leads', filter],
+    queryKey: ['vendor', 'leads', filter, page, limit],
     queryFn: () =>
       vendorService.listMyLeads({
         status: filter === 'ALL' ? undefined : filter,
-        page: 1,
-        limit: 50,
+        page,
+        limit,
       }),
     enabled: hasAccess,
     // The endpoint 404s until a vendor profile exists ("Set up your vendor
@@ -151,7 +154,10 @@ export default function VendorLeadsPage() {
             <Tabs
               tabs={TABS.map((t) => ({ key: t.key, label: t.label }))}
               activeTab={filter}
-              onChange={(k) => setFilter(k as VendorLeadStatus | 'ALL')}
+              onChange={(k) => {
+                setFilter(k as VendorLeadStatus | 'ALL');
+                setPage(1);
+              }}
             />
 
             {isLoading && (
@@ -180,6 +186,19 @@ export default function VendorLeadsPage() {
                     }}
                   />
                 ))}
+                {data.pagination.pages > 1 && (
+                  <Pagination
+                    currentPage={page}
+                    totalPages={data.pagination.pages}
+                    onPageChange={setPage}
+                    totalItems={data.pagination.total}
+                    pageSize={limit}
+                    onPageSizeChange={(s) => {
+                      setLimit(s);
+                      setPage(1);
+                    }}
+                  />
+                )}
               </div>
             )}
           </>

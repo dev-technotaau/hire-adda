@@ -20,7 +20,10 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import Tooltip from '@/components/ui/Tooltip';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import Pagination from '@/components/ui/Pagination';
 import api from '@/lib/api';
 import { ROUTES } from '@/constants/routes';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
@@ -204,34 +207,38 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
               <Button size="sm" variant="secondary" onClick={() => onOpen(s)}>
                 Open
               </Button>
-              <Link
-                href={`${ROUTES.SUPER_ADMIN.EMAIL_CAMPAIGN_NEW}?audienceType=set&setId=${s.id}`}
-                title="Use in campaign"
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-              >
-                <Send className="h-3.5 w-3.5" /> Use in campaign
-              </Link>
-              <button
-                title="Edit"
-                onClick={() => setEditing(s)}
-                className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button
-                title="Export"
-                onClick={() => download(s)}
-                className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-              >
-                <Download className="h-4 w-4" />
-              </button>
-              <button
-                title="Delete"
-                onClick={() => remove(s)}
-                className="rounded p-1.5 text-red-500 hover:bg-red-50"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <Tooltip content="Use in campaign">
+                <Link
+                  href={`${ROUTES.SUPER_ADMIN.EMAIL_CAMPAIGN_NEW}?audienceType=set&setId=${s.id}`}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                >
+                  <Send className="h-3.5 w-3.5" /> Use in campaign
+                </Link>
+              </Tooltip>
+              <Tooltip content="Edit">
+                <button
+                  onClick={() => setEditing(s)}
+                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Export">
+                <button
+                  onClick={() => download(s)}
+                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+                >
+                  <Download className="h-4 w-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Delete">
+                <button
+                  onClick={() => remove(s)}
+                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
           </div>
         ))}
@@ -328,14 +335,16 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [addOpen, setAddOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['email-set-members', set.id, q, page],
-    queryFn: () => svc.listSetMembers(set.id, { q: q || undefined, page, limit: 50 }),
+    queryKey: ['email-set-members', set.id, q, page, limit],
+    queryFn: () => svc.listSetMembers(set.id, { q: q || undefined, page, limit }),
   });
   const members = data?.data?.items ?? [];
   const total = data?.data?.total ?? set.memberCount;
+  const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
 
   const memberSel = useBulkSelect();
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -374,13 +383,14 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            onClick={onBack}
-            title="Back to sets"
-            className="shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+          <Tooltip content="Back to sets">
+            <button
+              onClick={onBack}
+              className="shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          </Tooltip>
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 truncate text-2xl font-bold text-[var(--text)]">
               <ListChecks className="h-6 w-6 shrink-0 text-blue-600" /> {set.name}
@@ -490,38 +500,29 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
                 {c.name ?? '—'} {c.tags.length > 0 && `· ${c.tags.join(', ')}`}
               </p>
             </div>
-            <button
-              title="Remove from set"
-              onClick={() => remove(c.id)}
-              className="rounded p-1.5 text-red-500 hover:bg-red-50"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <Tooltip content="Remove from set">
+              <button
+                onClick={() => remove(c.id)}
+                className="rounded p-1.5 text-red-500 hover:bg-red-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
         ))}
       </div>
 
-      <div className="flex items-center justify-between text-sm text-[var(--text-muted)]">
-        <span>{total} members</span>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Prev
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={members.length < 50}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+      <Pagination
+        currentPage={page}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        totalItems={total}
+        pageSize={limit}
+        onPageSizeChange={(s) => {
+          setLimit(s);
+          setPage(1);
+        }}
+      />
 
       {addOpen && <AddMembersModal set={set} onClose={() => setAddOpen(false)} />}
       {pickOpen && <ContactPickerModal set={set} onClose={() => setPickOpen(false)} />}
@@ -757,18 +758,12 @@ function AddMembersModal({ set, onClose }: { set: EmailContactSet; onClose: () =
                 No segments defined yet.
               </p>
             ) : (
-              <select
+              <Select
+                options={segments.map((s) => ({ value: s.id, label: s.name }))}
                 value={segmentId}
-                onChange={(e) => setSegmentId(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-              >
-                <option value="">Select a segment…</option>
-                {segments.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setSegmentId(v)}
+                placeholder="Select a segment…"
+              />
             )}
             <p className="text-xs text-[var(--text-muted)]">
               Adds every contact that currently matches the chosen segment.
@@ -812,37 +807,23 @@ function AddMembersModal({ set, onClose }: { set: EmailContactSet; onClose: () =
               onChange={(e) => setTag(e.target.value)}
               placeholder="e.g. newsletter"
             />
-            <div>
-              <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-                Subscribe status
-              </label>
-              <select
-                value={subscribeStatus}
-                onChange={(e) => setSubscribeStatus(e.target.value as EmailSubscribeStatus | '')}
-                className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-              >
-                <option value="">Any status</option>
-                {SUBSCRIBE_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">
-                Platform
-              </label>
-              <select
-                value={onPlatform}
-                onChange={(e) => setOnPlatform(e.target.value as '' | 'true' | 'false')}
-                className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-              >
-                <option value="">On + off platform</option>
-                <option value="true">On-platform</option>
-                <option value="false">Off-platform</option>
-              </select>
-            </div>
+            <Select
+              label="Subscribe status"
+              options={SUBSCRIBE_STATUSES.map((s) => ({ value: s, label: s }))}
+              value={subscribeStatus}
+              onChange={(v) => setSubscribeStatus(v as EmailSubscribeStatus | '')}
+              placeholder="Any status"
+            />
+            <Select
+              label="Platform"
+              options={[
+                { value: 'true', label: 'On-platform' },
+                { value: 'false', label: 'Off-platform' },
+              ]}
+              value={onPlatform}
+              onChange={(v) => setOnPlatform(v as '' | 'true' | 'false')}
+              placeholder="On + off platform"
+            />
             <p className="text-xs text-[var(--text-muted)]">
               Adds existing contacts that match all of the filters above.
             </p>
