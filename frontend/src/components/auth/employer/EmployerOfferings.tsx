@@ -1,29 +1,73 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Package } from 'lucide-react';
-import PlanCard from '@/components/billing/PlanCard';
-import { EMPLOYER_PRICING_SECTIONS } from '@/components/billing/PricingSections';
-import { usePlans } from '@/hooks/use-plans';
-import type { Plan } from '@/types/billing';
+import { Package, Building2, Database, Headphones, Handshake } from 'lucide-react';
+import OfferingCard, { type OfferingCardData } from '@/components/auth/OfferingCard';
+import { ROUTES } from '@/constants/routes';
 
 /**
- * "What Hire Adda Offers" — marketing section for the enhanced employer
- * auth (login/register) pages. Renders every employer plan card in a
- * responsive grid (never a carousel) with a staggered entrance cascade
- * and per-card hover lift (the lift comes from PlanCard itself).
+ * "What Hire Adda Offers" — the employer auth (login/register) offerings
+ * section. Instead of listing every individual plan, it presents the four
+ * employer service *categories* as premium cards. Each card deep-links to the
+ * matching section of the employer pricing page (the same destinations the
+ * header "Our Offerings" menu uses), so the visitor can jump straight to the
+ * plans for the offering they care about.
  *
- * Light-mode only. For guests, PlanCard renders no current-plan badge,
- * so it's safe to mount on unauthenticated auth pages.
+ * Light-mode only. Static content — no plans API dependency.
  */
+const CATEGORIES: OfferingCardData[] = [
+  {
+    title: 'Job Posting',
+    description: 'Post jobs and reach the right candidates across India, fast.',
+    features: [
+      'Reach lakhs of active job seekers',
+      'Featured & urgent job boosts',
+      'Applicant tracking dashboard',
+    ],
+    href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post`,
+    ctaLabel: 'View plans',
+    icon: Building2,
+    accent: 'blue',
+    badge: 'Popular',
+  },
+  {
+    title: 'CV Database / HireDex',
+    description: 'Search and unlock verified candidate CVs from the Talent Vault.',
+    features: [
+      'Advanced search & filters',
+      'Unlock candidate contact details',
+      'Save searches & get alerts',
+    ],
+    href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_cv_database`,
+    ctaLabel: 'View plans',
+    icon: Database,
+    accent: 'violet',
+  },
+  {
+    title: 'Assisted Hiring',
+    description: 'Let our hiring specialists source matching CVs for your open roles.',
+    features: ['Dedicated hiring specialist', 'Hand-picked matching CVs', 'Faster shortlisting'],
+    href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_assisted_hiring`,
+    ctaLabel: 'View plans',
+    icon: Headphones,
+    accent: 'emerald',
+  },
+  {
+    title: 'Vendor Connect',
+    description: 'Grow your recruitment business — receive hiring leads from client companies.',
+    features: [
+      'Receive client hiring leads',
+      'List in the vendor directory',
+      'Connect with hiring companies',
+    ],
+    href: `${ROUTES.BILLING.PRICING_EMPLOYER}#vendor_connect`,
+    ctaLabel: 'View plans',
+    icon: Handshake,
+    accent: 'amber',
+  },
+];
+
 export default function EmployerOfferings() {
-  const { data: plans = [], isLoading } = usePlans();
-
-  const employerCategories = new Set(EMPLOYER_PRICING_SECTIONS.map((s) => s.category));
-  const employerPlans: Plan[] = plans
-    .filter((p) => employerCategories.has(p.category))
-    .sort((a, b) => a.displayOrder - b.displayOrder || a.basePricePaise - b.basePricePaise);
-
   return (
     <section id="offerings" className="bg-[var(--bg)] px-4 py-16 sm:py-20">
       <div className="mx-auto max-w-7xl">
@@ -37,43 +81,32 @@ export default function EmployerOfferings() {
         >
           <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
             <Package className="h-3.5 w-3.5" aria-hidden="true" />
-            Employer Plans
+            Employer Offerings
           </span>
           <h2 className="mt-4 text-3xl font-extrabold text-[var(--text)] sm:text-4xl">
             What Hire Adda Offers
           </h2>
           <p className="mt-3 text-base leading-relaxed text-[var(--text-muted)]">
-            Flexible plans for job posting, CV database access, assisted hiring and vendor connect —
-            pick what fits your hiring.
+            Pick the offering that fits your hiring — job posting, CV database access, assisted
+            hiring or vendor connect — and view its plans in seconds.
           </p>
         </motion.div>
 
-        {/* ── Plan grid ── */}
-        {isLoading ? (
-          <div className="mt-12 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-[420px] animate-pulse rounded-2xl border border-[var(--border)] bg-white"
-              />
-            ))}
-          </div>
-        ) : employerPlans.length === 0 ? null : (
-          <div className="mt-12 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {employerPlans.map((plan, i) => (
-              <motion.div
-                key={plan.id}
-                className="h-full"
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                transition={{ duration: 0.4, delay: Math.min(i * 0.08, 0.4) }}
-              >
-                <PlanCard plan={plan} />
-              </motion.div>
-            ))}
-          </div>
-        )}
+        {/* ── Category cards ── */}
+        <div className="mt-12 grid grid-cols-1 items-stretch gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {CATEGORIES.map((category, i) => (
+            <motion.div
+              key={category.title}
+              className="h-full"
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-40px' }}
+              transition={{ duration: 0.4, delay: Math.min(i * 0.08, 0.4) }}
+            >
+              <OfferingCard {...category} />
+            </motion.div>
+          ))}
+        </div>
       </div>
     </section>
   );

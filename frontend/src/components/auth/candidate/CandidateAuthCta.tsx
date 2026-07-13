@@ -28,7 +28,7 @@ export default function CandidateAuthCta() {
           <img
             src="/images/employer-cta-agent.png"
             alt="Hire Adda support specialist"
-            className="pointer-events-none absolute bottom-0 left-2 hidden h-[130%] w-auto object-contain select-none sm:block"
+            className="pointer-events-none absolute bottom-[-14%] left-2 hidden h-[130%] w-auto object-contain select-none sm:block"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
             }}
