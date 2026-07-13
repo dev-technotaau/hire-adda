@@ -1,4 +1,4 @@
-import AuthLayout from '@/components/layout/AuthLayout';
+import CandidateAuthShell from '@/components/auth/candidate/CandidateAuthShell';
 import RoleRegisterForm from '@/components/auth/RoleRegisterForm';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
@@ -23,9 +23,17 @@ export const metadata = {
 
 export default function CandidateRegisterPage() {
   return (
-    <AuthLayout>
+    <CandidateAuthShell mode="register">
       <JsonLd id="jsonld-register-candidate" data={registerJsonLd} />
-      <RoleRegisterForm role="CANDIDATE" />
-    </AuthLayout>
+      {/* Role tabs, cross-links and the support footer are turned off here —
+          the enhanced candidate shell renders that chrome in its own header.
+          The form's registration logic is untouched. */}
+      <RoleRegisterForm
+        role="CANDIDATE"
+        showRoleTabs={false}
+        showCrossLinks={false}
+        showSupportFooter={false}
+      />
+    </CandidateAuthShell>
   );
 }

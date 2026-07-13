@@ -1,4 +1,4 @@
-import AuthLayout from '@/components/layout/AuthLayout';
+import CandidateAuthShell from '@/components/auth/candidate/CandidateAuthShell';
 import RoleLoginForm from '@/components/auth/RoleLoginForm';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
@@ -23,9 +23,17 @@ export const metadata = {
 
 export default function CandidateLoginPage() {
   return (
-    <AuthLayout>
+    <CandidateAuthShell mode="login">
       <JsonLd id="jsonld-login-candidate" data={loginJsonLd} />
-      <RoleLoginForm role="candidate" />
-    </AuthLayout>
+      {/* Role tabs, cross-links and the support footer are turned off here —
+          the enhanced candidate shell renders that chrome in its own header.
+          The form's auth logic is untouched. */}
+      <RoleLoginForm
+        role="candidate"
+        showRoleTabs={false}
+        showCrossLinks={false}
+        showSupportFooter={false}
+      />
+    </CandidateAuthShell>
   );
 }

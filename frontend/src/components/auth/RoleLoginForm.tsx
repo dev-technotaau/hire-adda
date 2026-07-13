@@ -78,9 +78,22 @@ const FAQ_AUDIENCE: Record<LoginFormRole, FaqAudience> = {
 
 interface RoleLoginFormProps {
   role: LoginFormRole;
+  /** Chrome toggles — default true (candidate pages unchanged). The employer
+      auth pages set these false and render that chrome in their own shell. */
+  showRoleTabs?: boolean;
+  showCrossLinks?: boolean;
+  showSupportFooter?: boolean;
 }
 
-export default function RoleLoginForm({ role }: RoleLoginFormProps) {
+export default function RoleLoginForm({
+  role,
+  // The Candidate/Employer role-switch pill is hidden everywhere by default —
+  // the enhanced auth shells provide the cross-role link in their own header.
+  // Pass showRoleTabs to explicitly opt back in.
+  showRoleTabs = false,
+  showCrossLinks = true,
+  showSupportFooter = true,
+}: RoleLoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get('redirect');
@@ -298,7 +311,7 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
         {/* Candidate / Employer role tabs — same pill-toggle layout the
             pre-cutover unified /auth/login page used. */}
-        <AuthRoleTabs mode="login" active={role} />
+        {showRoleTabs && <AuthRoleTabs mode="login" active={role} />}
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Welcome Back</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -654,20 +667,24 @@ export default function RoleLoginForm({ role }: RoleLoginFormProps) {
         {/* Switch role — fallback to chooser for users on the wrong page. The
           other role is always reachable from here, regardless of which
           dedicated page is currently rendered. */}
-        <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
-          {role === 'candidate' ? (
-            <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
-              Sign in as Employer →
-            </Link>
-          ) : (
-            <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
-              Sign in as Candidate →
-            </Link>
-          )}
-        </p>
+        {showCrossLinks && (
+          <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
+            {role === 'candidate' ? (
+              <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
+                Sign in as Employer →
+              </Link>
+            ) : (
+              <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
+                Sign in as Candidate →
+              </Link>
+            )}
+          </p>
+        )}
       </div>
 
-      <AuthSupportFooter pageContext={FAQ_PAGE_CONTEXT[role]} audience={FAQ_AUDIENCE[role]} />
+      {showSupportFooter && (
+        <AuthSupportFooter pageContext={FAQ_PAGE_CONTEXT[role]} audience={FAQ_AUDIENCE[role]} />
+      )}
     </>
   );
 }

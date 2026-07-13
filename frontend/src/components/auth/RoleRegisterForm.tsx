@@ -60,9 +60,22 @@ const FAQ_AUDIENCE: Record<RegisterFormRole, FaqAudience> = {
 
 interface RoleRegisterFormProps {
   role: RegisterFormRole;
+  /** Chrome toggles — default true (candidate pages unchanged). The employer
+      auth pages set these false and render that chrome in their own shell. */
+  showRoleTabs?: boolean;
+  showCrossLinks?: boolean;
+  showSupportFooter?: boolean;
 }
 
-export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
+export default function RoleRegisterForm({
+  role,
+  // The Candidate/Employer role-switch pill is hidden everywhere by default —
+  // the enhanced auth shells provide the cross-role link in their own header.
+  // Pass showRoleTabs to explicitly opt back in.
+  showRoleTabs = false,
+  showCrossLinks = true,
+  showSupportFooter = true,
+}: RoleRegisterFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const otpConfig = useOtpConfig();
@@ -230,7 +243,9 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
       <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
         {/* Candidate / Employer role tabs — same pill-toggle layout the
             pre-cutover unified /auth/register page used. */}
-        <AuthRoleTabs mode="register" active={role === 'CANDIDATE' ? 'candidate' : 'employer'} />
+        {showRoleTabs && (
+          <AuthRoleTabs mode="register" active={role === 'CANDIDATE' ? 'candidate' : 'employer'} />
+        )}
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-[var(--text)]">Create Account</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -567,23 +582,25 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
             </p>
 
             {/* Switch role — fallback to chooser. */}
-            <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
-              {role === 'CANDIDATE' ? (
-                <Link
-                  href={ROUTES.AUTH.REGISTER}
-                  className="hover:text-[var(--text)] hover:underline"
-                >
-                  Register as Employer →
-                </Link>
-              ) : (
-                <Link
-                  href={ROUTES.AUTH.REGISTER}
-                  className="hover:text-[var(--text)] hover:underline"
-                >
-                  Register as Candidate →
-                </Link>
-              )}
-            </p>
+            {showCrossLinks && (
+              <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
+                {role === 'CANDIDATE' ? (
+                  <Link
+                    href={ROUTES.AUTH.REGISTER}
+                    className="hover:text-[var(--text)] hover:underline"
+                  >
+                    Register as Employer →
+                  </Link>
+                ) : (
+                  <Link
+                    href={ROUTES.AUTH.REGISTER}
+                    className="hover:text-[var(--text)] hover:underline"
+                  >
+                    Register as Candidate →
+                  </Link>
+                )}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -594,7 +611,9 @@ export default function RoleRegisterForm({ role }: RoleRegisterFormProps) {
         type={legalModal ?? 'terms'}
       />
 
-      <AuthSupportFooter pageContext={FAQ_PAGE_CONTEXT[role]} audience={FAQ_AUDIENCE[role]} />
+      {showSupportFooter && (
+        <AuthSupportFooter pageContext={FAQ_PAGE_CONTEXT[role]} audience={FAQ_AUDIENCE[role]} />
+      )}
     </>
   );
 }

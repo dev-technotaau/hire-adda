@@ -1,4 +1,4 @@
-import AuthLayout from '@/components/layout/AuthLayout';
+import EmployerAuthShell from '@/components/auth/employer/EmployerAuthShell';
 import RoleRegisterForm from '@/components/auth/RoleRegisterForm';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
@@ -23,14 +23,17 @@ export const metadata = {
 
 export default function EmployerRegisterPage() {
   return (
-    <AuthLayout>
+    <EmployerAuthShell mode="register">
       <JsonLd id="jsonld-register-employer" data={registerJsonLd} />
-      {/* Helpline banner intentionally NOT shown here — RoleRegisterForm
-          already renders AuthSupportFooter below the form, which itself
-          shows the employer helpline when audience='employer'. Rendering
-          EmployerHelplineBanner here too duplicated the bar (one above
-          + one below the form). */}
-      <RoleRegisterForm role="EMPLOYER" />
-    </AuthLayout>
+      {/* Role tabs, cross-links and the support footer are turned off here —
+          the enhanced employer shell renders that chrome in its own header.
+          The form's registration logic is untouched. */}
+      <RoleRegisterForm
+        role="EMPLOYER"
+        showRoleTabs={false}
+        showCrossLinks={false}
+        showSupportFooter={false}
+      />
+    </EmployerAuthShell>
   );
 }

@@ -53,7 +53,8 @@ import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
 // Discovery widgets (Sections 1–4 of the homepage discovery layer).
 import JobsCategoriesChipsSection from '@/components/home/JobsCategoriesChipsSection';
-import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
+// Section 2 "Top Companies Hiring Now" hidden per request — restore with the render block below.
+// import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
 import FeaturedCompaniesSlider from '@/components/home/FeaturedCompaniesSlider';
 import PopularRolesGrid from '@/components/home/PopularRolesGrid';
 
@@ -556,10 +557,11 @@ export default async function Home() {
         <JobsCategoriesChipsSection />
       </div>
 
-      {/* Section 2 — Top Companies Hiring Now (per-category slider) */}
-      <div className="bg-[var(--bg-secondary)]">
+      {/* Section 2 — Top Companies Hiring Now (per-category slider) — hidden
+          per request. Restore by uncommenting this block and its import. */}
+      {/* <div className="bg-[var(--bg-secondary)]">
         <TopCompanyCategoriesSlider />
-      </div>
+      </div> */}
 
       {/* Section 3 — Featured Companies Actively Hiring */}
       <div className="bg-white">
