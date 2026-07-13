@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Compass, Check } from 'lucide-react';
 import CandidateAuthHeader from './CandidateAuthHeader';
+import CandidateHeroImage from './CandidateHeroImage';
 import CandidateOfferings from './CandidateOfferings';
 import CandidateJobSeekers from './CandidateJobSeekers';
 import CandidateAuthCta from './CandidateAuthCta';
@@ -45,16 +46,7 @@ export default function CandidateAuthShell({ mode, children }: CandidateAuthShel
       {/* Dark brand gradient is the fallback so the hero looks intentional even
           before the background image is added (or if it fails to load). */}
       <section className="from-primary-dark relative overflow-hidden bg-gradient-to-br to-slate-900">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/candidate_auth_banner.png"
-          alt=""
-          aria-hidden
-          className="absolute inset-0 h-full w-full object-cover object-center"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
-        />
+        <CandidateHeroImage />
         {/* Black legibility overlay */}
         <div className="absolute inset-0 bg-black/55" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/45 to-transparent" />

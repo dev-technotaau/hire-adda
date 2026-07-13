@@ -21,13 +21,13 @@ export default function EmployerAuthCta() {
   return (
     <section className="bg-[var(--bg)] px-4 py-10 sm:py-14">
       <div className="mx-auto max-w-6xl">
-        <div className="relative flex min-h-[150px] flex-col items-center gap-5 overflow-hidden rounded-3xl bg-gradient-to-r from-violet-100 via-purple-100 to-violet-200 px-6 py-8 text-center sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:pl-48 sm:text-left">
+        <div className="relative flex min-h-[150px] flex-col items-center gap-5 overflow-hidden rounded-3xl bg-gradient-to-r from-violet-100 via-purple-100 to-violet-200 px-6 py-8 text-center sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:pl-52 sm:text-left">
           {/* Support agent — pops out of the bottom-left. Plain <img> so a
               missing asset degrades gracefully instead of crashing. */}
           <img
             src="/images/employer-cta-agent.png"
             alt="Hire Adda support specialist"
-            className="pointer-events-none absolute bottom-0 left-4 hidden h-[115%] w-auto object-contain select-none sm:block"
+            className="pointer-events-none absolute bottom-0 left-2 hidden h-[130%] w-auto object-contain select-none sm:block"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
             }}
