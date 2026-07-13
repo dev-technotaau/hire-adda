@@ -26,7 +26,7 @@ export default function CandidateAuthCta() {
           {/* Support agent — pops out of the bottom-left. Plain <img> so a
               missing asset degrades gracefully instead of crashing. */}
           <img
-            src="/images/employer-cta-agent.png"
+            src="/images/employer-cta-agent.webp"
             alt="Hire Adda support specialist"
             className="pointer-events-none absolute bottom-[-14%] left-2 hidden h-[130%] w-auto object-contain select-none sm:block"
             onError={(e) => {

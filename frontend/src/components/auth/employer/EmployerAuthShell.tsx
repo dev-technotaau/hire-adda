@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Briefcase, Check } from 'lucide-react';
 import EmployerAuthHeader from './EmployerAuthHeader';
+import EmployerHeroVideo from './EmployerHeroVideo';
 import EmployerOfferings from './EmployerOfferings';
 import EmployerHiringSimple from './EmployerHiringSimple';
 import EmployerAuthCta from './EmployerAuthCta';
@@ -43,17 +44,8 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
 
       {/* ── Hero — video background (not full-viewport height) + black overlay ── */}
       <section className="relative overflow-hidden">
-        <video
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-          aria-hidden
-          className="absolute inset-0 h-full w-full object-cover object-center"
-        >
-          <source src="/videos/employer_auth_banner.mp4" type="video/mp4" />
-        </video>
+        {/* Crossfaded loop — hides the clip's non-seamless loop point. */}
+        <EmployerHeroVideo />
         {/* Black legibility overlay */}
         <div className="absolute inset-0 bg-black/60" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/40 to-transparent" />
