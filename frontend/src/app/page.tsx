@@ -811,35 +811,41 @@ export default async function Home() {
                   key={cat.title}
                   href={`/jobs?q=${encodeURIComponent(cat.title.split('&')[0].trim())}`}
                   aria-label={`Browse ${cat.title} jobs`}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:border-[var(--primary)]/40 hover:shadow-xl"
+                  className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-[var(--border)] shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
                 >
-                  {/* Media */}
-                  <div className="relative aspect-[4/5] overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={cat.image}
-                      alt=""
-                      aria-hidden="true"
-                      loading="lazy"
-                      className="absolute inset-0 h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
-                    />
-                    {/* Soft vignette — keeps the icon chip legible + eases the seam into the footer */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/10" />
-                    {/* Icon chip */}
-                    <div className="text-primary absolute top-3 left-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 shadow-sm ring-1 ring-black/5 backdrop-blur">
-                      <cat.icon className="h-5 w-5" />
-                    </div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={cat.image}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                  />
+                  {/* Progressive blur — frosts the lower part of the photo, faded upward */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-2/5 backdrop-blur-md"
+                    style={{
+                      maskImage: 'linear-gradient(to top, black 40%, transparent)',
+                      WebkitMaskImage: 'linear-gradient(to top, black 40%, transparent)',
+                    }}
+                  />
+                  {/* Dark gradient — anchors the text with a strong, legible base */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                  {/* Icon chip */}
+                  <div className="absolute top-3 left-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 text-white ring-1 ring-white/30 backdrop-blur-md">
+                    <cat.icon className="h-5 w-5" />
                   </div>
-                  {/* Content — solid footer (this is what reads as a "card", not a photo tile) */}
-                  <div className="flex flex-1 flex-col p-4">
-                    <h3 className="group-hover:text-primary text-sm font-bold tracking-tight text-[var(--text)] transition-colors sm:text-base">
+                  {/* Title + CTA — light text on the frosted, darkened base */}
+                  <div className="absolute inset-x-0 bottom-0 p-4">
+                    <h3 className="text-base font-bold tracking-tight text-white drop-shadow-sm sm:text-lg">
                       {cat.title}
                     </h3>
-                    <p className="group-hover:text-primary mt-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] transition-colors">
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-white/90">
                       {count > 0
                         ? `${count} active ${count === 1 ? 'job' : 'jobs'}`
                         : 'Browse jobs'}
-                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                      <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                     </p>
                   </div>
                 </Link>
