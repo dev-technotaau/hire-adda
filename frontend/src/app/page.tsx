@@ -2,7 +2,6 @@
 // Trigger CI/CD rebuild again — full pipeline (backend + frontend builds + deploy-k8s)
 // Trigger CI/CD rebuild — verify deploy-k8s SSH after MaxAuthTries fix and IdentitiesOnly flag
 import AuthHomeRedirect from '@/components/common/AuthHomeRedirect';
-import StatsSection from '@/components/common/StatsSection';
 import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
@@ -24,21 +23,16 @@ import {
   BarChart3,
   Bell,
   Building2,
-  CheckCircle,
-  ChevronDown,
   Code,
   Eye,
   FileText,
-  Globe,
   GraduationCap,
   Headphones,
   Lock,
   Megaphone,
-  MessageSquare,
   PenTool,
   Search,
   Shield,
-  Star,
   Stethoscope,
   Target,
   Truck,
@@ -53,10 +47,18 @@ import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
 // Discovery widgets (Sections 1–4 of the homepage discovery layer).
 import JobsCategoriesChipsSection from '@/components/home/JobsCategoriesChipsSection';
-// Section 2 "Top Companies Hiring Now" hidden per request — restore with the render block below.
-// import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
+import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
 import FeaturedCompaniesSlider from '@/components/home/FeaturedCompaniesSlider';
 import PopularRolesGrid from '@/components/home/PopularRolesGrid';
+import ImpactBanner from '@/components/home/ImpactBanner';
+import ValueBanner from '@/components/home/ValueBanner';
+import LatestJobsSection from '@/components/home/LatestJobsSection';
+import TrustMarquee from '@/components/home/TrustMarquee';
+import BrowserMock from '@/components/home/BrowserMock';
+import FaqAccordion from '@/components/home/FaqAccordion';
+import SectionBackdrop from '@/components/home/SectionBackdrop';
+import TestimonialCarousel from '@/components/common/TestimonialCarousel';
+import { HOME_TESTIMONIALS } from '@/data/testimonials';
 
 export const metadata: Metadata = buildMetadata({
   title: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
@@ -233,125 +235,74 @@ const howItWorks = [
   },
 ];
 
-const featureColorMap = {
-  primary: { bg: 'bg-primary-light', text: 'text-primary' },
-  secondary: { bg: 'bg-secondary-light', text: 'text-secondary' },
-  accent: { bg: 'bg-accent-light', text: 'text-accent' },
-} as const;
-
 const features = [
   {
     icon: Target,
     title: 'AI-Powered Matching',
-    color: 'primary' as const,
+    spotlight: true,
     description:
-      'Our machine learning engine analyzes your profile to recommend the most relevant opportunities with precision.',
-  },
-  {
-    icon: BadgeCheck,
-    title: 'Verified Employers',
-    color: 'primary' as const,
-    description:
-      'Every company undergoes a thorough verification process to ensure a safe and trustworthy platform.',
+      'Our machine-learning engine analyses your profile and surfaces the most relevant opportunities with precision — so the right jobs find you.',
   },
   {
     icon: Zap,
     title: 'Quick Apply',
-    color: 'secondary' as const,
+    spotlight: true,
     description:
-      'Apply to multiple jobs with a single click using your saved profile and parsed resume.',
+      'Apply to multiple jobs with a single click using your saved profile and AI-parsed resume — no repetitive forms, ever.',
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Verified Employers',
+    description:
+      'Every company is verified, so you apply and share your details only with trustworthy, genuine recruiters.',
   },
   {
     icon: FileText,
     title: 'AI Resume Parsing',
-    color: 'accent' as const,
     description:
-      'Upload your resume and our Document AI extracts skills, experience, and qualifications automatically.',
+      'Upload your resume and our Document AI extracts your skills, experience and qualifications automatically.',
   },
   {
     icon: Bell,
     title: 'Smart Job Alerts',
-    color: 'secondary' as const,
     description:
-      'Get notified instantly when new jobs match your criteria via email, push, or WhatsApp.',
-  },
-  {
-    icon: BarChart3,
-    title: 'Career Analytics',
-    color: 'accent' as const,
-    description:
-      'Track profile views, application status, and compare salaries with detailed insights.',
+      'Get notified the moment new jobs match your criteria — via email, push or WhatsApp.',
   },
   {
     icon: Lock,
     title: 'Privacy & Security',
-    color: 'primary' as const,
     description:
-      'Enterprise-grade security with CSRF protection, encrypted data, and full GDPR compliance.',
-  },
-  {
-    icon: MessageSquare,
-    title: 'Real-Time Chat',
-    color: 'accent' as const,
-    description:
-      'Connect instantly with employers and candidates through our built-in messaging platform.',
+      'Enterprise-grade protection — encrypted data, CSRF protection and full control over who sees your profile.',
   },
 ];
 
 const candidateBenefits = [
-  'AI-powered job recommendations based on your skills and preferences',
-  'One-click Quick Apply with your saved profile and resume',
-  'Real-time application tracking and status updates',
-  'Salary insights and career growth analytics',
-  'Smart job alerts via email, push notifications, and WhatsApp',
-  'Resume parsing powered by Google Document AI',
+  { icon: Target, text: 'AI-powered job recommendations based on your skills and preferences' },
+  { icon: Zap, text: 'One-click Quick Apply with your saved profile and resume' },
+  { icon: Eye, text: 'Real-time application tracking and status updates' },
+  { icon: BarChart3, text: 'Salary insights and career growth analytics' },
+  { icon: Bell, text: 'Smart job alerts via email, push notifications, and WhatsApp' },
+  { icon: FileText, text: 'Resume parsing powered by Google Document AI' },
 ];
 
 const employerBenefits = [
-  'Post jobs and reach qualified candidates instantly',
-  'AI-powered candidate matching and ranking',
-  'Verified employer badge to build trust with candidates',
-  'Advanced search filters with Elasticsearch integration',
-  'Real-time analytics dashboard with hiring funnel metrics',
-  'Webhook integrations with your existing ATS and tools',
+  { icon: Megaphone, text: 'Post jobs and reach qualified candidates instantly' },
+  { icon: Target, text: 'AI-powered candidate matching and ranking' },
+  { icon: BadgeCheck, text: 'Verified employer badge to build trust with candidates' },
+  { icon: Search, text: 'Advanced search filters with Elasticsearch integration' },
+  { icon: BarChart3, text: 'Real-time analytics dashboard with hiring funnel metrics' },
+  { icon: Code, text: 'Webhook integrations with your existing ATS and tools' },
 ];
 
 const jobCategories = [
-  { icon: Code, title: 'Technology & IT', color: 'bg-blue-50 text-blue-600' },
-  { icon: BarChart3, title: 'Finance & Accounting', color: 'bg-emerald-50 text-emerald-600' },
-  { icon: PenTool, title: 'Design & Creative', color: 'bg-purple-50 text-purple-600' },
-  { icon: Megaphone, title: 'Marketing & Sales', color: 'bg-orange-50 text-orange-600' },
-  { icon: Headphones, title: 'Customer Support', color: 'bg-pink-50 text-pink-600' },
-  { icon: GraduationCap, title: 'Education & Training', color: 'bg-yellow-50 text-yellow-700' },
-  { icon: Stethoscope, title: 'Healthcare & Pharma', color: 'bg-red-50 text-red-600' },
-  { icon: Truck, title: 'Operations & Logistics', color: 'bg-teal-50 text-teal-600' },
-];
-
-const testimonials = [
-  {
-    quote:
-      "Hire Adda's AI matching found me a role that perfectly aligned with my skills. I got 3 interview calls within the first week of signing up!",
-    name: 'Kavitha Nair',
-    role: 'Software Engineer',
-    company: 'Now at Razorpay',
-    rating: 5,
-  },
-  {
-    quote:
-      "As an HR head, I've tried many platforms. Hire Adda stands out with verified candidates, smart search, and real-time analytics. Our time-to-hire dropped by 40%.",
-    name: 'Rajesh Iyer',
-    role: 'Head of HR',
-    company: 'Freshworks',
-    rating: 5,
-  },
-  {
-    quote:
-      'The Quick Apply feature and job alerts saved me hours every week. I landed my dream product role in just 3 weeks. Highly recommend!',
-    name: 'Sneha Gupta',
-    role: 'Product Manager',
-    company: 'Now at PhonePe',
-    rating: 5,
-  },
+  { icon: Code, title: 'Technology & IT', image: '/images/home/cat-technology.webp' },
+  { icon: BarChart3, title: 'Finance & Accounting', image: '/images/home/cat-finance.webp' },
+  { icon: PenTool, title: 'Design & Creative', image: '/images/home/cat-design.webp' },
+  { icon: Megaphone, title: 'Marketing & Sales', image: '/images/home/cat-marketing.webp' },
+  { icon: Headphones, title: 'Customer Support', image: '/images/home/cat-support.webp' },
+  { icon: GraduationCap, title: 'Education & Training', image: '/images/home/cat-education.webp' },
+  { icon: Stethoscope, title: 'Healthcare & Pharma', image: '/images/home/cat-healthcare.webp' },
+  { icon: Truck, title: 'Operations & Logistics', image: '/images/home/cat-operations.webp' },
 ];
 
 const securityPoints = [
@@ -378,10 +329,16 @@ const securityPoints = [
 ];
 
 const trustBadges = [
-  { icon: Shield, value: '99.9%', label: 'Uptime SLA' },
-  { icon: Lock, value: 'AES-256', label: 'Encryption Standard' },
-  { icon: Globe, value: 'GDPR', label: 'Privacy Compliant' },
-  { icon: CheckCircle, value: 'SOC 2', label: 'Security Certified' },
+  { src: '/icons/payments/ssl-secure.svg', label: 'SSL Secured', sub: '256-bit TLS' },
+  { src: '/icons/payments/pci-dss.svg', label: 'PCI-DSS', sub: 'Payment security' },
+  {
+    src: '/icons/payments/gstin-verified.svg',
+    label: 'GSTIN Verified',
+    sub: 'Registered business',
+  },
+  { src: '/icons/payments/startup-india.svg', label: 'Startup India', sub: 'DPIIT recognised' },
+  { src: '/icons/payments/msme-udyam.svg', label: 'MSME · Udyam', sub: 'Govt. registered' },
+  { src: '/icons/payments/make-in-india.svg', label: 'Make in India', sub: 'Built in India' },
 ];
 
 const faqs = [
@@ -553,25 +510,39 @@ export default async function Home() {
                 into the public job/company surfaces without a search.
             ================================================================ */}
       {/* Section 1 — Jobs in Demand + Popular Categories chips (no heading) */}
-      <div className="bg-white">
-        <JobsCategoriesChipsSection />
+      <div className="relative overflow-hidden bg-white">
+        <SectionBackdrop variant="dots" />
+        <div className="relative">
+          <JobsCategoriesChipsSection />
+        </div>
       </div>
 
-      {/* Section 2 — Top Companies Hiring Now (per-category slider) — hidden
-          per request. Restore by uncommenting this block and its import. */}
-      {/* <div className="bg-[var(--bg-secondary)]">
-        <TopCompanyCategoriesSlider />
-      </div> */}
+      {/* Section 2 — Featured Companies Actively Hiring */}
+      <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
+        <SectionBackdrop variant="mesh" />
+        <div className="relative">
+          <FeaturedCompaniesSlider />
+        </div>
+      </div>
 
-      {/* Section 3 — Featured Companies Actively Hiring */}
-      <div className="bg-white">
-        <FeaturedCompaniesSlider />
+      {/* Section 3 — Top Companies Hiring Now (by category, with real logos) */}
+      <div className="relative overflow-hidden bg-white">
+        <SectionBackdrop variant="glow" />
+        <div className="relative">
+          <TopCompanyCategoriesSlider />
+        </div>
       </div>
 
       {/* Section 4 — Discover Jobs Across Popular Roles */}
-      <div className="bg-[var(--bg-secondary)]">
-        <PopularRolesGrid />
+      <div className="relative overflow-hidden bg-white">
+        <SectionBackdrop variant="grid" />
+        <div className="relative">
+          <PopularRolesGrid />
+        </div>
       </div>
+
+      {/* Section 4.5 — Live latest jobs (real data from the public jobs API) */}
+      <LatestJobsSection />
 
       {/* ================================================================
                 SECTION 1.5: Hiring solutions (per pricing-guide §"Best Website Home Options")
@@ -694,21 +665,12 @@ export default async function Home() {
       </section>
 
       {/* ================================================================
-                SECTION 2: Stats (Card Variant)
+                SECTION 2: Impact banner (dark band, animated count-up stats)
             ================================================================ */}
-      <section className="border-y border-[var(--border)] bg-white py-16 sm:py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-10 text-center">
-            <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">
-              Platform at a Glance
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
-              Growing every day as more professionals and companies choose Hire Adda
-            </p>
-          </div>
-          <StatsSection variant="card" />
-        </div>
-      </section>
+      <ImpactBanner stats={stats} />
+
+      {/* Trust marquee — auto-scrolling value/trust-signal strip */}
+      <TrustMarquee />
 
       {/* ================================================================
                 SECTION 3: How It Works (Improved)
@@ -727,22 +689,45 @@ export default async function Home() {
               or hiring talent
             </p>
           </div>
-          <div className="relative grid gap-8 md:grid-cols-3">
-            {/* Connecting dashed line (desktop only) */}
-            <div className="absolute top-10 right-[16.67%] left-[16.67%] hidden h-0.5 border-t-2 border-dashed border-[var(--border)] md:block" />
+          <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-16">
+            {/* Left — vertical, connected steps */}
+            <div>
+              {howItWorks.map((item, i) => {
+                const a = [
+                  { tile: 'from-blue-500 to-indigo-600', chip: 'bg-blue-600' },
+                  { tile: 'from-violet-500 to-purple-600', chip: 'bg-violet-600' },
+                  { tile: 'from-emerald-500 to-teal-600', chip: 'bg-emerald-600' },
+                ][i % 3];
+                const isLast = i === howItWorks.length - 1;
+                return (
+                  <div key={item.step} className="flex gap-5">
+                    {/* tile + connector rail */}
+                    <div className="flex flex-col items-center">
+                      <div
+                        className={`flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-gradient-to-br ${a.tile} text-white shadow-lg`}
+                      >
+                        <item.icon className="h-6 w-6" />
+                      </div>
+                      {!isLast && <div className="mt-2 w-0.5 flex-1 bg-[var(--border)]" />}
+                    </div>
+                    <div className={isLast ? '' : 'pb-8'}>
+                      <span
+                        className={`${a.chip} inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white`}
+                      >
+                        Step {item.step}
+                      </span>
+                      <h3 className="mt-2 text-xl font-semibold text-[var(--text)]">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-[var(--text-secondary)]">{item.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
-            {howItWorks.map((item) => (
-              <div key={item.step} className="relative text-center">
-                <div className="bg-primary-light mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-2xl shadow-sm">
-                  <item.icon className="text-primary h-9 w-9" />
-                </div>
-                <span className="bg-primary mb-2 inline-block rounded-full px-3 py-0.5 text-xs font-bold text-white">
-                  Step {item.step}
-                </span>
-                <h3 className="mb-3 text-xl font-semibold text-[var(--text)]">{item.title}</h3>
-                <p className="text-[var(--text-secondary)]">{item.description}</p>
-              </div>
-            ))}
+            {/* Right — pure-CSS product device mock (replaces a screenshot) */}
+            <BrowserMock />
           </div>
         </div>
       </section>
@@ -763,21 +748,45 @@ export default async function Home() {
               Enterprise-grade tools and features for a seamless hiring experience
             </p>
           </div>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {features.map((feature) => {
-              const fc = featureColorMap[feature.color];
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {features.map((feature, i) => {
+              const tile = [
+                'from-blue-500 to-indigo-600',
+                'from-violet-500 to-purple-600',
+                'from-emerald-500 to-teal-600',
+                'from-amber-500 to-orange-600',
+              ][i % 4];
+              const spot = feature.spotlight;
               return (
                 <div
                   key={feature.title}
-                  className="hover:border-primary/30 rounded-xl border border-[var(--border)] bg-white p-6 transition-all hover:shadow-md"
+                  className={`group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl sm:p-7 ${
+                    spot ? 'sm:col-span-2' : ''
+                  }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-gradient-to-r ${tile} transition-transform duration-300 group-hover:scale-x-100`}
+                  />
+                  {spot && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -top-10 -right-10 h-32 w-32 rounded-full bg-gradient-to-br ${tile} opacity-10 blur-2xl`}
+                    />
+                  )}
                   <div
-                    className={`${fc.bg} mb-4 flex h-12 w-12 items-center justify-center rounded-xl`}
+                    className={`relative mb-4 flex items-center justify-center rounded-xl bg-gradient-to-br ${tile} text-white shadow-md transition-transform duration-300 group-hover:scale-110 ${
+                      spot ? 'h-14 w-14' : 'h-12 w-12'
+                    }`}
                   >
-                    <feature.icon className={`${fc.text} h-6 w-6`} />
+                    <feature.icon className={spot ? 'h-7 w-7' : 'h-6 w-6'} />
                   </div>
-                  <h3 className="mb-2 text-lg font-semibold text-[var(--text)]">{feature.title}</h3>
-                  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                  <h3
+                    className={`relative mb-2 font-semibold text-[var(--text)] ${spot ? 'text-xl' : 'text-lg'}`}
+                  >
+                    {feature.title}
+                  </h3>
+                  <p className="relative text-sm leading-relaxed text-[var(--text-secondary)]">
                     {feature.description}
                   </p>
                 </div>
@@ -804,6 +813,15 @@ export default async function Home() {
           <div className="grid gap-8 lg:grid-cols-2">
             {/* For Candidates */}
             <div className="from-primary-50 rounded-2xl border border-[var(--border)] bg-gradient-to-br to-white p-8 sm:p-10">
+              <div className="mb-8 overflow-hidden rounded-xl border border-[var(--border)] shadow-md">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/home/candidate-proof.webp"
+                  alt="Searching and applying to jobs on Hire Adda"
+                  loading="lazy"
+                  className="aspect-[16/10] w-full object-cover object-center"
+                />
+              </div>
               <div className="bg-primary-light mb-6 flex h-14 w-14 items-center justify-center rounded-xl">
                 <Users className="text-primary h-7 w-7" />
               </div>
@@ -814,11 +832,13 @@ export default async function Home() {
               <ul className="mb-8 space-y-3">
                 {candidateBenefits.map((b) => (
                   <li
-                    key={b}
+                    key={b.text}
                     className="flex items-start gap-3 text-sm text-[var(--text-secondary)]"
                   >
-                    <CheckCircle className="text-primary mt-0.5 h-4 w-4 shrink-0" />
-                    {b}
+                    <span className="bg-primary/10 text-primary mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
+                      <b.icon className="h-3 w-3" />
+                    </span>
+                    {b.text}
                   </li>
                 ))}
               </ul>
@@ -833,6 +853,15 @@ export default async function Home() {
 
             {/* For Employers */}
             <div className="from-accent-light rounded-2xl border border-[var(--border)] bg-gradient-to-br to-white p-8 sm:p-10">
+              <div className="mb-8 overflow-hidden rounded-xl border border-[var(--border)] shadow-md">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/home/employer-proof.webp"
+                  alt="Searching candidates in the Hire Adda CV database"
+                  loading="lazy"
+                  className="aspect-[16/10] w-full object-cover object-center"
+                />
+              </div>
               <div className="bg-accent-light mb-6 flex h-14 w-14 items-center justify-center rounded-xl">
                 <Building2 className="text-accent h-7 w-7" />
               </div>
@@ -843,11 +872,13 @@ export default async function Home() {
               <ul className="mb-8 space-y-3">
                 {employerBenefits.map((b) => (
                   <li
-                    key={b}
+                    key={b.text}
                     className="flex items-start gap-3 text-sm text-[var(--text-secondary)]"
                   >
-                    <CheckCircle className="text-accent mt-0.5 h-4 w-4 shrink-0" />
-                    {b}
+                    <span className="bg-accent/10 text-accent mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
+                      <b.icon className="h-3 w-3" />
+                    </span>
+                    {b.text}
                   </li>
                 ))}
               </ul>
@@ -867,47 +898,61 @@ export default async function Home() {
         </div>
       </section>
 
+      {/* Value banner — full-width, image-led "talent meets opportunity" beat */}
+      <ValueBanner />
+
       {/* ================================================================
                 SECTION 6: Popular Job Categories (real counts)
             ================================================================ */}
       <section className="bg-[var(--bg-secondary)] py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-12 text-center">
-            <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">
-              Popular Job Categories
+            <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+              <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+              By industry
+            </span>
+            <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">
+              Explore jobs by industry
             </h2>
             <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
-              Explore opportunities across India&apos;s fastest-growing industries
+              Browse opportunities across India&apos;s fastest-growing industries.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {jobCategories.map((cat) => {
-              const [bgColor, textColor] = cat.color.split(' ');
               const count = getCategoryCount(cat.title, categoryCounts);
               return (
-                <Tooltip key={cat.title} content={`Browse ${cat.title} jobs`}>
-                  <Link
-                    href="/auth/register/candidate"
-                    className="group hover:border-primary/30 block rounded-xl border border-[var(--border)] bg-white p-5 transition-all hover:shadow-md"
-                  >
-                    <div
-                      className={cn(
-                        'mb-3 flex h-11 w-11 items-center justify-center rounded-lg',
-                        bgColor,
-                      )}
-                    >
-                      <cat.icon className={cn('h-5 w-5', textColor)} />
-                    </div>
-                    <h3 className="group-hover:text-primary font-semibold text-[var(--text)] transition-colors">
-                      {cat.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-[var(--text-muted)]">
+                <Link
+                  key={cat.title}
+                  href={`/jobs?q=${encodeURIComponent(cat.title.split('&')[0].trim())}`}
+                  aria-label={`Browse ${cat.title} jobs`}
+                  className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-[var(--border)] shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={cat.image}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  {/* Fading dark overlay for text legibility */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                  {/* Icon chip */}
+                  <div className="absolute top-4 left-4 flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-sm">
+                    <cat.icon className="h-5 w-5" />
+                  </div>
+                  {/* Title + count */}
+                  <div className="absolute inset-x-0 bottom-0 p-4">
+                    <h3 className="text-base font-bold text-white">{cat.title}</h3>
+                    <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-white/85">
                       {count > 0
                         ? `${count} active ${count === 1 ? 'job' : 'jobs'}`
                         : 'Browse jobs'}
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </p>
-                  </Link>
-                </Tooltip>
+                  </div>
+                </Link>
               );
             })}
           </div>
@@ -915,54 +960,15 @@ export default async function Home() {
       </section>
 
       {/* ================================================================
-                SECTION 7: Testimonials
+                SECTION 7: Testimonials (photo carousel — real headshots)
             ================================================================ */}
-      <section className="bg-white py-16 sm:py-24">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-12 text-center">
-            <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">
-              What Our Users Say
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
-              Hear from professionals and employers who found success on Hire Adda
-            </p>
-          </div>
-          <div className="grid gap-6 md:grid-cols-3">
-            {testimonials.map((t) => (
-              <div
-                key={t.name}
-                className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-8"
-              >
-                {/* Star rating */}
-                <div className="mb-4 flex gap-0.5">
-                  {Array.from({ length: t.rating }).map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-[var(--warning)] text-[var(--warning)]" />
-                  ))}
-                </div>
-                <blockquote className="leading-relaxed text-[var(--text-secondary)]">
-                  &ldquo;{t.quote}&rdquo;
-                </blockquote>
-                <div className="mt-6 flex items-center gap-3">
-                  <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-full">
-                    <span className="text-primary text-sm font-bold">
-                      {t.name
-                        .split(' ')
-                        .map((n) => n[0])
-                        .join('')}
-                    </span>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-[var(--text)]">{t.name}</p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {t.role} &middot; {t.company}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <TestimonialCarousel
+        variant="candidate"
+        heading="What our users say"
+        subheading="Real stories from job seekers and employers who found success on Hire Adda."
+        testimonials={HOME_TESTIMONIALS}
+        className="bg-white"
+      />
 
       {/* ================================================================
                 SECTION 8: Security & Trust
@@ -997,18 +1003,22 @@ export default async function Home() {
               </ul>
             </div>
 
-            {/* Right: Trust badges */}
-            <div className="grid grid-cols-2 gap-4">
+            {/* Right: Compliance & trust badges (real certifications) */}
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               {trustBadges.map((badge) => (
                 <div
                   key={badge.label}
-                  className="rounded-xl border border-[var(--border)] bg-white p-6 text-center"
+                  className="flex flex-col items-center rounded-xl border border-[var(--border)] bg-white p-5 text-center shadow-sm transition-shadow hover:shadow-md"
                 >
-                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--bg-secondary)] shadow-sm">
-                    <badge.icon className="text-primary h-6 w-6" />
-                  </div>
-                  <div className="text-2xl font-bold text-[var(--text)]">{badge.value}</div>
-                  <div className="mt-1 text-xs text-[var(--text-muted)]">{badge.label}</div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={badge.src}
+                    alt={badge.label}
+                    loading="lazy"
+                    className="h-12 w-12 object-contain"
+                  />
+                  <div className="mt-3 text-sm font-semibold text-[var(--text)]">{badge.label}</div>
+                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">{badge.sub}</div>
                 </div>
               ))}
             </div>
@@ -1020,7 +1030,7 @@ export default async function Home() {
                 SECTION 9: FAQ
             ================================================================ */}
       <section className="bg-white py-16 sm:py-24">
-        <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
           <div className="mb-12 text-center">
             <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">
               Frequently Asked Questions
@@ -1035,30 +1045,20 @@ export default async function Home() {
               .
             </p>
           </div>
-          <div className="space-y-3">
-            {faqs.map((faq) => (
-              <details
-                key={faq.question}
-                className="group rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] transition-shadow hover:shadow-sm"
-              >
-                <summary className="flex cursor-pointer items-center justify-between gap-4 px-6 py-4 font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
-                  {faq.question}
-                  <ChevronDown className="h-5 w-5 shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-180" />
-                </summary>
-                <div className="border-t border-[var(--border)] px-6 py-4">
-                  <p className="leading-relaxed text-[var(--text-secondary)]">{faq.answer}</p>
-                </div>
-              </details>
-            ))}
-          </div>
+          <FaqAccordion faqs={faqs} />
         </div>
       </section>
 
       {/* ================================================================
                 SECTION 10: Final CTA
             ================================================================ */}
-      <section className="bg-primary py-16 sm:py-20">
-        <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
+      <section className="from-primary-dark via-primary to-accent relative overflow-hidden bg-gradient-to-br py-20 sm:py-24">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-24 -left-20 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
+          <div className="absolute -right-20 -bottom-24 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent,rgba(0,0,0,0.15))]" />
+        </div>
+        <div className="relative mx-auto max-w-4xl px-4 text-center sm:px-6">
           <h2 className="text-3xl font-bold text-white sm:text-4xl">
             Ready to Take the Next Step?
           </h2>

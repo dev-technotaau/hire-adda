@@ -18,7 +18,7 @@
  * recent posting activity (last 60 days) bubble to the top.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
@@ -33,8 +33,8 @@ import {
 import { publicStatsService, type FeaturedCompany } from '@/services/public-stats.service';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import { useSnapSlider } from '@/hooks/use-snap-slider';
 
-const VISIBLE_PER_SLIDE_DESKTOP = 5;
 const TOTAL_SLOTS = 15;
 
 interface Props {
@@ -49,18 +49,13 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
   });
 
   const items = useMemo(() => (data ?? []).slice(0, TOTAL_SLOTS), [data]);
-  const trackRef = useRef<HTMLUListElement>(null);
-  const [scrollIdx, setScrollIdx] = useState(0);
+  const { trackRef, atStart, atEnd, pageCount, activePage, sync, scrollByPage, scrollToPage } =
+    useSnapSlider();
 
-  const scrollByIndex = (dir: 1 | -1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const card = el.querySelector('li');
-    if (!card) return;
-    const stepWidth = (card as HTMLElement).getBoundingClientRect().width + 16;
-    el.scrollBy({ left: dir * stepWidth * VISIBLE_PER_SLIDE_DESKTOP, behavior: 'smooth' });
-    setScrollIdx((p) => Math.max(0, Math.min(items.length - 1, p + dir)));
-  };
+  // Re-measure once the cards render / their count changes.
+  useEffect(() => {
+    sync();
+  }, [items.length, sync]);
 
   if (!isLoading && items.length === 0) return null;
 
@@ -71,7 +66,7 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
     >
       <header className="mb-5 flex items-end justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-[var(--text)] sm:text-2xl">
+          <h2 className="text-2xl font-bold tracking-tight text-[var(--text)] sm:text-3xl">
             Featured Companies Actively Hiring
           </h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
@@ -82,8 +77,8 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
           <button
             type="button"
             aria-label="Previous companies"
-            onClick={() => scrollByIndex(-1)}
-            disabled={scrollIdx === 0}
+            onClick={() => scrollByPage(-1)}
+            disabled={atStart}
             className="rounded-full border border-[var(--border)] bg-white p-2 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -91,8 +86,8 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
           <button
             type="button"
             aria-label="Next companies"
-            onClick={() => scrollByIndex(1)}
-            disabled={scrollIdx >= items.length - VISIBLE_PER_SLIDE_DESKTOP}
+            onClick={() => scrollByPage(1)}
+            disabled={atEnd}
             className="rounded-full border border-[var(--border)] bg-white p-2 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronRight className="h-4 w-4" />
@@ -102,6 +97,7 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
 
       <ul
         ref={trackRef}
+        onScroll={sync}
         role="list"
         // overflow-x-auto implicitly clips overflow-y too — symmetric py-2
         // prevents the card hover-lift / shadow from being chopped at the top.
@@ -206,6 +202,26 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
           );
         })}
       </ul>
+
+      {/* Dot indicators */}
+      {!isLoading && pageCount > 1 && (
+        <div className="mt-5 flex items-center justify-center gap-2">
+          {Array.from({ length: pageCount }).map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Go to slide ${i + 1}`}
+              aria-current={i === activePage}
+              onClick={() => scrollToPage(i)}
+              className={`h-2 rounded-full transition-all ${
+                i === activePage
+                  ? 'bg-primary w-6'
+                  : 'w-2 bg-[var(--border)] hover:bg-[var(--text-muted)]'
+              }`}
+            />
+          ))}
+        </div>
+      )}
 
       {/* "View all companies" button → featured-filtered listing */}
       <div className="mt-6 text-center">

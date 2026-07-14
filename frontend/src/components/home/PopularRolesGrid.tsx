@@ -3,27 +3,41 @@
 /**
  * Section 4 — "Discover Jobs Across Popular Roles".
  *
- * Heading on the LEFT; slider box on the RIGHT showing role widgets
- * in a 2-col × 3-row grid (= 6 widgets per slide). 3 slides × 6 = 18
- * total roles. Manual prev/next nav.
- *
- * Each widget:
- *   - role title
- *   - dynamic count of OPEN public jobs
- *   - click → /jobs?q={role}
- *
- * Mobile: heading stacks above the slider, grid collapses to 1 col × 3
- * rows per slide; slide count + role list stay identical.
- *
- * Source: a curated 18-role list (a mix of in-demand titles for the
- * Indian market). Counts are fetched in one batched request to
- * /api/v1/public/role-counts.
+ * Heading on the LEFT; slider box on the RIGHT showing role widgets in a
+ * 2-col × 3-row grid (= 6 widgets per slide). 3 slides × 6 = 18 roles. Each
+ * widget has a role-specific icon, a live open-jobs count, and animates on
+ * slide change (reduced-motion aware). Counts come from /public/role-counts.
  */
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Briefcase, ArrowRight } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  Briefcase,
+  Code,
+  TrendingUp,
+  Headphones,
+  BarChart3,
+  Megaphone,
+  Users,
+  Package,
+  Truck,
+  PhoneCall,
+  ConciergeBell,
+  Wallet,
+  ClipboardList,
+  Handshake,
+  Bell,
+  Calculator,
+  Shield,
+  PenTool,
+  HardHat,
+  type LucideIcon,
+} from 'lucide-react';
 import { publicStatsService } from '@/services/public-stats.service';
 
 const ROLES = [
@@ -50,8 +64,36 @@ const ROLES = [
   'Civil Engineer',
 ];
 
+/** Per-role icon so the row reads with variety (was a single repeated Briefcase). */
+const ICON_BY_ROLE: Record<string, LucideIcon> = {
+  'Software Engineer': Code,
+  'Sales Executive': TrendingUp,
+  'Customer Care': Headphones,
+  'Data Scientist': BarChart3,
+  'Marketing Manager': Megaphone,
+  'HR Executive': Users,
+  'Delivery Person': Package,
+  Driver: Truck,
+  Telecaller: PhoneCall,
+  Receptionist: ConciergeBell,
+  'Account Manager': Wallet,
+  'Office Assistant': ClipboardList,
+  'Field Sales': Handshake,
+  'Front Desk': Bell,
+  Cashier: Calculator,
+  'Security Guard': Shield,
+  'Graphic Designer': PenTool,
+  'Civil Engineer': HardHat,
+};
+
 const ROLES_PER_SLIDE = 6;
 const TOTAL_SLIDES = Math.ceil(ROLES.length / ROLES_PER_SLIDE);
+
+const gridVariants = {
+  enter: (dir: number) => ({ x: dir > 0 ? 40 : -40, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: (dir: number) => ({ x: dir > 0 ? -40 : 40, opacity: 0 }),
+};
 
 interface Props {
   className?: string;
@@ -64,15 +106,15 @@ export default function PopularRolesGrid({ className }: Props) {
     staleTime: 30 * 60 * 1000,
   });
 
-  // Index counts by role label (case-insensitive) so the render-order
-  // stays stable regardless of API response order.
   const countByRole = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of data ?? []) m.set(r.role.toLowerCase(), r.count);
     return m;
   }, [data]);
 
-  const [slide, setSlide] = useState(0);
+  const reduce = useReducedMotion();
+  const [[slide, dir], setSlide] = useState<[number, number]>([0, 0]);
+  const go = (next: number) => setSlide([next, next > slide ? 1 : -1]);
   const visibleRoles = ROLES.slice(slide * ROLES_PER_SLIDE, (slide + 1) * ROLES_PER_SLIDE);
 
   return (
@@ -96,7 +138,7 @@ export default function PopularRolesGrid({ className }: Props) {
             <button
               type="button"
               aria-label="Previous roles"
-              onClick={() => setSlide((s) => Math.max(0, s - 1))}
+              onClick={() => go(Math.max(0, slide - 1))}
               disabled={slide === 0}
               className="rounded-full border border-[var(--border)] bg-white p-2.5 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -105,7 +147,7 @@ export default function PopularRolesGrid({ className }: Props) {
             <button
               type="button"
               aria-label="Next roles"
-              onClick={() => setSlide((s) => Math.min(TOTAL_SLIDES - 1, s + 1))}
+              onClick={() => go(Math.min(TOTAL_SLIDES - 1, slide + 1))}
               disabled={slide >= TOTAL_SLIDES - 1}
               className="rounded-full border border-[var(--border)] bg-white p-2.5 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -117,37 +159,53 @@ export default function PopularRolesGrid({ className }: Props) {
           </div>
         </header>
 
-        {/* Right — 2-col × 3-row grid */}
-        <ul role="list" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {visibleRoles.map((role) => {
-            const count = countByRole.get(role.toLowerCase()) ?? 0;
-            const href = `/jobs?q=${encodeURIComponent(role)}`;
-            return (
-              <li key={role} role="listitem">
-                <Link
-                  href={href}
-                  className="group flex h-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/40 hover:shadow-md"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10">
-                      <Briefcase className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="line-clamp-1 text-sm font-semibold text-[var(--text)]">
-                        {role}
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {count.toLocaleString('en-IN')}{' '}
-                        {count === 1 ? 'job available' : 'jobs available'}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowRight className="text-primary h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        {/* Right — animated 2-col × 3-row grid */}
+        <div className="relative overflow-hidden">
+          <AnimatePresence mode="wait" custom={dir} initial={false}>
+            <motion.ul
+              key={slide}
+              role="list"
+              custom={dir}
+              variants={gridVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: reduce ? 0 : 0.3, ease: 'easeOut' }}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              {visibleRoles.map((role) => {
+                const count = countByRole.get(role.toLowerCase()) ?? 0;
+                const Icon = ICON_BY_ROLE[role] ?? Briefcase;
+                const href = `/jobs?q=${encodeURIComponent(role)}`;
+                return (
+                  <li key={role} role="listitem">
+                    <Link
+                      href={href}
+                      className="group flex h-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/40 hover:shadow-md"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="line-clamp-1 text-sm font-semibold text-[var(--text)]">
+                            {role}
+                          </p>
+                          <p className="text-xs text-[var(--text-muted)]">
+                            {count > 0
+                              ? `${count.toLocaleString('en-IN')} ${count === 1 ? 'job available' : 'jobs available'}`
+                              : 'Explore jobs'}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="text-primary h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </motion.ul>
+          </AnimatePresence>
+        </div>
       </div>
     </section>
   );

@@ -43,6 +43,7 @@ import {
   Clock,
   ShieldCheck,
   HeartHandshake,
+  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 import { curatedService, type CuratedListing } from '@/services/curated.service';
@@ -81,6 +82,25 @@ const ICON_BY_SLUG: Record<string, LucideIcon> = {
 function pickIcon(slug: string): LucideIcon {
   return ICON_BY_SLUG[slug] ?? Briefcase;
 }
+
+/** Subtle per-chip accent gradients so the row reads with colour + depth
+ *  instead of a monochrome grid of identical blue circles. */
+const CHIP_ACCENTS = [
+  { tile: 'from-blue-500 to-indigo-600', card: 'from-blue-50', border: 'hover:border-blue-300' },
+  {
+    tile: 'from-violet-500 to-purple-600',
+    card: 'from-violet-50',
+    border: 'hover:border-violet-300',
+  },
+  {
+    tile: 'from-emerald-500 to-teal-600',
+    card: 'from-emerald-50',
+    border: 'hover:border-emerald-300',
+  },
+  { tile: 'from-amber-500 to-orange-600', card: 'from-amber-50', border: 'hover:border-amber-300' },
+  { tile: 'from-rose-500 to-pink-600', card: 'from-rose-50', border: 'hover:border-rose-300' },
+  { tile: 'from-sky-500 to-cyan-600', card: 'from-sky-50', border: 'hover:border-sky-300' },
+];
 
 interface Props {
   /** Hard cap on chips rendered. Default = 13. */
@@ -132,8 +152,20 @@ export default function JobsCategoriesChipsSection({ limit = 13, className }: Pr
   return (
     <section
       aria-label="Popular job categories"
-      className={`mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 ${className ?? ''}`}
+      className={`mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8 ${className ?? ''}`}
     >
+      <div className="mb-10 text-center">
+        <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          In demand now
+        </span>
+        <h2 className="mt-4 text-3xl font-bold tracking-tight text-[var(--text)] sm:text-4xl">
+          Popular categories &amp; roles
+        </h2>
+        <p className="mx-auto mt-3 max-w-2xl text-[var(--text-secondary)]">
+          Jump straight into the sectors and roles India is hiring for right now.
+        </p>
+      </div>
       <ul
         role="list"
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-[repeat(14,minmax(0,1fr))]"
@@ -141,14 +173,17 @@ export default function JobsCategoriesChipsSection({ limit = 13, className }: Pr
         {items.map((item, idx) => {
           const Icon = pickIcon(item.slug);
           const placement = BRICK_POSITION_CLASSES[idx] ?? '';
+          const accent = CHIP_ACCENTS[idx % CHIP_ACCENTS.length];
           return (
             <li key={item.id} role="listitem" className={`lg:col-span-2 ${placement}`}>
               <Link
                 href={curatedHref(item)}
                 aria-label={curatedAriaLabel(item)}
-                className="group flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-white px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/40 hover:shadow-md"
+                className={`group flex h-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border)] bg-gradient-to-br ${accent.card} to-white px-3 py-5 text-center shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg ${accent.border}`}
               >
-                <span className="text-primary flex h-10 w-10 items-center justify-center rounded-full bg-[var(--primary)]/10 transition-colors group-hover:bg-[var(--primary)]/20">
+                <span
+                  className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${accent.tile} text-white shadow-md transition-transform duration-300 group-hover:scale-110`}
+                >
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="line-clamp-2 text-xs font-semibold text-[var(--text)] sm:text-sm">

@@ -93,3 +93,65 @@ export const CANDIDATE_TESTIMONIALS: Testimonial[] = [
     rating: 5,
   },
 ];
+
+/**
+ * Homepage "What our users say" — a balanced mix of candidates and employers,
+ * each with a real headshot (public/images/home/avatar-N.webp). Rendered by the
+ * shared TestimonialCarousel (candidate variant → photo avatars).
+ */
+export const HOME_TESTIMONIALS: Testimonial[] = [
+  {
+    quote:
+      'I applied to a few roles on a Sunday and had two interviews lined up by Wednesday. The matching genuinely understood what I wanted — I accepted an offer within three weeks.',
+    name: 'Ananya Sharma',
+    title: 'Software Engineer',
+    company: 'Hired · Bengaluru',
+    avatar: '/images/home/avatar-1.webp',
+    rating: 5,
+  },
+  {
+    quote:
+      'The CV database is a game-changer for our team. We shortlisted five strong candidates in a single afternoon and closed the position in ten days.',
+    name: 'Priya Nair',
+    title: 'HR Manager',
+    company: 'Nexa Retail',
+    avatar: '/images/home/avatar-3.webp',
+    rating: 5,
+  },
+  {
+    quote:
+      'Quick Apply saved me so much time — no more re-filling the same details on every job. I found a better-paying role near home in under a month.',
+    name: 'Rahul Verma',
+    title: 'Sales Executive',
+    company: 'Hired · Pune',
+    avatar: '/images/home/avatar-2.webp',
+    rating: 5,
+  },
+  {
+    quote:
+      "As a startup we can't run a big HR team. Posting a job took two minutes and reached thousands of relevant candidates the same day.",
+    name: 'Arjun Mehta',
+    title: 'Co-founder',
+    company: 'BrightCommerce',
+    avatar: '/images/home/avatar-4.webp',
+    rating: 5,
+  },
+  {
+    quote:
+      "I didn't even apply — a recruiter found my profile and reached out. Getting discovered completely changed my job search.",
+    name: 'Vikram Singh',
+    title: 'Data Analyst',
+    company: 'Hired · Hyderabad',
+    avatar: '/images/home/avatar-5.webp',
+    rating: 5,
+  },
+  {
+    quote:
+      'Verified candidates and real-time analytics cut our time-to-hire by nearly 40%. Hire Adda is now our first stop for every open role.',
+    name: 'Sneha Reddy',
+    title: 'Talent Acquisition Lead',
+    company: 'FinPay',
+    avatar: '/images/home/avatar-6.webp',
+    rating: 5,
+  },
+];

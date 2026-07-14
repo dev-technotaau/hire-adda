@@ -32,6 +32,8 @@ export interface Testimonial {
   company: string;
   /** Optional company logo path (employer). Falls back to a monogram tile if missing/broken. */
   logo?: string;
+  /** Optional headshot photo path (candidate). Falls back to a monogram avatar if missing/broken. */
+  avatar?: string;
   /** Star rating 1–5. */
   rating: number;
 }
@@ -163,7 +165,7 @@ export default function TestimonialCarousel({
                   {variant === 'employer' ? (
                     <LogoTile name={t.company} logo={t.logo} />
                   ) : (
-                    <Avatar name={t.name} />
+                    <Avatar name={t.name} avatar={t.avatar} />
                   )}
                   <div>
                     <p className="font-semibold text-[var(--text)]">{t.name}</p>
@@ -255,8 +257,25 @@ function LogoTile({ name, logo }: { name: string; logo?: string }) {
   );
 }
 
-/** Candidate — initials avatar (matches the homepage testimonial avatar). */
-function Avatar({ name }: { name: string }) {
+/** Candidate — headshot photo if provided, else an initials avatar. */
+function Avatar({ name, avatar }: { name: string; avatar?: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (avatar && !failed) {
+    return (
+      <div className="h-12 w-12 flex-none overflow-hidden rounded-full ring-2 ring-[var(--border)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatar}
+          alt={name}
+          loading="lazy"
+          className="h-full w-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="bg-primary-light flex h-12 w-12 flex-none items-center justify-center rounded-full">
       <span className="text-primary text-sm font-bold">{monogram(name)}</span>
