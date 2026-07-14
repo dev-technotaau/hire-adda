@@ -420,20 +420,49 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
   ];
 }
 
+const DEFAULT_CANDIDATE_LIMIT = String(PAGINATION.CANDIDATES_PER_PAGE);
+
+/** URL query params → CandidateSearchFilters (round-trips every field so
+ *  browser BACK restores the exact search). */
+function paramsToFilters(sp: URLSearchParams): CandidateSearchFilters {
+  const out: Record<string, string> = {};
+  sp.forEach((v, k) => {
+    if (v) out[k] = v;
+  });
+  // Back-compat: hero deep links arrive as ?q= ; the filter field is `keyword`.
+  if (out.q && !out.keyword) out.keyword = out.q;
+  delete out.q;
+  return {
+    ...out,
+    page: out.page || '1',
+    limit: out.limit || DEFAULT_CANDIDATE_LIMIT,
+  } as CandidateSearchFilters;
+}
+
+/** CandidateSearchFilters → URL query params (omits empties + defaults). */
+function filtersToParams(filters: CandidateSearchFilters): URLSearchParams {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) {
+    if (v === undefined || v === null || v === '') continue;
+    if (k === 'page' && v === '1') continue;
+    if (k === 'limit' && v === DEFAULT_CANDIDATE_LIMIT) continue;
+    sp.set(k, String(v));
+  }
+  return sp;
+}
+
 export default function CandidateSearchPage() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const initialQ = searchParams.get('q') || '';
-  const initialLocation = searchParams.get('location') || '';
 
-  const [filters, setFilters] = useState<CandidateSearchFilters>({
-    page: '1',
-    limit: String(PAGINATION.CANDIDATES_PER_PAGE),
-    ...(initialQ && { keyword: initialQ }),
-    ...(initialLocation && { location: initialLocation }),
-  });
-  const [keyword, setKeyword] = useState(initialQ);
-  const [locationQuery, setLocationQuery] = useState(initialLocation);
+  // Seed the ENTIRE filter set from the URL so browser BACK (from a candidate
+  // detail page) restores the exact search instead of resetting it.
+  const [filters, setFilters] = useState<CandidateSearchFilters>(() =>
+    paramsToFilters(new URLSearchParams(searchParams?.toString() ?? '')),
+  );
+  const [keyword, setKeyword] = useState(() => filters.keyword ?? '');
+  const [locationQuery, setLocationQuery] = useState(() => filters.location ?? '');
   const [skillsQuery, setSkillsQuery] = useState('');
   const [companyQuery, setCompanyQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -476,6 +505,17 @@ export default function CandidateSearchPage() {
       localStorage.setItem('candidate-search-view', viewMode);
     }
   }, [viewMode]);
+
+  // Mirror filters → URL (replace — no history spam, no scroll jump) so that
+  // browser BACK from a candidate detail page restores the full search
+  // (query + every filter + page), instead of resetting to defaults.
+  useEffect(() => {
+    const next = filtersToParams(filters).toString();
+    const current = new URLSearchParams(searchParams?.toString() ?? '').toString();
+    if (next !== current) {
+      router.replace(next ? `?${next}` : '?', { scroll: false });
+    }
+  }, [filters, router, searchParams]);
 
   // Detect touch device
   useEffect(() => {

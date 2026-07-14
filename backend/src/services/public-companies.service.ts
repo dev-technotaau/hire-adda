@@ -91,6 +91,33 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     result = await prismaCompanyFallback(input, page, limit);
   }
 
+  // ES employer docs indexed before the logo field was added have no `logo`
+  // in their `_source`, so the card renders the Building2 placeholder. Hydrate
+  // the logo (+ variants) from the DB for any hit missing it — reindex-free.
+  const needLogo = (result.items as Array<{ id?: string; logo?: string | null }>).filter(
+    (c) => c?.id && !c.logo
+  );
+  if (needLogo.length > 0) {
+    const logoRows = await prisma.companyProfile.findMany({
+      where: { id: { in: needLogo.map((c) => c.id as string) } },
+      select: { id: true, logo: true, logoVariants: true },
+    });
+    const logoById = new Map(logoRows.map((r) => [r.id, r]));
+    for (const c of result.items as Array<{
+      id?: string;
+      logo?: string | null;
+      logoVariants?: unknown;
+    }>) {
+      if (c?.id && !c.logo) {
+        const row = logoById.get(c.id);
+        if (row) {
+          c.logo = row.logo;
+          c.logoVariants = row.logoVariants;
+        }
+      }
+    }
+  }
+
   const sanitised = result.items.map((c) => sanitiseCompanyForPublic(c));
   // Attach averageRating + totalReviews per company so cards render the
   // rating badge without an N+1 fetch. Aggregate row may be missing

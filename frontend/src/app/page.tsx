@@ -15,7 +15,6 @@ import {
   ORGANIZATION_ID,
   WEBSITE_ID,
 } from '@/lib/json-ld';
-import { cn } from '@/lib/utils';
 import {
   ArrowRight,
   Award,
@@ -53,6 +52,7 @@ import PopularRolesGrid from '@/components/home/PopularRolesGrid';
 import ImpactBanner from '@/components/home/ImpactBanner';
 import ValueBanner from '@/components/home/ValueBanner';
 import LatestJobsSection from '@/components/home/LatestJobsSection';
+import HireSolutionsSection from '@/components/home/HireSolutionsSection';
 import TrustMarquee from '@/components/home/TrustMarquee';
 import BrowserMock from '@/components/home/BrowserMock';
 import FaqAccordion from '@/components/home/FaqAccordion';
@@ -510,7 +510,7 @@ export default async function Home() {
                 into the public job/company surfaces without a search.
             ================================================================ */}
       {/* Section 1 — Jobs in Demand + Popular Categories chips (no heading) */}
-      <div className="relative overflow-hidden bg-white">
+      <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
         <SectionBackdrop variant="dots" />
         <div className="relative">
           <JobsCategoriesChipsSection />
@@ -518,7 +518,7 @@ export default async function Home() {
       </div>
 
       {/* Section 2 — Featured Companies Actively Hiring */}
-      <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
+      <div className="relative overflow-hidden bg-white">
         <SectionBackdrop variant="mesh" />
         <div className="relative">
           <FeaturedCompaniesSlider />
@@ -526,7 +526,7 @@ export default async function Home() {
       </div>
 
       {/* Section 3 — Top Companies Hiring Now (by category, with real logos) */}
-      <div className="relative overflow-hidden bg-white">
+      <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
         <SectionBackdrop variant="glow" />
         <div className="relative">
           <TopCompanyCategoriesSlider />
@@ -547,122 +547,7 @@ export default async function Home() {
       {/* ================================================================
                 SECTION 1.5: Hiring solutions (per pricing-guide §"Best Website Home Options")
             ================================================================ */}
-      <section className="bg-[var(--bg)] py-14 sm:py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-10 text-center">
-            <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
-              Choose Hiring Solution
-            </span>
-            <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">
-              Hire your way
-            </h2>
-            <p className="mx-auto mt-3 max-w-2xl text-[var(--text-secondary)]">
-              Four ways to find the right talent — pick the one that fits your stage.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                title: 'Post a Job',
-                href: '/employer/jobs/new',
-                desc: 'Free job post in 2 minutes — reach thousands of candidates.',
-                icon: FileText,
-                accent: {
-                  iconBg: 'bg-blue-50',
-                  iconText: 'text-blue-600',
-                  iconRing: 'ring-blue-200',
-                  topAccent: 'before:bg-blue-500',
-                },
-              },
-              {
-                title: 'Search CV Database',
-                href: '/pricing/employer#employer_cv_database',
-                desc: 'Filter the Talent Vault, unlock contact details, hire faster.',
-                icon: Search,
-                accent: {
-                  iconBg: 'bg-emerald-50',
-                  iconText: 'text-emerald-600',
-                  iconRing: 'ring-emerald-200',
-                  topAccent: 'before:bg-emerald-500',
-                },
-              },
-              {
-                title: 'Assisted Hiring',
-                href: '/pricing/employer#employer_assisted_hiring',
-                desc: 'Our team finds 4-5 matching CVs for your role in 7 days.',
-                icon: Headphones,
-                accent: {
-                  iconBg: 'bg-amber-50',
-                  iconText: 'text-amber-600',
-                  iconRing: 'ring-amber-200',
-                  topAccent: 'before:bg-amber-500',
-                },
-              },
-              {
-                title: 'Find Recruitment Partners',
-                href: '/vendors',
-                desc: 'Browse vetted staffing agencies and send hiring leads.',
-                icon: Users,
-                accent: {
-                  iconBg: 'bg-purple-50',
-                  iconText: 'text-purple-600',
-                  iconRing: 'ring-purple-200',
-                  topAccent: 'before:bg-purple-500',
-                },
-              },
-            ].map((card) => {
-              const Icon = card.icon;
-              return (
-                <Link
-                  key={card.title}
-                  href={card.href}
-                  className={cn(
-                    // Card shell — rounded, bordered, shadow-sm baseline.
-                    'group relative flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm transition-all duration-200',
-                    // Hover: subtle lift + stronger shadow + primary border tint.
-                    'hover:-translate-y-1 hover:border-[var(--text-muted)]/30 hover:shadow-xl',
-                    // Top accent stripe — `before:` pseudo-element grows from
-                    // 0 → full width on hover for a confident reveal.
-                    'before:absolute before:inset-x-0 before:top-0 before:h-1 before:origin-left before:scale-x-0 before:rounded-t-2xl before:transition-transform before:duration-300 group-hover:before:scale-x-100',
-                    card.accent.topAccent,
-                  )}
-                >
-                  {/* Icon */}
-                  <div className="mb-5">
-                    <div
-                      className={cn(
-                        'flex h-12 w-12 flex-none items-center justify-center rounded-xl ring-1 transition-transform duration-200 ring-inset group-hover:scale-110',
-                        card.accent.iconBg,
-                        card.accent.iconText,
-                        card.accent.iconRing,
-                      )}
-                      aria-hidden="true"
-                    >
-                      <Icon className="h-6 w-6" />
-                    </div>
-                  </div>
-
-                  {/* Title */}
-                  <h3 className="text-lg font-bold tracking-tight text-[var(--text)] sm:text-xl">
-                    {card.title}
-                  </h3>
-
-                  {/* Description */}
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-                    {card.desc}
-                  </p>
-
-                  {/* CTA — arrow slides right on hover, color shifts to primary */}
-                  <span className="group-hover:text-primary mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text)] transition-colors">
-                    Learn more
-                    <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      <HireSolutionsSection />
 
       {/* ================================================================
                 SECTION 2: Impact banner (dark band, animated count-up stats)
@@ -926,26 +811,31 @@ export default async function Home() {
                   key={cat.title}
                   href={`/jobs?q=${encodeURIComponent(cat.title.split('&')[0].trim())}`}
                   aria-label={`Browse ${cat.title} jobs`}
-                  className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-[var(--border)] shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:border-[var(--primary)]/40 hover:shadow-xl"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={cat.image}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  {/* Fading dark overlay for text legibility */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-                  {/* Icon chip */}
-                  <div className="absolute top-4 left-4 flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-sm">
-                    <cat.icon className="h-5 w-5" />
+                  {/* Media */}
+                  <div className="relative aspect-[4/5] overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={cat.image}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                    />
+                    {/* Soft vignette — keeps the icon chip legible + eases the seam into the footer */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/10" />
+                    {/* Icon chip */}
+                    <div className="text-primary absolute top-3 left-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 shadow-sm ring-1 ring-black/5 backdrop-blur">
+                      <cat.icon className="h-5 w-5" />
+                    </div>
                   </div>
-                  {/* Title + count */}
-                  <div className="absolute inset-x-0 bottom-0 p-4">
-                    <h3 className="text-base font-bold text-white">{cat.title}</h3>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-white/85">
+                  {/* Content — solid footer (this is what reads as a "card", not a photo tile) */}
+                  <div className="flex flex-1 flex-col p-4">
+                    <h3 className="group-hover:text-primary text-sm font-bold tracking-tight text-[var(--text)] transition-colors sm:text-base">
+                      {cat.title}
+                    </h3>
+                    <p className="group-hover:text-primary mt-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] transition-colors">
                       {count > 0
                         ? `${count} active ${count === 1 ? 'job' : 'jobs'}`
                         : 'Browse jobs'}

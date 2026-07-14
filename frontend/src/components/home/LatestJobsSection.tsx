@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Sparkles, ArrowRight } from 'lucide-react';
 import Button from '@/components/ui/Button';
-import PublicJobCard, { type PublicJobCardData } from '@/components/job-search/PublicJobCard';
+import { type PublicJobCardData } from '@/components/job-search/PublicJobCard';
+import HomeJobCard from '@/components/home/HomeJobCard';
 import { publicJobsService } from '@/services/public-jobs.service';
 import SectionBackdrop from '@/components/home/SectionBackdrop';
 
@@ -13,9 +14,10 @@ const LIMIT = 6;
 
 /**
  * LatestJobsSection — a live glimpse of real open roles on the homepage,
- * pulled from the public jobs API (guest-safe). Renders the same PublicJobCard
- * used across the public listing surfaces so the cards are authentic and every
- * gated action bounces guests through the auth gate. Hides itself when empty.
+ * pulled from the public jobs API (guest-safe). Renders HomeJobCard (the
+ * homepage-tuned card that reuses PublicJobCard's exact auth-gate logic) so
+ * the cards are authentic and every gated action bounces guests through the
+ * auth gate. Hides itself when empty.
  */
 export default function LatestJobsSection() {
   const { data, isLoading } = useQuery({
@@ -44,8 +46,14 @@ export default function LatestJobsSection() {
               A glimpse of the roles companies are hiring for right now.
             </p>
           </div>
-          <Link href="/jobs" className="hidden sm:block">
-            <Button variant="outline" rightIcon={<ArrowRight className="h-4 w-4" />}>
+          <Link href="/jobs" className="group hidden sm:block">
+            <Button
+              variant="outline"
+              className="hover:border-primary hover:text-primary transition-colors hover:bg-white hover:shadow-sm"
+              rightIcon={
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              }
+            >
               Browse all jobs
             </Button>
           </Link>
@@ -65,12 +73,13 @@ export default function LatestJobsSection() {
             return (
               <motion.div
                 key={job.id}
+                className="h-full"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: '-40px' }}
                 transition={{ duration: 0.4, delay: Math.min(i * 0.08, 0.4) }}
               >
-                <PublicJobCard job={job} isGuest />
+                <HomeJobCard job={job} isGuest />
               </motion.div>
             );
           })}
@@ -78,7 +87,12 @@ export default function LatestJobsSection() {
 
         <div className="mt-8 sm:hidden">
           <Link href="/jobs">
-            <Button variant="outline" fullWidth rightIcon={<ArrowRight className="h-4 w-4" />}>
+            <Button
+              variant="outline"
+              fullWidth
+              className="hover:border-primary hover:text-primary hover:bg-white"
+              rightIcon={<ArrowRight className="h-4 w-4" />}
+            >
               Browse all jobs
             </Button>
           </Link>

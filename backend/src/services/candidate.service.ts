@@ -648,6 +648,27 @@ export class CandidateService {
           }
         );
 
+        // The ES `_source` doesn't carry the profile image, so the hit
+        // serialiser returns user.avatar = null and every result card falls
+        // back to the placeholder icon. Hydrate avatars from the User table in
+        // one batch query — matches exactly what the Prisma fallback selects.
+        type AvatarHit = { user?: { id?: string; avatar?: string | null } };
+        const avatarUserIds = (hits as AvatarHit[])
+          .map((h) => h.user?.id)
+          .filter((id): id is string => !!id);
+        if (avatarUserIds.length > 0) {
+          const avatarUsers = await prisma.user.findMany({
+            where: { id: { in: avatarUserIds } },
+            select: { id: true, avatar: true },
+          });
+          const avatarById = new Map(avatarUsers.map((u) => [u.id, u.avatar]));
+          for (const h of hits as AvatarHit[]) {
+            if (h.user?.id && !h.user.avatar) {
+              h.user.avatar = avatarById.get(h.user.id) ?? null;
+            }
+          }
+        }
+
         // Inject Premium markers for each candidate hit (single batch query).
         // ES hits include `userId` per the existing serialiser.
         const enrichedHits = await finalizeResultsPage(await enrichWithVerifiedBadge(hits));
