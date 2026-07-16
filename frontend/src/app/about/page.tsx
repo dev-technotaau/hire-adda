@@ -15,9 +15,13 @@ import {
   Heart,
   Lightbulb,
   Lock,
+  Search,
   ShieldCheck,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
-import BrandIcon from '@/components/common/BrandIcon';
+// BrandIcon is only used by the temporarily-hidden team section — restore together.
+// import BrandIcon from '@/components/common/BrandIcon';
 import MissionVisual from '@/components/about/MissionVisual';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -57,6 +61,9 @@ const values = [
   },
 ];
 
+/*
+ * Team — TEMPORARILY HIDDEN (placeholder people, no real team to show yet).
+ * Data preserved for an easy restore alongside the "Meet Our Team" section.
 const team = [
   {
     name: 'Arjun Mehta',
@@ -77,6 +84,44 @@ const team = [
     name: 'Ananya Reddy',
     role: 'Head of Design',
     bio: 'Award-winning designer who previously led design at Swiggy. Champions accessible, beautiful design that makes complex workflows feel effortless.',
+  },
+];
+*/
+
+// Platform capabilities shown in place of the team section — real, verifiable
+// product differentiators (no placeholder people).
+const pillars = [
+  {
+    icon: Sparkles,
+    title: 'AI-powered matching',
+    description:
+      'Resume parsing and intelligent ranking surface the most relevant jobs for candidates and the strongest applicants for recruiters — automatically.',
+    badge: 'from-blue-500 to-indigo-600',
+    bar: 'bg-blue-500',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Verified employers',
+    description:
+      'GST-verified company profiles and clear trust signals mean candidates apply with confidence and genuine employers stand out.',
+    badge: 'from-emerald-500 to-teal-600',
+    bar: 'bg-emerald-500',
+  },
+  {
+    icon: Search,
+    title: 'Powerful search',
+    description:
+      'Lightning-fast, filter-rich search across jobs and talent puts the right match just a few keystrokes away.',
+    badge: 'from-amber-500 to-orange-600',
+    bar: 'bg-amber-500',
+  },
+  {
+    icon: Zap,
+    title: 'Real-time experience',
+    description:
+      'Instant notifications and live updates keep candidates and recruiters moving forward — no refreshing, no waiting.',
+    badge: 'from-violet-500 to-purple-600',
+    bar: 'bg-violet-500',
   },
 ];
 
@@ -277,44 +322,53 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* Team Section */}
+      {/*
+        Team section ("Meet Our Team") — TEMPORARILY HIDDEN (placeholder people).
+        The `team` data is preserved (commented) near the top of this file, and
+        the markup is restorable from git history. Replaced with the platform
+        capabilities section below, which shows real, verifiable differentiators.
+      */}
       <section className="bg-[var(--bg-secondary)] py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-12 text-center">
-            <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">Meet Our Team</h2>
+            <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Why Hire Adda
+            </span>
+            <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">
+              Built for how India hires
+            </h2>
             <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
-              The people behind Hire Adda, working to reshape hiring in India
+              Every feature is engineered to make hiring faster, fairer, and more transparent — for
+              candidates and companies alike.
             </p>
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {team.map((member) => (
-              <div
-                key={member.name}
-                className="rounded-xl border border-[var(--border)] bg-white p-6 text-center transition-shadow hover:shadow-md"
-              >
-                <div className="bg-primary-light mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full">
-                  <span className="text-primary text-2xl font-bold">
-                    {member.name
-                      .split(' ')
-                      .map((n) => n[0])
-                      .join('')}
-                  </span>
+            {pillars.map((pillar) => {
+              const Icon = pillar.icon;
+              return (
+                <div
+                  key={pillar.title}
+                  className="group relative flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
+                >
+                  {/* Top accent bar — wipes in on hover */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${pillar.bar}`}
+                  />
+                  {/* Gradient icon badge */}
+                  <div
+                    className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm transition-transform duration-300 group-hover:scale-110 ${pillar.badge}`}
+                  >
+                    <Icon className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <h3 className="mt-5 text-lg font-bold text-[var(--text)]">{pillar.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                    {pillar.description}
+                  </p>
                 </div>
-                <h3 className="text-lg font-semibold text-[var(--text)]">{member.name}</h3>
-                <p className="text-primary mt-1 text-sm font-medium">{member.role}</p>
-                <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
-                  {member.bio}
-                </p>
-                <div className="mt-4 flex items-center justify-center gap-3">
-                  <span className="hover:bg-primary-light hover:text-primary flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors">
-                    <BrandIcon name="linkedin" className="h-4 w-4" />
-                  </span>
-                  <span className="hover:bg-primary-light hover:text-primary flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors">
-                    <BrandIcon name="x" className="h-4 w-4" />
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
