@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
+import MissionVisual from '@/components/about/MissionVisual';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -153,6 +154,9 @@ export default function AboutPage() {
                 next step in your career journey.
               </p>
             </div>
+            {/*
+              Founder quote card — TEMPORARILY HIDDEN. Restore this block (and
+              remove <MissionVisual />) once we have a real founder name/quote.
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-8 sm:p-12">
               <blockquote className="text-lg leading-relaxed text-[var(--text-secondary)] italic">
                 &ldquo;We envision an India where geography, background, and connections no longer
@@ -164,6 +168,8 @@ export default function AboutPage() {
                 <p className="text-sm text-[var(--text-muted)]">CEO & Co-Founder, Hire Adda</p>
               </div>
             </div>
+            */}
+            <MissionVisual />
           </div>
         </div>
       </section>
