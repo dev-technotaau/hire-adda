@@ -40,7 +40,8 @@
   "overrides": {
     "bullmq": {
       "ioredis": "$ioredis"
-    }
+    },
+    "websocket-driver": ">=0.7.5"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.985.0",

@@ -76,6 +76,9 @@
     "zod": "^4.3.6",
     "zustand": "^5.0.11"
   },
+  "overrides": {
+    "websocket-driver": ">=0.7.5"
+  },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
