@@ -47,7 +47,8 @@ import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips
 // Discovery widgets (Sections 1–4 of the homepage discovery layer).
 import JobsCategoriesChipsSection from '@/components/home/JobsCategoriesChipsSection';
 import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
-import FeaturedCompaniesSlider from '@/components/home/FeaturedCompaniesSlider';
+// FeaturedCompaniesSlider is temporarily hidden in the discovery layer — restore together.
+// import FeaturedCompaniesSlider from '@/components/home/FeaturedCompaniesSlider';
 import PopularRolesGrid from '@/components/home/PopularRolesGrid';
 import ImpactBanner from '@/components/home/ImpactBanner';
 import ValueBanner from '@/components/home/ValueBanner';
@@ -510,20 +511,23 @@ export default async function Home() {
                 into the public job/company surfaces without a search.
             ================================================================ */}
       {/* Section 1 — Jobs in Demand + Popular Categories chips (no heading) */}
-      <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
+      <div className="relative overflow-hidden bg-white">
         <SectionBackdrop variant="dots" />
         <div className="relative">
           <JobsCategoriesChipsSection />
         </div>
       </div>
 
-      {/* Section 2 — Featured Companies Actively Hiring */}
+      {/* Section 2 — Featured Companies Actively Hiring — TEMPORARILY HIDDEN.
+          Restore this block when ready. While it is out, Section 1 (chips) is
+          white so the discovery layer keeps its alternating gray/white rhythm.
       <div className="relative overflow-hidden bg-white">
         <SectionBackdrop variant="mesh" />
         <div className="relative">
           <FeaturedCompaniesSlider />
         </div>
       </div>
+      */}
 
       {/* Section 3 — Top Companies Hiring Now (by category, with real logos) */}
       <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
