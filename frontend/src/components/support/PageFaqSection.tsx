@@ -9,8 +9,10 @@
  * engines pick up rich-result eligibility per landing page (e.g. /pricing/
  * employer's "Employer Pricing FAQ" gets its own SERP card).
  *
- * Pages with their own dedicated FAQ block (PricingFAQ on /pricing) should
- * NOT use this component — duplicated FAQPage schema confuses Google.
+ * Never render this alongside another FAQ block on the same page — duplicated
+ * FAQPage schema confuses Google. All three pricing pages now use ONLY this
+ * component; the old static `PricingFAQ` grid it used to warn about is
+ * retired (kept in the tree, no longer mounted anywhere).
  */
 
 import { useMemo, useState } from 'react';
@@ -42,10 +44,18 @@ interface PageFaqSectionProps {
   subheading?: string;
   /** Cap visible FAQs (e.g. show top 10 on a marketing page). */
   limit?: number;
+  /**
+   * How many questions to render before the "Load more" button. The rest are
+   * revealed in batches of this size on click. Set to `Infinity` to render
+   * every question up-front.
+   */
+  initialCount?: number;
   /** Stable id for the JsonLd block — must be unique across the page. */
   jsonLdId?: string;
   className?: string;
 }
+
+const DEFAULT_INITIAL_COUNT = 6;
 
 export default function PageFaqSection({
   pageContext,
@@ -53,12 +63,16 @@ export default function PageFaqSection({
   heading = 'Frequently Asked Questions',
   subheading,
   limit,
+  initialCount = DEFAULT_INITIAL_COUNT,
   jsonLdId,
   className,
 }: PageFaqSectionProps) {
   const { locale, setLocale } = useFaqLocale();
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  // How many questions are currently rendered. Grows in `initialCount`
+  // batches via the "Load more" button.
+  const [shownCount, setShownCount] = useState(initialCount);
 
   const faqs = useMemo<FaqEntry[]>(
     () => getFaqsForPage(pageContext, { locale, audience, limit }),
@@ -85,6 +99,13 @@ export default function PageFaqSection({
     if (!q) return faqs;
     return fuse.search(q).map((r) => r.item);
   }, [query, fuse, faqs]);
+
+  // Only render the first `shownCount` matches. Slicing (rather than resetting
+  // `shownCount` when the query changes) means a search that returns fewer
+  // results than the current count simply shows all of them — no state sync
+  // in an effect, so no stale/one-frame-behind list.
+  const rendered = visible.slice(0, shownCount);
+  const remaining = visible.length - rendered.length;
 
   // SEO: emit FAQPage schema with the canonical English wording so the
   // schema is locale-independent and matches what we serve to Googlebot.
@@ -156,7 +177,7 @@ export default function PageFaqSection({
               instead.
             </p>
           ) : (
-            visible.map((faq) => {
+            rendered.map((faq) => {
               const isOpen = openId === faq.id;
               return (
                 <div
@@ -209,6 +230,23 @@ export default function PageFaqSection({
             })
           )}
         </div>
+
+        {/* Load more — keeps long sections short on first paint. The FAQPage
+            JSON-LD above always contains the FULL question set (it is built
+            from `englishFaqs`, not from what's rendered), so paginating here
+            costs nothing in rich-result eligibility. */}
+        {remaining > 0 && (
+          <div className="mt-5 text-center">
+            <button
+              type="button"
+              onClick={() => setShownCount((n) => n + initialCount)}
+              className="hover:border-primary hover:text-primary inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--text)] transition-colors"
+            >
+              Load {Math.min(remaining, initialCount)} more
+              <span className="text-[var(--text-muted)]">({remaining} left)</span>
+            </button>
+          </div>
+        )}
 
         <p className="mt-6 text-center text-xs text-[var(--text-muted)]">
           Looking for something else?{' '}

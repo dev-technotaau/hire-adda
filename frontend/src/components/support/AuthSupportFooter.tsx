@@ -5,9 +5,11 @@
  * forms, pricing pages, and onboarding flows.
  *
  *   - Two buttons: "Help & FAQs" (HelpModal) and "Contact us" (ContactModal).
- *   - For `audience="employer"`, the modal triggers also surface the
- *     dedicated employer helpline (`EMPLOYER_HELPLINE`) with a tel: link
- *     and Mon-Sat hours.
+ *   - For `audience="employer"`, the strip also surfaces a helpline row with
+ *     a tel: link and hours. Which number depends on the surface: pre-login
+ *     contexts (login/register/pricing) show the shared toll-free helpline,
+ *     while signed-in employer contexts (see `SIGNED_IN_EMPLOYER_CONTEXTS`)
+ *     show the dedicated employer helpline.
  *   - `pageContext` is forwarded to HelpModal so each surface gets a
  *     curated FAQ slice.
  *   - `defaultCategory` is forwarded to ContactModal so triggers on
@@ -18,7 +20,8 @@ import { useState } from 'react';
 import { HelpCircle, MessageCircle, Phone } from 'lucide-react';
 import HelpModal from './HelpModal';
 import ContactModal from './ContactModal';
-import { EMPLOYER_HELPLINE, EMPLOYER_HELPLINE_HOURS } from '@/constants/support';
+import { resolveEmployerHelpline, resolveEmployerHelplineHours } from '@/constants/support';
+import TollFreeBadge from '@/components/support/TollFreeBadge';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import type { TicketCategory } from '@/types/ticket';
 
@@ -37,6 +40,17 @@ interface AuthSupportFooterProps {
   className?: string;
 }
 
+/**
+ * Page contexts that live BEHIND employer auth. Only these resolve to the
+ * dedicated employer helpline; every other employer surface this footer
+ * renders on (login/register/pricing) is pre-login and shows the shared
+ * toll-free number instead.
+ */
+const SIGNED_IN_EMPLOYER_CONTEXTS: ReadonlySet<FaqPageContext> = new Set([
+  'onboarding-employer',
+  'dashboard-employer',
+]);
+
 export default function AuthSupportFooter({
   pageContext,
   audience = 'all',
@@ -49,6 +63,9 @@ export default function AuthSupportFooter({
   const [helpOpen, setHelpOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const isEmployer = audience === 'employer';
+  const signedInEmployer = isEmployer && SIGNED_IN_EMPLOYER_CONTEXTS.has(pageContext);
+  const phone = resolveEmployerHelpline(signedInEmployer);
+  const phoneHours = resolveEmployerHelplineHours(signedInEmployer);
 
   return (
     <>
@@ -60,7 +77,7 @@ export default function AuthSupportFooter({
             mobile-friendly + visible hours so users don't call after-hours. */}
         {isEmployer && (
           <a
-            href={EMPLOYER_HELPLINE.href}
+            href={phone.href}
             className="hover:border-primary/40 flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-3 transition-colors"
           >
             <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
@@ -68,13 +85,12 @@ export default function AuthSupportFooter({
             </div>
             <div className="min-w-0 flex-1 text-left">
               <p className="text-xs text-[var(--text-muted)]">Employer helpline</p>
-              <p className="text-sm font-semibold text-[var(--text)]">
-                {EMPLOYER_HELPLINE.display}
+              <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
+                {phone.display}
+                {phone.tollFree && <TollFreeBadge size="xs" />}
               </p>
             </div>
-            <span className="hidden text-xs text-[var(--text-muted)] sm:block">
-              {EMPLOYER_HELPLINE_HOURS}
-            </span>
+            <span className="hidden text-xs text-[var(--text-muted)] sm:block">{phoneHours}</span>
           </a>
         )}
 
@@ -116,7 +132,7 @@ export default function AuthSupportFooter({
           isOpen={contactOpen}
           onClose={() => setContactOpen(false)}
           defaultCategory={defaultCategory}
-          showEmployerHelpline={isEmployer}
+          showEmployerHelpline={signedInEmployer}
         />
       )}
     </>

@@ -52,7 +52,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['help', 'reach support', 'phone number', 'email support', 'helpline'],
     question: 'How do I contact customer support?',
     answer:
-      'You can reach our support team through multiple channels. Email us at support@hireadda.in, call our toll-free number at +91 1800-123-4567 (Mon-Fri, 9 AM - 6 PM IST), or visit our Contact page to send a message directly. We also offer in-app chat support for logged-in users. Our team typically responds within 24 hours.',
+      'You can reach our support team through multiple channels. Email us at support@hireadda.in, call our toll-free number at +91 1762469136 (Mon-Fri, 9 AM - 6 PM IST), or visit our Contact page to send a message directly. We also offer in-app chat support for logged-in users. Our team typically responds within 24 hours.',
   },
   {
     id: 'mobile-app',

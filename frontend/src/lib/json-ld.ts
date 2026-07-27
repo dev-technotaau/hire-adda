@@ -125,7 +125,7 @@ export function organizationSchema(): JsonLd {
         '@type': 'ContactPoint',
         contactType: 'customer support',
         email: 'support@hireadda.in',
-        telephone: '+91-1800-123-4567',
+        telephone: '+91-1762469136',
         url: `${BASE_URL}/contact`,
         areaServed: 'IN',
         availableLanguage: ['English', 'Hindi'],
@@ -140,7 +140,9 @@ export function organizationSchema(): JsonLd {
         '@type': 'ContactPoint',
         contactType: 'sales',
         email: 'billing@hireadda.in',
-        telephone: '+91-7374011333',
+        // Public structured data → shared toll-free number. The dedicated
+        // employer helpline is surfaced only inside the signed-in dashboard.
+        telephone: '+91-1762469136',
         url: `${BASE_URL}/pricing/employer`,
         areaServed: 'IN',
         availableLanguage: ['English', 'Hindi'],

@@ -354,7 +354,9 @@ export default function EmployerDashboard() {
           a time-based greeting + name. No-op on subsequent visits. */}
       <WelcomeScreen />
       <div className="space-y-6">
-        <EmployerHelplineBanner compact variant="rounded" />
+        {/* `signedIn` — this is the employer dashboard, so it surfaces the
+            dedicated employer helpline (public/auth/pricing show toll-free). */}
+        <EmployerHelplineBanner compact variant="rounded" signedIn />
         {/* WhatsApp support — auto-shown to plans that include WhatsApp
             support (Standard, Premium, CV Pro, Assisted Hiring). Hidden
             for free-tier employers. */}

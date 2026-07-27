@@ -25,7 +25,8 @@ import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import { ticketService } from '@/services/ticket.service';
 import { useAuthStore } from '@/store/auth.store';
-import { GENERIC_HELPLINE, SUPPORT_EMAIL, EMPLOYER_HELPLINE } from '@/constants/support';
+import { SUPPORT_EMAIL, resolveEmployerHelpline } from '@/constants/support';
+import TollFreeBadge from '@/components/support/TollFreeBadge';
 import type { ApiError } from '@/types/api';
 import type { TicketCategory } from '@/types/ticket';
 
@@ -58,6 +59,9 @@ export default function ContactModal({
   showEmployerHelpline = false,
 }: ContactModalProps) {
   const user = useAuthStore((s) => s.user);
+  // Dedicated employer helpline only on signed-in employer surfaces; every
+  // other caller gets the shared toll-free number.
+  const contactPhone = resolveEmployerHelpline(showEmployerHelpline);
 
   const [form, setForm] = useState({
     name: '',
@@ -133,7 +137,7 @@ export default function ContactModal({
           </div>
         </a>
         <a
-          href={showEmployerHelpline ? EMPLOYER_HELPLINE.href : GENERIC_HELPLINE.href}
+          href={contactPhone.href}
           className="hover:border-primary/40 flex items-center gap-3 rounded-lg border border-[var(--border)] bg-white px-3 py-2 transition-colors"
         >
           <div className="bg-primary-light flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
@@ -143,8 +147,9 @@ export default function ContactModal({
             <p className="text-xs text-[var(--text-muted)]">
               {showEmployerHelpline ? 'Employer helpline' : 'Phone'}
             </p>
-            <p className="text-sm font-medium text-[var(--text)]">
-              {showEmployerHelpline ? EMPLOYER_HELPLINE.display : GENERIC_HELPLINE.display}
+            <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-[var(--text)]">
+              {contactPhone.display}
+              {contactPhone.tollFree && <TollFreeBadge size="xs" />}
             </p>
           </div>
         </a>

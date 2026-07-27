@@ -58,7 +58,7 @@ export default function EmployerAuthCta() {
       <ContactModal
         isOpen={contactOpen}
         onClose={() => setContactOpen(false)}
-        showEmployerHelpline
+        // Auth page → pre-login, so this shows the shared toll-free number.
         defaultCategory="GENERAL"
         title="Request a callback"
       />

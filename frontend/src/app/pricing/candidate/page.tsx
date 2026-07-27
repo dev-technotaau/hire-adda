@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { CANDIDATE_PRICING_SECTIONS } from '@/components/billing/PricingSections';
-import PricingFAQ from '@/components/billing/PricingFAQ';
+// PricingFAQ is hidden on this page (duplicated the accordion FAQ below) —
+// restore together with its usage further down.
+// import PricingFAQ from '@/components/billing/PricingFAQ';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import { fetchPublicPlans } from '@/lib/pricing.server';
@@ -75,7 +77,13 @@ export default async function CandidatePricingPage({
           jsonLdId="jsonld-faq-pricing-candidate"
         />
 
+        {/* PricingFAQ (the static, non-accordion Q&A grid) is HIDDEN here —
+            it duplicated the PageFaqSection accordion directly above, and
+            PageFaqSection's own docs warn that running both also emits
+            duplicate FAQPage JSON-LD. Restore by uncommenting this and its
+            import if the accordion is ever removed.
         <PricingFAQ />
+        */}
 
         <section className="bg-white px-4 pb-16 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-3xl">

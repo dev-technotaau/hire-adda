@@ -4,9 +4,24 @@ import { Building2, GraduationCap, Headphones, Search, Users } from 'lucide-reac
 import type { LucideIcon } from 'lucide-react';
 
 export interface PricingSectionConfig {
+  /**
+   * Primary category — drives the section's anchor id and heading label.
+   * Never change this for an existing section: the id is deep-linked from
+   * the homepage, auth headers, plan gates and offering cards.
+   */
   category: PlanCategory;
   icon: LucideIcon;
   description: string;
+  /**
+   * Extra categories whose plans render inside THIS section's card grid
+   * instead of getting a section of their own. Used to show the bespoke
+   * Enterprise plan alongside the other CV Database tiers, since it is the
+   * top tier of the same product rather than a separate offering.
+   *
+   * Each merged category still gets a hidden anchor inside the section, so
+   * any existing `#employer_cv_enterprise_custom` deep link keeps working.
+   */
+  alsoIncludes?: PlanCategory[];
 }
 
 /** Default ordering + copy used by the full /pricing page. */
@@ -19,12 +34,10 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   {
     category: 'EMPLOYER_CV_DATABASE',
     icon: Search,
-    description: 'Search and unlock candidate CVs from the Talent Vault / HireDex database.',
-  },
-  {
-    category: 'EMPLOYER_CV_ENTERPRISE_CUSTOM',
-    icon: Search,
-    description: 'Bespoke CV access for enterprise hiring teams.',
+    description:
+      'Search and unlock candidate CVs from the Talent Vault / HireDex database — from self-serve tiers to bespoke enterprise access.',
+    // Enterprise is the top CV Database tier, so it sits in this grid.
+    alsoIncludes: ['EMPLOYER_CV_ENTERPRISE_CUSTOM'],
   },
   {
     category: 'EMPLOYER_ASSISTED_HIRING',
@@ -45,12 +58,13 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
 ];
 
 /** Employer-only subset (excludes Candidate Premium). Vendor Connect is
- *  an employer add-on plan, so it belongs to the employer surface. */
+ *  an employer add-on plan, so it belongs to the employer surface.
+ *  EMPLOYER_CV_ENTERPRISE_CUSTOM is not listed as its own section — it is
+ *  merged into the CV Database section via `alsoIncludes`. */
 export const EMPLOYER_PRICING_SECTIONS: PricingSectionConfig[] = ALL_PRICING_SECTIONS.filter(
   (s) =>
     s.category === 'EMPLOYER_JOB_POST' ||
     s.category === 'EMPLOYER_CV_DATABASE' ||
-    s.category === 'EMPLOYER_CV_ENTERPRISE_CUSTOM' ||
     s.category === 'EMPLOYER_ASSISTED_HIRING' ||
     s.category === 'VENDOR_CONNECT',
 );
@@ -84,11 +98,23 @@ export default function PricingSections({
 
   return (
     <>
-      {sections.map(({ category, icon: Icon, description }, sectionIndex) => {
-        const list = (grouped.get(category) ?? []).sort(
-          (a, b) => a.displayOrder - b.displayOrder || a.basePricePaise - b.basePricePaise,
-        );
+      {sections.map(({ category, icon: Icon, description, alsoIncludes }, sectionIndex) => {
+        // Merge the primary category with any `alsoIncludes` categories so
+        // their plans share one grid (e.g. Enterprise inside CV Database).
+        const mergedCategories: PlanCategory[] = [category, ...(alsoIncludes ?? [])];
+        const list = mergedCategories
+          .flatMap((c) => grouped.get(c) ?? [])
+          .sort(
+            (a, b) =>
+              // Quote-based plans (Enterprise) are the top tier — always last,
+              // regardless of their placeholder base price.
+              Number(a.requiresQuote ?? false) - Number(b.requiresQuote ?? false) ||
+              a.displayOrder - b.displayOrder ||
+              a.basePricePaise - b.basePricePaise,
+          );
         if (list.length === 0) return null;
+        // Single-plan sections switch to the wide spotlight card.
+        const isSpotlight = list.length === 1;
         // Alternate background between sections so adjacent groupings
         // read as distinct without needing visible dividers.
         const alternate = sectionIndex % 2 === 1;
@@ -105,6 +131,19 @@ export default function PricingSections({
             }`}
           >
             <div className="mx-auto max-w-7xl">
+              {/* Back-compat anchors for categories merged into this section —
+                  keeps any existing deep link (e.g.
+                  /pricing/employer#employer_cv_enterprise_custom) landing here
+                  now that those categories no longer own a section. */}
+              {(alsoIncludes ?? []).map((merged) => (
+                <span
+                  key={merged}
+                  id={merged.toLowerCase()}
+                  aria-hidden="true"
+                  className="block scroll-mt-24"
+                />
+              ))}
+
               {/* Section header — centered icon chip, bold title, supporting line.
                   Centered layout reads cleaner across all viewport widths and
                   gives the card grid below a calmer anchor. */}
@@ -126,8 +165,11 @@ export default function PricingSections({
                   ribbon at the top of taller cards. */}
               <div
                 className={
-                  list.length === 1
-                    ? 'mx-auto grid max-w-md grid-cols-1 gap-6 pt-4'
+                  // A lone plan (Assisted Hiring, Vendor Connect) would look
+                  // stranded as a 448px column in a 1280px row, so it renders
+                  // as a wide SPOTLIGHT card instead — see PlanCard `layout`.
+                  isSpotlight
+                    ? 'mx-auto grid max-w-5xl grid-cols-1 gap-6 pt-4'
                     : list.length === 2
                       ? 'mx-auto grid max-w-4xl grid-cols-1 items-stretch gap-6 pt-4 md:grid-cols-2'
                       : 'grid grid-cols-1 items-stretch gap-6 pt-4 md:grid-cols-2 lg:grid-cols-3'
@@ -139,6 +181,7 @@ export default function PricingSections({
                     plan={plan}
                     upgradeMode={upgradeMode}
                     onboardingMode={onboardingMode}
+                    layout={isSpotlight ? 'spotlight' : 'stacked'}
                   />
                 ))}
               </div>

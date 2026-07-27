@@ -71,7 +71,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support, reach out to support@hireadda.in or call +91 1800-123-4567.',
+      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support, reach out to support@hireadda.in or call +91 1762469136.',
   },
 ];
 

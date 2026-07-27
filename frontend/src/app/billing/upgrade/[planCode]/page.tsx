@@ -220,28 +220,41 @@ export default function UpgradePage() {
             : "We've calculated your unused credit + carry-forward — you only pay the difference."}
         </p>
 
-        {/* Plan transition banner */}
-        <Card padding="lg" className="mt-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-xs tracking-wide text-[var(--text-muted)] uppercase">From</p>
-              <p className="mt-1 font-semibold text-[var(--text)]">{preview.fromPlan.name}</p>
-              <p className="text-xs text-[var(--text-muted)]">
-                {formatPaise(preview.fromPlan.basePricePaise, preview.fromPlan.currency)} ·{' '}
-                {preview.fromPlan.validityDays} days
-              </p>
-            </div>
-            <ArrowRight className="h-6 w-6 flex-none text-[var(--text-muted)]" />
-            <div className="text-right">
-              <p className="text-xs tracking-wide text-[var(--text-muted)] uppercase">To</p>
-              <p className="mt-1 font-semibold text-[var(--text)]">{preview.toPlan.name}</p>
-              <p className="text-xs text-[var(--text-muted)]">
-                {formatPaise(preview.toPlan.basePricePaise, preview.toPlan.currency)} ·{' '}
-                {preview.toPlan.validityDays ?? '—'} days
-              </p>
+        {/* Plan transition banner — same shell as <Card variant="default"
+            padding="lg"> plus the accent-bar + hover language shared with the
+            pricing plan cards. The destination plan is emphasised so the
+            direction of the change reads at a glance. (The upgrade preview
+            payload has no plan `category`, so this surface uses the primary
+            accent rather than a category illustration.) */}
+        <div className="group relative mt-6 overflow-hidden rounded-xl border border-[var(--border)] bg-gradient-to-br from-[var(--bg-secondary)] to-white transition-all duration-300 hover:shadow-lg">
+          <span
+            aria-hidden="true"
+            className="bg-primary absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100"
+          />
+          <div className="p-8">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs tracking-wide text-[var(--text-muted)] uppercase">From</p>
+                <p className="mt-1 font-semibold text-[var(--text-secondary)]">
+                  {preview.fromPlan.name}
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {formatPaise(preview.fromPlan.basePricePaise, preview.fromPlan.currency)} ·{' '}
+                  {preview.fromPlan.validityDays} days
+                </p>
+              </div>
+              <ArrowRight className="text-primary h-6 w-6 flex-none transition-transform duration-300 group-hover:translate-x-1" />
+              <div className="text-right">
+                <p className="text-primary text-xs font-semibold tracking-wide uppercase">To</p>
+                <p className="mt-1 text-lg font-bold text-[var(--text)]">{preview.toPlan.name}</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {formatPaise(preview.toPlan.basePricePaise, preview.toPlan.currency)} ·{' '}
+                  {preview.toPlan.validityDays ?? '—'} days
+                </p>
+              </div>
             </div>
           </div>
-        </Card>
+        </div>
 
         {/* Pro-rata math (immediate changes) / schedule explanation (downgrades) */}
         {isDowngrade ? (

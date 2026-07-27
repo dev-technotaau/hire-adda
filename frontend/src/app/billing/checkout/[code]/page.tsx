@@ -17,6 +17,8 @@ import { usePricingHref } from '@/lib/pricing-href';
 import CouponInput from '@/components/billing/CouponInput';
 import { openRazorpayCheckout, type RazorpayCheckoutFailure } from '@/lib/razorpay-checkout';
 import { formatPaise, type Plan } from '@/types/billing';
+import PlanVisualBand from '@/components/billing/plan-visuals';
+import { getPlanTheme } from '@/components/billing/plan-theme';
 import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
 import type { ApiError } from '@/types/api';
 
@@ -218,6 +220,9 @@ export default function CheckoutPage() {
     );
   }
 
+  // Category accent shared with the pricing plan cards. Plain lookup (not a
+  // hook), so it is safe below the early returns above.
+  const planVisual = getPlanTheme(plan.category);
   const total = plan.basePricePaise * (canMultiQty ? quantity : 1);
   const inProgress =
     phase === 'creating' || phase === 'opening' || phase === 'verifying' || phase === 'success';
@@ -238,23 +243,37 @@ export default function CheckoutPage() {
         </p>
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
-          <Card padding="lg">
-            <h2 className="text-lg font-semibold text-[var(--text)]">{plan.name}</h2>
-            {plan.shortDescription && (
-              <p className="mt-1 text-sm text-[var(--text-muted)]">{plan.shortDescription}</p>
-            )}
-            <ul className="mt-4 space-y-2 text-sm">
-              {plan.features
-                .filter((f) => f.included)
-                .sort((a, b) => a.displayOrder - b.displayOrder)
-                .map((f) => (
-                  <li key={f.key} className="flex items-start gap-2">
-                    <CheckCircle2 className="text-primary mt-0.5 h-4 w-4 flex-none" />
-                    <span className="text-[var(--text)]">{f.label}</span>
-                  </li>
-                ))}
-            </ul>
-          </Card>
+          {/* Plan summary — same shell as <Card variant="default" padding="lg">
+              plus the shared category illustration band + accent, so buying a
+              plan in the dashboard looks like the pricing page it came from.
+              `Card` itself is untouched (it has no padding="none"). */}
+          <div className="group relative self-start overflow-hidden rounded-xl border border-[var(--border)] bg-white transition-all duration-300 hover:shadow-lg">
+            <span
+              aria-hidden="true"
+              className={`absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${planVisual.bar}`}
+            />
+            <PlanVisualBand category={plan.category} size="md" />
+            <div className="px-8 pt-5 pb-8">
+              <h2 className="text-lg font-semibold text-[var(--text)]">{plan.name}</h2>
+              {plan.shortDescription && (
+                <p className="mt-1 text-sm text-[var(--text-muted)]">{plan.shortDescription}</p>
+              )}
+              <ul className="mt-4 space-y-2 text-sm">
+                {plan.features
+                  .filter((f) => f.included)
+                  .sort((a, b) => a.displayOrder - b.displayOrder)
+                  .map((f) => (
+                    <li key={f.key} className="flex items-start gap-2">
+                      <CheckCircle2
+                        className={`mt-0.5 h-4 w-4 flex-none ${planVisual.text}`}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[var(--text)]">{f.label}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          </div>
 
           <Card padding="lg" className="self-start">
             {/* Order-summary line items: the LABEL stays muted so it

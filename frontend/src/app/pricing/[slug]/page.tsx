@@ -9,6 +9,8 @@ import PageFaqSection from '@/components/support/PageFaqSection';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, productSchema, webPageSchema } from '@/lib/json-ld';
 import { PLAN_CATEGORY_LABELS, type Plan, formatPaise } from '@/types/billing';
+import PlanVisualBand from '@/components/billing/plan-visuals';
+import { getPlanTheme } from '@/components/billing/plan-theme';
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { FaqAudience } from '@/data/faqs';
 
@@ -56,6 +58,8 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
   if (!plan) notFound();
 
   const categoryLabel = PLAN_CATEGORY_LABELS[plan.category] ?? plan.category;
+  // Category accent + illustration, shared with the pricing plan cards.
+  const planVisual = getPlanTheme(plan.category);
 
   // Derive support audience from plan category — employer-side categories
   // surface the dedicated employer helpline; candidate / Vendor Connect
@@ -112,50 +116,62 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
           ← Back to all plans
         </Link>
 
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-8 sm:p-10">
-          <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold tracking-wide text-blue-700 uppercase">
-            {categoryLabel}
-          </span>
-          <h1 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">{plan.name}</h1>
-          {plan.shortDescription ? (
-            <p className="mt-3 text-base leading-relaxed text-[var(--text-secondary)]">
-              {plan.shortDescription}
-            </p>
-          ) : null}
-
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-4">
-            <span className="text-4xl font-extrabold text-[var(--text)] sm:text-5xl">
-              {formatPaise(plan.basePricePaise)}
+        {/* Plan hero — carries the same category illustration + accent
+            treatment as the pricing plan cards so the detail page reads as
+            part of the same system. Content/logic below is unchanged. */}
+        <div className="group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-sm transition-all duration-300 hover:shadow-xl">
+          <span
+            aria-hidden="true"
+            className={`absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${planVisual.bar}`}
+          />
+          <PlanVisualBand category={plan.category} size="lg" />
+          <div className="px-8 pt-6 pb-8 sm:px-10 sm:pb-10">
+            <span
+              className={`inline-block rounded-full px-3 py-1 text-xs font-semibold tracking-wide uppercase ${planVisual.soft} ${planVisual.text}`}
+            >
+              {categoryLabel}
             </span>
-            {plan.validityDays ? (
-              <span className="text-base text-[var(--text-secondary)]">
-                / {plan.validityDays} days
-              </span>
+            <h1 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">{plan.name}</h1>
+            {plan.shortDescription ? (
+              <p className="mt-3 text-base leading-relaxed text-[var(--text-secondary)]">
+                {plan.shortDescription}
+              </p>
             ) : null}
-            {plan.gstInclusive ? (
-              <span className="ml-auto inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
-                <ShieldCheck size={14} /> GST inclusive
-              </span>
-            ) : null}
-          </div>
 
-          {plan.requiresQuote ? (
-            <Link
-              href="/billing/quote"
-              className="mt-8 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-blue-700"
-            >
-              Request a Custom Quote
-              <ArrowRight size={18} />
-            </Link>
-          ) : (
-            <Link
-              href={`/billing/checkout/${encodeURIComponent(plan.code)}`}
-              className="mt-8 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-blue-700"
-            >
-              Subscribe Now
-              <ArrowRight size={18} />
-            </Link>
-          )}
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-4">
+              <span className="text-4xl font-extrabold text-[var(--text)] sm:text-5xl">
+                {formatPaise(plan.basePricePaise)}
+              </span>
+              {plan.validityDays ? (
+                <span className="text-base text-[var(--text-secondary)]">
+                  / {plan.validityDays} days
+                </span>
+              ) : null}
+              {plan.gstInclusive ? (
+                <span className="ml-auto inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                  <ShieldCheck size={14} /> GST inclusive
+                </span>
+              ) : null}
+            </div>
+
+            {plan.requiresQuote ? (
+              <Link
+                href="/billing/quote"
+                className="mt-8 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-blue-700"
+              >
+                Request a Custom Quote
+                <ArrowRight size={18} />
+              </Link>
+            ) : (
+              <Link
+                href={`/billing/checkout/${encodeURIComponent(plan.code)}`}
+                className="mt-8 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-blue-700"
+              >
+                Subscribe Now
+                <ArrowRight size={18} />
+              </Link>
+            )}
+          </div>
         </div>
 
         {plan.features && plan.features.length > 0 ? (

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { ALL_PRICING_SECTIONS } from '@/components/billing/PricingSections';
-import PricingFAQ from '@/components/billing/PricingFAQ';
+import PageFaqSection from '@/components/support/PageFaqSection';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import { fetchPublicPlans } from '@/lib/pricing.server';
@@ -167,8 +167,18 @@ export default async function PricingPage({
           </section>
         )}
 
-        {/* FAQ / Footer CTA */}
-        <PricingFAQ />
+        {/* FAQ — the shared accordion block (search + locale picker + its own
+            FAQPage JSON-LD), replacing the old static PricingFAQ grid so all
+            three pricing pages use one consistent FAQ system.
+            `audience="all"` because this catch-all page lists employer,
+            candidate and add-on plans together. */}
+        <PageFaqSection
+          pageContext="pricing"
+          audience="all"
+          heading="Pricing FAQ"
+          subheading="Answers about plans, GST, billing cycles and refunds."
+          jsonLdId="jsonld-faq-pricing"
+        />
 
         {/* Catch-all pricing already has its own FAQ section above, so we
             suppress the Help button here and only surface Contact. The

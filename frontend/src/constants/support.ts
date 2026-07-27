@@ -3,11 +3,12 @@
  * widgets. Single source of truth — change a value here and it propagates
  * everywhere.
  *
- * The employer helpline is a separate, dedicated number for paying
- * customers (employers and recruiters, including employers with the
- * Vendor Connect add-on). The generic helpline + email remain the
- * primary contacts for candidates, public vendor-directory inquiries,
- * and pre-purchase questions.
+ * The employer helpline is a separate, dedicated number for signed-in
+ * employers (and recruiters, including employers with the Vendor Connect
+ * add-on). It is reserved for signed-in employer surfaces only — see
+ * `resolveEmployerHelpline`. Everywhere else (public pages, auth pages,
+ * pricing pages) shows the shared toll-free helpline, so every visitor
+ * sees one consistent contact number before signing in.
  */
 
 export interface SupportPhone {
@@ -15,25 +16,32 @@ export interface SupportPhone {
   display: string;
   /** Tel-URI value (E.164, no spaces). */
   href: string;
+  /** Toll-free line — renders a "Toll-free" badge beside the number. */
+  tollFree?: boolean;
 }
 
 export const SUPPORT_EMAIL = 'support@hireadda.in';
 
 /**
- * Generic helpline shown on /help, /contact, and as the candidate /
- * vendor-directory / pre-purchase support number. Toll-free.
+ * Shared toll-free helpline. Shown on /help, /contact, as the candidate /
+ * vendor-directory / pre-purchase support number, AND as the employer
+ * helpline on every pre-login surface (auth + pricing + public pages).
  */
 export const GENERIC_HELPLINE: SupportPhone = {
-  display: '+91 1800-123-4567',
-  href: 'tel:+9118001234567',
+  display: '+91 1762469136',
+  href: 'tel:+911762469136',
+  tollFree: true,
 };
 
 /**
- * Employer-only helpline. Surfaced on:
- *   - /pricing/employer
- *   - /auth/login/employer + /auth/register/employer
+ * Dedicated employer helpline — surfaced ONLY once the employer is signed
+ * in and inside their own area:
  *   - /employer dashboard
  *   - Employer onboarding
+ *
+ * Pre-login employer surfaces (/pricing/employer, the employer login and
+ * register pages, /help) intentionally show `GENERIC_HELPLINE` instead, via
+ * `resolveEmployerHelpline`.
  *
  * Mon–Sat 09:00–18:00 IST. tel:-link only (no WhatsApp per business
  * preference).
@@ -45,6 +53,23 @@ export const EMPLOYER_HELPLINE: SupportPhone = {
 
 export const EMPLOYER_HELPLINE_HOURS = 'Mon–Sat, 9:00 AM – 6:00 PM IST';
 export const GENERIC_HELPLINE_HOURS = 'Mon–Fri, 9:00 AM – 6:00 PM IST';
+
+/**
+ * Picks the number to show in an "employer helpline" slot.
+ *
+ * `signedInEmployerSurface` must be true ONLY for surfaces that live behind
+ * employer auth (the /employer dashboard and employer onboarding). Public,
+ * auth and pricing surfaces pass false (the default at every call site) so
+ * they show the shared toll-free number.
+ */
+export function resolveEmployerHelpline(signedInEmployerSurface: boolean): SupportPhone {
+  return signedInEmployerSurface ? EMPLOYER_HELPLINE : GENERIC_HELPLINE;
+}
+
+/** Support hours that match whichever number `resolveEmployerHelpline` returned. */
+export function resolveEmployerHelplineHours(signedInEmployerSurface: boolean): string {
+  return signedInEmployerSurface ? EMPLOYER_HELPLINE_HOURS : GENERIC_HELPLINE_HOURS;
+}
 
 /**
  * WhatsApp support channel.

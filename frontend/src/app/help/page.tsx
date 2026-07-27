@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '@/store/auth.store';
 import { articleSchema, breadcrumbSchema, faqPageSchema, graph } from '@/lib/json-ld';
 import {
+  ArrowRight,
   ChevronDown,
   Mail,
   MessageCircle,
@@ -18,6 +19,7 @@ import {
   WandSparkles,
   TicketCheck,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
@@ -33,14 +35,102 @@ import {
 } from '@/data/faqs';
 import { useFaqLocale } from '@/hooks/use-faq-locale';
 import {
-  EMPLOYER_HELPLINE,
-  EMPLOYER_HELPLINE_HOURS,
   GENERIC_HELPLINE,
   GENERIC_HELPLINE_HOURS,
   SUPPORT_EMAIL,
+  WHATSAPP_AVAILABILITY,
+  WHATSAPP_SUPPORT,
 } from '@/constants/support';
+import TollFreeBadge from '@/components/support/TollFreeBadge';
+import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 
 type CategoryTab = 'all' | FaqCategory;
+
+/** Questions revealed per "Load more" click on /help. */
+const HELP_FAQ_BATCH = 10;
+
+/**
+ * Channels in the "Still Need Help?" grid. Each renders as ONE full-card
+ * link — the whole card is the tap target (not just the address text), which
+ * matters most on mobile — with a channel-specific accent, an equal-height
+ * body and a CTA row pinned to the bottom so all four line up.
+ */
+interface SupportChannel {
+  key: string;
+  title: string;
+  /** Primary value the user acts on (address / number / one-liner). */
+  detail: string;
+  /** Supporting context lines under the value. */
+  meta: string[];
+  href: string;
+  /** Visible action label — doubles as the affordance, so no tooltip needed. */
+  cta: string;
+  /** Internal route → next/link. */
+  internal?: boolean;
+  /** Opens a new tab — external web destinations only (not mailto:/tel:). */
+  newTab?: boolean;
+  icon?: LucideIcon;
+  /** Brand glyph, takes precedence over `icon`. */
+  brand?: BrandIconName;
+  /** Tailwind gradient for the icon badge. */
+  badge: string;
+  /** Accent bar colour revealed on hover. */
+  bar: string;
+  tollFree?: boolean;
+}
+
+const SUPPORT_CHANNELS: SupportChannel[] = [
+  {
+    key: 'email',
+    title: 'Email Support',
+    detail: SUPPORT_EMAIL,
+    meta: ['Response within 24 hours'],
+    href: `mailto:${SUPPORT_EMAIL}`,
+    cta: 'Send an email',
+    icon: Mail,
+    badge: 'from-blue-500 to-indigo-600',
+    bar: 'bg-blue-500',
+  },
+  {
+    key: 'phone',
+    title: 'Phone Support',
+    detail: GENERIC_HELPLINE.display,
+    meta: [GENERIC_HELPLINE_HOURS],
+    href: GENERIC_HELPLINE.href,
+    cta: 'Call now',
+    icon: Phone,
+    badge: 'from-sky-500 to-blue-600',
+    bar: 'bg-sky-500',
+    tollFree: GENERIC_HELPLINE.tollFree,
+  },
+  {
+    key: 'whatsapp',
+    title: 'WhatsApp Support',
+    detail: WHATSAPP_SUPPORT.display,
+    meta: [WHATSAPP_AVAILABILITY, 'Chat with us — we reply during office hours'],
+    href: WHATSAPP_SUPPORT.href,
+    cta: 'Chat on WhatsApp',
+    newTab: true,
+    brand: 'whatsapp',
+    badge: 'from-[#25D366] to-[#128C7E]',
+    bar: 'bg-[#25D366]',
+  },
+  {
+    key: 'form',
+    title: 'Contact Form',
+    detail: 'Send a detailed message',
+    meta: ['Get a ticket number to track your request'],
+    href: '/contact',
+    cta: 'Open contact form',
+    internal: true,
+    icon: MessageCircle,
+    badge: 'from-violet-500 to-purple-600',
+    bar: 'bg-violet-500',
+  },
+];
+
+const SUPPORT_CARD_CLASS =
+  'group relative flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-6 text-center shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:border-[var(--primary)]/30 hover:shadow-xl';
 
 const TABS: { key: CategoryTab; label: Record<LocaleCode, string> }[] = [
   {
@@ -60,6 +150,9 @@ export default function HelpPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<CategoryTab>('all');
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
+  // Questions rendered before the "Load more" button. The full corpus is ~79
+  // entries, which is a lot to drop on the page at once.
+  const [shownCount, setShownCount] = useState(HELP_FAQ_BATCH);
   const user = useAuthStore((s) => s.user);
 
   const allFaqs = useMemo<FaqEntry[]>(() => getFaqsForLocale(locale), [locale]);
@@ -92,6 +185,12 @@ export default function HelpPage() {
       .map((r) => r.item)
       .filter((f) => allowed.has(f.id));
   }, [activeTab, allFaqs, searchQuery, fuse]);
+
+  // Render only the first `shownCount` matches. Slicing (rather than resetting
+  // the count from an effect when the tab/search changes) keeps this in sync
+  // automatically: a narrower filter simply shows everything it matched.
+  const renderedFaqs = filteredFaqs.slice(0, shownCount);
+  const remainingFaqCount = filteredFaqs.length - renderedFaqs.length;
 
   const toggleItem = (id: string) => {
     setOpenItems((prev) => {
@@ -282,12 +381,14 @@ export default function HelpPage() {
             <p className="text-sm text-[var(--text-secondary)]">
               {filteredFaqs.length === 0
                 ? 'No results found. Try a different search term.'
-                : `${filteredFaqs.length} ${filteredFaqs.length === 1 ? 'question' : 'questions'}`}
+                : remainingFaqCount > 0
+                  ? `Showing ${renderedFaqs.length} of ${filteredFaqs.length} questions`
+                  : `${filteredFaqs.length} ${filteredFaqs.length === 1 ? 'question' : 'questions'}`}
             </p>
           </div>
 
           <div className="space-y-3">
-            {filteredFaqs.map((faq) => {
+            {renderedFaqs.map((faq) => {
               const isOpen = openItems.has(faq.id);
               return (
                 <div
@@ -346,6 +447,23 @@ export default function HelpPage() {
               );
             })}
           </div>
+
+          {/* Load more — the corpus is ~79 questions, so only the first batch
+              renders up-front. The FAQPage JSON-LD is built from the FULL
+              English corpus (see `englishFaqs` above), independent of what's
+              rendered, so pagination costs nothing in rich-result eligibility. */}
+          {remainingFaqCount > 0 && (
+            <div className="mt-6 text-center">
+              <button
+                type="button"
+                onClick={() => setShownCount((n) => n + HELP_FAQ_BATCH)}
+                className="hover:border-primary hover:text-primary inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--text)] transition-colors"
+              >
+                Load {Math.min(remainingFaqCount, HELP_FAQ_BATCH)} more
+                <span className="text-[var(--text-muted)]">({remainingFaqCount} left)</span>
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -384,60 +502,72 @@ export default function HelpPage() {
               Our support team is ready to assist you. Reach out through any of the channels below.
             </p>
           </div>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-center">
-              <div className="bg-primary-light mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <Mail className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="font-semibold text-[var(--text)]">Email Support</h3>
-              <a
-                href={`mailto:${SUPPORT_EMAIL}`}
-                className="text-primary mt-1 block text-sm hover:underline"
-              >
-                {SUPPORT_EMAIL}
-              </a>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">Response within 24 hours</p>
-            </div>
-            <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-center">
-              <div className="bg-primary-light mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <Phone className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="font-semibold text-[var(--text)]">Phone Support</h3>
-              <a
-                href={GENERIC_HELPLINE.href}
-                className="text-primary mt-1 block text-sm hover:underline"
-              >
-                {GENERIC_HELPLINE.display}
-              </a>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">{GENERIC_HELPLINE_HOURS}</p>
-            </div>
-            <div className="border-l-primary rounded-xl border border-l-4 border-[var(--border)] bg-white p-6 text-center">
-              <div className="bg-primary-light mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <Phone className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="font-semibold text-[var(--text)]">Employer Helpline</h3>
-              <a
-                href={EMPLOYER_HELPLINE.href}
-                className="text-primary mt-1 block text-sm font-semibold hover:underline"
-              >
-                {EMPLOYER_HELPLINE.display}
-              </a>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">{EMPLOYER_HELPLINE_HOURS}</p>
-            </div>
-            <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-center">
-              <div className="bg-primary-light mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <MessageCircle className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="font-semibold text-[var(--text)]">Contact Form</h3>
-              <p className="mt-1 text-sm text-[var(--text-muted)]">Send us a detailed message</p>
-              <Tooltip content="Send us a message via the contact form">
-                <Link href="/contact" className="mt-2 inline-block">
-                  <Button variant="link" size="sm">
-                    Go to Contact Page
-                  </Button>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {SUPPORT_CHANNELS.map((channel) => {
+              const Icon = channel.icon;
+              const inner = (
+                <>
+                  {/* Accent bar — wipes in on hover */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${channel.bar}`}
+                  />
+
+                  {/* Gradient icon badge */}
+                  <div
+                    className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-sm ring-1 ring-black/5 transition-transform duration-300 group-hover:scale-110 ${channel.badge}`}
+                  >
+                    {channel.brand ? (
+                      <BrandIcon name={channel.brand} className="h-7 w-7" />
+                    ) : Icon ? (
+                      <Icon className="h-7 w-7" aria-hidden="true" />
+                    ) : null}
+                  </div>
+
+                  <h3 className="mt-4 font-semibold text-[var(--text)]">{channel.title}</h3>
+                  <p className="group-hover:text-primary mt-1.5 text-sm font-semibold break-words text-[var(--text)] transition-colors">
+                    {channel.detail}
+                  </p>
+
+                  {channel.tollFree && (
+                    <div className="mt-2">
+                      <TollFreeBadge size="xs" />
+                    </div>
+                  )}
+
+                  <div className="mt-2 space-y-0.5">
+                    {channel.meta.map((line) => (
+                      <p key={line} className="text-xs leading-relaxed text-[var(--text-muted)]">
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+
+                  {/* CTA — pinned to the bottom so all four cards align */}
+                  <div className="mt-auto border-t border-[var(--border)] pt-4">
+                    <span className="text-primary inline-flex items-center gap-1.5 text-xs font-semibold">
+                      {channel.cta}
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                    </span>
+                  </div>
+                </>
+              );
+
+              return channel.internal ? (
+                <Link key={channel.key} href={channel.href} className={SUPPORT_CARD_CLASS}>
+                  {inner}
                 </Link>
-              </Tooltip>
-            </div>
+              ) : (
+                <a
+                  key={channel.key}
+                  href={channel.href}
+                  {...(channel.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  className={SUPPORT_CARD_CLASS}
+                >
+                  {inner}
+                </a>
+              );
+            })}
           </div>
         </div>
       </section>

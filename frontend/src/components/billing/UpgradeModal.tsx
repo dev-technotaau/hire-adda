@@ -438,14 +438,20 @@ function UpgradeModalContent({
           `title` prop is passed. Adding a second one duplicated the
           affordance. The `pr-10` reserve below keeps long titles
           from running under that built-in X. */}
-      <div className="relative -mx-6 -mt-4 bg-gradient-to-br from-amber-100 via-orange-50 to-rose-50 px-6 py-7 dark:from-amber-900/30 dark:via-orange-900/20 dark:to-rose-900/20">
+      <div className="relative -mx-6 -mt-4 overflow-hidden bg-gradient-to-br from-amber-100 via-orange-50 to-rose-50 px-6 py-7 dark:from-amber-900/30 dark:via-orange-900/20 dark:to-rose-900/20">
+        {/* Blurred accent glow — the same depth treatment the plan cards use
+            behind their category illustration. Decorative only. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-10 -right-10 h-40 w-40 rounded-full bg-amber-400/30 blur-3xl"
+        />
         {/* Crown + title on one row instead of stacked — fills the
             hero block visually and avoids the previous "small icon
             floating in the top-left, title hanging below" look. The
             `pr-10` reserve keeps the title from colliding with the
             Modal shell's built-in close button. */}
-        <div className="flex items-start gap-4 pr-10">
-          <div className="flex h-14 w-14 flex-none items-center justify-center rounded-xl bg-amber-500 text-white shadow-md">
+        <div className="relative flex items-start gap-4 pr-10">
+          <div className="flex h-14 w-14 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md ring-1 ring-black/5">
             <Crown className="h-7 w-7" />
           </div>
           <div className="min-w-0 flex-1">

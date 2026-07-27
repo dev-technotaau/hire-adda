@@ -25,7 +25,12 @@ import {
 import { cn } from '@/lib/utils';
 import Logo from '@/components/common/Logo';
 import { ROUTES } from '@/constants/routes';
-import { EMPLOYER_HELPLINE, EMPLOYER_HELPLINE_HOURS } from '@/constants/support';
+// Auth pages are pre-login → shared toll-free helpline (`signedIn` = false).
+import { resolveEmployerHelpline, resolveEmployerHelplineHours } from '@/constants/support';
+import TollFreeBadge from '@/components/support/TollFreeBadge';
+
+const AUTH_HELPLINE = resolveEmployerHelpline(false);
+const AUTH_HELPLINE_HOURS = resolveEmployerHelplineHours(false);
 import ContactModal from '@/components/support/ContactModal';
 
 interface OfferingItem {
@@ -255,14 +260,18 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
             )}
           </div>
 
-          {/* Employer helpline (compact — number visible from xl) */}
+          {/* Employer helpline (compact — number visible from xl). Auth pages
+              are pre-login, so this is the shared toll-free number; the
+              dedicated employer line appears once inside the dashboard. */}
           <a
-            href={EMPLOYER_HELPLINE.href}
-            title={`Employer helpline · ${EMPLOYER_HELPLINE_HOURS}`}
+            href={AUTH_HELPLINE.href}
+            title={`Employer helpline · ${AUTH_HELPLINE_HOURS}${
+              AUTH_HELPLINE.tollFree ? ' · Toll-free' : ''
+            }`}
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
           >
             <Phone className="text-primary h-4 w-4" />
-            <span className="hidden xl:inline">{EMPLOYER_HELPLINE.display}</span>
+            <span className="hidden xl:inline">{AUTH_HELPLINE.display}</span>
             <span className="xl:hidden">Helpline</span>
           </a>
 
@@ -343,11 +352,12 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
               {candidateLabel} →
             </Link>
             <a
-              href={EMPLOYER_HELPLINE.href}
+              href={AUTH_HELPLINE.href}
               className="flex items-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
             >
               <Phone className="text-primary h-4 w-4" />
-              {EMPLOYER_HELPLINE.display}
+              {AUTH_HELPLINE.display}
+              {AUTH_HELPLINE.tollFree && <TollFreeBadge size="xs" />}
             </a>
           </div>
         </div>
@@ -356,7 +366,7 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
       <ContactModal
         isOpen={contactOpen}
         onClose={() => setContactOpen(false)}
-        showEmployerHelpline
+        // Pre-login surface → shared toll-free number, not the dedicated line.
         defaultCategory="GENERAL"
       />
     </header>

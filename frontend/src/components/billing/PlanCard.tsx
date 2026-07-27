@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
 import { isMultiQuantityPlan } from '@/constants/billing';
+import PlanVisualBand from '@/components/billing/plan-visuals';
+import { getPlanTheme } from '@/components/billing/plan-theme';
 
 interface PlanCardProps {
   plan: Plan;
@@ -28,6 +30,15 @@ interface PlanCardProps {
    * auto-granted at signup), and the label is "Continue with Free Plan".
    */
   onboardingMode?: boolean;
+  /**
+   * Card arrangement.
+   *   - `stacked` (default) — the column card used in multi-plan grids.
+   *   - `spotlight` — a wide horizontal card for sections that hold a SINGLE
+   *     plan (Assisted Hiring, Vendor Connect), where a narrow column card
+   *     would leave most of the row empty. Same content and same pricing
+   *     logic; only the arrangement changes.
+   */
+  layout?: 'stacked' | 'spotlight';
   className?: string;
 }
 
@@ -38,6 +49,7 @@ export default function PlanCard({
   ctaHref,
   upgradeMode,
   onboardingMode,
+  layout = 'stacked',
   className,
 }: PlanCardProps) {
   const highlight = forceHighlight ?? plan.highlight;
@@ -153,163 +165,229 @@ export default function PlanCard({
     .filter((f) => f.included)
     .sort((a, b) => a.displayOrder - b.displayOrder);
 
-  return (
-    <article
+  // Category visual theme (illustration + accent). Presentational only —
+  // falls back to a neutral slate theme for unknown categories.
+  const visual = getPlanTheme(plan.category);
+
+  /* ── Shared content blocks ──
+     Extracted so the stacked and spotlight layouts render the SAME content
+     from the SAME logic — only the arrangement differs. Nothing here is
+     layout-aware except where a className is passed in. */
+
+  const backdropBlock = (highlight || isCurrentPlan) && (
+    <div
+      aria-hidden="true"
       className={cn(
-        // Base — clean white card with rounded corners. The `group` token
-        // is used by the hover micro-interaction below.
-        'group relative isolate flex h-full flex-col rounded-2xl bg-white',
-        // Highlighted plans get a confident primary border + ring + shadow,
-        // and bump up slightly on desktop so the eye anchors on them first.
-        // Non-highlighted plans get a quiet border that warms on hover.
-        // The user's currently-active plan always wins the strongest
-        // visual treatment (emerald ring) — overrides the highlight
-        // styling so "this is yours" reads more clearly than "recommended".
-        isCurrentPlan
-          ? 'border-2 border-emerald-500 shadow-xl ring-2 ring-emerald-500/30 lg:scale-[1.03]'
-          : highlight
-            ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 lg:scale-[1.03]'
-            : 'hover:border-primary/50 border border-[var(--border)] shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg',
-        className,
+        'pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent',
+        isCurrentPlan ? 'from-emerald-500/10 via-emerald-500/5' : 'from-primary/8 via-primary/3',
       )}
-    >
-      {/* Soft top-gradient backdrop for highlighted plans — adds depth
-          without overpowering the content. Emerald variant for the
-          user's current plan. */}
-      {(highlight || isCurrentPlan) && (
-        <div
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent',
-            isCurrentPlan
-              ? 'from-emerald-500/10 via-emerald-500/5'
-              : 'from-primary/8 via-primary/3',
-          )}
-        />
-      )}
+    />
+  );
 
-      {/* Badge — three-way priority:
-          1. Current-plan badge (centered emerald ribbon) — highest
-             priority; overrides plan.badgeText because "this is your
-             active plan" is more important info than "Most popular".
-          2. Highlighted plan with badgeText (centered primary ribbon)
-          3. Non-highlighted plan with badgeText (quiet top-right pill) */}
-      {isCurrentPlan ? (
-        <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
-            <CheckCircle2 className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            Current plan
-          </span>
-        </div>
-      ) : (
-        plan.badgeText &&
-        (highlight ? (
-          <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
-            <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
-              <Sparkles className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-              {plan.badgeText}
-            </span>
-          </div>
-        ) : (
-          <div className="absolute -top-3 right-5 z-10">
-            <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-3 py-1 text-xs font-semibold text-[var(--text)] shadow-sm ring-1 ring-[var(--border)]">
-              {plan.badgeText}
-            </span>
-          </div>
-        ))
-      )}
+  const badgeBlock = isCurrentPlan ? (
+    <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
+        <CheckCircle2 className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+        Current plan
+      </span>
+    </div>
+  ) : (
+    plan.badgeText &&
+    (highlight ? (
+      <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
+        <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
+          <Sparkles className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+          {plan.badgeText}
+        </span>
+      </div>
+    ) : (
+      <div className="absolute -top-3 right-5 z-10">
+        <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-3 py-1 text-xs font-semibold text-[var(--text)] shadow-sm ring-1 ring-[var(--border)]">
+          {plan.badgeText}
+        </span>
+      </div>
+    ))
+  );
 
-      {/* Card body — three vertical sections: header, price+CTA, features. */}
-      <div className="flex flex-1 flex-col gap-6 p-6 sm:p-7">
-        {/* ── Header — plan name + tagline ── */}
-        <header className="space-y-2">
-          <h3 className="text-xl font-bold tracking-tight text-[var(--text)]">{plan.name}</h3>
-          {plan.shortDescription && (
-            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-              {plan.shortDescription}
-            </p>
-          )}
-        </header>
-
-        {/* ── Price block — the dominating visual element ── */}
-        <div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-4xl font-extrabold tracking-tight text-[var(--text)] sm:text-5xl">
-              {priceLine}
-            </span>
-            {cycleSuffix && (
-              <span className="text-sm font-medium text-[var(--text-muted)]">{cycleSuffix}</span>
-            )}
-          </div>
-          {/* Validity + tax-inclusive — surfaced as quiet chips, not body text */}
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
-              {validityLine}
-            </span>
-            {plan.basePricePaise > 0 && (
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 ring-inset">
-                GST inclusive
-              </span>
-            )}
-            {requiresQuote && (
-              <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200 ring-inset">
-                Quote-based
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* ── Primary CTA — placed BEFORE features (modern SaaS pattern;
-              keeps the action above the fold for plans with many features).
-              When this is the user's current plan, the CTA becomes a
-              "Manage plan" outline button (no buy/upgrade affordance,
-              since they already hold it). */}
-        <Link href={href} className="block">
-          <Button
-            variant={isCurrentPlan && !canBuyAgain ? 'outline' : highlight ? 'primary' : 'outline'}
-            size="lg"
-            className="w-full"
-            aria-label={label}
-          >
-            {label}
-          </Button>
-        </Link>
-        {canBuyAgain && (
-          <Link
-            href="/billing/credits"
-            className="-mt-3 block text-center text-xs text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline"
-          >
-            Manage plan & credits
-          </Link>
+  /** Illustration band. `rounding` differs per layout (top edge when stacked,
+   *  top-left only when the band sits in the spotlight's left column). */
+  const bandBlock = (rounding: string) => (
+    <div className={cn('relative overflow-hidden', rounding)}>
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100',
+          visual.bar,
         )}
+      />
+      <PlanVisualBand category={plan.category} size="md" />
+    </div>
+  );
 
-        {/* ── Divider before the feature list — gives the section a
-              clear visual break without using a hairline that could
-              read as a "container edge". */}
+  const headerBlock = (
+    <header className="space-y-2">
+      <h3 className="text-xl font-bold tracking-tight text-[var(--text)]">{plan.name}</h3>
+      {plan.shortDescription && (
+        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+          {plan.shortDescription}
+        </p>
+      )}
+    </header>
+  );
+
+  const priceBlock = (
+    <div>
+      <div className="flex items-baseline gap-1.5">
+        <span className="text-4xl font-extrabold tracking-tight text-[var(--text)] sm:text-5xl">
+          {priceLine}
+        </span>
+        {cycleSuffix && (
+          <span className="text-sm font-medium text-[var(--text-muted)]">{cycleSuffix}</span>
+        )}
+      </div>
+      {/* Validity + tax-inclusive — surfaced as quiet chips, not body text */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
+          {validityLine}
+        </span>
+        {plan.basePricePaise > 0 && (
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 ring-inset">
+            GST inclusive
+          </span>
+        )}
+        {requiresQuote && (
+          <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200 ring-inset">
+            Quote-based
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const ctaBlock = (
+    <>
+      <Link href={href} className="block">
+        <Button
+          variant={isCurrentPlan && !canBuyAgain ? 'outline' : highlight ? 'primary' : 'outline'}
+          size="lg"
+          className="w-full"
+          aria-label={label}
+        >
+          {label}
+        </Button>
+      </Link>
+      {canBuyAgain && (
+        <Link
+          href="/billing/credits"
+          className="-mt-3 block text-center text-xs text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline"
+        >
+          Manage plan & credits
+        </Link>
+      )}
+    </>
+  );
+
+  /** Feature list. `listClassName` lets the spotlight layout flow the same
+   *  items into two columns instead of one; `wrapperClassName` lets it opt out
+   *  of `flex-1` so the block can be vertically centred in its column. */
+  const featuresBlock = (
+    listClassName: string,
+    wrapperClassName = 'flex flex-1 flex-col gap-3',
+  ) => (
+    <div className={wrapperClassName}>
+      <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+        What&apos;s included
+      </p>
+      <ul className={listClassName}>
+        {includedFeatures.map((f) => (
+          <li key={f.key} className="flex items-start gap-2.5 text-sm leading-snug">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'mt-0.5 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full',
+                // Highlighted plans keep the solid primary tick; others
+                // pick up their category accent so the card reads as one
+                // themed unit with its illustration band.
+                highlight ? 'bg-primary text-white' : cn(visual.soft, visual.text),
+              )}
+            >
+              <Check className="h-3 w-3" strokeWidth={3} />
+            </span>
+            <span className="text-[var(--text)]">{f.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  // Shell classes are identical for both layouts — same border/ring/hover
+  // treatment, so a spotlight card still reads as "highlighted" or "current".
+  const shellClassName = cn(
+    'group relative isolate flex h-full flex-col rounded-2xl bg-white transition-all duration-300',
+    isCurrentPlan
+      ? 'border-2 border-emerald-500 shadow-xl ring-2 ring-emerald-500/30 hover:-translate-y-1.5 hover:shadow-2xl'
+      : highlight
+        ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 hover:-translate-y-1.5 hover:shadow-2xl'
+        : 'hover:border-primary/50 border border-[var(--border)] shadow-sm hover:-translate-y-1.5 hover:shadow-xl',
+    // The lg scale-up only makes sense for a column card sitting beside
+    // siblings — a full-width spotlight card has nothing to stand out from,
+    // and scaling it would overflow the section gutters.
+    layout === 'stacked' && (isCurrentPlan || highlight) ? 'lg:scale-[1.03]' : undefined,
+    className,
+  );
+
+  /* ── Spotlight layout — for sections holding a single plan.
+        Identity + price + CTA on the left, features flowing into two columns
+        on the right, so a 6-8 feature plan fills the width instead of being
+        squeezed into a 448px column with dead space beside it. */
+  if (layout === 'spotlight') {
+    return (
+      <article className={shellClassName}>
+        {backdropBlock}
+        {badgeBlock}
+        <div className="grid flex-1 lg:grid-cols-[minmax(0,21rem)_1fr]">
+          {/* Left — identity, price, CTA */}
+          <div className="flex flex-col">
+            {bandBlock('rounded-t-2xl lg:rounded-tr-none')}
+            <div className="flex flex-1 flex-col gap-6 px-6 pt-5 pb-6 sm:px-7">
+              {headerBlock}
+              {priceBlock}
+              <div className="mt-auto">{ctaBlock}</div>
+            </div>
+          </div>
+
+          {/* Right — feature grid. Divider sits on top (mobile) / left
+              (desktop) so the two halves read as one card, not two. The block
+              is vertically centred because the left column (band + price + CTA)
+              is usually taller — otherwise the features sit top-heavy with a
+              gap dumped underneath them. */}
+          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-6 sm:px-7 lg:border-t-0 lg:border-l">
+            {featuresBlock('grid gap-x-6 gap-y-2.5 sm:grid-cols-2', 'flex flex-col gap-3')}
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  /* ── Stacked layout — the default column card. Same blocks as the
+        spotlight layout above, just arranged in one vertical column. */
+  return (
+    <article className={shellClassName}>
+      {backdropBlock}
+      {badgeBlock}
+      {bandBlock('rounded-t-2xl')}
+
+      {/* Card body — header, price, CTA, then features. */}
+      <div className="flex flex-1 flex-col gap-6 px-6 pt-5 pb-6 sm:px-7 sm:pb-7">
+        {headerBlock}
+        {priceBlock}
+        {ctaBlock}
+
+        {/* Divider before the feature list — gives the section a clear
+            visual break without reading as a "container edge". */}
         <div className="-mx-6 border-t border-[var(--border)] sm:-mx-7" aria-hidden="true" />
 
-        {/* ── Feature list — what you get ── */}
-        <div className="flex flex-1 flex-col gap-3">
-          <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-            What&apos;s included
-          </p>
-          <ul className="space-y-2.5">
-            {includedFeatures.map((f) => (
-              <li key={f.key} className="flex items-start gap-2.5 text-sm leading-snug">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'mt-0.5 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full',
-                    highlight ? 'bg-primary text-white' : 'bg-primary/10 text-primary',
-                  )}
-                >
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </span>
-                <span className="text-[var(--text)]">{f.label}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {featuresBlock('space-y-2.5')}
       </div>
     </article>
   );

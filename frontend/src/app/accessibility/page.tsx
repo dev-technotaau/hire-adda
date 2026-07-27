@@ -56,7 +56,7 @@ const sections = [
   {
     title: 'Feedback and Assistance',
     content:
-      'We welcome your feedback on the accessibility of Hire Adda. If you encounter accessibility barriers or have suggestions for improvement, please contact us through any of the following channels: email accessibility@hireadda.in, call +91 1800-123-4567 (Mon-Fri, 9 AM - 6 PM IST), or use the contact form on our website. When reporting an accessibility issue, please include the URL of the page, a description of the issue, the assistive technology and browser you were using, and any other relevant details. We aim to acknowledge all accessibility feedback within 2 business days and resolve issues within 15 business days.',
+      'We welcome your feedback on the accessibility of Hire Adda. If you encounter accessibility barriers or have suggestions for improvement, please contact us through any of the following channels: email accessibility@hireadda.in, call +91 1762469136 (Mon-Fri, 9 AM - 6 PM IST), or use the contact form on our website. When reporting an accessibility issue, please include the URL of the page, a description of the issue, the assistive technology and browser you were using, and any other relevant details. We aim to acknowledge all accessibility feedback within 2 business days and resolve issues within 15 business days.',
   },
   {
     title: 'Continuous Improvement',
@@ -66,7 +66,7 @@ const sections = [
   {
     title: 'Alternative Access',
     content:
-      'If you are unable to access any content or feature on our platform due to a disability, we will make reasonable efforts to provide the information in an alternative format. You may request accessible versions of documents, assistance with completing forms or applications, information about job listings in an accessible format, or any other reasonable accommodation. Contact our accessibility team at accessibility@hireadda.in or call +91 1800-123-4567 for assistance.',
+      'If you are unable to access any content or feature on our platform due to a disability, we will make reasonable efforts to provide the information in an alternative format. You may request accessible versions of documents, assistance with completing forms or applications, information about job listings in an accessible format, or any other reasonable accommodation. Contact our accessibility team at accessibility@hireadda.in or call +91 1762469136 for assistance.',
   },
   {
     title: 'Legal Compliance',

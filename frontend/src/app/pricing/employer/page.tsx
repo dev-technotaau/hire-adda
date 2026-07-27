@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { EMPLOYER_PRICING_SECTIONS } from '@/components/billing/PricingSections';
-import PricingFAQ from '@/components/billing/PricingFAQ';
+// PricingFAQ is hidden on this page (duplicated the accordion FAQ below) —
+// restore together with its usage further down.
+// import PricingFAQ from '@/components/billing/PricingFAQ';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
@@ -10,7 +12,14 @@ import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, serviceSchema } from '@/lib/json-ld';
+import { GENERIC_HELPLINE_HOURS, resolveEmployerHelpline } from '@/constants/support';
 import { Building2 } from 'lucide-react';
+
+// Public pricing page → shared toll-free helpline (not the dashboard-only
+// dedicated employer line), so the schema matches what the page renders.
+const PUBLIC_HELPLINE = resolveEmployerHelpline(false);
+// schema.org `telephone` wants a dashed/E.164-ish form, not a tel: URI.
+const PUBLIC_HELPLINE_E164 = PUBLIC_HELPLINE.href.replace(/^tel:/, '');
 
 export const metadata: Metadata = buildMetadata({
   title: 'Employer Pricing — Job Posts, CV Database & Assisted Hiring',
@@ -43,21 +52,22 @@ export default async function EmployerPricingPage({
   const employerCategories = new Set(EMPLOYER_PRICING_SECTIONS.map((s) => s.category));
   const employerPlans = plans.filter((p) => employerCategories.has(p.category));
 
-  // Service schema — surfaces the dedicated employer helpline as structured
-  // data so it can appear in Google Knowledge Panels and Service rich
-  // results when users search for "hire adda employer support phone" etc.
+  // Service schema — surfaces the helpline as structured data so it can
+  // appear in Google Knowledge Panels and Service rich results when users
+  // search for "hire adda employer support phone" etc. This is a PUBLIC
+  // page, so it advertises the shared toll-free number — matching what the
+  // page actually renders (the dedicated employer line is dashboard-only).
   // Builds an Offer for each plan so the SERP card can list pricing.
   const employerServiceJsonLd = graph(
     serviceSchema({
       name: 'Hire Adda — Employer Hiring Solutions',
-      description:
-        'End-to-end recruitment platform for Indian employers — job posts, CV database, assisted hiring, and team-managed accounts. Dedicated helpline (+91 73740 11333) for sales and support, Mon–Sat 9 AM – 6 PM IST.',
+      description: `End-to-end recruitment platform for Indian employers — job posts, CV database, assisted hiring, and team-managed accounts. Toll-free helpline (${PUBLIC_HELPLINE.display}) for sales and support, ${GENERIC_HELPLINE_HOURS}.`,
       url: '/pricing/employer',
       serviceType: 'Recruitment & Talent Acquisition',
       audienceType: 'Employer',
-      telephone: { display: '+91 73740 11333', uri: '+91-7374011333' },
+      telephone: { display: PUBLIC_HELPLINE.display, uri: PUBLIC_HELPLINE_E164 },
       hours: {
-        days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+        days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
         opens: '09:00',
         closes: '18:00',
       },
@@ -134,7 +144,13 @@ export default async function EmployerPricingPage({
           jsonLdId="jsonld-faq-pricing-employer"
         />
 
+        {/* PricingFAQ (the static, non-accordion Q&A grid) is HIDDEN here —
+            it duplicated the PageFaqSection accordion directly above, and
+            PageFaqSection's own docs warn that running both also emits
+            duplicate FAQPage JSON-LD. Restore by uncommenting this and its
+            import if the accordion is ever removed.
         <PricingFAQ />
+        */}
 
         {/* Employer-only support strip — helpline + modal triggers. */}
         <section className="bg-white px-4 pb-16 sm:px-6 lg:px-8">

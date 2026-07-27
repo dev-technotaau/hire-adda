@@ -43,6 +43,9 @@ interface HelpModalProps {
   title?: string;
 }
 
+/** Questions revealed per "Load more" click inside the help modal. */
+const HELP_MODAL_BATCH = 8;
+
 export default function HelpModal({
   isOpen,
   onClose,
@@ -53,6 +56,7 @@ export default function HelpModal({
   const { locale, setLocale } = useFaqLocale();
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [shownCount, setShownCount] = useState(HELP_MODAL_BATCH);
 
   const faqs = useMemo<FaqEntry[]>(
     () => getFaqsForPage(pageContext, { locale, audience }),
@@ -80,6 +84,11 @@ export default function HelpModal({
     return fuse.search(trimmed).map((r) => r.item);
   }, [query, fuse, faqs]);
 
+  // Only render the first batch; the rest come in on "Load more". Slicing
+  // means a narrower search just shows everything it matched.
+  const rendered = visible.slice(0, shownCount);
+  const remaining = visible.length - rendered.length;
+
   // Reset query + close any expanded entries when the modal opens fresh
   // or the page context changes — feels cleaner across nav.
   useEffect(() => {
@@ -87,6 +96,8 @@ export default function HelpModal({
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setQuery('');
       setOpenId(null);
+      // Collapse back to the first batch so a reopened modal starts short.
+      setShownCount(HELP_MODAL_BATCH);
     }
   }, [isOpen]);
 
@@ -152,7 +163,7 @@ export default function HelpModal({
             </p>
           </div>
         ) : (
-          visible.map((faq) => {
+          rendered.map((faq) => {
             const isOpen = openId === faq.id;
             const categoryLabel = CATEGORY_LABELS[faq.category][locale];
             return (
@@ -201,6 +212,19 @@ export default function HelpModal({
               </div>
             );
           })
+        )}
+
+        {/* Load more — keeps the modal short on open instead of dumping the
+            whole page-scoped FAQ set into its scroll area. */}
+        {remaining > 0 && (
+          <button
+            type="button"
+            onClick={() => setShownCount((n) => n + HELP_MODAL_BATCH)}
+            className="hover:border-primary hover:text-primary mt-1 w-full rounded-xl border border-dashed border-[var(--border)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--text)] transition-colors"
+          >
+            Load {Math.min(remaining, HELP_MODAL_BATCH)} more{' '}
+            <span className="font-normal text-[var(--text-muted)]">({remaining} left)</span>
+          </button>
         )}
       </div>
 
