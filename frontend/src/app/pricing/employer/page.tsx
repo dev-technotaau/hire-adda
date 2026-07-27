@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import PublicLayout from '@/components/layout/PublicLayout';
-import PricingSections, { EMPLOYER_PRICING_SECTIONS } from '@/components/billing/PricingSections';
+import PricingSections, {
+  EMPLOYER_PRICING_SECTIONS,
+  coveredPlanCategories,
+} from '@/components/billing/PricingSections';
 // PricingFAQ is hidden on this page (duplicated the accordion FAQ below) —
 // restore together with its usage further down.
 // import PricingFAQ from '@/components/billing/PricingFAQ';
@@ -49,7 +52,9 @@ export default async function EmployerPricingPage({
 
   // Filter plans to only the employer categories rendered by this page so
   // empty-state / counts reflect what the user actually sees.
-  const employerCategories = new Set(EMPLOYER_PRICING_SECTIONS.map((s) => s.category));
+  // Includes merged categories (Enterprise lives inside the CV Database
+  // section), which a plain `.map((s) => s.category)` would drop.
+  const employerCategories = coveredPlanCategories(EMPLOYER_PRICING_SECTIONS);
   const employerPlans = plans.filter((p) => employerCategories.has(p.category));
 
   // Service schema — surfaces the helpline as structured data so it can

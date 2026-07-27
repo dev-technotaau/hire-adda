@@ -74,6 +74,24 @@ export const CANDIDATE_PRICING_SECTIONS: PricingSectionConfig[] = ALL_PRICING_SE
   (s) => s.category === 'CANDIDATE_PREMIUM',
 );
 
+/**
+ * Every plan category a section list renders — primary categories PLUS any
+ * `alsoIncludes` merged into them.
+ *
+ * Pages that narrow `plans` to their own surface MUST filter with this rather
+ * than `sections.map((s) => s.category)`: a merged category (e.g. Enterprise
+ * inside CV Database) is not a primary category, so the naive version silently
+ * drops its plans before they ever reach the grid.
+ */
+export function coveredPlanCategories(sections: PricingSectionConfig[]): Set<PlanCategory> {
+  const covered = new Set<PlanCategory>();
+  for (const section of sections) {
+    covered.add(section.category);
+    for (const merged of section.alsoIncludes ?? []) covered.add(merged);
+  }
+  return covered;
+}
+
 interface PricingSectionsProps {
   plans: Plan[];
   sections: PricingSectionConfig[];

@@ -46,10 +46,14 @@ import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
 // Discovery widgets (Sections 1–4 of the homepage discovery layer).
 import JobsCategoriesChipsSection from '@/components/home/JobsCategoriesChipsSection';
-import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
+// TopCompanyCategoriesSlider is temporarily hidden in the discovery layer —
+// restore together with its section below.
+// import TopCompanyCategoriesSlider from '@/components/home/TopCompanyCategoriesSlider';
 // FeaturedCompaniesSlider is temporarily hidden in the discovery layer — restore together.
 // import FeaturedCompaniesSlider from '@/components/home/FeaturedCompaniesSlider';
-import PopularRolesGrid from '@/components/home/PopularRolesGrid';
+// PopularRolesGrid is temporarily hidden in the discovery layer —
+// restore together with its section below.
+// import PopularRolesGrid from '@/components/home/PopularRolesGrid';
 import ImpactBanner from '@/components/home/ImpactBanner';
 import ValueBanner from '@/components/home/ValueBanner';
 import LatestJobsSection from '@/components/home/LatestJobsSection';
@@ -529,21 +533,27 @@ export default async function Home() {
       </div>
       */}
 
-      {/* Section 3 — Top Companies Hiring Now (by category, with real logos) */}
+      {/* Section 3 — Top Companies Hiring Now — TEMPORARILY HIDDEN.
+          Restore this block (and its import) when ready.
       <div className="relative overflow-hidden bg-[var(--bg-secondary)]">
         <SectionBackdrop variant="glow" />
         <div className="relative">
           <TopCompanyCategoriesSlider />
         </div>
       </div>
+      */}
 
-      {/* Section 4 — Discover Jobs Across Popular Roles */}
+      {/* Section 4 — Discover Jobs Across Popular Roles — TEMPORARILY HIDDEN.
+          Restore this block (and its import) when ready. With Sections 2-4 out,
+          the discovery layer is just the white chips section, which still
+          alternates correctly against the gray Latest Jobs section below.
       <div className="relative overflow-hidden bg-white">
         <SectionBackdrop variant="grid" />
         <div className="relative">
           <PopularRolesGrid />
         </div>
       </div>
+      */}
 
       {/* Section 4.5 — Live latest jobs (real data from the public jobs API) */}
       <LatestJobsSection />

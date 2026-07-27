@@ -184,8 +184,12 @@ export default function PlanCard({
     />
   );
 
+  /* Badge ribbons sit at z-20 — ABOVE the illustration band's hover accent bar
+     (z-10). Both used to be z-10, and because the bar renders later in the DOM
+     it won the tie and clipped the bottom of the ribbon text on hover. Keep the
+     ribbons' z-index strictly higher than the bar's. */
   const badgeBlock = isCurrentPlan ? (
-    <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
+    <div className="absolute -top-3.5 left-1/2 z-20 -translate-x-1/2">
       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
         <CheckCircle2 className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
         Current plan
@@ -194,14 +198,14 @@ export default function PlanCard({
   ) : (
     plan.badgeText &&
     (highlight ? (
-      <div className="absolute -top-3.5 left-1/2 z-10 -translate-x-1/2">
+      <div className="absolute -top-3.5 left-1/2 z-20 -translate-x-1/2">
         <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
           <Sparkles className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
           {plan.badgeText}
         </span>
       </div>
     ) : (
-      <div className="absolute -top-3 right-5 z-10">
+      <div className="absolute -top-3 right-5 z-20">
         <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-3 py-1 text-xs font-semibold text-[var(--text)] shadow-sm ring-1 ring-[var(--border)]">
           {plan.badgeText}
         </span>
@@ -270,7 +274,13 @@ export default function PlanCard({
         <Button
           variant={isCurrentPlan && !canBuyAgain ? 'outline' : highlight ? 'primary' : 'outline'}
           size="lg"
-          className="w-full"
+          // Labels are `Buy <plan name>` / `Upgrade to <plan name>`, so a long
+          // plan name ("HireAdda Vendor Connect") can exceed one line in a
+          // narrow column. `size="lg"` pins h-12, which crams a wrapped label
+          // against the button edges — so swap to an auto height with a 3rem
+          // floor and balanced wrapping. The button grows a line instead of
+          // looking broken, at any plan-name length.
+          className="h-auto min-h-12 w-full py-2.5 leading-snug text-balance"
           aria-label={label}
         >
           {label}
@@ -345,7 +355,10 @@ export default function PlanCard({
       <article className={shellClassName}>
         {backdropBlock}
         {badgeBlock}
-        <div className="grid flex-1 lg:grid-cols-[minmax(0,21rem)_1fr]">
+        {/* 23rem (not 21rem) so a full-width `Buy <plan name>` CTA fits on one
+            line for realistic plan names; the features column still gets
+            ~40rem at max-w-5xl, comfortably enough for two columns. */}
+        <div className="grid flex-1 lg:grid-cols-[minmax(0,23rem)_1fr]">
           {/* Left — identity, price, CTA */}
           <div className="flex flex-col">
             {bandBlock('rounded-t-2xl lg:rounded-tr-none')}

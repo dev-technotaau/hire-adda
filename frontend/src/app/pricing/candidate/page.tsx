@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import PublicLayout from '@/components/layout/PublicLayout';
-import PricingSections, { CANDIDATE_PRICING_SECTIONS } from '@/components/billing/PricingSections';
+import PricingSections, {
+  CANDIDATE_PRICING_SECTIONS,
+  coveredPlanCategories,
+} from '@/components/billing/PricingSections';
 // PricingFAQ is hidden on this page (duplicated the accordion FAQ below) —
 // restore together with its usage further down.
 // import PricingFAQ from '@/components/billing/PricingFAQ';
@@ -28,7 +31,8 @@ export default async function CandidatePricingPage({
   const params = (await searchParams) ?? {};
   const upgradeMode = params.upgrade === '1';
 
-  const candidateCategories = new Set(CANDIDATE_PRICING_SECTIONS.map((s) => s.category));
+  // Uses the shared helper so any future merged category is picked up too.
+  const candidateCategories = coveredPlanCategories(CANDIDATE_PRICING_SECTIONS);
   const candidatePlans = plans.filter((p) => candidateCategories.has(p.category));
 
   return (

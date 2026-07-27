@@ -87,6 +87,10 @@ const OFFERINGS_COLUMNS: OfferingGroup[][] = [
   ],
 ];
 
+// `mode` is currently only consumed by the hidden candidate cross-link. It stays
+// in the props contract (every call site passes it, and restoring the link needs
+// it) rather than being churned out and back in.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register' }) {
   const [scrolled, setScrolled] = useState(false);
   const [offeringsOpen, setOfferingsOpen] = useState(false);
@@ -144,9 +148,11 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
     return () => document.removeEventListener('keydown', handler);
   }, []);
 
-  const candidateHref =
-    mode === 'login' ? ROUTES.AUTH.LOGIN_CANDIDATE : ROUTES.AUTH.REGISTER_CANDIDATE;
-  const candidateLabel = mode === 'login' ? 'Sign in as Candidate' : 'Register as Candidate';
+  // Only used by the candidate cross-link, which is temporarily hidden —
+  // restore together with those two <Link> blocks below.
+  // const candidateHref =
+  //   mode === 'login' ? ROUTES.AUTH.LOGIN_CANDIDATE : ROUTES.AUTH.REGISTER_CANDIDATE;
+  // const candidateLabel = mode === 'login' ? 'Sign in as Candidate' : 'Register as Candidate';
 
   return (
     <header
@@ -275,13 +281,15 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
             <span className="xl:hidden">Helpline</span>
           </a>
 
-          {/* Cross-link to the candidate side */}
+          {/* Cross-link to the candidate side — TEMPORARILY HIDDEN.
+              Restore this block (and the mobile one below) when ready.
           <Link
             href={candidateHref}
             className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
           >
             {candidateLabel} →
           </Link>
+          */}
 
           {/* Contact us → opens the shared ContactModal */}
           <button
@@ -344,6 +352,8 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
               })}
           </ul>
           <div className="mt-3 space-y-1 border-t border-[var(--border)] pt-3">
+            {/* Cross-link to the candidate side — TEMPORARILY HIDDEN (mobile).
+                Restore alongside the desktop link above.
             <Link
               href={candidateHref}
               onClick={() => setMobileOpen(false)}
@@ -351,6 +361,7 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
             >
               {candidateLabel} →
             </Link>
+            */}
             <a
               href={AUTH_HELPLINE.href}
               className="flex items-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
