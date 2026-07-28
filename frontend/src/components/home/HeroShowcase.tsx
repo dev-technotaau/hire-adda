@@ -59,12 +59,17 @@ const JOB_ROWS = [
  * Pipeline stages — the connectors between them carry the flowing dots.
  * `x` is an ABSOLUTE viewBox coordinate (no wrapper transform), chosen so all
  * four nodes sit inside the pipeline card's 150→480 span with even padding.
+ *
+ * Only stages the product actually supports belong here. "Interview" was
+ * removed because interview scheduling is not a shipped feature — the hero
+ * must not advertise something a visitor cannot do. "Offered" maps to the
+ * real OFFERED application status, so the funnel stays truthful.
  */
 const STAGES = [
   { label: 'Applied', count: 248, x: 192 },
   { label: 'Shortlist', count: 61, x: 274 },
-  { label: 'Interview', count: 18, x: 356 },
-  { label: 'Hired', count: 6, x: 438 },
+  { label: 'Offered', count: 12, x: 356 },
+  { label: 'Hired', count: 9, x: 438 },
 ] as const;
 
 const ROW_Y = [152, 214, 276] as const;
