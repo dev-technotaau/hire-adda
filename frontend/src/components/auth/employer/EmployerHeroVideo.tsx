@@ -4,11 +4,20 @@
  * EmployerHeroVideo — the employer auth hero background video with a smooth,
  * crossfaded loop.
  *
- * The source clip (~5s) doesn't loop seamlessly, so the native `loop` attribute
- * hard-cuts from the last frame back to the first, which reads as a jarring
- * jump. Instead we stack two copies of the video and crossfade opacity across
- * the seam: as the playing copy nears its end we start the other copy from 0
- * and dissolve between them, hiding the cut behind a fade.
+ * WHY THE CROSSFADE EXISTS. The ORIGINAL stock clip did not loop seamlessly, so
+ * the native `loop` attribute hard-cut from the last frame back to the first and
+ * read as a jarring jump. This component stacks two copies and dissolves opacity
+ * across the seam: as the playing copy nears its end, the other starts from 0
+ * and they crossfade, hiding the cut.
+ *
+ * CURRENT ASSET (1920x1080, 8s) was generated to loop seamlessly, which would
+ * make this component redundant — a single `<video loop muted playsInline>`
+ * would do, and would halve the decoding work by dropping the second element
+ * and its `preload="auto"`. That simplification is deliberately NOT applied yet
+ * because the loop has not been verified: it needs a human to watch the seam.
+ * If the loop is clean, delete this file and inline a plain <video loop>. If it
+ * is not, this keeps working exactly as before — the crossfade is harmless over
+ * a seamless clip, it just costs a second decoder.
  *
  * Client component (needs refs + timeupdate); the parent shell stays a server
  * component. Background/decoration only — muted, aria-hidden, light-mode.
@@ -17,7 +26,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 const SRC = '/videos/employer_auth_banner.mp4';
-/** Crossfade window over the loop seam, in seconds (clip is ~5s). */
+/** Crossfade window over the loop seam, in seconds (clip is 8s). */
 const FADE = 0.7;
 
 export default function EmployerHeroVideo() {

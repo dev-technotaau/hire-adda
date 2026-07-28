@@ -156,20 +156,34 @@ export default function AboutPage() {
       <JsonLd id="jsonld-about" data={aboutJsonLd} />
       {/* Hero Section */}
       <section className="bg-primary-50 relative overflow-hidden">
-        {/* Background — the Hire Adda mascot welcoming you, composed with
-            bright, airy negative space on the left for the headline. */}
+        {/* Background — a candid workplace photograph, composed 3:1 with bright,
+            airy negative space across the left ~45% so the headline sits on
+            near-white and the group reads on the right.
+
+            CROP BUDGET (why the art is composed the way it is): the section has
+            no fixed height — it is sized by its own padding — so `object-cover`
+            crops differently per breakpoint. At ~1440 the slot is ~4.1:1 against
+            a 3:1 source, so the top and bottom ~13% are cut and only the middle
+            ~73% survives; every face sits inside that band. Below `sm` the slot
+            is ~1.27:1, so only the middle ~42% of the width survives, which is
+            why the flat white scrim below turns the art into ambient texture
+            there rather than something you are meant to read. Keep any
+            replacement at 3:1 with the subject right-of-centre and clear of the
+            vertical extremes. */}
         <Image
           src="/images/about-hero.jpg"
-          alt="The Hire Adda mascot — a friendly robot with a megaphone and briefcase — welcoming you"
+          alt="Four colleagues gathered around a laptop in a bright, sunlit office, smiling as they look at the screen together"
           fill
           priority
           sizes="100vw"
           className="object-cover object-center"
         />
         {/* Legibility scrims: (1) a left→right white wash so the headline on
-            the left stays crisp while the mascot on the right shows through;
-            (2) a flatter white wash on mobile only, where the art crops
-            tighter behind the full-width text. */}
+            the left stays crisp while the group on the right shows through —
+            note it is still ~85% white at the halfway point, so the photo only
+            truly reads across the right third; (2) a flatter white wash on
+            mobile only, where the art crops tighter behind the full-width
+            text. */}
         <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent" />
         <div className="absolute inset-0 bg-white/55 sm:bg-transparent" />
 
