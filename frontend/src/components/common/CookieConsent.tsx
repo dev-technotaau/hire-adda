@@ -10,6 +10,12 @@ import Tooltip from '@/components/ui/Tooltip';
 export const CONSENT_COOKIE = 'ha_cookie_consent';
 const OPEN_EVENT = 'ha:open-cookie-settings';
 
+/**
+ * Fired whenever this banner shows or hides, with `detail.visible`. Consumed
+ * by other bottom-anchored widgets so they can yield the bottom edge.
+ */
+export const CONSENT_VISIBILITY_EVENT = 'ha:cookie-consent-visibility';
+
 interface CookiePreferences {
   necessary: boolean;
   analytics: boolean;
@@ -38,6 +44,15 @@ export default function CookieConsent() {
       return () => clearTimeout(timer);
     }
   }, []);
+
+  /* Broadcast open/closed state. This banner is `fixed inset-x-0 bottom-0` at
+     z-100, so it covers the full width of the bottom edge — anything else
+     anchored there (the WhatsApp channel CTA) has to stand down while it is
+     up. Emitting the state keeps that coordination in one place instead of
+     having other widgets re-derive it from the cookie. */
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(CONSENT_VISIBILITY_EVENT, { detail: { visible } }));
+  }, [visible]);
 
   // Listen for re-open requests (e.g. from Footer "Manage Cookies" button)
   useEffect(() => {

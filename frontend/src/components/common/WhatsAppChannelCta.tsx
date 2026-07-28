@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
+import { CONSENT_VISIBILITY_EVENT } from '@/components/common/CookieConsent';
 import { cn } from '@/lib/utils';
 
 /**
@@ -84,15 +85,24 @@ function ChannelArt() {
         <path d="M58 60a50 50 0 0 1 0-50" strokeWidth="2" strokeOpacity="0.14" />
       </g>
 
-      {/* channel mark */}
+      {/* Channel mark.
+          GEOMETRY NOTE: the bubble is built symmetrically about the disc's
+          centre line (x=96) and its tail points straight down, so the glyph
+          cannot drift off-centre. The previous path ran x83..103 — centred on
+          93, i.e. 3px left of the disc — while the dots were spaced about
+          95.5, which pushed the right-hand dot to within 0.9px of the bubble
+          edge and read as clipping. Body x84..108 / y37..55 with the tail to
+          y59 gives a glyph bbox centred on exactly (96, 48). */}
       <circle cx="96" cy="48" r="25" fill="url(#wa-cta-bubble)" />
       <path
-        d="M86 42h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-5 4v-4h-3a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z"
+        d="M88 37h16a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-4l-4 4-4-4h-4a4 4 0 0 1-4-4V41a4 4 0 0 1 4-4z"
         fill="#ffffff"
       />
-      <circle cx="90.5" cy="49.5" r="1.6" fill="#128C7E" />
-      <circle cx="95.5" cy="49.5" r="1.6" fill="#128C7E" />
-      <circle cx="100.5" cy="49.5" r="1.6" fill="#128C7E" />
+      {/* Dots centred on the body's own centre (96, 46) with 5.3px of
+          clearance to each inner edge — no crowding at either end. */}
+      <circle cx="91" cy="46" r="1.7" fill="#128C7E" />
+      <circle cx="96" cy="46" r="1.7" fill="#128C7E" />
+      <circle cx="101" cy="46" r="1.7" fill="#128C7E" />
 
       {/* subscriber phone with incoming job cards */}
       <rect
@@ -134,6 +144,9 @@ export default function WhatsAppChannelCta() {
   const pathname = usePathname() ?? '/';
   const [expanded, setExpanded] = useState(!introPlayed);
   const [introDone, setIntroDone] = useState(introPlayed);
+  // The cookie banner is a full-width bar on the same bottom edge at a higher
+  // z-index, so it would simply bury this widget. Stand down while it is up.
+  const [consentUp, setConsentUp] = useState(false);
   const hoveringRef = useRef(false);
 
   useEffect(() => {
@@ -147,8 +160,22 @@ export default function WhatsAppChannelCta() {
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    /* Purely event-driven, deliberately. Seeding from the consent cookie
+       during render would diverge between server (no cookie access) and
+       client and break hydration, and seeding inside this effect trips
+       react-hooks/set-state-in-effect. Defaulting to "banner down" is correct
+       either way: CookieConsent broadcasts its state on mount, and only
+       raises the banner 1.5s later when consent is missing. */
+    const onVisibility = (e: Event) => {
+      setConsentUp(Boolean((e as CustomEvent<{ visible: boolean }>).detail?.visible));
+    };
+    window.addEventListener(CONSENT_VISIBILITY_EVENT, onVisibility);
+    return () => window.removeEventListener(CONSENT_VISIBILITY_EVENT, onVisibility);
+  }, []);
+
   const hidden = HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  if (hidden) return null;
+  if (hidden || consentUp) return null;
 
   const collapseNow = () => {
     introPlayed = true;
@@ -161,7 +188,11 @@ export default function WhatsAppChannelCta() {
       // `left-6` mirrors BackToTop's `right-6`, so the two floating controls sit
       // at an identical inset. `bottom-0` (not `bottom-6`) because this one is
       // meant to be attached to the viewport edge, unlike the floating button.
-      className="fixed bottom-0 left-6 z-40 w-[19.5rem] max-w-[calc(100vw-3rem)] print:hidden"
+      /* `pb-[env(safe-area-inset-bottom)]` keeps the tab clear of the iOS home
+         indicator, where a plain `bottom-0` element sits underneath it and
+         reads as "pushed too far down". Resolves to 0px everywhere else, so
+         desktop is unchanged and the widget stays flush. */
+      className="fixed bottom-0 left-6 z-40 w-[19.5rem] max-w-[calc(100vw-3rem)] pb-[env(safe-area-inset-bottom)] print:hidden"
       onMouseEnter={() => {
         hoveringRef.current = true;
         setExpanded(true);

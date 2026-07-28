@@ -543,7 +543,14 @@ export default async function RootLayout({
         {/* ── Cache control hint for CDNs ── */}
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
       </head>
-      <body className="flex min-h-screen flex-col antialiased">
+      {/* `min-h-dvh`, not `min-h-screen`. `100vh` on mobile is the LARGE
+          viewport (browser toolbar hidden), so while the toolbar is showing
+          the layout is taller than what is actually visible. That mismatch is
+          what made the sticky header appear clipped at the top mid-scroll and
+          pushed the bottom-anchored WhatsApp tab below the fold. `dvh` tracks
+          the live viewport, so both edges stay where they should. Identical to
+          `100vh` on desktop. */}
+      <body className="flex min-h-dvh flex-col antialiased">
         <GTMBody />
         {/* Skip-to-content for accessibility */}
         <a

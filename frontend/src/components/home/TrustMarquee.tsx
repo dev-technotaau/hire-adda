@@ -1,6 +1,6 @@
-'use client';
-
-import { motion, useReducedMotion } from 'framer-motion';
+// NOT a client component. The scroll is a pure CSS keyframe animation and
+// reduced-motion is handled by `motion-reduce:animate-none`, so nothing here
+// needs the browser — this whole band ships zero JavaScript.
 import {
   BadgeCheck,
   Sparkles,
@@ -73,7 +73,6 @@ const ITEMS: { icon: LucideIcon; label: string; tone: ToneKey }[] = [
 ];
 
 export default function TrustMarquee() {
-  const reduce = useReducedMotion();
   const row = [...ITEMS, ...ITEMS];
 
   return (
@@ -94,18 +93,22 @@ export default function TrustMarquee() {
           chip's ambient shadow; the padding buys that headroom back inside the
           clip box and the negative margin keeps section rhythm unchanged. Same
           trick as the LatestJobsSection carousel track. */}
-      <div
-        className="relative -my-4 overflow-hidden py-4"
-        style={{
-          maskImage: 'linear-gradient(90deg, transparent, black 8%, black 92%, transparent)',
-          WebkitMaskImage: 'linear-gradient(90deg, transparent, black 8%, black 92%, transparent)',
-        }}
-      >
-        <motion.div
-          className="flex w-max gap-3.5"
-          animate={reduce ? undefined : { x: ['0%', '-50%'] }}
-          transition={reduce ? undefined : { duration: 32, ease: 'linear', repeat: Infinity }}
-        >
+      {/* PERF — this band was the laggiest thing on the homepage, for two
+          compounding reasons, both fixed here with no visual change:
+
+          1. A CSS `mask-image` on the scroller. A mask forces the whole strip
+             into a masked layer that is re-composited on EVERY frame while the
+             track moves. The identical fade is achieved below with two static
+             gradient overlays, which paint once — the band sits on a solid
+             `--bg-secondary`, so fading to that colour is pixel-equivalent to
+             fading to transparent.
+          2. Framer Motion drove `x` from JS, writing a transform on every
+             frame on the main thread for the life of the page. The same
+             0 → -50% loop as a CSS keyframe animates on the compositor
+             instead. Dropping the motion dependency also let this component
+             stop being a client component, so it now ships zero JS. */}
+      <div className="relative -my-4 overflow-hidden py-4">
+        <div className="animate-marquee flex w-max gap-3.5 motion-reduce:animate-none">
           {row.map((item, i) => {
             const Icon = item.icon;
             const tone = TONES[item.tone];
@@ -125,7 +128,18 @@ export default function TrustMarquee() {
               </div>
             );
           })}
-        </motion.div>
+        </div>
+
+        {/* Edge fades — the mask replacement. Static, painted once, and
+            colour-matched to the band so the result is identical. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[8%] bg-gradient-to-r from-[var(--bg-secondary)] to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-[8%] bg-gradient-to-l from-[var(--bg-secondary)] to-transparent"
+        />
       </div>
     </section>
   );

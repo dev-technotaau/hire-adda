@@ -184,6 +184,11 @@ html.lenis body {
      own delay + duration inline so they never move in lockstep. Always pair
      with `motion-reduce:animate-none`. */
   --animate-particle-rise: particleRise 7s linear infinite;
+  /* TrustMarquee scroller. The track duplicates its items, so -50% lands
+     exactly one copy along and the loop is seamless. Transform-only, so the
+     browser promotes it and runs it on the compositor — this replaced a
+     JS-driven Framer Motion tween that wrote a transform every frame. */
+  --animate-marquee: marquee 32s linear infinite;
 
   /* Custom Breakpoint */
   --breakpoint-xs: 475px;
@@ -373,6 +378,15 @@ html.lenis body {
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
   }
 }
 
