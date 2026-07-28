@@ -616,7 +616,7 @@ export default function Header() {
               <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
                 <Button variant="highlight" size="md" tooltip="Sign in as an employer">
                   <Briefcase className="mr-1.5 h-4 w-4" />
-                  Employer Login
+                  For Employers
                 </Button>
               </Link>
             </div>
@@ -757,7 +757,7 @@ export default function Header() {
                 <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
                   <Button variant="ghost" fullWidth>
                     <Briefcase className="mr-1.5 h-4 w-4" />
-                    Employer Login
+                    For Employers
                   </Button>
                 </Link>
               </div>

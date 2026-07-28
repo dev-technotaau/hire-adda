@@ -40,7 +40,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import HeroShowcase from '@/components/home/HeroShowcase';
 import Link from 'next/link';
 import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
@@ -388,22 +388,13 @@ export default async function Home() {
 
   return (
     <PublicLayout>
-      {/* LCP preload — Lighthouse measured a 7.9s "resource load delay"
-          on this image even with `priority` + `fetchPriority="high"` on
-          the <Image>, because Next.js's auto-emitted preload lands AFTER
-          the render-blocking CSS chunks in <head>. React 19 hoists this
-          <link> to the very top of <head>, so the browser discovers the
-          hero asset on the first byte of HTML and races it in parallel
-          with the CSS. Desktop-only (`media="(min-width:1024px)"`) so
-          mobile clients — where the illustration is `hidden lg:block` —
-          don't waste bandwidth on it. */}
-      <link
-        rel="preload"
-        as="image"
-        href="/images/hero-illustration.svg"
-        fetchPriority="high"
-        media="(min-width: 1024px)"
-      />
+      {/* NOTE: the hero illustration used to be a 42 KB
+          `/images/hero-illustration.svg` <Image>, which needed an explicit
+          LCP preload here — Lighthouse measured a 7.9s "resource load delay"
+          because Next's auto-emitted preload landed after the render-blocking
+          CSS. It is now <HeroShowcase />, an INLINE SVG, so there is no hero
+          image request to preload or delay at all. GSAP attaches afterwards
+          via a dynamic import, keeping motion off the critical path. */}
       <AuthHomeRedirect />
       {/* Homepage structured-data graph — WebPage + SiteNavigationElement
           + dedicated hero SearchAction. Sitewide Organization + WebSite +
@@ -451,7 +442,7 @@ export default async function Home() {
                 <Tooltip content="Create your free account and start your job search">
                   <Link href="/auth/register/candidate">
                     <Button size="lg" rightIcon={<ArrowRight className="h-5 w-5" />}>
-                      Get Started
+                      Find Jobs
                     </Button>
                   </Link>
                 </Tooltip>
@@ -480,17 +471,12 @@ export default async function Home() {
               </div>
             </div>
 
-            {/* Right: Hero illustration */}
+            {/* Right: Hero showcase — bespoke interactive Hire Adda console.
+                Same 600×500 footprint as the illustration it replaced, so the
+                hero grid geometry (and CLS) is unchanged. Desktop-only, as
+                before. */}
             <div className="hidden lg:block">
-              <Image
-                src="/images/hero-illustration.svg"
-                alt="Hire Adda platform preview"
-                width={600}
-                height={500}
-                className="w-full"
-                priority
-                fetchPriority="high"
-              />
+              <HeroShowcase />
             </div>
           </div>
 

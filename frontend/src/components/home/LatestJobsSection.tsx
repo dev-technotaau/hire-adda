@@ -1,14 +1,15 @@
 'use client';
 
-import { motion } from 'framer-motion';
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import { Sparkles, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { type PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import HomeJobCard from '@/components/home/HomeJobCard';
 import { publicJobsService } from '@/services/public-jobs.service';
 import SectionBackdrop from '@/components/home/SectionBackdrop';
+import { useSnapSlider } from '@/hooks/use-snap-slider';
 
 const LIMIT = 6;
 
@@ -18,6 +19,11 @@ const LIMIT = 6;
  * homepage-tuned card that reuses PublicJobCard's exact auth-gate logic) so
  * the cards are authentic and every gated action bounces guests through the
  * auth gate. Hides itself when empty.
+ *
+ * Layout is the same scroll-snap carousel the other homepage sliders use
+ * (`useSnapSlider` + a snap-mandatory track), so paging, prev/next disabled
+ * state and swipe behaviour are identical across the page. Shows 3 cards at a
+ * time on desktop — matching the 1 / 2 / 3 grid this section used before.
  */
 export default function LatestJobsSection() {
   const { data, isLoading } = useQuery({
@@ -27,7 +33,20 @@ export default function LatestJobsSection() {
   });
 
   const jobs = data?.items ?? [];
+
+  // Hooks must run before the empty-state early return below.
+  const { trackRef, atStart, atEnd, sync, scrollByPage } = useSnapSlider();
+  useEffect(() => {
+    sync();
+  }, [jobs.length, sync]);
+
   if (!isLoading && jobs.length === 0) return null;
+
+  // Card width per breakpoint, sized so N cards exactly fill the track given
+  // the 1.25rem (gap-5) gutter: w = (100% - (N-1) * 1.25rem) / N.
+  // Mobile keeps a small peek so it reads as scrollable.
+  const widthClass =
+    'min-w-[calc(100%-1.25rem)] md:min-w-[calc(50%-0.625rem)] lg:min-w-[calc(33.333%-0.833rem)]';
 
   return (
     <section className="relative overflow-hidden bg-[var(--bg-secondary)] px-4 py-16 sm:py-20">
@@ -46,44 +65,70 @@ export default function LatestJobsSection() {
               A glimpse of the roles companies are hiring for right now.
             </p>
           </div>
-          <Link href="/jobs" className="group hidden sm:block">
-            <Button
-              variant="outline"
-              className="hover:border-primary hover:text-primary transition-colors hover:bg-white hover:shadow-sm"
-              rightIcon={
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              }
+
+          {/* Carousel nav + the existing "Browse all jobs" CTA. Same button
+              treatment as the other homepage sliders, positioned to suit this
+              section's header. */}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="Previous jobs"
+              onClick={() => scrollByPage(-1)}
+              disabled={atStart}
+              className="rounded-full border border-[var(--border)] bg-white p-2 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Browse all jobs
-            </Button>
-          </Link>
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next jobs"
+              onClick={() => scrollByPage(1)}
+              disabled={atEnd}
+              className="rounded-full border border-[var(--border)] bg-white p-2 text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <Link href="/jobs" className="group ml-1 hidden sm:block">
+              <Button
+                variant="outline"
+                className="hover:border-primary hover:text-primary transition-colors hover:bg-white hover:shadow-sm"
+                rightIcon={
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                }
+              >
+                Browse all jobs
+              </Button>
+            </Link>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <ul
+          ref={trackRef}
+          onScroll={sync}
+          role="list"
+          // `overflow-x-auto` makes overflow-y implicitly non-visible too, so
+          // the track needs symmetric vertical padding — without it HomeJobCard's
+          // hover lift (`-translate-y-1`) and `shadow-xl` get clipped. The
+          // negative inset keeps the section's original vertical rhythm.
+          className="scrollbar-none -my-4 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth py-4"
+          style={{ scrollbarWidth: 'none' }}
+        >
           {(isLoading ? Array.from({ length: LIMIT }) : jobs).map((raw, i) => {
             const job = raw as PublicJobCardData | undefined;
             if (!job) {
               return (
-                <div
-                  key={`s-${i}`}
-                  className="h-64 animate-pulse rounded-2xl border border-[var(--border)] bg-white"
-                />
+                <li key={`s-${i}`} role="listitem" className={`${widthClass} snap-start`}>
+                  <div className="h-64 animate-pulse rounded-2xl border border-[var(--border)] bg-white" />
+                </li>
               );
             }
             return (
-              <motion.div
-                key={job.id}
-                className="h-full"
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                transition={{ duration: 0.4, delay: Math.min(i * 0.08, 0.4) }}
-              >
+              <li key={job.id} role="listitem" className={`${widthClass} snap-start`}>
                 <HomeJobCard job={job} isGuest />
-              </motion.div>
+              </li>
             );
           })}
-        </div>
+        </ul>
 
         <div className="mt-8 sm:hidden">
           <Link href="/jobs">
