@@ -70,6 +70,20 @@ const STAGES = [
 const ROW_Y = [152, 214, 276] as const;
 const SEARCH_QUERY = 'React Developer';
 
+/**
+ * Scale origin for an SVG <circle>, as ABSOLUTE user-space coordinates read
+ * off the element's own cx/cy.
+ *
+ * A CSS-style `transformOrigin` is not dependable for SVG circles — GSAP has to
+ * derive it from getBBox() and the resulting matrix left our expanding rings
+ * scaling about the wrong point, so e.g. the pipeline's "Hired" celebration
+ * ring drifted up-left instead of staying concentric with the node. `svgOrigin`
+ * takes coordinates in the SVG's user space and removes the ambiguity.
+ * Used as a GSAP function-based value, so each circle in a set gets its own.
+ */
+const circleOrigin = (_i: number, el: Element) =>
+  `${el.getAttribute('cx') ?? 0} ${el.getAttribute('cy') ?? 0}`;
+
 export default function HeroShowcase() {
   const rootRef = useRef<HTMLDivElement>(null);
   /** Hover timelines, keyed by hotspot. Populated once GSAP resolves. */
@@ -103,21 +117,11 @@ export default function HeroShowcase() {
            Always-on, very low amplitude. Skipped entirely when the user
            asks for reduced motion. */
         if (!reduced) {
-          // Whole composition breathes.
-          gsap.to(q('[data-layer="near"]'), {
-            y: -6,
-            duration: 4,
-            ease: 'sine.inOut',
-            repeat: -1,
-            yoyo: true,
-          });
-          gsap.to(q('[data-layer="far"]'), {
-            y: 8,
-            duration: 5,
-            ease: 'sine.inOut',
-            repeat: -1,
-            yoyo: true,
-          });
+          // NOTE: the layers' "free float" is NOT a tween. It is folded into
+          // the single ticker below together with the pointer parallax, because
+          // two tweens writing `y` on the same element fight each other every
+          // frame and the result visibly stutters.
+          //
           // "Live" dot in the window chrome.
           gsap.to(q('[data-el="live"]'), {
             opacity: 0.25,
@@ -135,7 +139,8 @@ export default function HeroShowcase() {
               duration: 1.8,
               ease: 'power2.out',
               repeat: -1,
-              transformOrigin: 'center',
+              // Ping must stay centred on the live dot — see circleOrigin.
+              svgOrigin: circleOrigin,
             },
           );
           // Periodic sheen sweeping across the window glass.
@@ -162,47 +167,82 @@ export default function HeroShowcase() {
             stagger: { each: 0.35, from: 'random' },
           });
 
-          /* Mount entrance — floating cards settle in once. */
+          /* Mount entrance — floating cards settle in once.
+             Deliberately opacity + scale only: `y` belongs to the float/parallax
+             ticker, and animating it here too would make the cards jitter for
+             the first 0.7s. Different transform properties compose fine. */
           gsap.from(q('[data-entrance]'), {
             opacity: 0,
-            y: 18,
-            scale: 0.96,
+            scale: 0.94,
             duration: 0.7,
             ease: 'power3.out',
             stagger: 0.09,
-            transformOrigin: 'center',
+            transformOrigin: '50% 50%',
           });
         }
 
-        /* ── Pointer parallax ────────────────────────────────────────────
-           Layers translate at different rates for real depth, without the
-           cost of a 3D renderer. quickTo keeps this allocation-free. */
+        /* ── Free float + pointer parallax (single writer) ───────────────
+           Both effects translate the same layer groups, so they MUST be
+           produced by one place. Previously a repeating `y` tween and a
+           quickTo `y` setter both wrote the same property every frame and
+           fought, which read as jerky floating.
+
+           Here one ticker computes, per layer:
+               y = smoothed(pointer.y * depth) + sin(time) * floatAmp
+           and commits it with a single gsap.set — no competing tweens, and
+           the sine keeps the drift perfectly continuous (no yoyo turnaround
+           to stutter on). Depth + period differ per layer for parallax. */
         if (!reduced) {
-          const depths: [string, number][] = [
-            ['[data-layer="back"]', 6],
-            ['[data-layer="near"]', 12],
-            ['[data-layer="mid"]', 20],
-            ['[data-layer="far"]', 30],
-          ];
-          const setters = depths.map(([sel, depth]) => ({
+          const layers = (
+            [
+              // sel, parallax depth (px), float amplitude (px), period (s), phase
+              ['[data-layer="back"]', 6, 0, 0, 0],
+              ['[data-layer="near"]', 12, 5, 7.5, 0],
+              ['[data-layer="mid"]', 20, 6.5, 6.5, 2.1],
+              ['[data-layer="far"]', 30, 8, 5.5, 4.2],
+            ] as const
+          ).map(([sel, depth, amp, period, phase]) => ({
+            els: q(sel),
             depth,
-            x: gsap.quickTo(q(sel), 'x', { duration: 0.8, ease: 'power3.out' }),
-            y: gsap.quickTo(q(sel), 'y', { duration: 0.8, ease: 'power3.out' }),
+            amp,
+            // radians per second
+            w: period ? (Math.PI * 2) / period : 0,
+            phase,
+            cx: 0,
+            cy: 0,
           }));
+
+          // Normalised pointer offset (-0.5 … 0.5), 0,0 when not hovering.
+          let px = 0;
+          let py = 0;
           const onMove = (e: PointerEvent) => {
             const r = root.getBoundingClientRect();
-            const nx = (e.clientX - r.left) / r.width - 0.5;
-            const ny = (e.clientY - r.top) / r.height - 0.5;
-            setters.forEach((s) => {
-              s.x(nx * s.depth);
-              s.y(ny * s.depth);
-            });
+            px = (e.clientX - r.left) / r.width - 0.5;
+            py = (e.clientY - r.top) / r.height - 0.5;
           };
-          const onLeave = () => setters.forEach((s) => (s.x(0), s.y(0)));
+          const onLeave = () => {
+            px = 0;
+            py = 0;
+          };
+
+          const tick = () => {
+            const t = gsap.ticker.time;
+            // Frame-rate independent smoothing, so it feels the same at 60/120Hz.
+            const k = Math.min(1, 0.09 * gsap.ticker.deltaRatio());
+            for (const l of layers) {
+              l.cx += (px * l.depth - l.cx) * k;
+              l.cy += (py * l.depth - l.cy) * k;
+              const fy = l.amp ? Math.sin(t * l.w + l.phase) * l.amp : 0;
+              gsap.set(l.els, { x: l.cx, y: l.cy + fy });
+            }
+          };
+
+          gsap.ticker.add(tick);
           root.addEventListener('pointermove', onMove);
           root.addEventListener('pointerleave', onLeave);
-          // gsap.context() reverts listeners added via its cleanup callback.
+          // Returned cleanup runs on ctx.revert().
           return () => {
+            gsap.ticker.remove(tick);
             root.removeEventListener('pointermove', onMove);
             root.removeEventListener('pointerleave', onLeave);
           };
@@ -271,7 +311,7 @@ export default function HeroShowcase() {
           )
           .to(
             q('[data-el="search-btn"]'),
-            { scale: 1.06, duration: 0.16, yoyo: true, repeat: 1, transformOrigin: 'center' },
+            { scale: 1.06, duration: 0.16, yoyo: true, repeat: 1, transformOrigin: '50% 50%' },
             0.95,
           )
           // Scan line sweeps the result list.
@@ -322,7 +362,7 @@ export default function HeroShowcase() {
               duration: 0.3,
               stagger: 0.07,
               ease: 'back.out(2.2)',
-              transformOrigin: 'center',
+              transformOrigin: '50% 50%',
             },
             0.18,
           )
@@ -353,7 +393,7 @@ export default function HeroShowcase() {
               y: 0,
               duration: 0.42,
               ease: 'back.out(3)',
-              transformOrigin: 'center',
+              transformOrigin: '50% 50%',
             },
             0.15,
           )
@@ -366,7 +406,8 @@ export default function HeroShowcase() {
               duration: 0.7,
               ease: 'power2.out',
               stagger: 0.05,
-              transformOrigin: 'center',
+              // Rings must expand from the match ring's centre — see circleOrigin.
+              svgOrigin: circleOrigin,
             },
             0.15,
           );
@@ -422,7 +463,8 @@ export default function HeroShowcase() {
               duration: 0.4,
               stagger: 0.08,
               ease: 'back.out(3)',
-              transformOrigin: 'center',
+              // Each sparkle pops from its own centre — see circleOrigin.
+              svgOrigin: circleOrigin,
             },
             0.5,
           )
@@ -464,7 +506,7 @@ export default function HeroShowcase() {
             // Receiving node reacts.
             .to(
               q(`[data-el="pipe-node"][data-i="${i + 1}"]`),
-              { scale: 1.16, duration: 0.2, yoyo: true, repeat: 1, transformOrigin: 'center' },
+              { scale: 1.16, duration: 0.2, yoyo: true, repeat: 1, transformOrigin: '50% 50%' },
               at + 0.5,
             );
         });
@@ -475,7 +517,14 @@ export default function HeroShowcase() {
         tl.fromTo(
           q('[data-el="hired-ring"]'),
           { scale: 0.5, opacity: 0.9 },
-          { scale: 2.4, opacity: 0, duration: 0.9, ease: 'power2.out', transformOrigin: 'center' },
+          {
+            scale: 2.4,
+            opacity: 0,
+            duration: 0.9,
+            ease: 'power2.out',
+            // Stay concentric with the "Hired" node while expanding.
+            svgOrigin: circleOrigin,
+          },
           1.3,
         ).to(q('[data-el="pipe-card"]'), { y: -4, duration: 0.35, ease: 'power2.out' }, 0);
         tls.current.pipeline = tl;
@@ -605,7 +654,13 @@ export default function HeroShowcase() {
               <feFuncA type="linear" slope="0.16" />
             </feComponentTransfer>
           </filter>
-          <filter id="hs-card" x="-40%" y="-40%" width="180%" height="180%">
+          {/* Filter regions are a PERCENTAGE of each element's own bbox, but a
+              drop shadow needs a FIXED amount of room (dy 6 + ~3σ = ~33px).
+              At the old -40%/180% the short elements starved and their shadows
+              were sliced off: the 38px-tall GST chip only got 15px of room and
+              the 56px stat bubble only 22px. -150%/400% leaves 1.5x the element
+              height below the box, which covers even the shortest chip. */}
+          <filter id="hs-card" x="-60%" y="-150%" width="220%" height="400%">
             <feDropShadow dx="0" dy="6" stdDeviation="9" floodColor="#0f172a" floodOpacity="0.16" />
           </filter>
         </defs>
@@ -701,13 +756,17 @@ export default function HeroShowcase() {
               stroke="#cbd5e1"
               strokeWidth="1.4"
             />
+            {/* Location pin. Spans y 121→132 so its centre (126.5) matches the
+                label's optical centre (baseline 130 − ~0.35em). It previously
+                started at 121.5, centring it at 123 — visibly riding above the
+                text, unlike the correctly-placed magnifier in the field left. */}
             <path
-              d="M262 121.5c0-2.2 1.8-4 4-4s4 1.8 4 4c0 3-4 7-4 7s-4-4-4-7z"
+              d="M262 125c0-2.2 1.8-4 4-4s4 1.8 4 4c0 3-4 7-4 7s-4-4-4-7z"
               fill="none"
               stroke="#f5880a"
               strokeWidth="1.5"
             />
-            <circle cx="266" cy="121.5" r="1.3" fill="#f5880a" />
+            <circle cx="266" cy="125" r="1.3" fill="#f5880a" />
             <text
               data-el="loc-text"
               x="276"
