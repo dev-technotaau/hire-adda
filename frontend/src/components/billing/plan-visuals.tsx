@@ -21,7 +21,7 @@
 
 import { useId } from 'react';
 import type { PlanCategory } from '@/types/billing';
-import { getPlanTheme } from '@/components/billing/plan-theme';
+import { getPlanTierVisual, type PlanTier } from '@/components/billing/plan-theme';
 
 /* ------------------------------------------------------------------ */
 /* Illustrations — 240×96, transparent, accent-matched per category.    */
@@ -373,10 +373,52 @@ interface PlanVisualBandProps {
   category: PlanCategory | string | undefined;
   /** Band height. `sm` for dense cards, `md` (default) for plan cards, `lg` for hero panels. */
   size?: 'sm' | 'md' | 'lg';
+  /**
+   * Richness rung. Omit and the band renders exactly as it always has (the
+   * `core` treatment), so every pre-existing call site is unchanged.
+   */
+  tier?: PlanTier;
   className?: string;
 }
 
 const BAND_HEIGHT = { sm: 'h-20', md: 'h-24', lg: 'h-36' } as const;
+
+/**
+ * Rising particles for the highlighted / current plan card. Positions, sizes
+ * and timings are hand-picked rather than random so the drift reads composed
+ * instead of noisy, and so server and client render identical markup.
+ */
+const PARTICLES = [
+  { left: '14%', size: 'h-1.5 w-1.5', delay: '0s', duration: '6.4s' },
+  { left: '31%', size: 'h-1 w-1', delay: '1.8s', duration: '7.6s' },
+  { left: '48%', size: 'h-2 w-2', delay: '0.9s', duration: '8.2s' },
+  { left: '63%', size: 'h-1 w-1', delay: '3.1s', duration: '6.9s' },
+  { left: '79%', size: 'h-1.5 w-1.5', delay: '2.3s', duration: '7.9s' },
+  { left: '90%', size: 'h-1 w-1', delay: '4.2s', duration: '6.6s' },
+];
+
+/**
+ * PlanParticles — ambient rising motes, shown ONLY on the highlighted or
+ * current plan card so the selected option feels alive without turning every
+ * card into a light show. Brand primary regardless of the card's category
+ * colour, matching the rest of the highlighted treatment.
+ *
+ * Renders inside the band's `overflow-hidden` box, so the motes fade out
+ * within the band rather than escaping over the card body.
+ */
+export function PlanParticles() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+      {PARTICLES.map((p) => (
+        <span
+          key={p.left}
+          className={`bg-primary/45 animate-particle-rise absolute bottom-0 rounded-full motion-reduce:hidden ${p.size}`}
+          style={{ left: p.left, animationDelay: p.delay, animationDuration: p.duration }}
+        />
+      ))}
+    </div>
+  );
+}
 
 /**
  * PlanVisualBand — the illustration band shared by every plan surface:
@@ -387,9 +429,11 @@ const BAND_HEIGHT = { sm: 'h-20', md: 'h-24', lg: 'h-36' } as const;
 export default function PlanVisualBand({
   category,
   size = 'md',
+  tier = 'core',
   className = '',
 }: PlanVisualBandProps) {
-  const theme = getPlanTheme(category);
+  // Category still owns the illustration; tier owns how rich the treatment is.
+  const { theme, art, ornament } = getPlanTierVisual(category, tier);
   const Art = (category && PLAN_ART[category as PlanCategory]) || JobPostArt;
   return (
     <div
@@ -400,10 +444,31 @@ export default function PlanVisualBand({
       <div
         className={`absolute top-1/2 left-1/2 h-28 w-40 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-60 blur-2xl transition-all duration-500 group-hover:scale-125 group-hover:opacity-90 ${theme.glow}`}
       />
-      {/* Illustration — scales up with the card's hover */}
-      <div className="absolute inset-0 flex items-center justify-center p-3 transition-transform duration-500 ease-out group-hover:scale-105">
+
+      {/* Tier ≥ pro — a faint corner ray fan, giving the richer rungs depth
+          the base tiers do not get. */}
+      {ornament >= 3 && (
+        <div className="absolute -top-6 -right-4 h-24 w-24 rotate-12 bg-[conic-gradient(from_180deg,transparent_0deg,rgba(255,255,255,0.55)_35deg,transparent_70deg)] opacity-70" />
+      )}
+
+      {/* Illustration — scales up with the card's hover. `art` desaturates the
+          free tier so it reads as the entry rung. */}
+      <div
+        className={`absolute inset-0 flex items-center justify-center p-3 transition-transform duration-500 ease-out group-hover:scale-105 ${art}`}
+      >
         <Art />
       </div>
+
+      {/* Tier ≥ pro — sparkle motes + a sheen that sweeps across on hover. */}
+      {ornament >= 2 && (
+        <>
+          <span className="absolute top-3 right-5 h-1.5 w-1.5 rounded-full bg-white/90 shadow-sm" />
+          <span className="absolute top-7 right-9 h-1 w-1 rounded-full bg-white/70" />
+          <span className="absolute bottom-8 left-6 h-1 w-1 rounded-full bg-white/70" />
+          <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[420%] motion-reduce:transition-none" />
+        </>
+      )}
+
       {/* Fade into the card body below */}
       <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-white" />
     </div>

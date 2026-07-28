@@ -1,14 +1,17 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Briefcase, Building2, Users, TrendingUp, type LucideIcon } from 'lucide-react';
+// TrendingUp is still the "Our impact" eyebrow icon; Send is the new
+// applications-submitted stat icon.
+import { Briefcase, Building2, Users, Send, TrendingUp, type LucideIcon } from 'lucide-react';
 import { useCountUp } from '@/hooks/use-count-up';
 
 interface ImpactStats {
   activeJobs: number;
   companies: number;
   candidates: number;
-  placements: number;
+  /** Applications submitted — a fully on-platform action, so always accurate. */
+  applications: number;
 }
 
 interface StatItem {
@@ -58,7 +61,10 @@ export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
     { icon: Briefcase, value: stats.activeJobs, label: 'Active jobs' },
     { icon: Building2, value: stats.companies, label: 'Verified companies' },
     { icon: Users, value: stats.candidates, label: 'Registered candidates' },
-    { icon: TrendingUp, value: stats.placements, label: 'Successful placements' },
+    // Was "Successful placements" (applications marked HIRED). The final hire
+    // happens off-platform, so that status is rarely set and the number
+    // understated reality. Applications are created on-platform.
+    { icon: Send, value: stats.applications, label: 'Applications submitted' },
   ];
 
   return (

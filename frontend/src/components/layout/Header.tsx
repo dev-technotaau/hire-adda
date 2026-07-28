@@ -108,7 +108,7 @@ const serviceMenuGroups: ServiceMenuGroup[] = [
         sublabel: 'Post jobs & reach the right candidates fast',
         href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post`,
         icon: Building2,
-        badge: 'Buy Now',
+        badge: 'Free',
       },
       {
         label: 'CV Database / HireDex',
@@ -164,6 +164,9 @@ export default function Header() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pricingMenuOpen, setPricingMenuOpen] = useState(false);
   const [resourcesMenuOpen, setResourcesMenuOpen] = useState(false);
+  // Mobile "Services" accordion. Starts closed, exactly like the Jobs and
+  // Companies accordions in MobileNavMegaMenu.
+  const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
   // Hover-open with 150 ms grace period — same pattern as NavMegaMenu
   // so cursor can travel from the trigger button to the dropdown panel
   // without the menu flickering closed.
@@ -256,6 +259,9 @@ export default function Header() {
       setUserMenuOpen(false);
       setPricingMenuOpen(false);
       setResourcesMenuOpen(false);
+      // Collapse the Services accordion too, so reopening the hamburger on
+      // the next page starts from the same clean state as a first open.
+      setMobileServicesOpen(false);
     });
   }, [pathname, setMobileMenuOpen]);
 
@@ -395,7 +401,7 @@ export default function Header() {
                                           {item.label}
                                         </span>
                                         {item.badge && (
-                                          <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                                          <span className="bg-primary animate-blink inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase motion-reduce:animate-none">
                                             {item.badge}
                                           </span>
                                         )}
@@ -638,10 +644,18 @@ export default function Header() {
       </div>
 
       {/* Mobile Menu */}
+      {/* The panel is taller than the viewport once Services + Resources are
+          expanded, and it had no scroll container — everything past the fold
+          was simply unreachable. `4rem` is the header height, so the panel
+          takes the rest of the screen and scrolls inside itself.
+          `overscroll-contain` stops the scroll chaining to the page behind it,
+          and `scrollbar-hide` keeps the bar out of sight. That utility is
+          defined in globals.css — it is the only scrollbar-hiding class this
+          project has, so use it rather than inventing a variant name. */}
       {mobileMenuOpen && (
         <div
           id="mobile-nav"
-          className="animate-slide-down border-t border-[var(--border)] bg-white md:hidden"
+          className="animate-slide-down scrollbar-hide max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white md:hidden"
           role="navigation"
           aria-label="Mobile navigation"
         >
@@ -668,53 +682,70 @@ export default function Header() {
             {/* Mobile Jobs + Companies accordion (Phase 10). */}
             <MobileNavMegaMenu onNavigate={() => setMobileMenuOpen(false)} />
 
-            {/* Services section — header + grouped, indented links. Each
-                item deep-links to its plan section (scroll-to anchor). */}
-            <p className="mt-3 mb-1 flex items-center gap-1.5 px-3 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-              <Tag className="h-3.5 w-3.5" />
-              Services
-            </p>
-            {serviceMenuGroups.map((group) => (
-              <div key={group.heading}>
-                <p className="mt-1.5 mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                  {group.heading}
-                </p>
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                        pathname === item.href
-                          ? 'bg-primary-light text-primary'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                      )}
-                    >
-                      <Icon className="h-4 w-4 flex-none" />
-                      <span className="flex-1">{item.label}</span>
-                      {item.badge && (
-                        <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            ))}
-            <Link
-              href={ROUTES.BILLING.PRICING}
-              className={cn(
-                'mt-1 block rounded-lg px-3 py-2 text-xs font-medium transition-colors',
-                pathname === ROUTES.BILLING.PRICING
-                  ? 'text-primary'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-              )}
+            {/* Services — a collapsed accordion, matching Jobs and Companies
+                above. It used to render fully expanded, which pushed
+                Resources and the auth actions far below the fold and made the
+                menu read as one long undifferentiated list. Same trigger
+                markup and same chevron behaviour as MobileNavMegaMenu. */}
+            <button
+              type="button"
+              onClick={() => setMobileServicesOpen((v) => !v)}
+              aria-expanded={mobileServicesOpen}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
             >
-              See all plans →
-            </Link>
+              <span className="inline-flex items-center gap-2">
+                <Tag className="h-4 w-4" />
+                Services
+              </span>
+              <ChevronDown
+                className={cn('h-4 w-4 transition-transform', mobileServicesOpen && 'rotate-180')}
+              />
+            </button>
+            {mobileServicesOpen && (
+              <div className="pb-2 pl-6">
+                {serviceMenuGroups.map((group) => (
+                  <div key={group.heading}>
+                    <p className="mt-1.5 mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      {group.heading}
+                    </p>
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          className={cn(
+                            'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                            pathname === item.href
+                              ? 'bg-primary-light text-primary'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                          )}
+                        >
+                          <Icon className="h-4 w-4 flex-none" />
+                          <span className="flex-1">{item.label}</span>
+                          {item.badge && (
+                            <span className="bg-primary animate-blink inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase motion-reduce:animate-none">
+                              {item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))}
+                <Link
+                  href={ROUTES.BILLING.PRICING}
+                  className={cn(
+                    'mt-1 block rounded-lg px-3 py-2 text-xs font-medium transition-colors',
+                    pathname === ROUTES.BILLING.PRICING
+                      ? 'text-primary'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                  )}
+                >
+                  See all plans →
+                </Link>
+              </div>
+            )}
 
             {/* Resources section — same trio (About / Contact / Help)
                 that the desktop Resources dropdown renders, flattened

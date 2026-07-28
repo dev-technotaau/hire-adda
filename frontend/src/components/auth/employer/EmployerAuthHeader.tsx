@@ -55,7 +55,7 @@ const OFFERINGS_COLUMNS: OfferingGroup[][] = [
           sublabel: 'Post jobs & reach the right candidates fast',
           href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post`,
           icon: Building2,
-          badge: 'Buy Now',
+          badge: 'Free',
         },
         {
           label: 'CV Database / HireDex',
@@ -234,7 +234,7 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
                                           {item.label}
                                         </span>
                                         {item.badge && (
-                                          <span className="bg-primary inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                                          <span className="bg-primary animate-blink inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase motion-reduce:animate-none">
                                             {item.badge}
                                           </span>
                                         )}

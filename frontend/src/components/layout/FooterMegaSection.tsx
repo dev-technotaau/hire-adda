@@ -5,7 +5,8 @@
  *
  *   Section 1: Find Jobs (CuratedType.JOB_LOCATION)
  *   Section 2: Popular Jobs (CuratedType.JOB_DEMAND + JOB_CATEGORY collapsed)
- *   Section 3: Jobs by Department (CuratedType.JOB_DEPARTMENT)
+ *   Section 3: Jobs by Department (CuratedType.JOB_DEPARTMENT) — TEMPORARILY
+ *              HIDDEN, along with the divider that preceded it.
  *
  * Each section:
  *   - 5-column grid on desktop, collapses to 2 / 1 column on smaller widths.
@@ -22,7 +23,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { curatedService, type CuratedListing, type CuratedType } from '@/services/curated.service';
+import { curatedService, type CuratedListing } from '@/services/curated.service';
 import { curatedHref, curatedAriaLabel } from '@/lib/curated-href';
 
 const ROWS_DEFAULT = 5;
@@ -101,10 +102,15 @@ export default function FooterMegaSection() {
     ...((data?.JOB_DEMAND ?? []) as CuratedListing[]),
     ...((data?.JOB_CATEGORY ?? []) as CuratedListing[]),
   ].slice(0, 50);
-  const byDepartment = (data?.JOB_DEPARTMENT ?? []) as CuratedListing[];
+  // "Jobs by Department" is temporarily hidden — restore together with its
+  // section and its preceding divider in the markup below.
+  // const byDepartment = (data?.JOB_DEPARTMENT ?? []) as CuratedListing[];
 
   // Hide entirely if curated data hasn't loaded yet — nothing to show.
-  const hasAnyData = findJobs.length > 0 || popularJobs.length > 0 || byDepartment.length > 0;
+  // byDepartment is deliberately NOT counted while its section is hidden:
+  // otherwise a department-only payload would pass this guard and render a
+  // mega-section containing nothing but the closing divider.
+  const hasAnyData = findJobs.length > 0 || popularJobs.length > 0;
   if (!hasAnyData) return null;
 
   return (
@@ -115,12 +121,18 @@ export default function FooterMegaSection() {
           <hr className="mx-4 border-[var(--border)] sm:mx-6 lg:mx-8" />
         )}
         {popularJobs.length > 0 && <FooterSection heading="Popular Jobs" items={popularJobs} />}
+        {/* "Jobs by Department" and the divider that preceded it are
+            temporarily hidden — restore together with the `byDepartment`
+            const above. The closing divider below is NOT part of this and
+            must stay: it separates the whole mega-section from the footer
+            column block.
         {popularJobs.length > 0 && byDepartment.length > 0 && (
           <hr className="mx-4 border-[var(--border)] sm:mx-6 lg:mx-8" />
         )}
         {byDepartment.length > 0 && (
           <FooterSection heading="Jobs by Department" items={byDepartment} />
         )}
+        */}
         {/* Closing divider — separates the mega-section from the
             "Company / Job Seekers / Employers / Support / Legal"
             column block in Footer.tsx. Sits INSIDE the max-w-7xl

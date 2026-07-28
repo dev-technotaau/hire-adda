@@ -110,7 +110,7 @@ export default function LatestJobsSection() {
           // the track needs symmetric vertical padding — without it HomeJobCard's
           // hover lift (`-translate-y-1`) and `shadow-xl` get clipped. The
           // negative inset keeps the section's original vertical rhythm.
-          className="scrollbar-none -my-4 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth py-4"
+          className="scrollbar-hide -my-4 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth py-4"
           style={{ scrollbarWidth: 'none' }}
         >
           {(isLoading ? Array.from({ length: LIMIT }) : jobs).map((raw, i) => {

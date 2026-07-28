@@ -8,14 +8,15 @@ interface PublicStats {
   activeJobs: number;
   companies: number;
   candidates: number;
-  placements: number;
+  /** Applications submitted — a fully on-platform action, so always accurate. */
+  applications: number;
 }
 
 const fallbackStats: PublicStats = {
   activeJobs: 0,
   companies: 0,
   candidates: 0,
-  placements: 0,
+  applications: 0,
 };
 
 function formatNumber(n: number): string {
@@ -38,8 +39,11 @@ export default function StatsSection({ variant = 'inline' }: { variant?: 'inline
     { label: 'Companies', value: formatNumber(stats.companies), color: 'text-secondary' },
     { label: 'Candidates', value: formatNumber(stats.candidates), color: 'text-accent' },
     {
-      label: variant === 'card' ? 'Successful Placements' : 'Placements',
-      value: formatNumber(stats.placements),
+      // Was "Successful Placements", which counted applications marked HIRED.
+      // The final hire happens off-platform so that status is rarely set and
+      // the figure was misleading. Applications are created on-platform.
+      label: variant === 'card' ? 'Applications Submitted' : 'Applications',
+      value: formatNumber(stats.applications),
       color: 'text-primary',
     },
   ];

@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
 import { isMultiQuantityPlan } from '@/constants/billing';
-import PlanVisualBand from '@/components/billing/plan-visuals';
-import { getPlanTheme } from '@/components/billing/plan-theme';
+import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
+import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 
 interface PlanCardProps {
   plan: Plan;
@@ -165,22 +165,31 @@ export default function PlanCard({
     .filter((f) => f.included)
     .sort((a, b) => a.displayOrder - b.displayOrder);
 
-  // Category visual theme (illustration + accent). Presentational only —
-  // falls back to a neutral slate theme for unknown categories.
-  const visual = getPlanTheme(plan.category);
+  /* Category owns the illustration + hue family; TIER owns how rich the
+     treatment is, so Free / Standard / Premium in one category no longer
+     render identically. Presentational only — `getPlanTier` falls back to
+     price/quote shape for any unseeded code, and `core` resolves to exactly
+     the pre-existing category theme. */
+  const tier = getPlanTier(plan);
+  const visual = getPlanTierVisual(plan.category, tier).theme;
+
+  /* A card that is the recommended pick OR the user's current plan is the
+     "selected" card. Per product direction it always wears BRAND PRIMARY —
+     outline, tick chips, CTA and accent bar — whatever colour its category
+     illustration happens to be, so the chosen option is unmistakable across
+     every category. (Current plan previously used emerald here, which made
+     "selected" mean two different colours on the same page.) */
+  const isSelected = highlight || isCurrentPlan;
 
   /* ── Shared content blocks ──
      Extracted so the stacked and spotlight layouts render the SAME content
      from the SAME logic — only the arrangement differs. Nothing here is
      layout-aware except where a className is passed in. */
 
-  const backdropBlock = (highlight || isCurrentPlan) && (
+  const backdropBlock = isSelected && (
     <div
       aria-hidden="true"
-      className={cn(
-        'pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent',
-        isCurrentPlan ? 'from-emerald-500/10 via-emerald-500/5' : 'from-primary/8 via-primary/3',
-      )}
+      className="from-primary/8 via-primary/3 pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 rounded-t-2xl bg-gradient-to-b to-transparent"
     />
   );
 
@@ -190,7 +199,9 @@ export default function PlanCard({
      ribbons' z-index strictly higher than the bar's. */
   const badgeBlock = isCurrentPlan ? (
     <div className="absolute -top-3.5 left-1/2 z-20 -translate-x-1/2">
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
+      {/* Brand primary, matching the recommended ribbon — the icon and wording
+          still tell the two states apart without a second accent colour. */}
+      <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
         <CheckCircle2 className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
         Current plan
       </span>
@@ -221,10 +232,16 @@ export default function PlanCard({
         aria-hidden="true"
         className={cn(
           'absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100',
-          visual.bar,
+          // Selected cards take the brand accent; everyone else keeps their
+          // category/tier colour.
+          isSelected ? 'bg-primary' : visual.bar,
         )}
       />
-      <PlanVisualBand category={plan.category} size="md" />
+      <PlanVisualBand category={plan.category} size="md" tier={tier} />
+      {/* Ambient motes — selected card only, so the chosen plan is the one
+          thing on the page that moves. Clipped by this wrapper's
+          `overflow-hidden`, and removed entirely under reduced motion. */}
+      {isSelected && <PlanParticles />}
     </div>
   );
 
@@ -272,7 +289,10 @@ export default function PlanCard({
     <>
       <Link href={href} className="block">
         <Button
-          variant={isCurrentPlan && !canBuyAgain ? 'outline' : highlight ? 'primary' : 'outline'}
+          // "Manage plan" on a non-stackable current plan stays a quiet
+          // outline — it is not the page's buying action. Every other
+          // selected card gets the solid brand CTA.
+          variant={isCurrentPlan && !canBuyAgain ? 'outline' : isSelected ? 'primary' : 'outline'}
           size="lg"
           // Labels are `Buy <plan name>` / `Upgrade to <plan name>`, so a long
           // plan name ("HireAdda Vendor Connect") can exceed one line in a
@@ -315,10 +335,10 @@ export default function PlanCard({
               aria-hidden="true"
               className={cn(
                 'mt-0.5 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full',
-                // Highlighted plans keep the solid primary tick; others
-                // pick up their category accent so the card reads as one
-                // themed unit with its illustration band.
-                highlight ? 'bg-primary text-white' : cn(visual.soft, visual.text),
+                // Selected plans (recommended OR current) keep the solid
+                // brand tick; others pick up their category+tier accent so
+                // the card reads as one themed unit with its band.
+                isSelected ? 'bg-primary text-white' : cn(visual.soft, visual.text),
               )}
             >
               <Check className="h-3 w-3" strokeWidth={3} />
@@ -334,15 +354,20 @@ export default function PlanCard({
   // treatment, so a spotlight card still reads as "highlighted" or "current".
   const shellClassName = cn(
     'group relative isolate flex h-full flex-col rounded-2xl bg-white transition-all duration-300',
-    isCurrentPlan
-      ? 'border-2 border-emerald-500 shadow-xl ring-2 ring-emerald-500/30 hover:-translate-y-1.5 hover:shadow-2xl'
-      : highlight
-        ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 hover:-translate-y-1.5 hover:shadow-2xl'
-        : 'hover:border-primary/50 border border-[var(--border)] shadow-sm hover:-translate-y-1.5 hover:shadow-xl',
+    // Selected card outline is ALWAYS brand primary, regardless of the
+    // category colour its illustration carries.
+    isSelected
+      ? 'border-primary ring-primary/30 border-2 shadow-xl ring-2 hover:-translate-y-1.5 hover:shadow-2xl'
+      : // Unselected cards sit at a tier-appropriate resting elevation, so a
+        // premium rung already reads heavier than a free one before hover.
+        cn(
+          'hover:border-primary/50 border border-[var(--border)] hover:-translate-y-1.5 hover:shadow-xl',
+          tier === 'free' ? 'shadow-xs' : tier === 'core' ? 'shadow-sm' : 'shadow-md',
+        ),
     // The lg scale-up only makes sense for a column card sitting beside
     // siblings — a full-width spotlight card has nothing to stand out from,
     // and scaling it would overflow the section gutters.
-    layout === 'stacked' && (isCurrentPlan || highlight) ? 'lg:scale-[1.03]' : undefined,
+    layout === 'stacked' && isSelected ? 'lg:scale-[1.03]' : undefined,
     className,
   );
 

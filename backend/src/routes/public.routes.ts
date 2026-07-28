@@ -21,16 +21,26 @@ router.get(
   cache({ ttl: 600 }),
   async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const [activeJobs, companies, candidates, placements] = await prisma.$transaction([
-        prisma.jobPost.count({ where: { status: JobStatus.OPEN } }),
-        prisma.companyProfile.count(),
-        prisma.candidateProfile.count(),
-        prisma.jobApplication.count({ where: { status: 'HIRED' } }),
-      ]);
+      // `applications` is the headline public metric: it counts something that
+      // happens entirely ON the platform, so it is always accurate.
+      //
+      // `placements` (applications marked HIRED) is retained for API
+      // compatibility but is NO LONGER SURFACED publicly — the final hire
+      // happens off-platform, so employers seldom set that status and the
+      // number understates reality badly. Don't put it back on a marketing
+      // surface without a reliable way to capture outcomes.
+      const [activeJobs, companies, candidates, applications, placements] =
+        await prisma.$transaction([
+          prisma.jobPost.count({ where: { status: JobStatus.OPEN } }),
+          prisma.companyProfile.count(),
+          prisma.candidateProfile.count(),
+          prisma.jobApplication.count(),
+          prisma.jobApplication.count({ where: { status: 'HIRED' } }),
+        ]);
 
       res.status(200).json({
         status: 'success',
-        data: { activeJobs, companies, candidates, placements },
+        data: { activeJobs, companies, candidates, applications, placements },
       });
     } catch (error) {
       next(error);

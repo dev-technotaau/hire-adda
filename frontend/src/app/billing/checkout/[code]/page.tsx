@@ -18,7 +18,7 @@ import CouponInput from '@/components/billing/CouponInput';
 import { openRazorpayCheckout, type RazorpayCheckoutFailure } from '@/lib/razorpay-checkout';
 import { formatPaise, type Plan } from '@/types/billing';
 import PlanVisualBand from '@/components/billing/plan-visuals';
-import { getPlanTheme } from '@/components/billing/plan-theme';
+import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
 import type { ApiError } from '@/types/api';
 
@@ -222,7 +222,10 @@ export default function CheckoutPage() {
 
   // Category accent shared with the pricing plan cards. Plain lookup (not a
   // hook), so it is safe below the early returns above.
-  const planVisual = getPlanTheme(plan.category);
+  // Tier-aware so the checkout band matches the exact rung the buyer picked
+  // on the pricing page, rather than the generic category treatment.
+  const planTier = getPlanTier(plan);
+  const planVisual = getPlanTierVisual(plan.category, planTier).theme;
   const total = plan.basePricePaise * (canMultiQty ? quantity : 1);
   const inProgress =
     phase === 'creating' || phase === 'opening' || phase === 'verifying' || phase === 'success';
@@ -252,7 +255,7 @@ export default function CheckoutPage() {
               aria-hidden="true"
               className={`absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${planVisual.bar}`}
             />
-            <PlanVisualBand category={plan.category} size="md" />
+            <PlanVisualBand category={plan.category} size="md" tier={planTier} />
             <div className="px-8 pt-5 pb-8">
               <h2 className="text-lg font-semibold text-[var(--text)]">{plan.name}</h2>
               {plan.shortDescription && (

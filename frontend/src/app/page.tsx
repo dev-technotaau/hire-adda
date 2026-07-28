@@ -35,7 +35,9 @@ import {
   Stethoscope,
   Target,
   Truck,
-  UserCheck,
+  // UserCheck is only used by the temporarily hidden `securityPoints` list —
+  // restore together.
+  // UserCheck,
   Users,
   Zap,
 } from 'lucide-react';
@@ -155,17 +157,20 @@ interface PublicStats {
   activeJobs: number;
   companies: number;
   candidates: number;
-  placements: number;
+  /** Applications submitted — a fully on-platform action, so always accurate. */
+  applications: number;
 }
+
+const EMPTY_STATS: PublicStats = { activeJobs: 0, companies: 0, candidates: 0, applications: 0 };
 
 async function fetchPublicStats(): Promise<PublicStats> {
   try {
     const res = await fetch(`${API_URL}/public/stats`, { next: { revalidate: 600 } });
-    if (!res.ok) return { activeJobs: 0, companies: 0, candidates: 0, placements: 0 };
+    if (!res.ok) return EMPTY_STATS;
     const json = await res.json();
-    return json.data ?? { activeJobs: 0, companies: 0, candidates: 0, placements: 0 };
+    return json.data ?? EMPTY_STATS;
   } catch {
-    return { activeJobs: 0, companies: 0, candidates: 0, placements: 0 };
+    return EMPTY_STATS;
   }
 }
 
@@ -310,28 +315,30 @@ const jobCategories = [
   { icon: Truck, title: 'Operations & Logistics', image: '/images/home/cat-operations.webp' },
 ];
 
-const securityPoints = [
-  {
-    icon: Lock,
-    title: 'End-to-End Encryption',
-    description: 'All data is encrypted in transit and at rest using AES-256 encryption.',
-  },
-  {
-    icon: Shield,
-    title: 'GDPR & Data Privacy Compliant',
-    description: 'Full compliance with data protection regulations. You control your data.',
-  },
-  {
-    icon: UserCheck,
-    title: 'Verified Employers Only',
-    description: 'Every employer undergoes document verification before posting jobs.',
-  },
-  {
-    icon: Eye,
-    title: 'Transparent Data Practices',
-    description: 'Clear privacy policy with full visibility into how your data is used.',
-  },
-];
+// securityPoints is temporarily hidden — restore together with the icon list
+// in the "Your Data is Safe With Us" section below.
+// const securityPoints = [
+//   {
+//     icon: Lock,
+//     title: 'End-to-End Encryption',
+//     description: 'All data is encrypted in transit and at rest using AES-256 encryption.',
+//   },
+//   {
+//     icon: Shield,
+//     title: 'GDPR & Data Privacy Compliant',
+//     description: 'Full compliance with data protection regulations. You control your data.',
+//   },
+//   {
+//     icon: UserCheck,
+//     title: 'Verified Employers Only',
+//     description: 'Every employer undergoes document verification before posting jobs.',
+//   },
+//   {
+//     icon: Eye,
+//     title: 'Transparent Data Practices',
+//     description: 'Clear privacy policy with full visibility into how your data is used.',
+//   },
+// ];
 
 const trustBadges = [
   { src: '/icons/payments/ssl-secure.svg', label: 'SSL Secured', sub: '256-bit TLS' },
@@ -557,6 +564,9 @@ export default async function Home() {
       {/* Trust marquee — auto-scrolling value/trust-signal strip */}
       <TrustMarquee />
 
+      {/* Value banner — full-width, image-led "talent meets opportunity" beat */}
+      <ValueBanner />
+
       {/* ================================================================
                 SECTION 3: How It Works (Improved)
             ================================================================ */}
@@ -707,9 +717,6 @@ export default async function Home() {
                   className="aspect-[16/10] w-full object-cover object-center"
                 />
               </div>
-              <div className="bg-primary-light mb-6 flex h-14 w-14 items-center justify-center rounded-xl">
-                <Users className="text-primary h-7 w-7" />
-              </div>
               <h3 className="mb-2 text-2xl font-bold text-[var(--text)]">For Job Seekers</h3>
               <p className="mb-6 text-[var(--text-secondary)]">
                 Everything you need to find and land your dream job
@@ -737,7 +744,7 @@ export default async function Home() {
             </div>
 
             {/* For Employers */}
-            <div className="from-accent-light rounded-2xl border border-[var(--border)] bg-gradient-to-br to-white p-8 sm:p-10">
+            <div className="from-secondary-light rounded-2xl border border-[var(--border)] bg-gradient-to-br to-white p-8 sm:p-10">
               <div className="mb-8 overflow-hidden rounded-xl border border-[var(--border)] shadow-md">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -746,9 +753,6 @@ export default async function Home() {
                   loading="lazy"
                   className="aspect-[16/10] w-full object-cover object-center"
                 />
-              </div>
-              <div className="bg-accent-light mb-6 flex h-14 w-14 items-center justify-center rounded-xl">
-                <Building2 className="text-accent h-7 w-7" />
               </div>
               <h3 className="mb-2 text-2xl font-bold text-[var(--text)]">For Employers</h3>
               <p className="mb-6 text-[var(--text-secondary)]">
@@ -760,7 +764,7 @@ export default async function Home() {
                     key={b.text}
                     className="flex items-start gap-3 text-sm text-[var(--text-secondary)]"
                   >
-                    <span className="bg-accent/10 text-accent mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
+                    <span className="bg-secondary/10 text-secondary mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
                       <b.icon className="h-3 w-3" />
                     </span>
                     {b.text}
@@ -771,7 +775,7 @@ export default async function Home() {
                 <Link href="/auth/register/employer">
                   <Button
                     size="lg"
-                    className="bg-accent hover:bg-accent-hover text-white"
+                    className="bg-secondary hover:bg-secondary-hover text-white"
                     rightIcon={<ArrowRight className="h-5 w-5" />}
                   >
                     Start Hiring Today
@@ -782,9 +786,6 @@ export default async function Home() {
           </div>
         </div>
       </section>
-
-      {/* Value banner — full-width, image-led "talent meets opportunity" beat */}
-      <ValueBanner />
 
       {/* ================================================================
                 SECTION 6: Popular Job Categories (real counts)
@@ -884,6 +885,10 @@ export default async function Home() {
                 Hire Adda is built with enterprise-level security from the ground up. We protect
                 your personal information and career data with industry-leading practices.
               </p>
+              {/* The security-points icon list is temporarily hidden — restore
+                  together with the `securityPoints` const above. With it gone
+                  this column is much shorter than the badge grid opposite, and
+                  the row's `items-center` centres it vertically against them.
               <ul className="mt-8 space-y-4">
                 {securityPoints.map((point) => (
                   <li key={point.title} className="flex items-start gap-3">
@@ -897,6 +902,7 @@ export default async function Home() {
                   </li>
                 ))}
               </ul>
+              */}
             </div>
 
             {/* Right: Compliance & trust badges (real certifications) */}

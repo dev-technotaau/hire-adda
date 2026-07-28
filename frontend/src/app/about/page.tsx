@@ -9,12 +9,9 @@ import Tooltip from '@/components/ui/Tooltip';
 import { aboutPageSchema, breadcrumbSchema, graph } from '@/lib/json-ld';
 import {
   ArrowRight,
-  Award,
-  CreditCard,
-  FileCheck,
-  Heart,
-  Lightbulb,
-  Lock,
+  // Award / Heart / Lightbulb were the Our Values card icons. That section is
+  // now an editorial split whose glyphs are drawn inline in <ValuesCompass />,
+  // so these are no longer referenced here.
   Search,
   ShieldCheck,
   Sparkles,
@@ -23,6 +20,13 @@ import {
 // BrandIcon is only used by the temporarily-hidden team section — restore together.
 // import BrandIcon from '@/components/common/BrandIcon';
 import MissionVisual from '@/components/about/MissionVisual';
+import ValuesCompass from '@/components/about/ValuesCompass';
+import {
+  EncryptionArt,
+  InvoiceArt,
+  PaymentMethodsArt,
+  TrustPillarCard,
+} from '@/components/about/trust-visuals';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -34,27 +38,34 @@ export const metadata: Metadata = buildMetadata({
   url: '/about',
 });
 
+// `tone`/`rule` are the numeral colour and hairline for the Our Values list,
+// and they intentionally match the four badge colours in <ValuesCompass /> so
+// the illustration and the list read as one system. Keep them in sync.
 const values = [
   {
-    icon: Lightbulb,
+    tone: 'text-secondary',
+    rule: 'bg-secondary',
     title: 'Innovation',
     description:
       'We continuously push the boundaries of recruitment technology, leveraging AI-powered matching and smart search to create better outcomes for candidates and employers alike.',
   },
   {
-    icon: ShieldCheck,
+    tone: 'text-primary',
+    rule: 'bg-primary',
     title: 'Trust',
     description:
       'Every company on our platform is verified, and every interaction is secured. We believe trust is the foundation of meaningful professional connections.',
   },
   {
-    icon: Heart,
+    tone: 'text-accent',
+    rule: 'bg-accent',
     title: 'Inclusion',
     description:
       'We are committed to building a platform where everyone has equal access to opportunities, regardless of background, gender, location, or experience level.',
   },
   {
-    icon: Award,
+    tone: 'text-emerald-500',
+    rule: 'bg-emerald-500',
     title: 'Excellence',
     description:
       'From the quality of our job listings to the responsiveness of our support team, we strive for excellence in every aspect of the Hire Adda experience.',
@@ -252,72 +263,71 @@ export default function AboutPage() {
             </p>
           </div>
 
-          {/* Three pillars */}
+          {/* Three pillars — each carries a bespoke inline SVG depicting the
+              specific claim it makes (see components/about/trust-visuals). */}
           <div className="mb-12 grid gap-6 sm:grid-cols-3">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-6">
-              <div className="bg-primary-light mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <Lock className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="mb-2 text-lg font-semibold text-[var(--text)]">
-                Bank-grade encryption
-              </h3>
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                256-bit TLS on every request. Card data is tokenised by Razorpay; Hire Adda stores
-                only the last four digits and never your CVV or expiry.
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-6">
-              <div className="bg-primary-light mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <FileCheck className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="mb-2 text-lg font-semibold text-[var(--text)]">
-                GST-compliant invoicing
-              </h3>
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                FY-aware sequential GST invoices on every order, with CGST/SGST/IGST splits and
-                downloadable PDFs — claim full input-tax-credit without any chase.
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-6">
-              <div className="bg-primary-light mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                <CreditCard className="text-primary h-6 w-6" />
-              </div>
-              <h3 className="mb-2 text-lg font-semibold text-[var(--text)]">
-                Every payment method
-              </h3>
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                Cards (Visa / Mastercard / Amex / RuPay), UPI, all major Net Banking, top wallets
-                and EMI — pick whatever works on your day.
-              </p>
-            </div>
+            <TrustPillarCard tone="primary" title="Bank-grade encryption" art={<EncryptionArt />}>
+              256-bit TLS on every request. Card data is tokenised by Razorpay; Hire Adda stores
+              only the last four digits and never your CVV or expiry.
+            </TrustPillarCard>
+            <TrustPillarCard tone="emerald" title="GST-compliant invoicing" art={<InvoiceArt />}>
+              FY-aware sequential GST invoices on every order, with CGST/SGST/IGST splits and
+              downloadable PDFs — claim full input-tax-credit without any chase.
+            </TrustPillarCard>
+            <TrustPillarCard tone="amber" title="Every payment method" art={<PaymentMethodsArt />}>
+              Cards (Visa / Mastercard / Amex / RuPay), UPI, all major Net Banking, top wallets and
+              EMI — pick whatever works on your day.
+            </TrustPillarCard>
           </div>
         </div>
       </section>
 
-      {/* Values Section */}
+      {/* Values Section — DELIBERATELY NOT A CARD GRID. The sections directly
+          above (Trust & Security) and below (Built for how India hires) are
+          both card grids, and three in a row read as one long undifferentiated
+          block. This one is an editorial split instead: a single compass
+          composition beside an unboxed numbered list, with a left-aligned
+          heading where every neighbouring section centres its own. */}
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-12 text-center">
-            <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">Our Values</h2>
-            <p className="mx-auto mt-4 max-w-2xl text-[var(--text-secondary)]">
+          <div className="max-w-2xl">
+            <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+              What we stand for
+            </span>
+            <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">Our Values</h2>
+            <p className="mt-4 text-lg text-[var(--text-secondary)]">
               The principles that guide everything we do at Hire Adda
             </p>
           </div>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {values.map((value) => (
-              <div
-                key={value.title}
-                className="hover:border-primary/30 rounded-xl border border-[var(--border)] bg-white p-6 transition-all hover:shadow-md"
-              >
-                <div className="bg-primary-light mb-4 flex h-12 w-12 items-center justify-center rounded-xl">
-                  <value.icon className="text-primary h-6 w-6" />
-                </div>
-                <h3 className="mb-3 text-lg font-semibold text-[var(--text)]">{value.title}</h3>
-                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                  {value.description}
-                </p>
-              </div>
-            ))}
+
+          <div className="mt-12 grid items-center gap-12 lg:grid-cols-2 lg:gap-16">
+            <div className="flex justify-center lg:justify-start">
+              <ValuesCompass />
+            </div>
+
+            {/* Hairline-separated list — no borders, no boxes. */}
+            <ol className="divide-y divide-[var(--border)]">
+              {values.map((value, i) => (
+                <li key={value.title} className="group flex gap-5 py-6 first:pt-0 last:pb-0">
+                  <span
+                    className={`w-8 shrink-0 text-2xl font-bold tabular-nums transition-opacity ${value.tone} opacity-45 group-hover:opacity-100`}
+                    aria-hidden="true"
+                  >
+                    {`0${i + 1}`}
+                  </span>
+                  <span
+                    className={`w-px shrink-0 self-stretch ${value.rule} opacity-30 transition-opacity group-hover:opacity-100`}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <h3 className="text-lg font-bold text-[var(--text)]">{value.title}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                      {value.description}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
         </div>
       </section>

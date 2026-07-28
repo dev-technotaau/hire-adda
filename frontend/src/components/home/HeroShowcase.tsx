@@ -75,19 +75,20 @@ const STAGES = [
 const ROW_Y = [152, 214, 276] as const;
 const SEARCH_QUERY = 'React Developer';
 
-/**
- * Scale origin for an SVG <circle>, as ABSOLUTE user-space coordinates read
- * off the element's own cx/cy.
+/*
+ * NOTE ON EXPANDING RINGS — do not "optimise" these back to `scale`.
  *
- * A CSS-style `transformOrigin` is not dependable for SVG circles — GSAP has to
- * derive it from getBBox() and the resulting matrix left our expanding rings
- * scaling about the wrong point, so e.g. the pipeline's "Hired" celebration
- * ring drifted up-left instead of staying concentric with the node. `svgOrigin`
- * takes coordinates in the SVG's user space and removes the ambiguity.
- * Used as a GSAP function-based value, so each circle in a set gets its own.
+ * Every growing circle here animates its `r` ATTRIBUTE, never `scale`. A
+ * circle's r grows about its own (cx, cy) by definition, so the ring stays
+ * perfectly concentric with whatever it surrounds — no transform-origin maths
+ * is involved and nothing can drift.
+ *
+ * Two earlier attempts with `scale` both failed: a CSS-style
+ * `transformOrigin: '50% 50%'` makes GSAP derive the origin from getBBox()
+ * (which for the pipeline's "Hired" ring scaled it up-and-left off the node),
+ * and `svgOrigin` supplied as a GSAP function-based value is not resolved for
+ * that property, so it silently fell back to the same broken origin.
  */
-const circleOrigin = (_i: number, el: Element) =>
-  `${el.getAttribute('cx') ?? 0} ${el.getAttribute('cy') ?? 0}`;
 
 export default function HeroShowcase() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -119,8 +120,18 @@ export default function HeroShowcase() {
         const root = rootRef.current!;
 
         /* ── Ambient idle motion ─────────────────────────────────────────
-           Always-on, very low amplitude. Skipped entirely when the user
-           asks for reduced motion. */
+           Low amplitude, and running ONLY while the hero is on screen.
+           Skipped entirely when the user asks for reduced motion.
+
+           Every repeating tween is collected into `ambient` so the visibility
+           gate further down can pause the whole set together. These are
+           `repeat: -1`, so left ungated they would tick for the entire life
+           of the page — including the `live-ring` one, which animates an SVG
+           geometry attribute (`r`) and so re-lays-out and repaints the SVG on
+           every frame. A hero scrolled far out of view must cost the rest of
+           the page nothing. */
+        const ambient: ReturnType<typeof gsap.to>[] = [];
+
         if (!reduced) {
           // NOTE: the layers' "free float" is NOT a tween. It is folded into
           // the single ticker below together with the pointer parallax, because
@@ -128,51 +139,62 @@ export default function HeroShowcase() {
           // frame and the result visibly stutters.
           //
           // "Live" dot in the window chrome.
-          gsap.to(q('[data-el="live"]'), {
-            opacity: 0.25,
-            duration: 0.9,
-            ease: 'sine.inOut',
-            repeat: -1,
-            yoyo: true,
-          });
-          gsap.fromTo(
-            q('[data-el="live-ring"]'),
-            { scale: 0.6, opacity: 0.6 },
-            {
-              scale: 2.2,
-              opacity: 0,
-              duration: 1.8,
-              ease: 'power2.out',
+          ambient.push(
+            gsap.to(q('[data-el="live"]'), {
+              opacity: 0.25,
+              duration: 0.9,
+              ease: 'sine.inOut',
               repeat: -1,
-              // Ping must stay centred on the live dot — see circleOrigin.
-              svgOrigin: circleOrigin,
-            },
+              yoyo: true,
+            }),
+          );
+          // Radar "ping" behind the live dot — grows via `r` so it stays
+          // centred on the dot (see the expanding-rings note above).
+          ambient.push(
+            gsap.fromTo(
+              q('[data-el="live-ring"]'),
+              { attr: { r: 3 }, opacity: 0.6 },
+              {
+                attr: { r: 9 },
+                opacity: 0,
+                duration: 1.8,
+                ease: 'power2.out',
+                repeat: -1,
+              },
+            ),
           );
           // Periodic sheen sweeping across the window glass.
-          gsap.fromTo(
-            q('[data-el="sheen"]'),
-            { xPercent: -140, opacity: 0 },
-            {
-              xPercent: 260,
-              opacity: 1,
-              duration: 2.4,
-              ease: 'power2.inOut',
-              repeat: -1,
-              repeatDelay: 5,
-            },
+          ambient.push(
+            gsap.fromTo(
+              q('[data-el="sheen"]'),
+              { xPercent: -140, opacity: 0 },
+              {
+                xPercent: 260,
+                opacity: 1,
+                duration: 2.4,
+                ease: 'power2.inOut',
+                repeat: -1,
+                repeatDelay: 5,
+              },
+            ),
           );
           // Sparkles drifting on the AI card.
-          gsap.to(q('[data-el="drift"]'), {
-            y: -7,
-            opacity: 0.35,
-            duration: 2.2,
-            ease: 'sine.inOut',
-            repeat: -1,
-            yoyo: true,
-            stagger: { each: 0.35, from: 'random' },
-          });
+          ambient.push(
+            gsap.to(q('[data-el="drift"]'), {
+              y: -7,
+              opacity: 0.35,
+              duration: 2.2,
+              ease: 'sine.inOut',
+              repeat: -1,
+              yoyo: true,
+              stagger: { each: 0.35, from: 'random' },
+            }),
+          );
 
-          /* Mount entrance — floating cards settle in once.
+          /* Mount entrance — floating cards settle in once. Deliberately NOT
+             added to `ambient`: it is a 0.7s one-shot that finishes and then
+             costs nothing, and pausing it would strand the cards at opacity 0
+             if the observer reported the hero off-screen at load.
              Deliberately opacity + scale only: `y` belongs to the float/parallax
              ticker, and animating it here too would make the cards jitter for
              the first 0.7s. Different transform properties compose fine. */
@@ -184,6 +206,13 @@ export default function HeroShowcase() {
             stagger: 0.09,
             transformOrigin: '50% 50%',
           });
+
+          /* Start the repeating set PAUSED so it matches the visibility
+             gate's initial `running = false`. GSAP plays tweens the moment
+             they are created, so without this the gate's `want === running`
+             early-out would read "already stopped" for a hero that loads off
+             screen and would never actually pause them. */
+          for (const t of ambient) t.pause();
         }
 
         /* ── Free float + pointer parallax (single writer) ───────────────
@@ -217,6 +246,36 @@ export default function HeroShowcase() {
             cy: 0,
           }));
 
+          /* PERF — the single most important line in this file.
+             Every layer group contains a child carrying an SVG drop-shadow
+             filter (#hs-soft at 681, #hs-card at 1010/1141/1258/1294).
+             Transforming a subtree that contains a filter invalidates that
+             filter's cached raster, so without promotion the browser re-runs
+             a stdDeviation 9-14 blur over the filter region on EVERY frame —
+             and #hs-card's region is 220%x400% of its bbox, i.e. 8.8x the
+             card's own area.
+
+             Promoting each animated layer lets the filtered content
+             rasterize ONCE; subsequent frames only composite the transform.
+             Measured on a 90-card stress build driven by setAttribute
+             ('transform', ...) exactly as GSAP drives SVG: 23fps before,
+             60fps after — identical to the same scene with no filters at
+             all. Tightening the filter region or swapping to a CSS
+             drop-shadow only reached ~1.5x, and both would have altered the
+             rendered shadow.
+
+             Applied from JS rather than the markup so the hint exists ONLY
+             while the layers are actually moving — never under reduced
+             motion, and never while the hero is off screen. `will-change`
+             reserves GPU memory for a composited layer, so leaving it on six
+             idle groups would trade one problem for another. The visibility
+             gate below owns calling this. */
+          const setPromoted = (on: boolean) => {
+            for (const l of layers) {
+              for (const el of l.els) el.style.willChange = on ? 'transform' : '';
+            }
+          };
+
           // Normalised pointer offset (-0.5 … 0.5), 0,0 when not hovering.
           let px = 0;
           let py = 0;
@@ -242,14 +301,59 @@ export default function HeroShowcase() {
             }
           };
 
-          gsap.ticker.add(tick);
+          /* PERF — the hero does NO work unless it is on screen and the tab is
+             foregrounded. Previously all of this ran for the entire life of
+             the page: a user reading the FAQ at the bottom was still paying
+             for hero parallax and four infinite tweens every frame, competing
+             with the TrustMarquee loop and the jobs carousel, and still
+             holding six promoted compositor layers.
+
+             The gate covers all three costs together:
+               1. the per-frame float/parallax ticker,
+               2. the repeating ambient tweens (incl. the `r`-attribute radar
+                  ping, which repaints the SVG every frame),
+               3. the will-change GPU layers.
+
+             Pausing is visually free because the float is `sin(absolute
+             time)` — a pure function of the clock, not an accumulator. It is
+             sampled at whatever value the clock has on resume, so there is no
+             discontinuity to jump over, no matter how long it was stopped.
+             The ambient tweens resume from their own paused playheads. */
+          let onScreen = false;
+          let running = false;
+          const sync = () => {
+            const want = onScreen && !document.hidden;
+            if (want === running) return;
+            running = want;
+            setPromoted(want);
+            if (want) {
+              gsap.ticker.add(tick);
+              for (const t of ambient) t.resume();
+            } else {
+              gsap.ticker.remove(tick);
+              for (const t of ambient) t.pause();
+            }
+          };
+
+          const io = new IntersectionObserver(
+            (entries) => {
+              onScreen = entries[0]?.isIntersecting ?? false;
+              sync();
+            },
+            { threshold: 0 },
+          );
+          io.observe(root);
+          document.addEventListener('visibilitychange', sync);
           root.addEventListener('pointermove', onMove);
           root.addEventListener('pointerleave', onLeave);
           // Returned cleanup runs on ctx.revert().
           return () => {
-            gsap.ticker.remove(tick);
+            io.disconnect();
+            document.removeEventListener('visibilitychange', sync);
+            if (running) gsap.ticker.remove(tick);
             root.removeEventListener('pointermove', onMove);
             root.removeEventListener('pointerleave', onLeave);
+            setPromoted(false);
           };
         }
       }, rootRef);
@@ -402,17 +506,17 @@ export default function HeroShowcase() {
             },
             0.15,
           )
+          // Triple ripple out of the match ring. `r` again, so all three stay
+          // concentric with the ring they burst from.
           .fromTo(
             `[data-row="${i}"] [data-el="burst"]`,
-            { opacity: 1, scale: 0 },
+            { attr: { r: 13 }, opacity: 1 },
             {
+              attr: { r: 38 },
               opacity: 0,
-              scale: 1,
               duration: 0.7,
               ease: 'power2.out',
               stagger: 0.05,
-              // Rings must expand from the match ring's centre — see circleOrigin.
-              svgOrigin: circleOrigin,
             },
             0.15,
           );
@@ -459,17 +563,17 @@ export default function HeroShowcase() {
             0.3,
           )
           .to(q('[data-el="parse-scan"]'), { opacity: 0, duration: 0.2 }, 1.05)
+          // Sparkles pop in. `r` again — a scale would make each one appear to
+          // fly in from elsewhere rather than grow in place.
           .fromTo(
             q('[data-el="spark"]'),
-            { opacity: 0, scale: 0 },
+            { attr: { r: 0 }, opacity: 0 },
             {
+              attr: { r: 2.6 },
               opacity: 1,
-              scale: 1,
               duration: 0.4,
               stagger: 0.08,
               ease: 'back.out(3)',
-              // Each sparkle pops from its own centre — see circleOrigin.
-              svgOrigin: circleOrigin,
             },
             0.5,
           )
@@ -518,17 +622,16 @@ export default function HeroShowcase() {
         STAGES.forEach((s, i) => {
           tl.add(countTo(`[data-el="pipe-count"][data-i="${i}"]`, 0, s.count), i * 0.14);
         });
-        // Final "hired" celebration ring.
+        // Final "hired" celebration ring. Grows via `r`, so it stays exactly
+        // concentric with the node (the node circle is r=14 at the same cx/cy).
         tl.fromTo(
           q('[data-el="hired-ring"]'),
-          { scale: 0.5, opacity: 0.9 },
+          { attr: { r: 13 }, opacity: 0.9 },
           {
-            scale: 2.4,
+            attr: { r: 32 },
             opacity: 0,
             duration: 0.9,
             ease: 'power2.out',
-            // Stay concentric with the "Hired" node while expanding.
-            svgOrigin: circleOrigin,
           },
           1.3,
         ).to(q('[data-el="pipe-card"]'), { y: -4, duration: 0.35, ease: 'power2.out' }, 0);

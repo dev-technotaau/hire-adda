@@ -30,7 +30,13 @@ export const SUPPORT_EMAIL = 'support@hireadda.in';
 export const GENERIC_HELPLINE: SupportPhone = {
   display: '+91 1762469136',
   href: 'tel:+911762469136',
-  tollFree: true,
+  // The "Toll-free" badge is hidden site-wide — flip this back to `true` to
+  // restore it everywhere. Every surface that shows the badge (help page,
+  // ContactModal, AuthSupportFooter, EmployerHelplineBanner, EmployerAuthHeader)
+  // gates on this one flag, so nothing else needs touching either way. The
+  // number itself is unchanged; only the badge and the matching " · Toll-free"
+  // tooltip suffix are suppressed.
+  tollFree: false,
 };
 
 /**

@@ -10,7 +10,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, productSchema, webPageSchema } from '@/lib/json-ld';
 import { PLAN_CATEGORY_LABELS, type Plan, formatPaise } from '@/types/billing';
 import PlanVisualBand from '@/components/billing/plan-visuals';
-import { getPlanTheme } from '@/components/billing/plan-theme';
+import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { FaqAudience } from '@/data/faqs';
 
@@ -59,7 +59,8 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
 
   const categoryLabel = PLAN_CATEGORY_LABELS[plan.category] ?? plan.category;
   // Category accent + illustration, shared with the pricing plan cards.
-  const planVisual = getPlanTheme(plan.category);
+  const planTier = getPlanTier(plan);
+  const planVisual = getPlanTierVisual(plan.category, planTier).theme;
 
   // Derive support audience from plan category — employer-side categories
   // surface the dedicated employer helpline; candidate / Vendor Connect
@@ -124,7 +125,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
             aria-hidden="true"
             className={`absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${planVisual.bar}`}
           />
-          <PlanVisualBand category={plan.category} size="lg" />
+          <PlanVisualBand category={plan.category} size="lg" tier={planTier} />
           <div className="px-8 pt-6 pb-8 sm:px-10 sm:pb-10">
             <span
               className={`inline-block rounded-full px-3 py-1 text-xs font-semibold tracking-wide uppercase ${planVisual.soft} ${planVisual.text}`}

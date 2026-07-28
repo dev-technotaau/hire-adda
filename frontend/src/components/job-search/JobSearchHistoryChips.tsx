@@ -276,7 +276,7 @@ export default function JobSearchHistoryChips({
           onMouseMove={onMouseMove}
           onWheel={onWheel}
           onKeyDown={onKeyDown}
-          className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto scroll-smooth px-1 py-1 select-none focus:outline-none"
+          className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto scroll-smooth px-1 py-1 select-none focus:outline-none"
           style={{ cursor: 'grab' }}
         >
           {computedItems.map((entry) => (

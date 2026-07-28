@@ -17,6 +17,7 @@ import PostHog from '@/components/analytics/PostHog';
 import CloudflareAnalytics from '@/components/analytics/CloudflareAnalytics';
 import AdobeAnalytics from '@/components/analytics/AdobeAnalytics';
 import BackToTop from '@/components/common/BackToTop';
+import WhatsAppChannelCta from '@/components/common/WhatsAppChannelCta';
 import SmoothScroll from '@/components/common/SmoothScroll';
 import CookieConsent from '@/components/common/CookieConsent';
 import KeyboardShortcuts from '@/components/common/KeyboardShortcuts';
@@ -606,6 +607,11 @@ export default async function RootLayout({
         <CloudflareAnalytics nonce={nonce} />
         <AdobeAnalytics nonce={nonce} />
         <BackToTop />
+        {/* Mounted in the ROOT layout on purpose: it keeps its collapsed state
+            across client navigation, so the 10s intro plays once per page load
+            rather than on every route change. It scopes itself to public pages
+            internally (see HIDDEN_PREFIXES). */}
+        <WhatsAppChannelCta />
         <CookieConsent />
       </body>
     </html>
