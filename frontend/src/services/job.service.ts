@@ -101,6 +101,29 @@ export const jobService = {
     return res.data;
   },
 
+  /**
+   * Record hires made off-platform for a posting (absolute count, not a delta).
+   * The server clamps it against on-platform hires and auto-closes the job
+   * when this tips it to fully filled.
+   */
+  async updateOfflineHires(
+    jobId: string,
+    offlineHiresCount: number,
+  ): Promise<
+    ApiResponse<{
+      job: {
+        id: string;
+        numberOfOpenings: number | null;
+        offlineHiresCount: number;
+        status: string;
+        onPlatformHires: number;
+      };
+    }>
+  > {
+    const res = await api.patch(API.JOBS.OFFLINE_HIRES(jobId), { offlineHiresCount });
+    return res.data;
+  },
+
   async updateApplicationStatus(
     applicationId: string,
     data: { status: string; rejectionReason?: string },

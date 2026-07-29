@@ -756,7 +756,7 @@ function OverviewTab({ job }: { job: Job }) {
         {/* Tags */}
         {job.tags.length > 0 && (
           <Card>
-            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Tags</h2>
+            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Keywords</h2>
             <div className="flex flex-wrap gap-1.5">
               {job.tags.map((tag) => (
                 <Tag key={tag} label={tag} size="sm" />
@@ -800,9 +800,7 @@ function OverviewTab({ job }: { job: Job }) {
             )}
             {job.shiftType && <InfoRow label="Shift" value={SHIFT_TYPE_LABELS[job.shiftType]} />}
             {job.isRemote && <InfoRow label="Remote" value="Yes" valueColor="success" />}
-            {job.travelRequirementPercent != null && job.travelRequirementPercent > 0 && (
-              <InfoRow label="Travel" value={`${job.travelRequirementPercent}%`} />
-            )}
+            {job.travelRequired && <InfoRow label="Travel" value="Required" />}
             {job.genderPreference && job.genderPreference !== 'ANY' && (
               <InfoRow
                 label="Gender Pref."

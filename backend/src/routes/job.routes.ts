@@ -9,6 +9,7 @@ import {
   createJobSchema,
   updateJobSchema,
   updateApplicationStatusSchema,
+  updateOfflineHiresSchema,
   applyToJobSchema,
 } from '../schemas/job.schema';
 import { searchJobsSchema } from '../schemas/search.schema';
@@ -52,6 +53,16 @@ router.patch(
   restrictTo(Role.EMPLOYER),
   validate(updateApplicationStatusSchema),
   jobController.updateApplicationStatus
+);
+
+// Employer: record hires made off-platform for a posting. Declared BEFORE the
+// public `/:id` GET for readability; it is a PATCH so there is no clash.
+router.patch(
+  '/:id/offline-hires',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  validate(updateOfflineHiresSchema),
+  jobController.updateOfflineHires
 );
 
 // Public: View single job (cached 5min, ETag — must come AFTER static paths like /saved, /applications/me)

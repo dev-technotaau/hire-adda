@@ -454,7 +454,7 @@ class SearchService {
             isPremium: { type: 'boolean' },
             isWalkIn: { type: 'boolean' },
             applicationDeadline: { type: 'date' },
-            travelRequirementPercent: { type: 'integer' },
+            travelRequired: { type: 'boolean' },
             relocationAssistance: { type: 'boolean' },
             jobPerks: { type: 'keyword' },
             languagesRequired: {
@@ -894,7 +894,7 @@ class SearchService {
       slug: job.slug,
       publicSearchable: job.publicSearchable !== false,
       applicationDeadline: job.applicationDeadline,
-      travelRequirementPercent: job.travelRequirementPercent,
+      travelRequired: job.travelRequired,
       relocationAssistance: job.relocationAssistance,
       jobPerks: job.jobPerks,
       languagesRequired: job.languagesRequired,

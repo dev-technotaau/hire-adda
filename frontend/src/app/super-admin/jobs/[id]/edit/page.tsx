@@ -132,10 +132,11 @@ export default function EditJobPage() {
         salaryDisclosed: job.salaryDisclosed ?? true,
         isRemote: job.isRemote ?? false,
         relocationAssistance: job.relocationAssistance ?? false,
-        travelRequirementPercent: job.travelRequirementPercent ?? undefined,
+        travelRequired: job.travelRequired ?? false,
         isWalkIn: job.isWalkIn ?? false,
         contactPerson: job.contactPerson || '',
         contactEmail: job.contactEmail || '',
+        contactPhone: job.contactPhone || '',
         skillsRequired: job.skillsRequired || [],
         niceToHaveSkills: job.niceToHaveSkills || [],
         certificationsRequired: job.certificationsRequired || [],
@@ -609,21 +610,12 @@ export default function EditJobPage() {
                 checked={form.relocationAssistance || false}
                 onChange={() => handleChange('relocationAssistance', !form.relocationAssistance)}
               />
+              <Switch
+                label="Travel required"
+                checked={form.travelRequired || false}
+                onChange={() => handleChange('travelRequired', !form.travelRequired)}
+              />
             </div>
-            <Input
-              label="Travel Requirement (%)"
-              type="number"
-              placeholder="0"
-              value={form.travelRequirementPercent?.toString() || ''}
-              onChange={(e) =>
-                handleChange(
-                  'travelRequirementPercent',
-                  e.target.value ? Number(e.target.value) : undefined,
-                )
-              }
-              min={0}
-              max={100}
-            />
             <ServerAutoSuggest
               label="Additional Locations"
               placeholder="e.g. Pune, India"
@@ -708,6 +700,12 @@ export default function EditJobPage() {
                 placeholder="hr@company.com"
                 value={form.contactEmail || ''}
                 onChange={(e) => handleChange('contactEmail', e.target.value)}
+              />
+              <PhoneInput
+                label="Contact Mobile Number"
+                placeholder="9876xxxxxx"
+                value={form.contactPhone || ''}
+                onValueChange={(val) => handleChange('contactPhone', val)}
               />
             </div>
           </div>
@@ -855,7 +853,9 @@ export default function EditJobPage() {
           <div className="space-y-4">
             {/* Tags */}
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">Tags</label>
+              <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
+                Keywords
+              </label>
               <div className="mb-2 flex gap-2">
                 <Input
                   value={tagInput}

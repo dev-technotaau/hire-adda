@@ -6,6 +6,7 @@ import logger from '../config/logger';
 import { SCHEDULER_QUEUE_NAME } from './scheduler.queue';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 import { handleJobExpiration } from './job-expiration.worker';
+import { handleJobEngagementNudge } from './job-engagement-nudge.worker';
 import { handleTokenCleanup } from './token-cleanup.worker';
 import { handleJobAlert } from './job-alert.worker';
 import { handleSlaCheck } from './sla-check.worker';
@@ -73,6 +74,8 @@ export function createSchedulerWorker(): Worker {
           switch (job.name) {
             case 'check-expired-jobs':
               return handleJobExpiration(job);
+            case 'send-engagement-nudges':
+              return handleJobEngagementNudge(job);
             case 'cleanup-tokens':
               return handleTokenCleanup(job);
             case 'process-alerts':

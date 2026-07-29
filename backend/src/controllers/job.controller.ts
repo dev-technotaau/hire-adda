@@ -198,6 +198,32 @@ export const getApplicationDetail = async (
 /**
  * Update Application Status (Employer)
  */
+/**
+ * PATCH /jobs/:id/offline-hires — employer records hires made off-platform.
+ * Vacancy fill = HIRED applications + this count, so this is what lets a job
+ * filled by a walk-in or referral close correctly.
+ */
+export const updateOfflineHires = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const { offlineHiresCount } = req.body;
+    const updated = await jobService.updateOfflineHires(
+      req.user.id,
+      req.params.id as string,
+      offlineHiresCount
+    );
+    res.status(200).json({
+      status: 'success',
+      message: 'Offline hires updated',
+      data: { job: updated },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const updateApplicationStatus = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {

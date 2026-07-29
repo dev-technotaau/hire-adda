@@ -576,10 +576,10 @@ export default function JobDetailPage() {
                 <span className="text-[var(--success)]">Yes</span>
               </div>
             )}
-            {job.travelRequirementPercent != null && job.travelRequirementPercent > 0 && (
+            {job.travelRequired && (
               <div className="flex justify-between">
                 <span className="text-[var(--text-muted)]">Travel</span>
-                <span className="text-[var(--text)]">{job.travelRequirementPercent}%</span>
+                <span className="text-[var(--text)]">Required</span>
               </div>
             )}
             {job.accommodationProvided && (
@@ -671,7 +671,7 @@ export default function JobDetailPage() {
           {/* Tags */}
           {(job.tags?.length ?? 0) > 0 && (
             <div className="mt-3">
-              <p className="mb-1.5 text-xs text-[var(--text-muted)]">Tags</p>
+              <p className="mb-1.5 text-xs text-[var(--text-muted)]">Keywords</p>
               <div className="flex flex-wrap gap-1.5">
                 {job.tags.map((tag) => (
                   <Tag key={tag} label={tag} size="sm" />

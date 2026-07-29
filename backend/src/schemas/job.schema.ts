@@ -159,7 +159,14 @@ export const createJobSchema = z.object({
       jobPerks: z.array(z.string()).optional(),
 
       // Skills
-      skillsRequired: z.array(z.string()).optional().default([]),
+      // REQUIRED on create. Both posting forms already refuse to submit
+      // without a skill (the employer wizard's step-3 gate, and the
+      // super-admin quick-create's own check), but the schema accepted an
+      // empty array — so any other caller could create a job the AI matcher
+      // has nothing to match on. This closes that gap; `updateJobSchema`
+      // deliberately keeps it optional so partial updates still work, and the
+      // clone path bypasses this schema so legacy jobs still duplicate.
+      skillsRequired: z.array(z.string().min(1)).min(1, 'At least one required skill is needed'),
       niceToHaveSkills: z.array(z.string()).optional(),
       certificationsRequired: z.array(z.string()).optional(),
       languagesRequired: z.array(languageRequiredSchema).optional(),
@@ -168,13 +175,17 @@ export const createJobSchema = z.object({
       tags: z.array(z.string()).optional(),
 
       // Vacancy & Urgency
-      numberOfOpenings: z.number().int().min(1).optional(),
+      // REQUIRED on create. The column defaults to 1, so an employer hiring
+      // for 5 seats who skipped the field silently advertised a single
+      // opening — and the auto-close then fired after one hire. Update stays
+      // optional so partial edits keep working.
+      numberOfOpenings: z.number().int().min(1, 'At least one opening is required'),
       urgencyLevel: z.nativeEnum(UrgencyLevel, { error: 'Invalid urgency level' }).optional(),
       isFeatured: z.boolean().optional(),
       isPremium: z.boolean().optional(),
 
       // Travel & Relocation
-      travelRequirementPercent: z.number().int().min(0).max(100).optional(),
+      travelRequired: z.boolean().optional(),
       relocationAssistance: z.boolean().optional(),
 
       // Application & Interview
@@ -185,6 +196,10 @@ export const createJobSchema = z.object({
       walkInDetails: walkInDetailsSchema.optional(),
       contactPerson: z.string().optional(),
       contactEmail: z.string().email().optional().or(z.literal('')),
+      // Internal recruiter mobile — stripped from public payloads by
+      // sanitiseJobForPublic. Loose validation: Indian mobiles arrive with and
+      // without +91 / spaces, and over-strict input rules here reject valid numbers.
+      contactPhone: z.string().max(20).optional().or(z.literal('')),
 
       // Enterprise features
       ...enterpriseFields,
@@ -262,7 +277,7 @@ export const updateJobSchema = z.object({
       isPremium: z.boolean().optional(),
 
       // Travel & Relocation
-      travelRequirementPercent: z.number().int().min(0).max(100).optional(),
+      travelRequired: z.boolean().optional(),
       relocationAssistance: z.boolean().optional(),
 
       // Application & Interview
@@ -273,6 +288,10 @@ export const updateJobSchema = z.object({
       walkInDetails: walkInDetailsSchema.optional(),
       contactPerson: z.string().optional(),
       contactEmail: z.string().email().optional().or(z.literal('')),
+      // Internal recruiter mobile — stripped from public payloads by
+      // sanitiseJobForPublic. Loose validation: Indian mobiles arrive with and
+      // without +91 / spaces, and over-strict input rules here reject valid numbers.
+      contactPhone: z.string().max(20).optional().or(z.literal('')),
 
       // Enterprise features
       ...enterpriseFields,
@@ -330,3 +349,11 @@ export const updateApplicationStatusSchema = z.object({
 
 export type CreateJobInput = z.infer<typeof createJobSchema>['body'];
 export type UpdateJobInput = z.infer<typeof updateJobSchema>['body'];
+
+/** Employer records hires made off-platform for a posting (absolute count). */
+export const updateOfflineHiresSchema = z.object({
+  params: z.object({ id: z.string().uuid('A valid job id is required') }),
+  body: z.object({
+    offlineHiresCount: z.number().int().min(0, 'Offline hires cannot be negative'),
+  }),
+});

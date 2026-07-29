@@ -130,12 +130,14 @@ export interface Job {
   certificationsRequired: string[];
   languagesRequired: string[];
   numberOfOpenings: number | null;
+  /** Hires recorded off-platform. Vacancy fill = HIRED applications + this. */
+  offlineHiresCount: number;
   urgencyLevel: UrgencyLevel | null;
   isFeatured: boolean;
   isPremium: boolean;
   tags: string[];
   jobPerks: string[];
-  travelRequirementPercent: number | null;
+  travelRequired: boolean;
   relocationAssistance: boolean;
   applicationDeadline: string | null;
   interviewProcess: string | null;
@@ -143,6 +145,7 @@ export interface Job {
   walkInDetails: Record<string, unknown> | null;
   contactPerson: string | null;
   contactEmail: string | null;
+  contactPhone: string | null;
   views: number;
   expiresAt: string | null;
   createdAt: string;
@@ -307,7 +310,7 @@ export interface CreateJobRequest {
   isPremium?: boolean;
   tags?: string[];
   jobPerks?: string[];
-  travelRequirementPercent?: number;
+  travelRequired?: boolean;
   relocationAssistance?: boolean;
   applicationDeadline?: string;
   interviewProcess?: string;
@@ -315,6 +318,7 @@ export interface CreateJobRequest {
   walkInDetails?: Record<string, unknown>;
   contactPerson?: string;
   contactEmail?: string;
+  contactPhone?: string;
   // Enterprise fields
   functionalArea?: FunctionalArea;
   ugRequired?: EducationLevel;

@@ -4,6 +4,7 @@ import { workerLeader } from './worker-leader';
 // Import periodic queue files to register their repeatable jobs.
 // These call schedulerQueue.add() which is idempotent — safe on all instances.
 import './job-expiration.queue';
+import './job-engagement-nudge.queue';
 import './token-cleanup.queue';
 import './sla-check.queue';
 import './job-alert.queue';

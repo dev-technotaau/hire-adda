@@ -32,6 +32,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import Input from '@/components/ui/Input';
 import Badge from '@/components/ui/Badge';
 import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
@@ -115,6 +116,29 @@ export default function JobDetailPage() {
     onError: (err) => {
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to deactivate job');
+    },
+  });
+
+  /* Offline hires — the only way to represent a seat filled outside Hire Adda
+     (walk-in, referral, agency), which has no application row to mark HIRED.
+     Absolute count, so repeated saves are idempotent. The server clamps it
+     against on-platform hires and auto-closes the job when it tips to full. */
+  const [offlineHiresInput, setOfflineHiresInput] = useState<string>('');
+  const offlineHiresMutation = useMutation({
+    mutationFn: (count: number) => jobService.updateOfflineHires(id, count),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.DETAIL(id) });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.MY_JOBS });
+      const closed = res.data?.job?.status === 'CLOSED';
+      showToast.success(
+        closed
+          ? 'Offline hires saved — all openings are filled, so this job has been closed.'
+          : 'Offline hires updated',
+      );
+    },
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || 'Failed to update offline hires');
     },
   });
 
@@ -357,10 +381,70 @@ export default function JobDetailPage() {
           </div>
         </Card>
 
+        {/* Vacancy tracker — visible whenever the job declares openings. Lets the
+            employer record hires made off-platform, which is the only way those
+            seats can ever be reflected: there is no application row to mark
+            HIRED for a walk-in or referral. */}
+        {job.numberOfOpenings != null && (
+          <Card>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text)]">Vacancies</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text)]">
+                    {(job._hiredCount ?? 0) + (job.offlineHiresCount ?? 0)}
+                  </strong>{' '}
+                  of <strong className="text-[var(--text)]">{job.numberOfOpenings}</strong> filled
+                  {' — '}
+                  {job._hiredCount ?? 0} through Hire Adda, {job.offlineHiresCount ?? 0} offline.
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Only candidates you mark as <strong>Hired</strong> count automatically. Record
+                  anyone hired outside Hire Adda here so the listing closes at the right time.
+                </p>
+              </div>
+              <div className="flex shrink-0 items-end gap-2">
+                <Input
+                  label="Offline hires"
+                  type="number"
+                  min={0}
+                  max={job.numberOfOpenings}
+                  className="w-32"
+                  value={
+                    offlineHiresInput !== ''
+                      ? offlineHiresInput
+                      : String(job.offlineHiresCount ?? 0)
+                  }
+                  onChange={(e) => setOfflineHiresInput(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  isLoading={offlineHiresMutation.isPending}
+                  disabled={
+                    offlineHiresInput === '' ||
+                    Number(offlineHiresInput) === (job.offlineHiresCount ?? 0)
+                  }
+                  onClick={() => {
+                    const next = Number(offlineHiresInput);
+                    if (!Number.isFinite(next) || next < 0) {
+                      showToast.error('Enter a valid number of offline hires');
+                      return;
+                    }
+                    offlineHiresMutation.mutate(next);
+                  }}
+                  tooltip="Save the number of hires made outside Hire Adda"
+                >
+                  Save
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
+
         {/* All Openings Filled Banner */}
         {job.status === 'OPEN' &&
           job.numberOfOpenings != null &&
-          (job._hiredCount ?? 0) >= job.numberOfOpenings && (
+          (job._hiredCount ?? 0) + (job.offlineHiresCount ?? 0) >= job.numberOfOpenings && (
             <Card className="border-[var(--warning)]/30 bg-[var(--warning-light)]">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
@@ -564,7 +648,7 @@ export default function JobDetailPage() {
             {/* Tags */}
             {job.tags.length > 0 && (
               <Card>
-                <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Tags</h2>
+                <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Keywords</h2>
                 <div className="flex flex-wrap gap-1.5">
                   {job.tags.map((tag) => (
                     <Tag key={tag} label={tag} size="sm" />
@@ -595,7 +679,8 @@ export default function JobDetailPage() {
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Openings</span>
                     <span className="text-[var(--text)]">
-                      {job._hiredCount ?? 0}/{job.numberOfOpenings} filled
+                      {(job._hiredCount ?? 0) + (job.offlineHiresCount ?? 0)}/{job.numberOfOpenings}{' '}
+                      filled
                     </span>
                   </div>
                 )}
@@ -667,10 +752,10 @@ export default function JobDetailPage() {
                     <span className="text-[var(--success)]">Yes</span>
                   </div>
                 )}
-                {job.travelRequirementPercent != null && job.travelRequirementPercent > 0 && (
+                {job.travelRequired && (
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Travel</span>
-                    <span className="text-[var(--text)]">{job.travelRequirementPercent}%</span>
+                    <span className="text-[var(--text)]">Required</span>
                   </div>
                 )}
                 {job.genderPreference && job.genderPreference !== 'ANY' && (

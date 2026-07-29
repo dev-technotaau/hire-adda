@@ -89,6 +89,7 @@ export const API = {
     CREATE: '/jobs',
     UPDATE: (id: string) => `/jobs/${id}`,
     DEACTIVATE: (id: string) => `/jobs/${id}/deactivate`,
+    OFFLINE_HIRES: (id: string) => `/jobs/${id}/offline-hires`,
     APPLY: (id: string) => `/jobs/${id}/apply`,
     SAVE: (id: string) => `/jobs/${id}/save`,
     SAVED: '/jobs/saved',

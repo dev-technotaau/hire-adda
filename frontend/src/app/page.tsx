@@ -633,7 +633,15 @@ export default async function Home() {
       <section className="bg-[var(--bg-secondary)] py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-12 text-center">
-            <span className="bg-secondary-light text-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
+            {/* Two fixes, both measured. (1) `bg-secondary-light` (#fef3e1) and
+                this section's `--bg-secondary` (#f1f5f9) have IDENTICAL
+                luminance — 1.00:1 — so the pill had no edge at all. No on-token
+                tint fixes that (every candidate lands at 1.00-1.10), so the
+                boundary comes from a ring instead of the fill. (2) The label was
+                `text-secondary` on that fill: 2.27:1, well under the 4.5:1 AA
+                floor. `text-secondary-dark` measures 4.71:1 and keeps the amber
+                identity. */}
+            <span className="bg-secondary-light text-secondary-dark ring-secondary/40 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1">
               Platform Features
             </span>
             <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">

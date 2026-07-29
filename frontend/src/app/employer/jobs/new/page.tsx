@@ -9,6 +9,8 @@ import {
   MapPin,
   Tags,
   Eye,
+  Pencil,
+  Gauge,
   ChevronLeft,
   ChevronRight,
   Check,
@@ -23,6 +25,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import DatePicker from '@/components/ui/DatePicker';
@@ -108,11 +111,77 @@ const initialForm: CreateJobRequest = {
   currency: 'INR',
 };
 
+/**
+ * Posting-strength signals. Mirrors the profile-completeness meter used
+ * elsewhere in the app: a weighted score plus the list of what is still
+ * missing. Purely a NUDGE — nothing here blocks publishing, and none of these
+ * fields are required by the API.
+ *
+ * Weights reflect real impact on discovery, not form length:
+ *  · salary + perks drive click-through on the listing,
+ *  · niceToHave / certifications / languages sharpen AI matching,
+ *  · responsibilities / requirements / benefits are what candidates actually
+ *    read before applying,
+ *  · openings and deadline set expectations.
+ * The four hard-gated fields (title, description, location, skills) are
+ * excluded — they are always present by the time this renders, so including
+ * them would inflate every score by a constant.
+ */
+interface StrengthSignal {
+  label: string;
+  weight: number;
+  done: boolean;
+}
+
+function getPostingStrength(form: CreateJobRequest): {
+  score: number;
+  signals: StrengthSignal[];
+  missing: StrengthSignal[];
+  tone: 'error' | 'warning' | 'info' | 'success';
+  verdict: string;
+} {
+  const has = (v: unknown) =>
+    Array.isArray(v) ? v.length > 0 : typeof v === 'string' ? v.trim().length > 0 : v != null;
+
+  const signals: StrengthSignal[] = [
+    { label: 'Salary range', weight: 18, done: has(form.salaryMin) && has(form.salaryMax) },
+    { label: 'Key responsibilities', weight: 14, done: has(form.keyResponsibilities) },
+    { label: 'Requirements', weight: 12, done: has(form.requirements) },
+    { label: 'Benefits', weight: 10, done: has(form.benefits) },
+    { label: 'Job perks', weight: 8, done: has(form.jobPerks) },
+    { label: 'Nice-to-have skills', weight: 8, done: has(form.niceToHaveSkills) },
+    { label: 'Education requirement', weight: 6, done: has(form.educationRequired) },
+    { label: 'Number of openings', weight: 6, done: has(form.numberOfOpenings) },
+    { label: 'Application deadline', weight: 6, done: has(form.applicationDeadline) },
+    { label: 'Languages required', weight: 4, done: has(form.languagesRequired) },
+    { label: 'Certifications', weight: 4, done: has(form.certificationsRequired) },
+    { label: 'Keywords', weight: 4, done: has(form.tags) },
+  ];
+
+  const total = signals.reduce((sum, x) => sum + x.weight, 0);
+  const earned = signals.reduce((sum, x) => sum + (x.done ? x.weight : 0), 0);
+  const score = Math.round((earned / total) * 100);
+
+  const tone = score >= 80 ? 'success' : score >= 55 ? 'info' : score >= 30 ? 'warning' : 'error';
+  const verdict =
+    score >= 80
+      ? 'Excellent — this listing gives candidates everything they need.'
+      : score >= 55
+        ? 'Good. A couple more details would lift it further.'
+        : score >= 30
+          ? 'Fair. Listings with more detail get noticeably more applicants.'
+          : 'Sparse. Adding a few details below will meaningfully improve reach.';
+
+  return { score, signals, missing: signals.filter((x) => !x.done), tone, verdict };
+}
+
 export default function PostJobPage() {
   const router = useRouter();
-  const { hasFeature } = useEntitlements();
+  const { hasFeature, snapshot: entSnapshot } = useEntitlements();
   const upgrade = useUpgradeModal();
   const [step, setStep] = useState<Step>(0);
+  /** Scroll anchor for step changes — see goToStep below. */
+  const formTopRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<CreateJobRequest>(initialForm);
   const [tagInput, setTagInput] = useState('');
 
@@ -132,6 +201,59 @@ export default function PostJobPage() {
     queryFn: () => employerService.getCompany(),
   });
   const isConsultancy = companyData?.data?.hiringType === 'CONSULTANCY';
+
+  /* Plan-derived listing validity. The backend sets (and clamps) `expiresAt`
+     from `feature.job_validity` — Free 7d / Standard 15d / Premium 30d — so the
+     picker must not offer a date the server will silently pull back. Null means
+     the plan declares no cap, in which case there is nothing to clamp to. */
+  const planValidityDays = (() => {
+    // Mirrors the backend's `maxLimitOf('feature.job_validity')`: the numeric
+    // day count lives on each entitlement's ResolvedFeature.countableLimit,
+    // NOT on snapshot.features (which is Record<string, boolean>). Take the
+    // max across active entitlements, since plans stack.
+    const limits = (entSnapshot?.entitlements ?? [])
+      .flatMap((e) => e.features ?? [])
+      .filter((f) => f.key === 'feature.job_validity' && f.countableLimit != null)
+      .map((f) => f.countableLimit as number);
+    return limits.length > 0 ? Math.max(...limits) : null;
+  })();
+  const planMaxExpiry = planValidityDays
+    ? new Date(Date.now() + planValidityDays * 24 * 60 * 60 * 1000)
+    : null;
+
+  /**
+   * Pre-fill the recruiter contact block from the company profile, so an
+   * employer who already stored these on their profile doesn't retype them on
+   * every posting. Fills whatever exists — partial profiles are fine.
+   *
+   * Three deliberate constraints:
+   *  · Runs ONCE (`contactPrefilled` ref). The query can refetch on window
+   *    focus; without the guard a refetch would stomp on edits made since.
+   *  · Only fills fields that are currently EMPTY, via the functional setter
+   *    so it reads live state. That is what makes it safe alongside the
+   *    restore-draft flow above — a draft that already carries a contact
+   *    person keeps it.
+   *  · Deliberately NOT applied on the edit form: an existing job's saved
+   *    contact block is the source of truth there, and silently backfilling a
+   *    field the employer had cleared would be wrong.
+   */
+  const contactPrefilled = useRef(false);
+  useEffect(() => {
+    const company = companyData?.data;
+    if (!company || contactPrefilled.current) return;
+    contactPrefilled.current = true;
+    // Functional setter, not a derived value: deriving these at render would
+    // make the fields impossible to clear, because an emptied input would
+    // immediately fall back to the profile value again.
+    setForm((prev) => ({
+      ...prev,
+      contactPerson: prev.contactPerson?.trim()
+        ? prev.contactPerson
+        : (company.contactPersonName ?? ''),
+      contactEmail: prev.contactEmail?.trim() ? prev.contactEmail : (company.contactEmail ?? ''),
+      contactPhone: prev.contactPhone?.trim() ? prev.contactPhone : (company.contactPhone ?? ''),
+    }));
+  }, [companyData]);
 
   const { data: templatesData, refetch: refetchTemplates } = useQuery({
     queryKey: ['job-templates'],
@@ -342,17 +464,43 @@ export default function PostJobPage() {
   const canGoNext = (): boolean => {
     switch (step) {
       case 0:
-        return !!form.title.trim();
+        /* Title has always been required. Department and experience are now
+           gated HERE ONLY — the API keeps accepting them as optional so
+           existing integrations and the clone path don't break.
+           Why these two: a job with no `department` is silently excluded from
+           the homepage category counts (that query filters `department: { not:
+           null }`), so the employer would never know it was invisible; and
+           experience is one of the public search filters, so an empty range
+           drops the job out of most candidate searches. `experienceMin` may
+           legitimately be 0, so this checks for null/undefined, NOT falsiness. */
+        return (
+          !!form.title.trim() &&
+          !!form.department?.trim() &&
+          // Openings is required server-side on create; the column defaults to
+          // 1, so a blank field used to silently advertise a single seat.
+          !!form.numberOfOpenings &&
+          form.numberOfOpenings >= 1 &&
+          form.experienceMin != null &&
+          form.experienceMax != null
+        );
       case 1:
         return !!form.description.trim();
       case 2:
-        // Combined Compensation + Location step. Compensation
-        // fields are all optional; the only blocker is the
-        // location string which IS required.
-        return !!form.location.trim();
+        // Combined Compensation + Location step. Compensation fields stay
+        // optional on purpose — `salaryDisclosed` exists precisely because
+        // many employers won't publish a range, and forcing it would just
+        // produce junk numbers. Location was already required; `workMode` is
+        // added here because it is a public search filter and remote/hybrid is
+        // one of the highest-intent filters candidates use. Form-only, like
+        // step 0 — the API still accepts it as optional.
+        return !!form.location.trim() && !!form.workMode;
       case 3:
         return form.skillsRequired.length > 0;
       case 4:
+        // Expiry is now required — it drives the plan-quota-backed listing
+        // life, and leaving it blank previously meant the employer never knew
+        // when the job would vanish.
+        if (!form.expiresAt) return false;
         // Combined Requirements & Screening step. Eligibility
         // fields (Requirements half) are all optional; the only
         // blocker is the date sanity check from the Screening
@@ -368,12 +516,75 @@ export default function PostJobPage() {
     }
   };
 
+  /**
+   * Change step AND return the user to the top of the form.
+   *
+   * Without this, moving between steps left the scroll position where it was —
+   * so after filling a long step you'd land part-way down (often at the very
+   * bottom of) the next one, with its heading and first fields off screen. The
+   * page scrolls the window (DashboardLayout is `min-h-screen`, not an
+   * overflow container), so scrolling the anchor into view is enough.
+   *
+   * The scroll is deferred to the next frame on purpose: React has not
+   * committed the new step yet when this runs, so scrolling immediately would
+   * measure against the OUTGOING step's layout — usually a much taller one —
+   * and land in the wrong place.
+   *
+   * Every step transition routes through here: Next, Back, and the step
+   * indicator's own buttons.
+   */
+  const goToStep = (next: Step) => {
+    setEditFromReview(false);
+    setStep(next);
+    requestAnimationFrame(() => {
+      formTopRef.current?.scrollIntoView({
+        // Honour reduced-motion: a long smooth scroll is exactly the kind of
+        // movement users disable it for.
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
   const handleNext = () => {
-    if (step < 5 && canGoNext()) setStep((step + 1) as Step);
+    if (step < 5 && canGoNext()) goToStep((step + 1) as Step);
   };
 
   const handleBack = () => {
-    if (step > 0) setStep((step - 1) as Step);
+    if (step > 0) goToStep((step - 1) as Step);
+  };
+
+  /**
+   * Edit-from-preview, mirroring the onboarding wizard's
+   * `goToStepFromReview` / `returnToReview` pair in use-onboarding.ts.
+   *
+   * Clicking a heading in the Preview step jumps to the step that actually owns
+   * that field and, when a section anchor is given, scrolls it into view. While
+   * in this mode the footer swaps "Next" for "Back to preview", so the user
+   * returns to where they were instead of walking forward through every
+   * remaining step.
+   *
+   * `editFromReview` is intentionally cleared by ANY normal navigation
+   * (Next / Back / step indicator) — see goToStep — so the flag can't get
+   * stranded and leave the footer stuck showing "Back to preview".
+   */
+  const [editFromReview, setEditFromReview] = useState(false);
+
+  const goToStepFromReview = (target: Step, sectionId?: string) => {
+    setEditFromReview(true);
+    setStep(target);
+    requestAnimationFrame(() => {
+      const anchor = sectionId ? document.getElementById(sectionId) : null;
+      (anchor ?? formTopRef.current)?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: sectionId ? 'center' : 'start',
+      });
+    });
+  };
+
+  const returnToReview = () => {
+    setEditFromReview(false);
+    goToStep(5 as Step);
   };
 
   const handleSubmit = () => {
@@ -467,7 +678,7 @@ export default function PostJobPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between">
+          <div ref={formTopRef} className="flex items-center justify-between">
             <div>
               <h1 className="text-2xl font-bold text-[var(--text)]">Post a New Job</h1>
               <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -510,7 +721,7 @@ export default function PostJobPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (i <= step) setStep(i as Step);
+                      if (i <= step) goToStep(i as Step);
                     }}
                     className={`flex flex-col items-center gap-1.5 ${i <= step ? 'cursor-pointer' : 'cursor-default'}`}
                   >
@@ -905,16 +1116,12 @@ export default function PostJobPage() {
                         updateField('relocationAssistance', !form.relocationAssistance)
                       }
                     />
+                    <Switch
+                      label="Travel required"
+                      checked={form.travelRequired || false}
+                      onChange={() => updateField('travelRequired', !form.travelRequired)}
+                    />
                   </div>
-                  <Input
-                    label="Travel Requirement (%)"
-                    type="number"
-                    placeholder="0"
-                    value={form.travelRequirementPercent?.toString() || ''}
-                    onChange={(e) =>
-                      updateField('travelRequirementPercent', parseInt(e.target.value) || undefined)
-                    }
-                  />
                   <ServerAutoSuggest
                     category="location"
                     label="Additional Locations"
@@ -1004,6 +1211,12 @@ export default function PostJobPage() {
                       value={form.contactEmail || ''}
                       onChange={(e) => updateField('contactEmail', e.target.value)}
                     />
+                    <PhoneInput
+                      label="Contact Mobile Number"
+                      placeholder="9876xxxxxx"
+                      value={form.contactPhone || ''}
+                      onValueChange={(val) => updateField('contactPhone', val)}
+                    />
                   </div>
                 </div>
                 {/* /Location sub-section */}
@@ -1058,7 +1271,7 @@ export default function PostJobPage() {
                 {/* Tags */}
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-                    Tags
+                    Keywords
                   </label>
                   <div className="mb-2 flex gap-2">
                     <Input
@@ -1347,11 +1560,19 @@ export default function PostJobPage() {
 
                   <DatePicker
                     label="Job Expiration Date & Time"
-                    helperText="Date and time when this job will automatically expire and close"
+                    required
+                    helperText={
+                      planValidityDays != null
+                        ? `Your plan keeps a listing live for up to ${planValidityDays} days, so the latest you can pick is ${planMaxExpiry?.toLocaleDateString()}. Choosing an earlier date is fine.`
+                        : 'Date and time when this job will automatically expire and close'
+                    }
                     value={form.expiresAt || ''}
                     onChange={(v) => updateField('expiresAt', v)}
                     mode="datetime"
                     minDate={new Date()}
+                    // Hard-capped to the plan window. The server clamps too, so
+                    // this is a UI convenience rather than the enforcement.
+                    maxDate={planMaxExpiry ?? undefined}
                   />
                 </div>
                 {/* /Screening sub-section */}
@@ -1363,6 +1584,73 @@ export default function PostJobPage() {
                 <h2 className="text-lg font-semibold text-[var(--text)]">
                   Preview Your Job Posting
                 </h2>
+                {/* Posting strength — a nudge, never a gate. Nothing here can
+                    stop the employer publishing; it just shows what would make
+                    the listing perform better, using the same weighted-score +
+                    what's-missing shape as the profile completeness meter. */}
+                {(() => {
+                  const strength = getPostingStrength(form);
+                  const barTone =
+                    strength.tone === 'success'
+                      ? 'bg-[var(--success)]'
+                      : strength.tone === 'info'
+                        ? 'bg-[var(--primary)]'
+                        : strength.tone === 'warning'
+                          ? 'bg-[var(--warning)]'
+                          : 'bg-[var(--error)]';
+                  return (
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
+                          <Gauge className="h-4 w-4" aria-hidden="true" /> Posting strength
+                        </p>
+                        <span className="text-sm font-bold text-[var(--text)] tabular-nums">
+                          {strength.score}%
+                        </span>
+                      </div>
+                      <div
+                        className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-tertiary)]"
+                        role="progressbar"
+                        aria-valuenow={strength.score}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label="Posting strength"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${barTone}`}
+                          style={{ width: `${strength.score}%` }}
+                        />
+                      </div>
+                      <p className="mt-2 text-xs text-[var(--text-secondary)]">
+                        {strength.verdict}
+                      </p>
+                      {strength.missing.length > 0 && (
+                        <div className="mt-3">
+                          <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                            Optional — add to strengthen
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {strength.missing.map((m) => (
+                              <span
+                                key={m.label}
+                                className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--border)]"
+                              >
+                                {m.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Affordance hint — mirrors the onboarding review step, so the
+                    clickable headings are discoverable rather than a surprise. */}
+                <p className="-mt-2 text-sm text-[var(--text-muted)]">
+                  Click any section heading with a <Pencil className="mx-0.5 inline h-3 w-3" /> to
+                  jump back and edit it.
+                </p>
 
                 {/* Badges row */}
                 <div className="flex flex-wrap gap-1.5">
@@ -1443,7 +1731,15 @@ export default function PostJobPage() {
 
                 {(form.specificDegrees || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Specific Degrees</h3>
+                    <Tooltip content="Edit Specific Degrees — jumps to the Specific Degrees step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(0 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Specific Degrees <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.specificDegrees || []).map((d) => (
                         <Tag key={d} label={SPECIFIC_DEGREE_LABELS[d] || d} />
@@ -1454,7 +1750,15 @@ export default function PostJobPage() {
 
                 {(form.degreeSpecializations || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Degree Specializations</h3>
+                    <Tooltip content="Edit Degree Specializations — jumps to the Degree Specializations step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(0 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Degree Specializations <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.degreeSpecializations || []).map((d) => (
                         <Tag key={d} label={d} />
@@ -1465,7 +1769,15 @@ export default function PostJobPage() {
 
                 {/* Description (rich text) */}
                 <div className="border-t border-[var(--border)] pt-4">
-                  <h3 className="mb-2 font-medium text-[var(--text)]">Description</h3>
+                  <Tooltip content="Edit Description — jumps to the Description step">
+                    <button
+                      type="button"
+                      onClick={() => goToStepFromReview(1 as Step)}
+                      className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                    >
+                      Description <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <div
                     className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
                     dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.description || '') }}
@@ -1474,7 +1786,15 @@ export default function PostJobPage() {
 
                 {form.keyResponsibilities && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Key Responsibilities</h3>
+                    <Tooltip content="Edit Key Responsibilities — jumps to the Key Responsibilities step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(1 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Key Responsibilities <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div
                       className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
                       dangerouslySetInnerHTML={{
@@ -1486,7 +1806,15 @@ export default function PostJobPage() {
 
                 {form.requirements && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Requirements</h3>
+                    <Tooltip content="Edit Requirements — jumps to the Requirements step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(1 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Requirements <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div
                       className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
                       dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.requirements) }}
@@ -1496,7 +1824,15 @@ export default function PostJobPage() {
 
                 {form.benefits && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Benefits</h3>
+                    <Tooltip content="Edit Benefits — jumps to the Benefits step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(1 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Benefits <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div
                       className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
                       dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.benefits) }}
@@ -1506,7 +1842,15 @@ export default function PostJobPage() {
 
                 {form.interviewProcess && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Interview Process</h3>
+                    <Tooltip content="Edit Interview Process — jumps to the Interview Process step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(1 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Interview Process <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <p className="text-sm whitespace-pre-wrap text-[var(--text-secondary)]">
                       {form.interviewProcess}
                     </p>
@@ -1515,7 +1859,15 @@ export default function PostJobPage() {
 
                 {/* Compensation */}
                 <div className="space-y-2 border-t border-[var(--border)] pt-4">
-                  <h3 className="mb-2 font-medium text-[var(--text)]">Compensation</h3>
+                  <Tooltip content="Edit Compensation — jumps to the Compensation step">
+                    <button
+                      type="button"
+                      onClick={() => goToStepFromReview(2 as Step)}
+                      className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                    >
+                      Compensation <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <div className="grid gap-2 text-sm sm:grid-cols-2">
                     <p>
                       <span className="text-[var(--text-muted)]">Salary: </span>
@@ -1544,7 +1896,15 @@ export default function PostJobPage() {
 
                 {/* Location & Work */}
                 <div className="space-y-2 border-t border-[var(--border)] pt-4">
-                  <h3 className="mb-2 font-medium text-[var(--text)]">Location & Work</h3>
+                  <Tooltip content="Edit Location & Work — jumps to the Location & Work step">
+                    <button
+                      type="button"
+                      onClick={() => goToStepFromReview(2 as Step)}
+                      className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                    >
+                      Location & Work <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <div className="grid gap-2 text-sm sm:grid-cols-2">
                     <p>
                       <span className="text-[var(--text-muted)]">Location: </span>
@@ -1569,12 +1929,7 @@ export default function PostJobPage() {
                     {form.relocationAssistance && (
                       <p className="text-[var(--success)]">Relocation assistance offered</p>
                     )}
-                    {form.travelRequirementPercent != null && form.travelRequirementPercent > 0 && (
-                      <p>
-                        <span className="text-[var(--text-muted)]">Travel: </span>
-                        <span className="text-[var(--text)]">{form.travelRequirementPercent}%</span>
-                      </p>
-                    )}
+                    {form.travelRequired && <p>Travel required</p>}
                     {form.accommodationProvided && (
                       <p className="text-[var(--success)]">Accommodation provided</p>
                     )}
@@ -1612,7 +1967,15 @@ export default function PostJobPage() {
                 {/* Walk-in Details */}
                 {form.isWalkIn && (
                   <div className="space-y-2 border-t border-[var(--border)] pt-4">
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Walk-in Details</h3>
+                    <Tooltip content="Edit Walk-in Details — jumps to the Walk-in Details step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(2 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Walk-in Details <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="space-y-1 text-sm">
                       {form.walkInStartDate && (
                         <p>
@@ -1653,7 +2016,15 @@ export default function PostJobPage() {
                 {/* Skills & Tags */}
                 {form.skillsRequired.length > 0 && (
                   <div className="border-t border-[var(--border)] pt-4">
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Required Skills</h3>
+                    <Tooltip content="Edit Required Skills — jumps to the Required Skills step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Required Skills <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {form.skillsRequired.map((s) => (
                         <Tag key={s} label={s} variant="primary" />
@@ -1664,7 +2035,15 @@ export default function PostJobPage() {
 
                 {(form.niceToHaveSkills || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Nice-to-Have Skills</h3>
+                    <Tooltip content="Edit Nice-to-Have Skills — jumps to the Nice-to-Have Skills step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Nice-to-Have Skills <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.niceToHaveSkills || []).map((s) => (
                         <Tag key={s} label={s} />
@@ -1675,7 +2054,15 @@ export default function PostJobPage() {
 
                 {(form.certificationsRequired || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Certifications Required</h3>
+                    <Tooltip content="Edit Certifications Required — jumps to the Certifications Required step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Certifications Required <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.certificationsRequired || []).map((c) => (
                         <Tag key={c} label={c} />
@@ -1686,7 +2073,15 @@ export default function PostJobPage() {
 
                 {(form.languagesRequired || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Languages Required</h3>
+                    <Tooltip content="Edit Languages Required — jumps to the Languages Required step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Languages Required <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.languagesRequired || []).map((l) => (
                         <Tag key={l} label={l} />
@@ -1697,7 +2092,15 @@ export default function PostJobPage() {
 
                 {(form.tags || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Tags</h3>
+                    <Tooltip content="Edit Keywords — jumps to the Keywords step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Keywords <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.tags || []).map((t) => (
                         <Tag key={t} label={t} />
@@ -1708,7 +2111,15 @@ export default function PostJobPage() {
 
                 {(form.jobPerks || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">Job Perks</h3>
+                    <Tooltip content="Edit Job Perks — jumps to the Job Perks step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Job Perks <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.jobPerks || []).map((p) => (
                         <Tag key={p} label={p} variant="primary" />
@@ -1748,9 +2159,15 @@ export default function PostJobPage() {
                 {/* Notice Period */}
                 {(form.noticePeriodPreference || []).length > 0 && (
                   <div>
-                    <h3 className="mb-2 font-medium text-[var(--text)]">
-                      Notice Period Preference
-                    </h3>
+                    <Tooltip content="Edit Notice Period Preference">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(3 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Notice Period Preference <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
                       {(form.noticePeriodPreference || []).map((np) => (
                         <Tag key={np} label={NOTICE_PERIOD_PREFERENCE_LABELS[np] || np} />
@@ -1821,9 +2238,16 @@ export default function PostJobPage() {
                 {/* Screening Questions */}
                 {(form.screeningQuestions || []).length > 0 && (
                   <div className="border-t border-[var(--border)] pt-4">
-                    <h3 className="mb-2 font-medium text-[var(--text)]">
-                      Screening Questions ({(form.screeningQuestions || []).length})
-                    </h3>
+                    <Tooltip content="Edit Screening Questions">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(4 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Screening Questions ({(form.screeningQuestions || []).length}){' '}
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
                     <div className="space-y-2">
                       {(form.screeningQuestions || []).map((q, idx) => (
                         <div key={idx} className="rounded-lg border border-[var(--border)] p-3">
@@ -1874,7 +2298,15 @@ export default function PostJobPage() {
             <span className="text-sm text-[var(--text-muted)]">
               Step {step + 1} of {steps.length}
             </span>
-            {step < 5 ? (
+            {step < 5 && editFromReview ? (
+              <Button
+                onClick={returnToReview}
+                disabled={!canGoNext()}
+                tooltip="Return to the preview"
+              >
+                <Eye className="mr-1.5 h-4 w-4" /> Back to preview
+              </Button>
+            ) : step < 5 ? (
               <Button onClick={handleNext} disabled={!canGoNext()} tooltip="Continue to next step">
                 Next <ChevronRight className="ml-1 h-4 w-4" />
               </Button>

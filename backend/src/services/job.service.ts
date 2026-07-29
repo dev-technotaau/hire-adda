@@ -87,7 +87,7 @@ interface CreateJobDto {
   urgencyLevel?: UrgencyLevel;
   isFeatured?: boolean;
   isPremium?: boolean;
-  travelRequirementPercent?: number;
+  travelRequired?: boolean;
   relocationAssistance?: boolean;
   expiresAt?: Date | string;
   applicationDeadline?: Date | string;
@@ -96,6 +96,7 @@ interface CreateJobDto {
   walkInDetails?: any;
   contactPerson?: string;
   contactEmail?: string;
+  contactPhone?: string;
   // Enterprise fields
   functionalArea?: FunctionalArea;
   ugRequired?: EducationLevel;
@@ -170,6 +171,64 @@ interface JobSearchFilters {
   postingVisibility?: PostingVisibility;
 }
 
+/**
+ * Seats filled on a posting = on-platform HIRED applications + hires the
+ * employer recorded as happening off-platform.
+ *
+ * Kept as one helper because three call sites must agree on the definition:
+ * the apply-time guard, the post-hire auto-close, and the employer's own
+ * vacancy view. They used to each count HIRED applications inline, which meant
+ * an off-platform hire was invisible to all of them.
+ */
+export async function getFilledSeats(jobId: string, offlineHiresCount = 0): Promise<number> {
+  const hiredCount = await prisma.jobApplication.count({
+    where: { jobId, status: 'HIRED' },
+  });
+  return hiredCount + Math.max(0, offlineHiresCount);
+}
+
+/**
+ * Close a posting once every opening is filled.
+ *
+ * Previously a fully-filled job stayed OPEN: it kept appearing in search, job
+ * alerts and cards while REJECTING every applicant with "All openings have
+ * been filled" — the worst of both worlds. It now moves to CLOSED with
+ * `closedReason: 'FILLED'`, which is the value the schema always documented
+ * but which only the dev seed ever wrote.
+ *
+ * Safe to call repeatedly: it only acts on a job that is still OPEN and
+ * genuinely full, so a second hire (or an offline-count edit) is a no-op.
+ * Returns whether it closed anything, so callers can decide about notifying.
+ */
+export async function closeJobIfFilled(jobId: string): Promise<boolean> {
+  const job = await prisma.jobPost.findUnique({
+    where: { id: jobId },
+    select: { id: true, status: true, numberOfOpenings: true, offlineHiresCount: true },
+  });
+  // No declared opening count means "unlimited" — nothing to fill up.
+  if (!job || job.status !== 'OPEN' || !job.numberOfOpenings) return false;
+
+  const filled = await getFilledSeats(jobId, job.offlineHiresCount);
+  if (filled < job.numberOfOpenings) return false;
+
+  await prisma.jobPost.update({
+    where: { id: jobId },
+    data: { status: JobStatus.CLOSED, closedReason: 'FILLED', closedAt: new Date() },
+  });
+
+  // Drop it out of search immediately — a closed job showing in results is the
+  // same bug in a different place. Same `delete` action the expiry worker uses
+  // for the same reason.
+  try {
+    const { addReindexJob } = await import('../jobs/es-reindex.queue');
+    await addReindexJob({ indexType: 'job', documentId: jobId, action: 'delete' }).catch(() => {});
+  } catch (err) {
+    logger.error('Failed to queue reindex after auto-close', err);
+  }
+
+  return true;
+}
+
 export class JobService {
   /**
    * Create a new job post
@@ -236,8 +295,27 @@ export class JobService {
     // countableLimit on `feature.job_validity` from snapshot. Skipped (no
     // expiry) when no plan declares a validity cap.
     const validityDays = maxLimitOf('feature.job_validity');
-    const expiresAtFromPlan =
+    const planExpiry =
       validityDays !== null ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : undefined;
+
+    /* The employer's chosen expiry, CLAMPED to what their plan allows.
+       Previously the form had an "Expires on" date picker whose value was
+       simply dropped on this path — the plan value always won, so the control
+       was decorative and silently lied to the employer. Now:
+         · pick a date inside the plan window  -> honoured (shorter is fine)
+         · pick a date beyond the plan window  -> clamped to the plan cap
+         · pick nothing                        -> plan cap, as before
+       A plan with no validity cap means no expiry, so a chosen date is
+       honoured as-is there. Past dates are ignored rather than creating a
+       job that is born expired. */
+    const requestedExpiry = data.expiresAt ? new Date(data.expiresAt) : undefined;
+    const requestedIsUsable =
+      requestedExpiry && !Number.isNaN(requestedExpiry.getTime()) && requestedExpiry > new Date();
+    const expiresAtFromPlan = !requestedIsUsable
+      ? planExpiry
+      : planExpiry && requestedExpiry! > planExpiry
+        ? planExpiry
+        : requestedExpiry;
 
     // Plan-derived listing/search visibility. Standard=Top Listing Boost
     // (isFeatured=true → +15 ES weight). Premium=Top Search Visibility
@@ -810,6 +888,7 @@ export class JobService {
       select: {
         status: true,
         numberOfOpenings: true,
+        offlineHiresCount: true,
         companyId: true,
         company: { select: { userId: true } },
       },
@@ -819,10 +898,11 @@ export class JobService {
       throw new AppError('This job is no longer accepting applications', 400);
     }
     if (jobPost.numberOfOpenings) {
-      const hiredCount = await prisma.jobApplication.count({
-        where: { jobId, status: 'HIRED' },
-      });
-      if (hiredCount >= jobPost.numberOfOpenings) {
+      // Counts offline hires as well — previously an employer who filled the
+      // role off-platform still had to accept applications for a seat that no
+      // longer existed.
+      const filled = await getFilledSeats(jobId, jobPost.offlineHiresCount);
+      if (filled >= jobPost.numberOfOpenings) {
         throw new AppError('All openings for this position have been filled', 400);
       }
     }
@@ -1113,6 +1193,68 @@ export class JobService {
   /**
    * Update Application Status (Employer)
    */
+  /**
+   * Record hires made OFF the platform for a posting.
+   *
+   * The only way an employer can represent a seat filled by a walk-in,
+   * referral or agency placement — those have no application row, so there is
+   * nothing to mark HIRED. Absolute count, not a delta, so repeated saves from
+   * a form are idempotent.
+   *
+   * Guards:
+   *  · ownership — only the posting company's own user may set it
+   *  · cannot exceed numberOfOpenings, and cannot drop below the number of
+   *    on-platform hires already recorded (that would claim seats back that
+   *    real candidates hold)
+   * Closes the job when this tips it to full, exactly like an on-platform hire.
+   */
+  async updateOfflineHires(userId: string, jobId: string, offlineHiresCount: number) {
+    const job = await prisma.jobPost.findUnique({
+      where: { id: jobId },
+      select: {
+        id: true,
+        numberOfOpenings: true,
+        company: { select: { userId: true, companyName: true } },
+        title: true,
+      },
+    });
+    if (!job) throw new AppError('Job not found', 404);
+    if (job.company.userId !== userId) {
+      throw new AppError('Not authorized to update this job', 403);
+    }
+    if (offlineHiresCount < 0) {
+      throw new AppError('Offline hires cannot be negative', 400);
+    }
+
+    const onPlatformHires = await prisma.jobApplication.count({
+      where: { jobId, status: 'HIRED' },
+    });
+
+    if (job.numberOfOpenings) {
+      const maxOffline = job.numberOfOpenings - onPlatformHires;
+      if (offlineHiresCount > maxOffline) {
+        throw new AppError(
+          `Only ${Math.max(0, maxOffline)} opening(s) remain after ${onPlatformHires} on-platform hire(s)`,
+          400
+        );
+      }
+    }
+
+    const updated = await prisma.jobPost.update({
+      where: { id: jobId },
+      data: { offlineHiresCount },
+      select: { id: true, numberOfOpenings: true, offlineHiresCount: true, status: true },
+    });
+
+    // May tip the posting to fully filled — same close path as a platform hire.
+    const closed = await closeJobIfFilled(jobId).catch((err) => {
+      logger.error('Auto-close after offline-hire update failed', err);
+      return false;
+    });
+
+    return { ...updated, status: closed ? JobStatus.CLOSED : updated.status, onPlatformHires };
+  }
+
   async updateApplicationStatus(
     userId: string,
     applicationId: string,
@@ -1176,16 +1318,20 @@ export class JobService {
 
       // Check if all openings are now filled and notify employer
       if (status === 'HIRED' && application.job.numberOfOpenings) {
-        const hiredCount = await prisma.jobApplication.count({
-          where: { jobId: application.job.id, status: 'HIRED' },
-        });
-        if (hiredCount >= application.job.numberOfOpenings) {
+        const filled = await getFilledSeats(application.job.id, application.job.offlineHiresCount);
+        if (filled >= application.job.numberOfOpenings) {
+          // Close the listing before notifying. It used to only notify and
+          // leave the job OPEN, so it kept being surfaced while rejecting
+          // every applicant.
+          await closeJobIfFilled(application.job.id).catch((err) =>
+            logger.error('Auto-close after hire failed', err)
+          );
           notificationService
             .notifyAllOpeningsFilled(
               application.job.company.userId,
               application.job.title,
               application.job.id,
-              hiredCount,
+              filled,
               application.job.numberOfOpenings
             )
             .catch(() => {});
@@ -1644,13 +1790,14 @@ export class JobService {
         isPremium: original.isPremium,
         tags: original.tags,
         jobPerks: original.jobPerks,
-        travelRequirementPercent: original.travelRequirementPercent,
+        travelRequired: original.travelRequired,
         relocationAssistance: original.relocationAssistance,
         interviewProcess: original.interviewProcess,
         isWalkIn: original.isWalkIn,
         walkInDetails: original.walkInDetails !== null ? original.walkInDetails : undefined,
         contactPerson: original.contactPerson,
         contactEmail: original.contactEmail,
+        contactPhone: original.contactPhone,
         // Enterprise fields
         functionalArea: original.functionalArea,
         ugRequired: original.ugRequired,

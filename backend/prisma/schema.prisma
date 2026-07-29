@@ -968,6 +968,14 @@ model JobPost {
 
   // Vacancy & Urgency
   numberOfOpenings Int?          @default(1)
+  /**
+   * Hires made OFF the platform for this posting (walk-ins, referrals, agency
+   * placements). Vacancy fill = HIRED applications + this. Without it a job
+   * filled offline could never reflect reality: there is no application row to
+   * mark HIRED, so the listing would stay open forever advertising seats that
+   * are gone. Employer-maintained; never auto-derived.
+   */
+  offlineHiresCount Int          @default(0)
   urgencyLevel     UrgencyLevel? @default(NORMAL)
   isFeatured       Boolean       @default(false)
   isPremium        Boolean       @default(false)
@@ -979,7 +987,10 @@ model JobPost {
   jobPerks String[] @default([])
 
   // Travel & Relocation
-  travelRequirementPercent Int?     @default(0)
+  // Was `travelRequirementPercent Int?` — employers could not meaningfully
+  // estimate a percentage, so it is now a plain yes/no. The migration carries
+  // the old data across as `percent > 0`.
+  travelRequired           Boolean  @default(false)
   relocationAssistance     Boolean  @default(false)
   additionalLocations      String[] @default([])
   accommodationProvided    Boolean  @default(false)
@@ -991,6 +1002,10 @@ model JobPost {
   walkInDetails       Json? // { date, time, venue, contactPerson, contactPhone }
   contactPerson       String?
   contactEmail        String?
+  // Recruiter mobile for this posting. Like contactPerson/contactEmail this is
+  // INTERNAL — `sanitiseJobForPublic` already strips `contactPhone`, so it
+  // never reaches a public payload.
+  contactPhone        String?
 
   // Walk-in structured fields
   walkInStartDate     DateTime?
