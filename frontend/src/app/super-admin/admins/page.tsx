@@ -3,11 +3,25 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Shield, UserPlus, Trash2, AlertTriangle, Mail, KeyRound, Eye } from 'lucide-react';
+import {
+  Shield,
+  UserPlus,
+  Trash2,
+  AlertTriangle,
+  Mail,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Lock,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import PasswordStrength from '@/components/auth/PasswordStrength';
+import { usePasswordRules } from '@/hooks/use-security-config';
+import { createPasswordSchema } from '@/utils/validation';
+import CreateUserModal from '@/components/super-admin/CreateUserModal';
 import Badge from '@/components/ui/Badge';
 import Modal from '@/components/ui/Modal';
 import EmptyState from '@/components/ui/EmptyState';
@@ -26,33 +40,13 @@ export default function ManageAdminsPage() {
   const otpConfig = useOtpConfig();
   const [showCreate, setShowCreate] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ id: string; email: string } | null>(null);
-  const [newAdmin, setNewAdmin] = useState({
-    email: '',
-    firstName: '',
-    lastName: '',
-    password: '',
-  });
-
+  // The create form's own state lives in <CreateUserModal>.
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin', 'admins'],
     queryFn: () => adminService.listAdmins(),
   });
 
   const admins: UserListItem[] = data?.data?.items || [];
-
-  const createMutation = useMutation({
-    mutationFn: () => adminService.createAdmin(newAdmin),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
-      showToast.success('Admin created successfully');
-      setShowCreate(false);
-      setNewAdmin({ email: '', firstName: '', lastName: '', password: '' });
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to create admin');
-    },
-  });
 
   const removeMutation = useMutation({
     mutationFn: (id: string) => adminService.removeAdmin(id),
@@ -72,6 +66,21 @@ export default function ManageAdminsPage() {
   const [resetStep, setResetStep] = useState<'send' | 'verify'>('send');
   const [resetOtp, setResetOtp] = useState('');
   const [resetPassword, setResetPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const passwordRules = usePasswordRules();
+  /* Validate against the live backend policy rather than a hardcoded minimum, so
+     the operator sees the same message the server would return. Derived during
+     render — no effect, no extra state to fall out of sync. */
+  const resetPasswordError = (() => {
+    if (!resetPassword) return undefined;
+    const parsed = createPasswordSchema(passwordRules).safeParse(resetPassword);
+    return parsed.success ? undefined : parsed.error.issues[0]?.message;
+  })();
+  const passwordPolicyHint = `At least ${passwordRules.MIN_LENGTH} characters${
+    passwordRules.REQUIRE_UPPERCASE ? ', one uppercase' : ''
+  }${passwordRules.REQUIRE_LOWERCASE ? ', one lowercase' : ''}${
+    passwordRules.REQUIRE_NUMBER ? ', one number' : ''
+  }${passwordRules.REQUIRE_SPECIAL ? ', one symbol' : ''}`;
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
@@ -117,6 +126,7 @@ export default function ManageAdminsPage() {
 
   const handleConfirmReset = async () => {
     if (!resetTarget || resetOtp.length !== otpConfig.LENGTH || !resetPassword) return;
+    if (resetPasswordError) return;
     setIsResettingPassword(true);
     try {
       await adminService.resetUserPassword(resetTarget.id, {
@@ -237,62 +247,17 @@ export default function ManageAdminsPage() {
           )}
         </Card>
 
-        {/* Create Admin Modal */}
-        <Modal
+        {/* Shared with /super-admin/users, so an admin account created here goes
+            through the same validation, PhoneInput and password UX as any other
+            account. */}
+        <CreateUserModal
           isOpen={showCreate}
           onClose={() => setShowCreate(false)}
-          title="Create Admin Account"
-          size="md"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setShowCreate(false)}
-                tooltip="Cancel and close"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => createMutation.mutate()}
-                isLoading={createMutation.isPending}
-                disabled={!newAdmin.email || !newAdmin.password}
-                tooltip="Create the admin account"
-              >
-                Create Admin
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="First Name"
-                value={newAdmin.firstName}
-                onChange={(e) => setNewAdmin((p) => ({ ...p, firstName: e.target.value }))}
-              />
-              <Input
-                label="Last Name"
-                value={newAdmin.lastName}
-                onChange={(e) => setNewAdmin((p) => ({ ...p, lastName: e.target.value }))}
-              />
-            </div>
-            <Input
-              label="Email"
-              type="email"
-              value={newAdmin.email}
-              onChange={(e) => setNewAdmin((p) => ({ ...p, email: e.target.value }))}
-              required
-            />
-            <Input
-              label="Password"
-              type="password"
-              value={newAdmin.password}
-              onChange={(e) => setNewAdmin((p) => ({ ...p, password: e.target.value }))}
-              helperText="Must be at least 8 characters"
-              required
-            />
-          </div>
-        </Modal>
+          onCreated={() => {
+            void queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
+          }}
+          mode="admin"
+        />
 
         {/* Remove Admin Modal */}
         <Modal
@@ -352,7 +317,11 @@ export default function ManageAdminsPage() {
                 <Button
                   onClick={handleConfirmReset}
                   isLoading={isResettingPassword}
-                  disabled={resetOtp.length !== otpConfig.LENGTH || !resetPassword}
+                  disabled={
+                    resetOtp.length !== otpConfig.LENGTH ||
+                    !resetPassword ||
+                    Boolean(resetPasswordError)
+                  }
                   tooltip="Confirm password reset"
                 >
                   Reset Password
@@ -405,14 +374,38 @@ export default function ManageAdminsPage() {
                 </p>
               </div>
 
+              {/* Same treatment as every other password field on the platform:
+                  a reveal toggle, live strength feedback, and the real policy
+                  spelled out instead of "at least 8 characters" — the backend
+                  enforces uppercase/lowercase/number/symbol here too, via
+                  validatePasswordStrength in superAdminService. */}
               <Input
                 label="New Password"
-                type="password"
+                type={showResetPassword ? 'text' : 'password'}
                 value={resetPassword}
                 onChange={(e) => setResetPassword(e.target.value)}
-                helperText="Must be at least 8 characters"
+                leftIcon={<Lock className="h-4 w-4" />}
+                rightIcon={
+                  <Tooltip content={showResetPassword ? 'Hide password' : 'Show password'}>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowResetPassword(!showResetPassword)}
+                      aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showResetPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </Tooltip>
+                }
+                error={resetPasswordError}
+                helperText={resetPasswordError ? undefined : passwordPolicyHint}
                 required
               />
+              <PasswordStrength password={resetPassword} />
             </div>
           )}
         </Modal>

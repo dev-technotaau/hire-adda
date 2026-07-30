@@ -12,6 +12,13 @@ export default function BillingNav({ active }: BillingNavProps) {
     { key: 'orders', label: 'Orders', href: '/super-admin/billing/orders' },
     { key: 'transactions', label: 'Transactions', href: '/super-admin/billing/transactions' },
     { key: 'subscriptions', label: 'Subscriptions', href: '/super-admin/billing/subscriptions' },
+    // Requests come before Refunds: a request is the decision, a refund is
+    // the money that already moved.
+    {
+      key: 'refund-requests',
+      label: 'Refund requests',
+      href: '/super-admin/billing/refund-requests',
+    },
     { key: 'refunds', label: 'Refunds', href: '/super-admin/billing/refunds' },
     { key: 'settlements', label: 'Settlements', href: '/super-admin/billing/settlements' },
     { key: 'disputes', label: 'Disputes', href: '/super-admin/billing/disputes' },

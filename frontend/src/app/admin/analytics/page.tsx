@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/hooks/use-auth';
 import {
   BarChart3,
   Users,
@@ -153,6 +154,11 @@ export default function AdminAnalyticsPage() {
   const [groupBy, setGroupBy] = useState<'day' | 'week' | 'month'>('week');
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [exportingType, setExportingType] = useState<string | null>(null);
+  // The /reports/* endpoints are SUPER_ADMIN-only, so the export buttons render
+  // for that role alone — an ADMIN reading this page keeps every chart, just not
+  // the download that would 403.
+  const { user } = useAuth();
+  const canExport = user?.role === 'SUPER_ADMIN';
 
   const handlePreset = (key: string) => {
     const range = getDatePresetRange(key);
@@ -518,21 +524,25 @@ export default function AdminAnalyticsPage() {
               Comprehensive platform-wide analytics, hiring insights, and advanced intelligence.
             </p>
           </div>
+          {/* Report endpoints are SUPER_ADMIN-only now, so an ADMIN must not be
+              shown a button that would 403. Full controls live on
+              /admin/reports, which is likewise SUPER_ADMIN-gated. */}
           <div className="flex gap-2">
-            {(['analytics', 'users', 'jobs'] as const).map((type) => (
-              <Button
-                key={type}
-                variant="outline"
-                size="sm"
-                tooltip={`Export ${type} report as CSV`}
-                onClick={() => handleExport(type)}
-                isLoading={exportingType === type}
-                disabled={!!exportingType}
-              >
-                <Download className="mr-1.5 h-4 w-4" />
-                Export {type.charAt(0).toUpperCase() + type.slice(1)}
-              </Button>
-            ))}
+            {canExport &&
+              (['analytics', 'users', 'jobs'] as const).map((type) => (
+                <Button
+                  key={type}
+                  variant="outline"
+                  size="sm"
+                  tooltip={`Export ${type} report as CSV`}
+                  onClick={() => handleExport(type)}
+                  isLoading={exportingType === type}
+                  disabled={!!exportingType}
+                >
+                  <Download className="mr-1.5 h-4 w-4" />
+                  Export {type.charAt(0).toUpperCase() + type.slice(1)}
+                </Button>
+              ))}
           </div>
         </div>
 

@@ -13,8 +13,14 @@ import { Role } from '@prisma/client';
  */
 export const createAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { email, password, firstName, lastName } = req.body;
-    const admin = await superAdminService.createAdmin({ email, password, firstName, lastName });
+    const { email, password, firstName, lastName, mobileNumber } = req.body;
+    const admin = await superAdminService.createAdmin({
+      email,
+      password,
+      firstName,
+      lastName,
+      mobileNumber,
+    });
     res.status(201).json({ status: 'success', data: admin });
   } catch (error) {
     next(error);
@@ -79,9 +85,9 @@ export const updateSystemConfig = async (req: Request, res: Response, next: Next
 export const createUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const { email, password, firstName, lastName, role } = req.body;
+    const { email, password, firstName, lastName, role, mobileNumber } = req.body;
     const user = await superAdminService.createUser(
-      { email, password, firstName, lastName, role },
+      { email, password, firstName, lastName, role, mobileNumber },
       req.user.id
     );
     res.status(201).json({ status: 'success', data: user });

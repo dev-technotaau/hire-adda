@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -41,6 +42,9 @@ export default function SuperAdminRefunds() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Status filter — the backend has always accepted `status`; the UI never
+  // sent it, so PENDING refunds could not be isolated.
+  const [status, setStatus] = useState<AdminRefundRow['status'] | ''>('');
   const [showInitiate, setShowInitiate] = useState(false);
   const [initiating, setInitiating] = useState(false);
   const [form, setForm] = useState({
@@ -56,7 +60,11 @@ export default function SuperAdminRefunds() {
     setLoading(true);
     setError(null);
     try {
-      const res = await superAdminBillingService.listRefundsAdmin({ page, limit });
+      const res = await superAdminBillingService.listRefundsAdmin({
+        status: status || undefined,
+        page,
+        limit,
+      });
       setItems(res.items);
       setTotal(res.total ?? 0);
     } catch (err) {
@@ -68,7 +76,7 @@ export default function SuperAdminRefunds() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, limit]);
+  }, [status, page, limit]);
 
   async function initiate() {
     setInitiating(true);
@@ -102,11 +110,40 @@ export default function SuperAdminRefunds() {
     <DashboardLayout requiredRole={ROLE}>
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="refunds" />
-        <div className="mt-6 mb-4 flex items-center justify-between">
-          <h1 className="text-3xl font-bold text-[var(--text)]">Refunds</h1>
-          <Button variant="primary" onClick={() => setShowInitiate(true)}>
-            <RefreshCw className="mr-2 h-4 w-4" /> Initiate refund
-          </Button>
+        <div className="mt-6 mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold text-[var(--text)]">Refunds</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Money already sent back. Customer-raised requests awaiting a decision live in the
+              refund request queue.
+            </p>
+          </div>
+          <div className="flex items-end gap-3">
+            <div className="w-48">
+              <label className="text-xs text-[var(--text-muted)]">Status</label>
+              <Select
+                value={status}
+                onChange={(val) => {
+                  setStatus((val ?? '') as AdminRefundRow['status'] | '');
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'PENDING', label: 'pending' },
+                  { value: 'PROCESSED', label: 'processed' },
+                  { value: 'FAILED', label: 'failed' },
+                  { value: 'CANCELLED', label: 'cancelled' },
+                ]}
+                placeholder="All statuses"
+                className="mt-1 w-full"
+              />
+            </div>
+            <Link href="/super-admin/billing/refund-requests">
+              <Button variant="outline">Refund requests</Button>
+            </Link>
+            <Button variant="primary" onClick={() => setShowInitiate(true)}>
+              <RefreshCw className="mr-2 h-4 w-4" /> Initiate refund
+            </Button>
+          </div>
         </div>
 
         {showInitiate && (
@@ -221,7 +258,16 @@ export default function SuperAdminRefunds() {
               <tbody>
                 {items.map((r) => (
                   <tr key={r.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{r.razorpayRefundId}</td>
+                    <td className="py-2.5 font-mono text-xs">
+                      {/* The refund detail page was only reachable from order /
+                          settlement / user pages — link it from the list too. */}
+                      <Link
+                        href={`/super-admin/billing/refunds/${r.id}`}
+                        className="text-primary hover:underline"
+                      >
+                        {r.razorpayRefundId}
+                      </Link>
+                    </td>
                     <td className="py-2.5 font-mono text-xs">
                       {r.payment?.razorpayPaymentId ?? r.paymentId}
                     </td>

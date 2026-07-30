@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { Shield, Copy, Check, LogOut, Lock } from 'lucide-react';
 import Logo from '@/components/common/Logo';
+import BackupCodes from '@/components/auth/BackupCodes';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import OtpInput from '@/components/auth/OtpInput';
@@ -211,13 +212,7 @@ export default function SuperAdminMfaSetup() {
                     Save these codes in a safe place. You can use them to access your account if you
                     lose your authenticator device.
                   </p>
-                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-                    {backupCodes.map((code) => (
-                      <code key={code} className="font-mono text-sm text-[var(--text)]">
-                        {code}
-                      </code>
-                    ))}
-                  </div>
+                  <BackupCodes codes={backupCodes} />
                 </div>
 
                 <Button

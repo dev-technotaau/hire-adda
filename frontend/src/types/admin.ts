@@ -138,6 +138,8 @@ export interface CreateUserRequest {
   firstName: string;
   lastName: string;
   role: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN';
+  /** E.164, optional — matches what /auth/register accepts. */
+  mobileNumber?: string;
 }
 
 export interface UpdateUserProfileRequest {

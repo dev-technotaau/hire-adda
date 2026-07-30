@@ -193,6 +193,8 @@ export const adminService = {
     firstName: string;
     lastName: string;
     password: string;
+    /** E.164, optional — same shape /auth/register accepts. */
+    mobileNumber?: string;
   }): Promise<ApiResponse<null>> {
     const res = await api.post(API.SUPER_ADMIN.CREATE_ADMIN, data);
     return res.data;
@@ -396,17 +398,41 @@ export const adminService = {
 
   // ── Unified Report Export ──
 
+  /**
+   * Quick export (users / jobs / analytics).
+   *
+   * `period` is accepted for back-compat with existing callers but is NOT sent —
+   * the backend never read it, which is why every export used to return the
+   * whole table regardless. Pass `startDate`/`endDate` (ISO) for a real range,
+   * `role` to segment the users export and `status` to segment the jobs export;
+   * those three params the backend has always understood.
+   *
+   * Omitting all of them reproduces the previous behaviour exactly.
+   */
   async exportReport(params: {
     type: 'users' | 'jobs' | 'analytics';
+    /** @deprecated Never reached the server. Use startDate/endDate. */
     period?: 'week' | 'month' | 'year';
+    startDate?: string;
+    endDate?: string;
+    /** Users export only. */
+    role?: string;
+    /** Jobs export only. */
+    status?: string;
   }): Promise<Blob> {
     const endpoints: Record<string, string> = {
       users: API.ADMIN.REPORTS.USERS,
       jobs: API.ADMIN.REPORTS.JOBS,
       analytics: API.ADMIN.REPORTS.ANALYTICS,
     };
+    const query: Record<string, string> = {};
+    if (params.startDate) query.startDate = params.startDate;
+    if (params.endDate) query.endDate = params.endDate;
+    if (params.type === 'users' && params.role) query.role = params.role;
+    if (params.type === 'jobs' && params.status) query.status = params.status;
+
     const res = await api.get(endpoints[params.type], {
-      params: params.period ? { period: params.period } : undefined,
+      params: Object.keys(query).length > 0 ? query : undefined,
       responseType: 'blob',
     });
     return res.data;

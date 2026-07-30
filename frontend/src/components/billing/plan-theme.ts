@@ -149,46 +149,53 @@ const FREE_THEME: PlanTheme = {
  * Deeper, two-hue variants used by the `pro` and `apex` tiers. Each stays
  * inside its category's colour family (blue→indigo, emerald→teal, …) so the
  * card still reads as that category, just a richer rung of it.
+ *
+ * Depth is deliberately TWO shade steps above `core` (…-200/…-100 against
+ * core's …-50). One step was measured side-by-side in a compiled preview and
+ * core vs pro was indistinguishable — and the ornament layer only reads at all
+ * once the wash is dark enough for white sparkles to contrast against it.
+ * `bar` / `soft` / `text` stay put: PlanCard uses those for its outline and
+ * tick colours, and those already read fine.
  */
 const PLAN_THEMES_DEEP: Record<PlanCategory, PlanTheme> = {
   EMPLOYER_JOB_POST: {
-    wash: 'from-blue-100 via-indigo-50 to-white',
-    glow: 'bg-indigo-500/40',
+    wash: 'from-blue-200 via-indigo-100 to-white',
+    glow: 'bg-indigo-500/50',
     bar: 'bg-indigo-600',
     soft: 'bg-indigo-50',
     text: 'text-indigo-700',
   },
   EMPLOYER_CV_DATABASE: {
-    wash: 'from-emerald-100 via-teal-50 to-white',
-    glow: 'bg-teal-500/40',
+    wash: 'from-emerald-200 via-teal-100 to-white',
+    glow: 'bg-teal-500/50',
     bar: 'bg-teal-600',
     soft: 'bg-teal-50',
     text: 'text-teal-700',
   },
   EMPLOYER_ASSISTED_HIRING: {
-    wash: 'from-amber-100 via-orange-50 to-white',
-    glow: 'bg-orange-500/40',
+    wash: 'from-amber-200 via-orange-100 to-white',
+    glow: 'bg-orange-500/50',
     bar: 'bg-orange-600',
     soft: 'bg-orange-50',
     text: 'text-orange-700',
   },
   CANDIDATE_PREMIUM: {
-    wash: 'from-violet-100 via-fuchsia-50 to-white',
-    glow: 'bg-fuchsia-500/40',
+    wash: 'from-violet-200 via-fuchsia-100 to-white',
+    glow: 'bg-fuchsia-500/50',
     bar: 'bg-fuchsia-600',
     soft: 'bg-fuchsia-50',
     text: 'text-fuchsia-700',
   },
   VENDOR_CONNECT: {
-    wash: 'from-purple-100 via-violet-50 to-white',
-    glow: 'bg-violet-500/40',
+    wash: 'from-purple-200 via-violet-100 to-white',
+    glow: 'bg-violet-500/50',
     bar: 'bg-violet-600',
     soft: 'bg-violet-50',
     text: 'text-violet-700',
   },
   EMPLOYER_CV_ENTERPRISE_CUSTOM: {
-    wash: 'from-indigo-100 via-blue-50 to-white',
-    glow: 'bg-blue-600/40',
+    wash: 'from-indigo-200 via-blue-100 to-white',
+    glow: 'bg-blue-600/50',
     bar: 'bg-indigo-700',
     soft: 'bg-indigo-50',
     text: 'text-indigo-800',

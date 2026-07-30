@@ -14,7 +14,7 @@ import {
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import { revokeAllUserTokens } from './token.service';
 import { sessionService } from './session.service';
-import { validatePasswordStrength } from '../utils/breach-detection';
+import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
 import { hashToken, generateOtp } from '../utils/crypto';
 import { emailQueue } from '../jobs/email.queue';
 import {
@@ -30,9 +30,31 @@ class SuperAdminService {
     password: string;
     firstName: string;
     lastName: string;
+    mobileNumber?: string;
   }) {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) throw new AppError('Email already registered', 400);
+
+    if (data.mobileNumber) {
+      const dupMobile = await prisma.user.findUnique({
+        where: { mobileNumber: data.mobileNumber },
+      });
+      if (dupMobile) throw new AppError('Mobile number already registered', 400);
+    }
+
+    /* Same password policy and duplicate checks self-registration runs. Before
+       this, an account created from the super-admin panel only had to clear the
+       schema's 8-character minimum — so a password rejected at /auth/register
+       could be set here. `validatePasswordStrength` reads the same env-driven
+       rules (PASSWORD_MIN_LENGTH, REQUIRE_UPPERCASE, …) both paths share. */
+    const strengthCheck = validatePasswordStrength(data.password);
+    if (!strengthCheck.isValid) {
+      throw new AppError(strengthCheck.errors.join('. '), 400);
+    }
+
+    // Advisory only, exactly as in registration: a breached password is
+    // surfaced to the operator, not blocked.
+    const breachCheck = await checkPasswordBreach(data.password);
 
     const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
@@ -47,6 +69,7 @@ class SuperAdminService {
         password: hashedPassword,
         firstName: data.firstName,
         lastName: data.lastName,
+        mobileNumber: data.mobileNumber ?? null,
         role: Role.ADMIN,
         isEmailVerified: false,
         emailVerificationToken: hashedOtp,
@@ -76,7 +99,10 @@ class SuperAdminService {
     }
 
     logger.info(`Admin account created: ${data.email} (verification email sent)`);
-    return admin;
+    /* `breachWarning` mirrors what /auth/register returns: the account is created
+       either way, but the operator is told the password appears in a known
+       breach corpus so they can rotate it before handing it over. */
+    return { ...admin, breachWarning: breachCheck.warning };
   }
 
   async listAdmins(page = 1, limit = 10) {
@@ -92,6 +118,13 @@ class SuperAdminService {
           lastName: true,
           isActive: true,
           isSuspended: true,
+          isEmailVerified: true,
+          /* `mfaEnabled` was missing here, so every row arrived `undefined` and
+             the Admin MFA tab rendered "MFA Disabled" + a "Setup MFA" button for
+             admins who already had it on — including in the expanded row detail.
+             The flag itself was always written correctly by enableMfa(); it just
+             never left the server on this endpoint. */
+          mfaEnabled: true,
           createdAt: true,
           lastLoginAt: true,
         },
@@ -151,7 +184,14 @@ class SuperAdminService {
   // ── User Management ──
 
   async createUser(
-    data: { email: string; password: string; firstName: string; lastName: string; role: Role },
+    data: {
+      email: string;
+      password: string;
+      firstName: string;
+      lastName: string;
+      role: Role;
+      mobileNumber?: string;
+    },
     superAdminId: string
   ) {
     if (data.role === Role.SUPER_ADMIN) {
@@ -160,6 +200,27 @@ class SuperAdminService {
 
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) throw new AppError('Email already registered', 400);
+
+    if (data.mobileNumber) {
+      const dupMobile = await prisma.user.findUnique({
+        where: { mobileNumber: data.mobileNumber },
+      });
+      if (dupMobile) throw new AppError('Mobile number already registered', 400);
+    }
+
+    /* Same password policy and duplicate checks self-registration runs. Before
+       this, an account created from the super-admin panel only had to clear the
+       schema's 8-character minimum — so a password rejected at /auth/register
+       could be set here. `validatePasswordStrength` reads the same env-driven
+       rules (PASSWORD_MIN_LENGTH, REQUIRE_UPPERCASE, …) both paths share. */
+    const strengthCheck = validatePasswordStrength(data.password);
+    if (!strengthCheck.isValid) {
+      throw new AppError(strengthCheck.errors.join('. '), 400);
+    }
+
+    // Advisory only, exactly as in registration: a breached password is
+    // surfaced to the operator, not blocked.
+    const breachCheck = await checkPasswordBreach(data.password);
 
     const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
@@ -174,6 +235,7 @@ class SuperAdminService {
         password: hashedPassword,
         firstName: data.firstName,
         lastName: data.lastName,
+        mobileNumber: data.mobileNumber ?? null,
         role: data.role,
         isEmailVerified: false,
         emailVerificationToken: hashedOtp,
@@ -215,7 +277,10 @@ class SuperAdminService {
     logger.info(
       `User created by super admin: ${data.email} (${data.role}) (verification email sent)`
     );
-    return user;
+    /* `breachWarning` mirrors what /auth/register returns: the account is created
+       either way, but the operator is told the password appears in a known
+       breach corpus so they can rotate it before handing it over. */
+    return { ...user, breachWarning: breachCheck.warning };
   }
 
   async updateUserProfile(

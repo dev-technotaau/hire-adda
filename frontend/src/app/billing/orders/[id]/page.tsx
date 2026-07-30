@@ -8,6 +8,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import RefundRequestPanel from '@/components/billing/RefundRequestPanel';
 import { orderService } from '@/services/order.service';
 import { formatPaise } from '@/types/billing';
 import type { OrderDetail, OrderStatus } from '@/types/order';
@@ -28,6 +29,14 @@ const STATUS_TONE: Record<
   DISPUTED: { label: 'Disputed', tone: 'bad' },
   FRAUD_FLAGGED: { label: 'Flagged for review', tone: 'bad' },
 };
+
+/** Orders that took money, and can therefore host refund controls. */
+const REFUNDABLE_ORDER_STATUSES = new Set<OrderStatus>([
+  'PAID',
+  'PARTIALLY_REFUNDED',
+  'REFUND_PENDING',
+  'REFUNDED',
+]);
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -207,6 +216,15 @@ export default function OrderDetailPage() {
                   ))}
                 </ul>
               </>
+            )}
+
+            {/* Refund controls — only for orders that actually took money.
+                Raising a request queues it for review; it never refunds
+                automatically. Same component as the plan detail page. */}
+            {REFUNDABLE_ORDER_STATUSES.has(order.status) && (
+              <div className="mt-8 border-t border-[var(--border)] pt-6">
+                <RefundRequestPanel orderId={order.id} />
+              </div>
             )}
           </Card>
 

@@ -1,11 +1,27 @@
 import { z } from 'zod';
 
+/**
+ * E.164 mobile, matching `updateUserProfileSchema` — the sibling endpoint that
+ * has always accepted a mobile number. The frontend's shared PhoneInput emits
+ * exactly this shape (country code + digits).
+ */
+const e164Phone = z
+  .string()
+  .regex(/^\+[1-9]\d{6,14}$/, 'Must be E.164 format (e.g. +919876543210)');
+
+/**
+ * Length bounds only here — the full complexity policy
+ * (`validatePasswordStrength`) is enforced in the service, so admin-created
+ * accounts obey the same env-driven rules as self-registration instead of the
+ * bare 8-character minimum this schema used to be the only guard for.
+ */
 export const createAdminSchema = z.object({
   body: z.object({
     email: z.string().email('Invalid email'),
     password: z.string().min(8).max(128),
     firstName: z.string().min(1).max(50),
     lastName: z.string().min(1).max(50),
+    mobileNumber: e164Phone.optional(),
   }),
 });
 
@@ -16,6 +32,7 @@ export const updateConfigSchema = z.object({
   }),
 });
 
+/** See the note on `createAdminSchema` about where the password policy lives. */
 export const createUserSchema = z.object({
   body: z.object({
     email: z.string().email('Invalid email'),
@@ -23,12 +40,9 @@ export const createUserSchema = z.object({
     firstName: z.string().min(1).max(50),
     lastName: z.string().min(1).max(50),
     role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']),
+    mobileNumber: e164Phone.optional(),
   }),
 });
-
-const e164Phone = z
-  .string()
-  .regex(/^\+[1-9]\d{6,14}$/, 'Must be E.164 format (e.g. +919876543210)');
 
 export const updateUserProfileSchema = z.object({
   body: z.object({

@@ -80,6 +80,10 @@ const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
   REMINDER_3: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   REMINDER_1: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'WARNING' },
   PLAN_EXPIRED: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'WARNING' },
+  // Customer raised a refund request — an acknowledgement, not money moving,
+  // so it stays in-app + email (no SMS/WhatsApp spend on a "we got it").
+  REFUND_REQUESTED: { channels: ['in_app', 'email'], type: 'INFO' },
+  REFUND_REJECTED: { channels: ['in_app', 'email'], type: 'WARNING' },
   REFUND_PROCESSED: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'SUCCESS' },
   CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   FRAUD_ALERT: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'ERROR' },
@@ -724,6 +728,33 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
           languageCode: w.languageCode,
           components: w.components,
         };
+      }
+      break;
+    }
+    case BillingNotificationKind.REFUND_REQUESTED: {
+      const e = billingEmail.refundRequestReceivedEmail({
+        name,
+        planName,
+        amountPaise,
+        receiptNumber: String(meta.receiptNumber ?? ''),
+        orderUrl: link,
+      });
+      if (emailDest) {
+        out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
+      }
+      break;
+    }
+    case BillingNotificationKind.REFUND_REJECTED: {
+      const e = billingEmail.refundRequestRejectedEmail({
+        name,
+        planName,
+        amountPaise,
+        receiptNumber: String(meta.receiptNumber ?? ''),
+        reviewNotes: typeof meta.reviewNotes === 'string' ? meta.reviewNotes : null,
+        supportUrl: `${APP_URL}/contact`,
+      });
+      if (emailDest) {
+        out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
       break;
     }

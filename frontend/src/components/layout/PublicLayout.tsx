@@ -72,7 +72,21 @@ function PublicChrome({
   return (
     <div className="flex flex-1 flex-col">
       <Header />
-      <main className="flex-1">{children}</main>
+      {/*
+        `-mt-20` pulls the body up under the still-`sticky` header so the first
+        section starts at y=0 and its background runs behind the transparent
+        top-state header. The height is given back INSIDE that section by the
+        `under-public-header` class, so nothing moves and total page height is
+        unchanged — see the "Public header overlay" block in globals.css.
+
+        `data-public-chrome` scopes that class to this chrome only: the same
+        page bodies render inside `InAppChrome` for logged-in users on
+        pricing / company / job-detail / vendor routes, where the offset would
+        be an 80px hole under `DashboardHeader`.
+      */}
+      <main data-public-chrome className="-mt-20 flex-1">
+        {children}
+      </main>
       <Footer hideMegaSection={hideFooterMegaSection} />
     </div>
   );

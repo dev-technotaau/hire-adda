@@ -102,8 +102,14 @@ export default function VendorDetailPage() {
   if (isLoading) {
     return (
       <PublicLayout>
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <Spinner size="lg" />
+        {/* The offset lives on a plain block wrapper, not on the flex row: a
+            `::before` spacer inside a flex container becomes a flex ITEM, so it
+            would sit beside the spinner instead of pushing it clear of the
+            overlaying header. */}
+        <div className="under-public-header">
+          <div className="flex min-h-[60vh] items-center justify-center">
+            <Spinner size="lg" />
+          </div>
         </div>
       </PublicLayout>
     );
@@ -112,7 +118,7 @@ export default function VendorDetailPage() {
   if (!data || error) {
     return (
       <PublicLayout>
-        <div className="px-4 py-12">
+        <div className="under-public-header px-4 py-12">
           <div className="mx-auto max-w-3xl">
             <Card padding="lg">
               <p className="text-sm text-[var(--text-muted)]">Vendor not found.</p>
@@ -137,7 +143,7 @@ export default function VendorDetailPage() {
 
   return (
     <PublicLayout>
-      <div className="bg-[var(--bg)] px-4 py-10 sm:px-6 lg:px-8">
+      <div className="under-public-header bg-[var(--bg)] px-4 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <Link
             href={ROUTES.VENDORS_PUBLIC.LIST}

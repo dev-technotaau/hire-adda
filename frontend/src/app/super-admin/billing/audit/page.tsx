@@ -102,6 +102,8 @@ export default function SuperAdminBillingAuditPage() {
       Order: `/super-admin/billing/orders/${id}`,
       Payment: `/super-admin/billing/transactions/${id}`,
       Refund: `/super-admin/billing/refunds/${id}`,
+      // The request queue has no per-id route — the list is the destination.
+      RefundRequest: `/super-admin/billing/refund-requests`,
       Subscription: `/super-admin/billing/subscriptions/${id}`,
       Plan: `/super-admin/billing/plans/${id}`,
       Coupon: `/super-admin/billing/coupons/${id}`,

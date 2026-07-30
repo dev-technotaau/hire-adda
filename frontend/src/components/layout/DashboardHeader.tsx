@@ -23,6 +23,7 @@ import NotificationBell from '@/components/notifications/NotificationBell';
 import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
 import QuotaBar from '@/components/billing/QuotaBar';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
+import EmployerQuickActions from '@/components/billing/EmployerQuickActions';
 import SearchBar from '@/components/ui/SearchBar';
 import AutoSuggest from '@/components/ui/AutoSuggest';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
@@ -59,6 +60,13 @@ export default function DashboardHeader() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   useClickOutside(userMenuRef, () => setUserMenuOpen(false), userMenuOpen);
+  /* EMPLOYER-ONLY: the search row lives behind a button in a dropdown instead
+     of sitting permanently in the header. Candidates keep the inline row —
+     `isEmployer` below is the single switch, so nothing about the
+     candidate header changes. Same open/close plumbing as the user menu. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchDropdownRef = useRef<HTMLDivElement>(null);
+  useClickOutside(searchDropdownRef, () => setSearchOpen(false), searchOpen);
   // Keyword is now tracked locally instead of letting <SearchBar>
   // navigate on its own — see the submit-only flow below. The hero
   // search bar uses the same pattern so selecting a suggestion or
@@ -86,6 +94,11 @@ export default function DashboardHeader() {
   const dashboardPath = user?.role ? ROLE_DASHBOARDS[user.role as Role] : '/';
   const hasSearchPage = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
   const searchType = user?.role === 'EMPLOYER' ? ('candidates' as const) : ('jobs' as const);
+  /* Employer-only header differences, both driven off one flag rather than a
+     search-named one doing double duty:
+       · the search row collapses into a dropdown
+       · the add-on quick actions appear beside the plan badges */
+  const isEmployer = user?.role === 'EMPLOYER';
   const searchPlaceholder =
     user?.role === 'EMPLOYER' ? 'Search candidates, skills...' : 'Job title, skills, company...';
 
@@ -154,19 +167,94 @@ export default function DashboardHeader() {
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
     setUserMenuOpen(false);
+    setSearchOpen(false);
   }
 
   // Close user menu on Escape key
   const handleEscape = useCallback((e: KeyboardEvent) => {
-    if (e.key === 'Escape') setUserMenuOpen(false);
+    if (e.key === 'Escape') {
+      setUserMenuOpen(false);
+      setSearchOpen(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (userMenuOpen) {
+    if (userMenuOpen || searchOpen) {
       document.addEventListener('keydown', handleEscape);
       return () => document.removeEventListener('keydown', handleEscape);
     }
-  }, [userMenuOpen, handleEscape]);
+  }, [userMenuOpen, searchOpen, handleEscape]);
+
+  /* The search fields, lifted out VERBATIM so the employer dropdown and the
+     candidate inline row render the identical controls with identical logic.
+     Only two deltas, both required by the dropdown:
+       · the Search button also closes the dropdown after submitting
+       · `lg:block` becomes `block` on location/experience, because those were
+         hidden on md purely for header width — inside a roomy panel there is
+         no reason to hide them.
+     `submit()` itself is untouched, so navigation to the find-candidates page
+     behaves exactly as before. */
+  const searchFields = (inDropdown: boolean) => (
+    <>
+      <div className={cn('min-w-0 flex-1', !inDropdown && 'lg:max-w-sm')} data-search-field>
+        <SearchBar
+          placeholder={searchPlaceholder}
+          searchType={searchType}
+          defaultValue={keyword}
+          onSearch={handleSearch}
+          onSelect={handleSelect}
+          size="lg"
+          fullWidth
+        />
+      </div>
+      {/* Field 1 — Location. Hidden until lg in the inline row so md screens
+          keep the keyword + button only; always shown in the dropdown. */}
+      <div
+        className={cn('w-full max-w-[220px]', inDropdown ? 'block' : 'hidden lg:block')}
+        data-search-field
+      >
+        <AutoSuggest
+          placeholder="Location"
+          value={location}
+          onChange={handleLocationChange}
+          suggestions={locationOptions}
+          isLoading={isLoadingLocations}
+          onInputChange={setLocationInput}
+          allowCreate
+          createLabel={(q) => `Search in "${q}"`}
+          minChars={2}
+          inputSize="lg"
+          additionalSections={locationAdditionalSections}
+          focusSections={locationFocusSections}
+        />
+      </div>
+      {/* Field 2 — Experience. Last auto-advance step. */}
+      <div
+        className={cn('w-36 shrink-0', inDropdown ? 'block' : 'hidden lg:block')}
+        data-search-field
+      >
+        <ExperienceSelect
+          value={experience}
+          onChange={setExperience}
+          size="lg"
+          className="w-full"
+        />
+      </div>
+      <Button
+        type="button"
+        variant="primary"
+        size="lg"
+        leftIcon={<Search className="h-4 w-4" />}
+        onClick={() => {
+          submit();
+          setSearchOpen(false);
+        }}
+        tooltip="Search"
+      >
+        Search
+      </Button>
+    </>
+  );
 
   // ── Focus chaining (mirrors HeroJobSearchBar) ─────────────────
   // After a value is committed in field N, focus moves to field N+1.
@@ -302,59 +390,50 @@ export default function DashboardHeader() {
             optional — the button works with any subset of the three
             fields filled in. Mirrors `HeroJobSearchBar.tsx`. */}
         {hasSearchPage ? (
-          <div
-            ref={searchRowRef}
-            className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-6 md:flex"
-          >
-            <div className="min-w-0 flex-1 lg:max-w-sm" data-search-field>
-              <SearchBar
-                placeholder={searchPlaceholder}
-                searchType={searchType}
-                defaultValue={keyword}
-                onSearch={handleSearch}
-                onSelect={handleSelect}
-                size="lg"
-                fullWidth
-              />
-            </div>
-            {/* Field 1 — Location. Hidden until lg so md screens keep
-                the keyword + button only. */}
-            <div className="hidden w-full max-w-[220px] lg:block" data-search-field>
-              <AutoSuggest
-                placeholder="Location"
-                value={location}
-                onChange={handleLocationChange}
-                suggestions={locationOptions}
-                isLoading={isLoadingLocations}
-                onInputChange={setLocationInput}
-                allowCreate
-                createLabel={(q) => `Search in "${q}"`}
-                minChars={2}
-                inputSize="lg"
-                additionalSections={locationAdditionalSections}
-                focusSections={locationFocusSections}
-              />
-            </div>
-            {/* Field 2 — Experience. Last auto-advance step. */}
-            <div className="hidden w-36 shrink-0 lg:block" data-search-field>
-              <ExperienceSelect
-                value={experience}
-                onChange={setExperience}
-                size="lg"
-                className="w-full"
-              />
-            </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              leftIcon={<Search className="h-4 w-4" />}
-              onClick={() => submit()}
-              tooltip="Search"
+          isEmployer ? (
+            /* EMPLOYER — the search row is collapsed behind a button. The panel
+               renders `searchFields(true)`, i.e. the identical controls and the
+               identical submit(), so behaviour is unchanged; only the chrome
+               around it differs. */
+            <div
+              ref={searchDropdownRef}
+              className="relative hidden min-w-0 flex-1 justify-center px-6 md:flex"
             >
-              Search
-            </Button>
-          </div>
+              <Tooltip content="Find candidates">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((v) => !v)}
+                  aria-expanded={searchOpen}
+                  aria-haspopup="dialog"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--text-muted)] hover:bg-white"
+                >
+                  <Search className="h-4 w-4" />
+                  <span>Find candidates</span>
+                  <ChevronDown
+                    className={cn('h-4 w-4 transition-transform', searchOpen && 'rotate-180')}
+                  />
+                </button>
+              </Tooltip>
+              {searchOpen && (
+                <div
+                  ref={searchRowRef}
+                  role="dialog"
+                  aria-label="Find candidates"
+                  className="animate-scale-in absolute top-full left-1/2 z-50 mt-2 flex w-[min(90vw,26rem)] -translate-x-1/2 flex-col gap-3 rounded-2xl border border-[var(--border)] bg-white p-4 shadow-xl"
+                >
+                  {searchFields(true)}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* CANDIDATE — untouched inline row. */
+            <div
+              ref={searchRowRef}
+              className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-6 md:flex"
+            >
+              {searchFields(false)}
+            </div>
+          )
         ) : (
           <div className="hidden min-w-0 flex-1 px-6 md:block">
             {/* Ctrl+K trigger for admin/super-admin */}
@@ -390,6 +469,10 @@ export default function DashboardHeader() {
               </button>
             </Tooltip>
           )}
+
+          {/* Employer-only add-on shortcuts, beside the plan/quota badges. Not
+              rendered for candidates or admins. */}
+          {isEmployer && <EmployerQuickActions />}
 
           {/* Persistent quota bar — only for paying roles, hidden on small screens */}
           {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (

@@ -430,7 +430,7 @@ export default function PublicJobListingShell({
   return (
     <div className="bg-[var(--bg)]">
       {/* Hero */}
-      <section className="bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+      <section className="under-public-header bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <h1 className="text-3xl font-extrabold tracking-tight text-[var(--text)] sm:text-4xl lg:text-5xl">
             {heroH1 ?? 'Find Jobs'}

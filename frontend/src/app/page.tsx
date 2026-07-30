@@ -417,7 +417,7 @@ export default async function Home() {
           at the section boundary was a previous UX bug. Decorative blobs
           are wrapped in their own overflow-hidden container below so they
           stay contained without affecting child overflow. */}
-      <section className="from-primary-100 to-accent-light relative bg-gradient-to-br via-white">
+      <section className="from-primary-100 to-accent-light under-public-header relative bg-gradient-to-br via-white">
         {/* Decorative blobs — contained in a pointer-events-none wrapper
             with overflow-hidden so they don't bleed into adjacent sections
             but ALSO don't clip the search bar's autosuggest popovers. */}

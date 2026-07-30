@@ -31,6 +31,7 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
+import CreateUserModal from '@/components/super-admin/CreateUserModal';
 import Dropdown from '@/components/ui/Dropdown';
 import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
@@ -42,7 +43,7 @@ import { usePasswordRules } from '@/hooks/use-security-config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
 import { formatDate, debounce } from '@/lib/utils';
-import type { UserListItem, CreateUserRequest } from '@/types/admin';
+import type { UserListItem } from '@/types/admin';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 
@@ -111,15 +112,8 @@ export default function SuperAdminUsersPage() {
     [],
   );
 
-  // Create User modal
+  // Create User modal — the form itself lives in <CreateUserModal>.
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateUserRequest>({
-    email: '',
-    password: '',
-    firstName: '',
-    lastName: '',
-    role: 'CANDIDATE',
-  });
 
   // Suspend modal
   const [suspendTarget, setSuspendTarget] = useState<UserListItem | null>(null);
@@ -209,20 +203,6 @@ export default function SuperAdminUsersPage() {
   const pagination = data?.data;
 
   const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
-
-  const createUserMutation = useMutation({
-    mutationFn: (data: CreateUserRequest) => adminService.createUser(data),
-    onSuccess: () => {
-      showToast.success('User created successfully');
-      invalidateUsers();
-      setShowCreateModal(false);
-      setCreateForm({ email: '', password: '', firstName: '', lastName: '', role: 'CANDIDATE' });
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to create user');
-    },
-  });
 
   const suspendMutation = useMutation({
     mutationFn: ({ id, reason, duration }: { id: string; reason: string; duration?: number }) =>
@@ -875,89 +855,16 @@ export default function SuperAdminUsersPage() {
           />
         )}
 
-        {/* Create User Modal */}
-        <Modal
+        {/* Account creation lives in a shared component so this page and
+            /super-admin/admins offer identical validation, the sitewide
+            PhoneInput and the same password UX as self-registration. */}
+        <CreateUserModal
           isOpen={showCreateModal}
-          onClose={() => {
-            setShowCreateModal(false);
-            setCreateForm({
-              email: '',
-              password: '',
-              firstName: '',
-              lastName: '',
-              role: 'CANDIDATE',
-            });
-          }}
-          title="Create User"
-          size="md"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setShowCreateModal(false)}
-                tooltip="Cancel and close"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => createUserMutation.mutate(createForm)}
-                isLoading={createUserMutation.isPending}
-                disabled={
-                  !createForm.email ||
-                  !createForm.password ||
-                  !createForm.firstName ||
-                  !createForm.lastName
-                }
-                tooltip="Create the user account"
-              >
-                Create
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="First Name"
-                placeholder="First name"
-                value={createForm.firstName}
-                onChange={(e) => setCreateForm((f) => ({ ...f, firstName: e.target.value }))}
-                required
-              />
-              <Input
-                label="Last Name"
-                placeholder="Last name"
-                value={createForm.lastName}
-                onChange={(e) => setCreateForm((f) => ({ ...f, lastName: e.target.value }))}
-                required
-              />
-            </div>
-            <Input
-              label="Email"
-              type="email"
-              placeholder="user@example.com"
-              value={createForm.email}
-              onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
-              required
-            />
-            <Input
-              label="Password"
-              type="password"
-              placeholder="Min 8 characters"
-              value={createForm.password}
-              onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
-              required
-            />
-            <Select
-              label="Role"
-              options={createRoleOptions}
-              value={createForm.role}
-              onChange={(val) =>
-                setCreateForm((f) => ({ ...f, role: val as CreateUserRequest['role'] }))
-              }
-            />
-          </div>
-        </Modal>
+          onClose={() => setShowCreateModal(false)}
+          onCreated={invalidateUsers}
+          mode="user"
+          roleOptions={createRoleOptions}
+        />
 
         {/* Suspend Modal */}
         <Modal

@@ -236,7 +236,7 @@ export default function HelpPage() {
       <JsonLd id="jsonld-help" data={helpJsonLd} />
 
       {/* Hero */}
-      <section className="bg-primary-50 relative overflow-hidden">
+      <section className="bg-primary-50 under-public-header relative overflow-hidden">
         {/* Subtle decorative background — faint help/support motifs ghosted
             toward the edges with a bright, clean center, so the centered
             heading, byline and search bar stay perfectly legible. The
@@ -259,6 +259,16 @@ export default function HelpPage() {
             background:
               'radial-gradient(ellipse 65% 55% at 50% 45%, rgba(255,255,255,0.6), rgba(255,255,255,0) 75%)',
           }}
+        />
+        {/* Top scrim for the overlaying header. At scroll-top the public
+            header is transparent and sits over this photograph; the left→right
+            wash above only protects the left side, so the nav links and auth
+            buttons on the right would land on raw image. This 80px veil keeps
+            the whole bar legible and stops exactly where the header ends, so
+            the composition below it is untouched. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white via-white/75 to-transparent"
         />
         <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">

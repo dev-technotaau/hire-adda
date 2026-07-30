@@ -133,6 +133,10 @@ export default function AdminDetailPage() {
     onSuccess: () => {
       showToast.success('MFA reset successfully');
       queryClient.invalidateQueries({ queryKey: ['super-admin', 'admin-detail', id] });
+      /* And the surfaces that read the same flag from a different query, so the
+         Admin MFA tab in settings does not keep showing this admin as enabled. */
+      queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-mfa-status', id] });
       setShowResetMfaModal(false);
     },
     onError: (err) => {

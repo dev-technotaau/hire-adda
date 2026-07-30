@@ -51,6 +51,7 @@ import {
   CreditCard,
   Repeat,
   Coins,
+  Layers,
   Tag,
   DollarSign,
   AlertCircle,
@@ -131,6 +132,9 @@ export interface NavStructure {
 function buildBillingNav(role: Role | undefined): NavItem[] {
   const items: NavItem[] = [
     { label: 'Plans', href: getRolePricingHref(role), icon: Tag },
+    // "My Plans" is the master view of what the user actually HOLDS, as opposed
+    // to "Plans" above which is the catalogue. Both roles get it.
+    { label: 'My Plans', href: ROUTES.BILLING.MY_PLANS, icon: Layers },
     { label: 'Credits & Quotas', href: ROUTES.BILLING.CREDITS, icon: Coins },
   ];
   if (role === 'EMPLOYER') {
@@ -354,7 +358,9 @@ function adminStructure(): NavStructure {
         icon: SlidersHorizontal,
         items: [
           { label: 'Audit Logs', href: ROUTES.ADMIN.AUDIT_LOGS, icon: ClipboardList },
-          { label: 'Reports', href: ROUTES.ADMIN.REPORTS, icon: FileBarChart },
+          // Reports & Exports is SUPER_ADMIN-only — it lives in the super-admin
+          // "Platform" group instead. Linking it here would send ADMINs to a
+          // page their role cannot open.
           { label: 'Email Templates', href: ROUTES.ADMIN.EMAIL_TEMPLATES, icon: Mail },
           { label: 'Support Tickets', href: ROUTES.ADMIN.TICKETS, icon: MessageSquare },
           { label: 'Settings', href: ROUTES.ADMIN.SETTINGS, icon: Settings },

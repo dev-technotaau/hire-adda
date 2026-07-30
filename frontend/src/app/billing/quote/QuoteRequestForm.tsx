@@ -215,7 +215,10 @@ export default function QuoteRequestForm() {
   const Layout = isAuthenticated ? DashboardLayout : PublicLayout;
   return (
     <Layout>
-      {content}
+      {/* `under-public-header` gives back the height PublicLayout pulls off the
+          top for the overlaying header. Inert under DashboardLayout, which is
+          the other branch of `Layout` above. */}
+      <div className="under-public-header">{content}</div>
       {/* Breadcrumb shown only on the public (guest) marketing shell —
           the dashboard shell already has its own sidebar navigation so
           a bottom breadcrumb would be redundant there. Schema is

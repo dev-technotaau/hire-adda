@@ -11,6 +11,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Repeat,
+  Layers,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -20,6 +21,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import { upgradeService } from '@/services/upgrade.service';
 import { showToast } from '@/components/ui/Toast';
+import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 
@@ -92,6 +94,14 @@ export default function CreditsDashboardPage() {
         <p className="text-sm text-[var(--text-muted)]">
           Live usage across your active plans. Updated in real time as you consume.
         </p>
+
+        {/* This page is the usage view; the plan itself (validity, payments,
+            invoices, refunds, actions) lives under /billing/plans. */}
+        <Link href={ROUTES.BILLING.MY_PLANS} className="mt-3 inline-block">
+          <Button variant="outline" size="sm" leftIcon={<Layers className="h-4 w-4" />}>
+            My plans &amp; plan details
+          </Button>
+        </Link>
 
         {ents.length === 0 ? (
           <Card padding="lg" className="mt-6 text-center">
@@ -333,6 +343,16 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
       )}
 
       <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-3 text-sm">
+        {/* Full plan view: validity, payments, invoices and plan actions.
+            Skipped when the snapshot predates `planCategory` (cached ≤60s),
+            since the route is category-scoped. */}
+        {ent.planCategory && (
+          <Link href={ROUTES.BILLING.PLAN_DETAIL(ent.planCategory, ent.planCode)}>
+            <Button variant="outline" size="sm">
+              Plan details
+            </Button>
+          </Link>
+        )}
         <Link href={pricingHref}>
           <Button variant="outline" size="sm">
             Upgrade

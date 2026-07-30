@@ -346,7 +346,15 @@ export default function AdminDashboard() {
   ];
 
   // ── Quick Actions ──
-  const quickLinks = [
+  const allQuickLinks: {
+    label: string;
+    description: string;
+    icon: typeof FileBarChart;
+    href: string;
+    color: string;
+    /** Hidden from ADMIN; only SUPER_ADMIN can open the destination. */
+    superAdminOnly?: boolean;
+  }[] = [
     {
       label: 'Manage Users',
       description: 'View and manage all platform users',
@@ -396,12 +404,16 @@ export default function AdminDashboard() {
       href: ROUTES.ADMIN.TICKETS,
       color: 'text-primary bg-primary-light',
     },
+    // Reports & Exports is SUPER_ADMIN-only — it can export platform-wide data
+    // including contact and payment fields. Filtered out below for ADMIN rather
+    // than shown as a card that leads to a role wall.
     {
       label: 'Reports',
       description: 'Export users, jobs, analytics data',
       icon: FileBarChart,
       href: ROUTES.ADMIN.REPORTS,
       color: 'text-secondary bg-secondary-light',
+      superAdminOnly: true,
     },
     {
       label: 'Email Templates',
@@ -418,6 +430,10 @@ export default function AdminDashboard() {
       color: 'text-accent bg-accent-light',
     },
   ];
+
+  /* SUPER_ADMIN-only destinations are removed for ADMIN rather than rendered as
+     cards that hit a role wall. `quickLinks` is what the grid renders. */
+  const quickLinks = allQuickLinks.filter((l) => !l.superAdminOnly || user?.role === 'SUPER_ADMIN');
 
   if (isLoading) {
     return (

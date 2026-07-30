@@ -21,6 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackupCodes from '@/components/auth/BackupCodes';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -33,6 +34,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/use-auth';
 import { authService } from '@/services/auth.service';
+import { useAuthStore } from '@/store/auth.store';
 import { adminService } from '@/services/admin.service';
 import { sessionService } from '@/services/session.service';
 import { webauthnService } from '@/services/webauthn.service';
@@ -40,7 +42,7 @@ import { startRegistration } from '@simplewebauthn/browser';
 import { QUERY_KEYS } from '@/constants/config';
 import { formatRelativeDate } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
-import type { MfaSetupResponse, Session } from '@/types/auth';
+import type { MfaSetupResponse, Session, User } from '@/types/auth';
 import type { WebAuthnCredential } from '@/types/webauthn';
 import type { UserListItem, UserSession } from '@/types/admin';
 
@@ -115,6 +117,34 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
   const [newBackupCodes, setNewBackupCodes] = useState<string[]>([]);
 
   const queryClient = useQueryClient();
+  const setUser = useAuthStore((st) => st.setUser);
+
+  /**
+   * Pull the authoritative MFA state back into the auth store.
+   *
+   * These handlers used to call `window.location.reload()` and trust the reload
+   * to refresh things. It does not: the store hydrates `user` from
+   * localStorage, and `use-auth` SKIPS its `/auth/me` refresh for 60 seconds
+   * after login (the `freshLogin` gate that avoids a refresh-token rotation
+   * race). Enabling MFA shortly after signing in therefore reloaded straight
+   * back into the stale cached user — `mfaEnabled: false` — so the panel kept
+   * reporting "MFA disabled" and, because the disable UI lives inside the
+   * enabled branch, offered no way to turn it off.
+   *
+   * Fetching and setting the user explicitly is correct regardless of timing,
+   * and drops a full-page reload from the flow.
+   */
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await authService.getMe();
+      const payload = res.data as unknown as Record<string, unknown>;
+      setUser((payload?.user ?? res.data) as User);
+    } catch {
+      // Non-fatal: the action itself succeeded. Fall back to a reload so the UI
+      // cannot sit on stale state.
+      window.location.reload();
+    }
+  }, [setUser]);
 
   const { data: backupCountRes } = useQuery({
     queryKey: ['mfa', 'backup-count'],
@@ -155,7 +185,8 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
       setVerifyCode('');
       setEnablePassword('');
       queryClient.invalidateQueries({ queryKey: ['auth'] });
-      window.location.reload();
+      queryClient.invalidateQueries({ queryKey: ['mfa', 'backup-count'] });
+      await refreshUser();
     } catch (err) {
       const error = err as ApiError;
       showToast.error(error.message || 'Failed to enable MFA');
@@ -177,7 +208,8 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
       setDisablePassword('');
       setDisableCode('');
       queryClient.invalidateQueries({ queryKey: ['auth'] });
-      window.location.reload();
+      queryClient.invalidateQueries({ queryKey: ['mfa', 'backup-count'] });
+      await refreshUser();
     } catch (err) {
       const error = err as ApiError;
       showToast.error(error.message || 'Failed to disable MFA');
@@ -500,13 +532,7 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
             <p className="text-sm text-[var(--text-secondary)]">
               Save these new codes in a safe place. Your previous backup codes are no longer valid.
             </p>
-            <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-              {newBackupCodes.map((code) => (
-                <code key={code} className="font-mono text-sm text-[var(--text)]">
-                  {code}
-                </code>
-              ))}
-            </div>
+            <BackupCodes codes={newBackupCodes} />
           </div>
         ) : (
           <div className="space-y-4">
@@ -948,6 +974,14 @@ function AdminMfaManagement() {
         setBackupCodes(res.data.backupCodes);
         showToast.success(`MFA enabled for ${setupTarget.email}`);
         queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
+        /* Cross-invalidate the per-admin detail query too. The global staleTime is
+         5 minutes, so invalidating only the list left /super-admin/admins/<id>
+         serving a cached row with the old mfaEnabled — which is why the details
+         page kept reporting MFA disabled after it had just been enabled here. */
+        queryClient.invalidateQueries({
+          queryKey: ['super-admin', 'admin-detail', setupTarget.id],
+        });
+        queryClient.invalidateQueries({ queryKey: ['admin-mfa-status', setupTarget.id] });
       }
     } catch (err) {
       const error = err as ApiError;
@@ -964,6 +998,10 @@ function AdminMfaManagement() {
       await adminService.disableAdminMfa(disableTarget.id);
       showToast.success(`MFA disabled for ${disableTarget.email}`);
       queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
+      queryClient.invalidateQueries({
+        queryKey: ['super-admin', 'admin-detail', disableTarget.id],
+      });
+      queryClient.invalidateQueries({ queryKey: ['admin-mfa-status', disableTarget.id] });
       setDisableTarget(null);
     } catch (err) {
       const error = err as ApiError;
@@ -982,6 +1020,9 @@ function AdminMfaManagement() {
         setRegenCodes(res.data.backupCodes);
         showToast.success(`Backup codes regenerated for ${regenTarget.email}`);
         queryClient.invalidateQueries({ queryKey: ['admin-mfa-status', regenTarget.id] });
+        queryClient.invalidateQueries({
+          queryKey: ['super-admin', 'admin-detail', regenTarget.id],
+        });
       }
     } catch (err) {
       const error = err as ApiError;
@@ -1164,13 +1205,7 @@ function AdminMfaManagement() {
               Share these backup codes with the admin securely. They will need them if they lose
               access to their authenticator app.
             </p>
-            <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-              {backupCodes.map((code) => (
-                <code key={code} className="font-mono text-sm text-[var(--text)]">
-                  {code}
-                </code>
-              ))}
-            </div>
+            <BackupCodes codes={backupCodes} label={setupTarget?.email} />
           </div>
         )}
 
@@ -1308,13 +1343,7 @@ function AdminMfaManagement() {
             <p className="text-sm text-[var(--text-secondary)]">
               Share these new codes with the admin securely. Previous backup codes are now invalid.
             </p>
-            <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-              {regenCodes.map((code) => (
-                <code key={code} className="font-mono text-sm text-[var(--text)]">
-                  {code}
-                </code>
-              ))}
-            </div>
+            <BackupCodes codes={regenCodes} label={regenTarget?.email} />
           </div>
         ) : (
           <div className="space-y-3">

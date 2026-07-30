@@ -184,6 +184,8 @@ model User {
   upgradeChanges       UpgradeChange[]
   billingNotifications BillingNotification[]
   refundsInitiated     Refund[]               @relation("RefundsInitiatedBy")
+  refundRequests       RefundRequest[]        @relation("RefundRequestsByUser")
+  refundRequestReviews RefundRequest[]        @relation("RefundRequestsReviewedBy")
   customPlanOffers     CustomPlanOffer[]      @relation("CustomPlanOffersCreatedBy")
   plansCreated         Plan[]                 @relation("PlansCreatedBy")
   couponsCreated       Coupon[]               @relation("CouponsCreatedBy")
@@ -967,7 +969,7 @@ model JobPost {
   noticePeriodPreference NoticePeriodPreference[] @default([])
 
   // Vacancy & Urgency
-  numberOfOpenings Int?          @default(1)
+  numberOfOpenings  Int?          @default(1)
   /**
    * Hires made OFF the platform for this posting (walk-ins, referrals, agency
    * placements). Vacancy fill = HIRED applications + this. Without it a job
@@ -975,12 +977,12 @@ model JobPost {
    * mark HIRED, so the listing would stay open forever advertising seats that
    * are gone. Employer-maintained; never auto-derived.
    */
-  offlineHiresCount Int          @default(0)
-  urgencyLevel     UrgencyLevel? @default(NORMAL)
-  isFeatured       Boolean       @default(false)
-  isPremium        Boolean       @default(false)
-  isConfidential   Boolean       @default(false)
-  referenceCode    String?
+  offlineHiresCount Int           @default(0)
+  urgencyLevel      UrgencyLevel? @default(NORMAL)
+  isFeatured        Boolean       @default(false)
+  isPremium         Boolean       @default(false)
+  isConfidential    Boolean       @default(false)
+  referenceCode     String?
 
   // Content & SEO
   tags     String[] @default([])
@@ -990,10 +992,10 @@ model JobPost {
   // Was `travelRequirementPercent Int?` — employers could not meaningfully
   // estimate a percentage, so it is now a plain yes/no. The migration carries
   // the old data across as `percent > 0`.
-  travelRequired           Boolean  @default(false)
-  relocationAssistance     Boolean  @default(false)
-  additionalLocations      String[] @default([])
-  accommodationProvided    Boolean  @default(false)
+  travelRequired        Boolean  @default(false)
+  relocationAssistance  Boolean  @default(false)
+  additionalLocations   String[] @default([])
+  accommodationProvided Boolean  @default(false)
 
   // Application & Interview
   applicationDeadline DateTime?
@@ -2249,6 +2251,16 @@ enum RefundReason {
   GOODWILL
 }
 
+/// Lifecycle of a CUSTOMER-raised refund request. Distinct from RefundStatus,
+/// which tracks the Razorpay money movement: a request must be APPROVED by a
+/// super-admin before any Refund row exists at all.
+enum RefundRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 enum CouponStatus {
   ACTIVE
   PAUSED
@@ -2402,6 +2414,8 @@ enum BillingNotificationKind {
   REMINDER_3
   REMINDER_1
   PLAN_EXPIRED
+  REFUND_REQUESTED
+  REFUND_REJECTED
   REFUND_PROCESSED
   CUSTOM_PLAN_OFFER
   FRAUD_ALERT
@@ -2627,6 +2641,7 @@ model Order {
   paymentAttempts       PaymentAttempt[]
   invoices              Invoice[]
   refunds               Refund[]
+  refundRequests        RefundRequest[]
   couponRedemption      CouponRedemption?
   priceAdjustments      PriceAdjustment[]
   fraudFlags            FraudSignalEvent[]
@@ -3029,10 +3044,52 @@ model Refund {
   order          Order                   @relation(fields: [orderId], references: [id])
   initiatedBy    User?                   @relation("RefundsInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
   settlementTxns SettlementTransaction[]
+  refundRequest  RefundRequest?
 
   @@index([paymentId])
   @@index([orderId])
   @@index([status])
+}
+
+/// A refund ASKED FOR by the customer. Always queues for super-admin review —
+/// nothing is sent to Razorpay until someone approves it, which is why this is
+/// a separate model from `Refund` rather than a status on it. On approval the
+/// reviewer's action creates the Refund row and links it here via `refundId`.
+model RefundRequest {
+  id           String              @id @default(uuid())
+  userId       String
+  orderId      String
+  /// Captured Payment resolved at request time. Nullable so a request survives
+  /// a payment row being reworked; the reviewer re-resolves before refunding.
+  paymentId    String?
+  /// Amount the customer asked for, in paise. Defaults to the full order.
+  amountPaise  Int
+  /// Customer's own words. Required — the reviewer needs a reason to judge.
+  userReason   String
+  /// Whether the request landed inside BILLING_REFUND_WINDOW_DAYS. Captured at
+  /// creation so a slow review can't silently change the answer; approving an
+  /// out-of-window request is a deliberate goodwill decision.
+  withinWindow Boolean             @default(true)
+  status       RefundRequestStatus @default(PENDING)
+
+  reviewedById String?
+  reviewedAt   DateTime?
+  /// Reviewer's note — shown to the customer on both approve and reject.
+  reviewNotes  String?
+  /// Set once approved and the Razorpay refund was created.
+  refundId     String?   @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user       User    @relation("RefundRequestsByUser", fields: [userId], references: [id], onDelete: Cascade)
+  order      Order   @relation(fields: [orderId], references: [id])
+  reviewedBy User?   @relation("RefundRequestsReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  refund     Refund? @relation(fields: [refundId], references: [id])
+
+  @@index([userId, status])
+  @@index([orderId])
+  @@index([status, createdAt])
 }
 
 model Settlement {
@@ -4883,11 +4940,11 @@ model EmailScheduledMessage {
   html        String?
   attachments Json? // [{ key, filename, mime, size }] staged in R2
   sendAt      DateTime
-  status    EmailScheduledMessageStatus @default(PENDING)
-  createdBy String?
-  sentAt    DateTime?
-  error     String?
-  createdAt DateTime                    @default(now())
+  status      EmailScheduledMessageStatus @default(PENDING)
+  createdBy   String?
+  sentAt      DateTime?
+  error       String?
+  createdAt   DateTime                    @default(now())
 
   @@index([status, sendAt])
   @@index([threadId])

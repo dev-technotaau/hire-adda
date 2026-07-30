@@ -101,7 +101,7 @@ export default async function EmployerPricingPage({
           pricing page underneath. No-op for guests / non-onboarding
           visits and on every subsequent visit. */}
       {onboardingMode && <WelcomeScreen />}
-      <div className="bg-[var(--bg)]">
+      <div className="under-public-header bg-[var(--bg)]">
         <EmployerHelplineBanner />
 
         {/* Hero */}

@@ -10,6 +10,7 @@ import {
   listCompanyCategoryStats,
   listFeaturedCompanies,
   countJobsForRoles,
+  getSitemapLastmods,
 } from '../services/public-stats.service';
 
 export const companyCategoryStats = async (
@@ -59,5 +60,21 @@ export const roleCounts = async (
     res.status(200).json({ status: 'success', data: { items } });
   } catch (err) {
     next(err);
+  }
+};
+
+/**
+ * GET /public/sitemap-lastmod
+ *
+ * Newest `updatedAt` per sitemap dataset, so `/sitemap-index.xml` can stamp each
+ * child with a real change time instead of the render time. Anonymous-safe: it
+ * returns timestamps only, no content.
+ */
+export const sitemapLastmods = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await getSitemapLastmods();
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
   }
 };

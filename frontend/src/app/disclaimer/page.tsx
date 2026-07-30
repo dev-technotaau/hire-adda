@@ -85,7 +85,7 @@ export default function DisclaimerPage() {
     <PublicLayout>
       <JsonLd id="jsonld-disclaimer" data={disclaimerJsonLd} />
       {/* Hero Section */}
-      <section className="from-primary-50 relative overflow-hidden bg-gradient-to-br via-white to-[var(--accent-light)]">
+      <section className="from-primary-50 under-public-header relative overflow-hidden bg-gradient-to-br via-white to-[var(--accent-light)]">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
             <h1 className="text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl">

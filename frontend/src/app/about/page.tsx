@@ -155,7 +155,7 @@ export default function AboutPage() {
     <PublicLayout>
       <JsonLd id="jsonld-about" data={aboutJsonLd} />
       {/* Hero Section */}
-      <section className="bg-primary-50 relative overflow-hidden">
+      <section className="bg-primary-50 under-public-header relative overflow-hidden">
         {/* Background — a candid workplace photograph, composed 3:1 with bright,
             airy negative space across the left ~45% so the headline sits on
             near-white and the group reads on the right.
@@ -186,6 +186,16 @@ export default function AboutPage() {
             text. */}
         <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent" />
         <div className="absolute inset-0 bg-white/55 sm:bg-transparent" />
+        {/* Top scrim for the overlaying header. At scroll-top the public
+            header is transparent and sits over this photograph; the left→right
+            wash above only protects the left side, so the nav links and auth
+            buttons on the right would land on raw image. This 80px veil keeps
+            the whole bar legible and stops exactly where the header ends, so
+            the composition below it is untouched. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white via-white/75 to-transparent"
+        />
 
         <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
           <div className="max-w-xl">

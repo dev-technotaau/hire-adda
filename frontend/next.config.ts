@@ -64,7 +64,10 @@ const nextConfig: NextConfig = {
             value:
               'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(), fullscreen=(self), picture-in-picture=(self "https://challenges.cloudflare.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
           },
-          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+          {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=63072000; includeSubDomains; preload',
+          },
           // Reporting endpoint signal — browsers send CSP / NEL reports
           // to this group. `default` is the standard group name.
           {
@@ -112,8 +115,7 @@ const nextConfig: NextConfig = {
           // un-noindex a page that's noindex'd in HTML.
           {
             key: 'X-Robots-Tag',
-            value:
-              'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+            value: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
           },
           // CSP is managed by src/proxy.ts with per-request nonce
         ],
@@ -242,7 +244,32 @@ const nextConfig: NextConfig = {
       // The real index route still lives at /sitemap-index.xml (robots.txt
       // primary); we can't add app/sitemap.xml/route.ts — it collides with the
       // metadata route Next reserves for that path.
-      beforeFiles: [{ source: '/sitemap.xml', destination: '/sitemap-index.xml' }],
+      beforeFiles: [
+        { source: '/sitemap.xml', destination: '/sitemap-index.xml' },
+        /**
+         * Expose every shard at a ROOT-LEVEL path.
+         *
+         * This is the fix for Google reading only 1 of 11 child sitemaps. The
+         * sitemap protocol scopes a sitemap file to its own directory: a file
+         * served from `/sitemap/0.xml` may only list URLs under
+         * `https://host/sitemap/`. Our shards live there (Next's
+         * `generateSitemaps()` hardcodes that layout) but every URL inside them
+         * is at the site root — `/`, `/jobs/...`, `/companies/...` — so all of
+         * them are out of scope and get dropped. `/sitemap-news.xml` was the
+         * only child Google accepted precisely because it sits at the root.
+         *
+         * Rewriting rather than moving the files keeps `generateSitemaps()`
+         * untouched: `/sitemap-4.xml` serves what `/sitemap/4.xml` generates,
+         * and because the served path is now at the root it may legally list
+         * root URLs. Both paths keep working; the index advertises the root one.
+         *
+         * `([0-9]+)` keeps this off `/sitemap-index.xml` and `/sitemap-news.xml`,
+         * and avoids a `\d` escape that a JS string literal would silently eat.
+         *
+         * @see https://www.sitemaps.org/protocol.html#location
+         */
+        { source: '/sitemap-:id([0-9]+).xml', destination: '/sitemap/:id.xml' },
+      ],
     };
   },
 
@@ -347,9 +374,9 @@ export default withSentryConfig(nextConfig, {
   // For all available options, see:
   // https://www.npmjs.com/package/@sentry/webpack-plugin#options
 
-  org: "technotaau-rn",
+  org: 'technotaau-rn',
 
-  project: "hire-adda-web",
+  project: 'hire-adda-web',
 
   // Only print logs for uploading source maps in CI
   silent: !process.env.CI,
@@ -371,7 +398,7 @@ export default withSentryConfig(nextConfig, {
   // This can increase your server load as well as your hosting bill.
   // Note: Check that the configured route will not match with your Next.js middleware, otherwise reporting of client-
   // side errors will fail.
-  tunnelRoute: "/monitoring",
+  tunnelRoute: '/monitoring',
 
   webpack: {
     // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)

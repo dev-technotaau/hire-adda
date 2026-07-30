@@ -298,7 +298,17 @@ export default function Header() {
         // carries the elevation cue. Keeping the shadow + blur
         // gives the same "lifted" feel without the hairline that
         // popped in/out on every scroll direction reversal.
-        scrolled ? 'bg-white/80 shadow-sm backdrop-blur-lg' : 'bg-white',
+        //
+        // At scroll-top the bar is now TRANSPARENT so it reads as part of the
+        // hero rather than a separate white band — PublicLayout pulls the body
+        // up underneath it and the first section gives the height back (see the
+        // "Public header overlay" block in globals.css). The scrolled state is
+        // byte-for-byte what it always was.
+        //
+        // `mobileMenuOpen` forces the solid treatment: the mobile panel is a
+        // child of this element with its own `bg-white`, so a transparent bar
+        // floating above an opaque panel would read as a rendering bug.
+        scrolled || mobileMenuOpen ? 'bg-white/80 shadow-sm backdrop-blur-lg' : 'bg-transparent',
       )}
     >
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">

@@ -15,6 +15,11 @@ import {
 } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
+import * as RefundRequestController from '../controllers/refund-request.controller';
+import {
+  listRefundRequestsAdminQuerySchema,
+  reviewRefundRequestBodySchema,
+} from '../validators/refund-request.validator';
 
 const router = Router();
 router.use(protect, restrictTo(Role.SUPER_ADMIN));
@@ -49,6 +54,26 @@ router.get(
     }),
   }),
   SuperAdminBilling.listRefundsAdmin
+);
+
+// ─── Customer refund REQUESTS (approval queue) ──────────
+// Declared before the generic `/refunds/:id` read below so the literal
+// `/refund-requests` path can never be swallowed by a param route.
+router.get(
+  '/refund-requests',
+  validate({ query: listRefundRequestsAdminQuerySchema }),
+  RefundRequestController.listRefundRequestsAdmin
+);
+router.get(
+  '/refund-requests/:id',
+  validate({ params: idParamsSchema }),
+  RefundRequestController.getRefundRequestAdmin
+);
+router.post(
+  '/refund-requests/:id/review',
+  validate({ params: idParamsSchema, body: reviewRefundRequestBodySchema }),
+  audit('BILLING_REFUND_REQUEST_REVIEWED', 'RefundRequest'),
+  RefundRequestController.reviewRefundRequest
 );
 
 // ─── Settlements ────────────────────────────────────────

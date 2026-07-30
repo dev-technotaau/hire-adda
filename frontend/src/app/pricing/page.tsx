@@ -86,7 +86,7 @@ export default async function PricingPage({
   return (
     <PublicLayout>
       <JsonLd id="jsonld-pricing" data={pricingJsonLd} />
-      <div className="bg-[var(--bg)]">
+      <div className="under-public-header bg-[var(--bg)]">
         {/* Post-onboarding banner — shown right after the employer wizard so
             new employers can either purchase a paid plan immediately or fall
             through to the dashboard on the auto-granted Free plan. */}

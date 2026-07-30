@@ -1,128 +1,96 @@
 'use client';
 
-import { useState } from 'react';
-import { adminService } from '@/services/admin.service';
+/**
+ * Reports & Exports — SUPER_ADMIN only.
+ *
+ * Two halves:
+ *   · Quick exports — the three original fixed exports (users / jobs /
+ *     analytics), now scopeable by time range and by segment. They used to be
+ *     unconditional whole-table dumps because the UI sent a `period` param the
+ *     backend never read; `QuickExportCard` sends the params the API actually
+ *     understands (`startDate`/`endDate`/`role`/`status`).
+ *   · Custom report builder — arbitrary columns across every reportable dataset
+ *     on the platform, with segment filters and a PII gate.
+ *
+ * The page was previously shared with ADMIN. It is not any more: it can export
+ * platform-wide data including contact and payment fields, so the route, the
+ * sidebar entry and the `/reports/*` endpoints are all SUPER_ADMIN now.
+ */
+
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import Button from '@/components/ui/Button';
-import { showToast } from '@/components/ui/Toast';
-import { FileDown, Users, Briefcase, BarChart3, Loader2 } from 'lucide-react';
+import { Users, Briefcase, BarChart3 } from 'lucide-react';
+import ReportBuilder from '@/components/admin/ReportBuilder';
+import QuickExportCard from '@/components/admin/QuickExportCard';
+
+/** Segment options for the users export — mirrors the Role enum. */
+const ROLE_OPTIONS = [
+  { value: 'CANDIDATE', label: 'Candidates' },
+  { value: 'EMPLOYER', label: 'Employers' },
+  { value: 'ADMIN', label: 'Admins' },
+  { value: 'SUPER_ADMIN', label: 'Super admins' },
+];
+
+/** Segment options for the jobs export — mirrors the JobStatus enum. */
+const JOB_STATUS_OPTIONS = [
+  { value: 'OPEN', label: 'Open' },
+  { value: 'CLOSED', label: 'Closed' },
+  { value: 'DRAFT', label: 'Draft' },
+  { value: 'EXPIRED', label: 'Expired' },
+];
 
 export default function ReportsPage() {
-  const [downloading, setDownloading] = useState<string | null>(null);
-
-  const handleExport = async (type: 'users' | 'jobs' | 'analytics') => {
-    setDownloading(type);
-    try {
-      let blob: Blob;
-      let filename = `report-${type}-${new Date().toISOString().split('T')[0]}`;
-
-      if (type === 'users') {
-        blob = await adminService.exportUsers();
-        filename += '.xlsx';
-      } else if (type === 'jobs') {
-        blob = await adminService.exportJobs();
-        filename += '.xlsx';
-      } else {
-        blob = await adminService.exportAnalytics('month');
-        filename += '.pdf';
-      }
-
-      // Trigger download
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-
-      showToast.success('Report downloaded successfully');
-    } catch (error) {
-      console.error(error);
-      showToast.error('Failed to download report');
-    } finally {
-      setDownloading(null);
-    }
-  };
-
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">Reports & Exports</h1>
+          <h1 className="text-2xl font-bold text-[var(--text)]">Reports &amp; Exports</h1>
           <p className="text-[var(--text-muted)]">Generate and download system reports.</p>
         </div>
 
+        <div>
+          <h2 className="text-sm font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+            Quick exports
+          </h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            One-click exports with a fixed column set. Scope by time range and segment, or leave
+            both at their defaults for everything.
+          </p>
+        </div>
+
         <div className="grid gap-6 md:grid-cols-3">
-          {/* User Report */}
-          <div className="rounded-xl border border-[var(--border)] bg-white p-6 shadow-sm">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-              <Users className="h-6 w-6" />
-            </div>
-            <h3 className="font-semibold text-[var(--text)]">User Directory</h3>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Export a complete list of all registered users, including candidates and employers.
-            </p>
-            <Button
-              className="mt-6"
-              fullWidth
-              variant="outline"
-              tooltip="Download user directory as Excel file"
-              isLoading={downloading === 'users'}
-              disabled={!!downloading}
-              leftIcon={<FileDown className="h-4 w-4" />}
-              onClick={() => handleExport('users')}
-            >
-              Export users (Excel)
-            </Button>
-          </div>
+          <QuickExportCard
+            type="users"
+            title="User Directory"
+            description="Export a complete list of all registered users, including candidates and employers."
+            tint="bg-blue-50 text-blue-600"
+            icon={<Users className="h-6 w-6" />}
+            extension="xlsx"
+            buttonLabel="Export users (Excel)"
+            segment={{ label: 'Role', options: ROLE_OPTIONS }}
+          />
+          <QuickExportCard
+            type="jobs"
+            title="Job Postings"
+            description="Export job data including status, applications count, and categories."
+            tint="bg-green-50 text-green-600"
+            icon={<Briefcase className="h-6 w-6" />}
+            extension="xlsx"
+            buttonLabel="Export Jobs (Excel)"
+            segment={{ label: 'Status', options: JOB_STATUS_OPTIONS }}
+          />
+          <QuickExportCard
+            type="analytics"
+            title="Platform Analytics"
+            description="Download a PDF summary of platform growth, engagement, and key metrics."
+            tint="bg-purple-50 text-purple-600"
+            icon={<BarChart3 className="h-6 w-6" />}
+            extension="pdf"
+            buttonLabel="Export Analytics (PDF)"
+          />
+        </div>
 
-          {/* Jobs Report */}
-          <div className="rounded-xl border border-[var(--border)] bg-white p-6 shadow-sm">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-green-50 text-green-600">
-              <Briefcase className="h-6 w-6" />
-            </div>
-            <h3 className="font-semibold text-[var(--text)]">Job Postings</h3>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Export job data including status, applications count, and categories.
-            </p>
-            <Button
-              className="mt-6"
-              fullWidth
-              variant="outline"
-              tooltip="Download job postings as Excel file"
-              isLoading={downloading === 'jobs'}
-              disabled={!!downloading}
-              leftIcon={<FileDown className="h-4 w-4" />}
-              onClick={() => handleExport('jobs')}
-            >
-              Export Jobs (Excel)
-            </Button>
-          </div>
-
-          {/* Analytics Report */}
-          <div className="rounded-xl border border-[var(--border)] bg-white p-6 shadow-sm">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-purple-50 text-purple-600">
-              <BarChart3 className="h-6 w-6" />
-            </div>
-            <h3 className="font-semibold text-[var(--text)]">Platform Analytics</h3>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Download a PDF summary of platform growth, engagement, and key metrics.
-            </p>
-            <Button
-              className="mt-6"
-              fullWidth
-              variant="outline"
-              tooltip="Download analytics summary as PDF"
-              isLoading={downloading === 'analytics'}
-              disabled={!!downloading}
-              leftIcon={<FileDown className="h-4 w-4" />}
-              onClick={() => handleExport('analytics')}
-            >
-              Export Analytics (PDF)
-            </Button>
-          </div>
+        <div className="border-t border-[var(--border)] pt-6">
+          <ReportBuilder />
         </div>
       </div>
     </DashboardLayout>

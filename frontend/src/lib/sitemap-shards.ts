@@ -153,3 +153,111 @@ export async function getShardIds(): Promise<number[]> {
   ids.push(m.newsArticlesShardId);
   return ids;
 }
+
+/* ------------------------------------------------------------------ */
+/* Per-shard <lastmod>                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Deploy stamp for content that only changes when we ship.
+ *
+ * Process start, not `new Date()` at call time. That matters: the sitemap index
+ * revalidates every 10 minutes, and a `lastmod` recomputed per render told
+ * crawlers that every shard had just changed, every 10 minutes — which teaches
+ * Google to disregard `lastmod` and re-crawl unchanged shards. Process start is
+ * stable for the life of the pod and moves on deploy, which is exactly the
+ * semantics for the static/marketing shard.
+ *
+ * Pods started at different times report slightly different values for these
+ * shards. That is harmless — it is a coarse "changed at deploy" signal either
+ * way — and far better than a timestamp that always says "now".
+ */
+const PROCESS_START_ISO = new Date().toISOString();
+
+/** Datasets the backend reports a newest-`updatedAt` for. */
+interface SitemapLastmods {
+  jobs: string | null;
+  companies: string | null;
+  curated: string | null;
+  reviews: string | null;
+  vendors: string | null;
+  searchAggregates: string | null;
+}
+
+let lastmodCache: { data: SitemapLastmods; expires: number } | null = null;
+
+/**
+ * Fetch the per-dataset newest `updatedAt` from the backend.
+ *
+ * Failure is non-fatal and returns all-nulls: callers fall back to the deploy
+ * stamp, so a backend blip degrades `lastmod` precision rather than breaking the
+ * sitemap index.
+ */
+async function fetchSitemapLastmods(): Promise<SitemapLastmods> {
+  const empty: SitemapLastmods = {
+    jobs: null,
+    companies: null,
+    curated: null,
+    reviews: null,
+    vendors: null,
+    searchAggregates: null,
+  };
+  if (lastmodCache && lastmodCache.expires > Date.now()) return lastmodCache.data;
+
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  try {
+    const res = await fetch(`${apiBase}/public/sitemap-lastmod`, { next: { revalidate: 600 } });
+    if (!res.ok) return empty;
+    const body = await res.json();
+    const data = { ...empty, ...(body?.data ?? {}) } as SitemapLastmods;
+    lastmodCache = { data, expires: Date.now() + SHARD_CACHE_TTL_MS };
+    return data;
+  } catch {
+    return empty;
+  }
+}
+
+/**
+ * `shard id → <lastmod>` for every shard in the index.
+ *
+ * Each shard is stamped with the freshness of the data it actually contains:
+ * a jobs shard moves when a job is edited, the reviews shard when a review is
+ * approved, and the static shard only on deploy. Shards whose dataset is empty
+ * or unreachable fall back to the deploy stamp — never to "now".
+ */
+export async function getShardLastmods(): Promise<Record<number, string>> {
+  const [m, lm] = await Promise.all([getShardMap(), fetchSitemapLastmods()]);
+  const at = (value: string | null) => value ?? PROCESS_START_ISO;
+  const out: Record<number, string> = {};
+
+  // Static marketing/legal/auth pages — hardcoded in sitemap.ts, so deploy-time.
+  for (const id of m.staticIds) out[id] = PROCESS_START_ISO;
+
+  // Curated landings and the cartesian expansion are both generated from
+  // CuratedListing rows, so they share its freshness.
+  out[m.curatedId] = at(lm.curated);
+  out[m.cartesianShardId] = at(lm.curated);
+
+  for (let i = 0; i < m.jobsShardCount; i++) out[JOBS_SHARD_BASE + i] = at(lm.jobs);
+  for (let i = 0; i < m.companiesShardCount; i++) {
+    out[m.companiesShardBase + i] = at(lm.companies);
+  }
+
+  out[m.popularAggregatesShardId] = at(lm.searchAggregates);
+  out[m.companyReviewsShardId] = at(lm.reviews);
+  out[m.vendorsShardId] = at(lm.vendors);
+  // Help + news articles have no backing public endpoint yet, so their shards
+  // are empty; the deploy stamp is the only honest signal available.
+  out[m.helpArticlesShardId] = PROCESS_START_ISO;
+  out[m.newsArticlesShardId] = PROCESS_START_ISO;
+
+  return out;
+}
+
+/** Deploy stamp, for standalone sitemaps that have no dataset of their own. */
+export function getDeployStamp(): string {
+  return PROCESS_START_ISO;
+}

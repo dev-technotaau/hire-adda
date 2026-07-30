@@ -1,6 +1,7 @@
 'use client';
 
 import OtpInput from '@/components/auth/OtpInput';
+import BackupCodes from '@/components/auth/BackupCodes';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import BrandIcon from '@/components/common/BrandIcon';
 import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
@@ -1872,13 +1873,7 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
             <p className="text-sm text-[var(--text-secondary)]">
               Save these new codes in a safe place. Your previous backup codes are no longer valid.
             </p>
-            <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-              {newBackupCodes.map((code) => (
-                <code key={code} className="font-mono text-sm text-[var(--text)]">
-                  {code}
-                </code>
-              ))}
-            </div>
+            <BackupCodes codes={newBackupCodes} />
           </div>
         ) : (
           <div className="space-y-4">

@@ -11,7 +11,7 @@
  *   - GET /api/v1/public/companies/featured
  *   - GET /api/v1/public/role-counts
  */
-import { CuratedType } from '@prisma/client';
+import { CuratedType, JobStatus, ReviewStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 
@@ -380,4 +380,58 @@ export async function countJobsForRoles(roles: string[]): Promise<RoleCount[]> {
   );
 
   return cleaned.map((role, i) => ({ role, count: counts[i] ?? 0 }));
+}
+
+/**
+ * Newest `updatedAt` per sitemap-relevant dataset.
+ *
+ * Feeds the `<lastmod>` values in `/sitemap-index.xml`. Before this, the index
+ * stamped every child with the render time, so on each 10-minute revalidation it
+ * told crawlers "all eleven sitemaps just changed" — which teaches Google to
+ * ignore `lastmod` altogether and wastes crawl budget re-fetching shards that
+ * had not moved.
+ *
+ * One round-trip, and each value is an indexed `MAX()` rather than a scan. The
+ * filters mirror what actually lands in each shard, so a private or unapproved
+ * row cannot bump a public sitemap's freshness.
+ *
+ * Nulls are expected for empty datasets — the caller decides the fallback.
+ */
+export async function getSitemapLastmods(): Promise<Record<string, string | null>> {
+  const [jobs, companies, curated, reviews, vendors, aggregates] = await prisma.$transaction([
+    prisma.jobPost.aggregate({
+      where: { status: JobStatus.OPEN, publicSearchable: true },
+      _max: { updatedAt: true },
+    }),
+    prisma.companyProfile.aggregate({
+      where: { publicSearchable: true },
+      _max: { updatedAt: true },
+    }),
+    prisma.curatedListing.aggregate({
+      where: { isPublic: true },
+      _max: { updatedAt: true },
+    }),
+    prisma.companyReview.aggregate({
+      where: { status: ReviewStatus.APPROVED },
+      _max: { updatedAt: true },
+    }),
+    prisma.vendorProfile.aggregate({
+      where: { isPublic: true },
+      _max: { updatedAt: true },
+    }),
+    // Aggregates are derived from search traffic, so recency of the underlying
+    // rows is the only freshness signal available.
+    prisma.searchHistory.aggregate({ _max: { updatedAt: true } }),
+  ]);
+
+  const iso = (d: Date | null | undefined): string | null => d?.toISOString() ?? null;
+
+  return {
+    jobs: iso(jobs._max.updatedAt),
+    companies: iso(companies._max.updatedAt),
+    curated: iso(curated._max.updatedAt),
+    reviews: iso(reviews._max.updatedAt),
+    vendors: iso(vendors._max.updatedAt),
+    searchAggregates: iso(aggregates._max.updatedAt),
+  };
 }

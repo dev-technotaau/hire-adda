@@ -156,3 +156,39 @@ export type RegisterFormData = z.infer<typeof registerSchema>;
 export type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>;
 export type ChangePasswordFormData = z.infer<typeof changePasswordSchema>;
+
+/**
+ * Schema for accounts an operator creates FOR someone else, from the
+ * super-admin panel (`/super-admin/users` and `/super-admin/admins`).
+ *
+ * Deliberately the same primitives self-registration uses — `nameSchema`,
+ * `emailSchema`, `createPasswordSchema(rules)`, `phoneSchema` — because the
+ * account that comes out is identical either way, and the panel previously
+ * accepted passwords that `/auth/register` would have rejected.
+ *
+ * Differences from `createRegisterSchema`, all intentional:
+ *   · no `acceptTerms` — the operator cannot accept terms on the user's behalf;
+ *     the invited user does that on first login.
+ *   · no `companyName` — the panel creates the account, and an employer
+ *     completes their company profile through onboarding.
+ *   · `role` is optional so the admins page, where the role is fixed to ADMIN,
+ *     can share this schema without a phantom field.
+ */
+export function createAdminCreatedUserSchema(rules: PasswordRules) {
+  return z
+    .object({
+      firstName: nameSchema,
+      lastName: nameSchema,
+      email: emailSchema,
+      password: createPasswordSchema(rules),
+      confirmPassword: z.string().min(1, 'Please confirm the password'),
+      role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']).optional(),
+      mobileNumber: phoneSchema.optional().or(z.literal('')),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      message: 'Passwords do not match',
+      path: ['confirmPassword'],
+    });
+}
+
+export type AdminCreatedUserFormData = z.infer<ReturnType<typeof createAdminCreatedUserSchema>>;

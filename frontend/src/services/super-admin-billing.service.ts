@@ -1,6 +1,11 @@
 import api from '@/lib/api';
 import type { AdminPlan, Plan } from '@/types/billing';
 import type { OrderListItem } from '@/types/order';
+import type {
+  AdminRefundRequestRow,
+  RefundRequestStatus,
+  ReviewRefundRequestInput,
+} from '@/types/refund';
 
 interface BackendEnvelope<T> {
   success?: boolean;
@@ -460,6 +465,38 @@ export const superAdminBillingService = {
     const { data } = await api.get<
       BackendEnvelope<{ items: AdminRefundRow[]; total: number; page: number; limit: number }>
     >('/super-admin/billing/refunds', { params: args });
+    return data.data;
+  },
+
+  // Customer refund REQUESTS — the approval queue. Distinct from the refunds
+  // above: nothing has been sent to Razorpay until one of these is approved.
+  async listRefundRequests(
+    args: { status?: RefundRequestStatus; page?: number; limit?: number } = {},
+  ) {
+    const { data } = await api.get<
+      BackendEnvelope<{
+        items: AdminRefundRequestRow[];
+        total: number;
+        /** Count of PENDING requests regardless of the current filter. */
+        pendingCount: number;
+      }>
+    >('/super-admin/billing/refund-requests', { params: args });
+    return data.data;
+  },
+  async getRefundRequest(id: string) {
+    const { data } = await api.get<BackendEnvelope<AdminRefundRequestRow>>(
+      `/super-admin/billing/refund-requests/${encodeURIComponent(id)}`,
+    );
+    return data.data;
+  },
+  async reviewRefundRequest(id: string, input: ReviewRefundRequestInput) {
+    const { data } = await api.post<
+      BackendEnvelope<{
+        request: AdminRefundRequestRow;
+        refundId: string | null;
+        razorpayRefundId: string | null;
+      }>
+    >(`/super-admin/billing/refund-requests/${encodeURIComponent(id)}/review`, input);
     return data.data;
   },
 

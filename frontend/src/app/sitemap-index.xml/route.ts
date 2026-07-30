@@ -16,20 +16,49 @@
  * @see https://www.sitemaps.org/protocol.html#index
  */
 
-import { getShardIds, STANDALONE_SITEMAP_PATHS } from '@/lib/sitemap-shards';
+import {
+  getDeployStamp,
+  getShardIds,
+  getShardLastmods,
+  STANDALONE_SITEMAP_PATHS,
+} from '@/lib/sitemap-shards';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
 async function buildSitemapIndex(): Promise<string> {
-  const now = new Date().toISOString();
-  const ids = await getShardIds();
+  /*
+   * `lastmod` is per-shard and reflects the newest `updatedAt` in the data that
+   * shard renders — not the render time. Stamping everything with "now" (which
+   * is what this did) meant every 10-minute revalidation announced that all
+   * eleven sitemaps had just changed, which trains crawlers to ignore `lastmod`
+   * and re-fetch shards that never moved.
+   */
+  const [ids, lastmods] = await Promise.all([getShardIds(), getShardLastmods()]);
+  const deployStamp = getDeployStamp();
 
-  // Per-shard entries — `/sitemap/{id}.xml` for every numbered shard.
+  /*
+   * Per-shard entries, advertised at the ROOT-LEVEL `/sitemap-{id}.xml` alias
+   * rather than the `/sitemap/{id}.xml` path Next actually generates.
+   *
+   * This is load-bearing, not cosmetic. The sitemap protocol scopes a sitemap
+   * file to its own directory: a file served from `/sitemap/4.xml` may only
+   * list URLs under `https://host/sitemap/`. Every URL our shards contain sits
+   * at the site root (`/`, `/jobs/...`, `/companies/...`), so while the index
+   * pointed at `/sitemap/{id}.xml` Google discarded all of them — Search
+   * Console read exactly one of eleven children, `/sitemap-news.xml`, which is
+   * the only one that already lived at the root.
+   *
+   * `next.config.ts` rewrites `/sitemap-{id}.xml` → `/sitemap/{id}.xml`, so the
+   * bytes are identical and `generateSitemaps()` is untouched; only the path
+   * Google sees moves up to the root, where listing root URLs is in scope.
+   *
+   * @see https://www.sitemaps.org/protocol.html#location
+   */
   const shardEntries = ids
     .map(
       (id) => `  <sitemap>
-    <loc>${BASE_URL}/sitemap/${id}.xml</loc>
-    <lastmod>${now}</lastmod>
+    <loc>${BASE_URL}/sitemap-${id}.xml</loc>
+    <lastmod>${lastmods[id] ?? deployStamp}</lastmod>
   </sitemap>`,
     )
     .join('\n');
@@ -41,7 +70,7 @@ async function buildSitemapIndex(): Promise<string> {
   const standaloneEntries = STANDALONE_SITEMAP_PATHS.map(
     (path) => `  <sitemap>
     <loc>${BASE_URL}${path}</loc>
-    <lastmod>${now}</lastmod>
+    <lastmod>${deployStamp}</lastmod>
   </sitemap>`,
   ).join('\n');
 

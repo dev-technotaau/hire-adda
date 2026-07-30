@@ -168,6 +168,13 @@ export const ROUTES = {
     SUBSCRIPTION_DETAIL: (id: string) => `/billing/subscriptions/${id}`,
     PAYMENT_METHODS: '/billing/payment-methods',
     CREDITS: '/billing/credits',
+    /** "My Plans" master page — every plan the user currently holds. */
+    MY_PLANS: '/billing/plans',
+    /** Per-category detail (JOB_POST / CV_DATABASE / ...). */
+    PLAN_CATEGORY: (category: string) => `/billing/plans/${category.toLowerCase()}`,
+    /** Per-plan detail, nested under its category. */
+    PLAN_DETAIL: (category: string, planCode: string) =>
+      `/billing/plans/${category.toLowerCase()}/${encodeURIComponent(planCode)}`,
     CHECKOUT: (planCode: string) => `/billing/checkout/${planCode}`,
     RESUME_CHECKOUT: (orderId: string) => `/billing/checkout/order/${orderId}`,
     UPGRADE: (planCode: string) => `/billing/upgrade/${planCode}`,

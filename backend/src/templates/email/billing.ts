@@ -138,6 +138,55 @@ export const refundProcessedEmail = (args: {
 });
 
 // =====================================================================
+// Refund request received — acknowledgement, BEFORE any money moves
+// =====================================================================
+export const refundRequestReceivedEmail = (args: {
+  name: string;
+  planName: string;
+  amountPaise: number;
+  receiptNumber: string;
+  orderUrl: string;
+}): EmailTemplate => ({
+  subject: `We received your refund request for ${args.planName}`,
+  html: emailLayout(`
+    ${iconCircle('&#128340;', '#eff6ff')}
+    ${heading('Refund Request Received')}
+    ${greeting(args.name)}
+    ${paragraph(`We've received your request to refund <strong>${formatINR(args.amountPaise)}</strong> for <strong>${args.planName}</strong>. Our billing team reviews every request manually — usually within 2 business days.`)}
+    ${infoCard(`Order: <strong>${args.receiptNumber}</strong><br/>Requested amount: <strong>${formatINR(args.amountPaise)}</strong>`)}
+    ${button('View request status', args.orderUrl)}
+    ${smallText('Nothing has been charged or reversed yet. You can withdraw this request any time before it is reviewed.')}
+    ${signature()}
+  `),
+  text: `We received your refund request of ${formatINR(args.amountPaise)} for ${args.planName} (order ${args.receiptNumber}). Our team reviews requests within 2 business days. Status: ${args.orderUrl}`,
+});
+
+// =====================================================================
+// Refund request declined
+// =====================================================================
+export const refundRequestRejectedEmail = (args: {
+  name: string;
+  planName: string;
+  amountPaise: number;
+  receiptNumber: string;
+  reviewNotes?: string | null;
+  supportUrl: string;
+}): EmailTemplate => ({
+  subject: `Your refund request for ${args.planName} was not approved`,
+  html: emailLayout(`
+    ${iconCircle('&#9888;', '#fffbeb')}
+    ${heading('Refund Request Declined')}
+    ${greeting(args.name)}
+    ${warningBox(`After review, your refund request of <strong>${formatINR(args.amountPaise)}</strong> for <strong>${args.planName}</strong> was not approved.`)}
+    ${infoCard(`Order: <strong>${args.receiptNumber}</strong>${args.reviewNotes ? `<br/>Reason: <strong>${args.reviewNotes}</strong>` : ''}`)}
+    ${paragraph('Your plan and remaining quota are unaffected — nothing was charged or reversed.')}
+    ${button('Contact support', args.supportUrl)}
+    ${signature()}
+  `),
+  text: `Your refund request of ${formatINR(args.amountPaise)} for ${args.planName} (order ${args.receiptNumber}) was not approved.${args.reviewNotes ? ` Reason: ${args.reviewNotes}` : ''} Support: ${args.supportUrl}`,
+});
+
+// =====================================================================
 // Invoice issued — GST tax invoice ready
 // =====================================================================
 export const invoiceIssuedEmail = (args: {

@@ -495,3 +495,49 @@ html.lenis body {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* ===================================
+   Public header overlay
+   ===================================
+   On public pages the header used to occupy its own 80px band at the top of
+   the document with a solid white background, visually separate from the hero
+   below it. It now OVERLAYS the first section at scroll-top (transparent
+   header, hero background running up behind it) and returns to the exact
+   previous elevated treatment the moment the page scrolls.
+
+   Two halves make that work, and both must stay in step:
+
+     1. `PublicLayout` pulls <main> up by this height with `-mt-20`, so the
+        first section starts at y=0 underneath the still-`sticky` header. The
+        header keeps its place in normal flow, so nothing about its sticky
+        behaviour, z-index or mobile-menu containment changes.
+
+     2. The first section of every public page carries `under-public-header`,
+        which re-adds exactly that height INSIDE the section. Content therefore
+        lands where it always did, while the section's own background now
+        paints the strip behind the header. Net document height is unchanged.
+
+   Why a `::before` spacer rather than a padding utility: the offset has to be
+   ADDITIVE on top of whatever padding the section already has (`py-16`,
+   `py-24`, …). A `pt-*` utility would override that padding and pull content
+   up; a pseudo-element spacer stacks on top of it without needing per-page
+   arithmetic. It also sits inside the element, so `absolute inset-0`
+   decorations and gradients still cover the full, taller box.
+
+   Why scoped to `[data-public-chrome]`: several routes (pricing, company
+   detail, job detail, vendors) render the SAME page body inside the dashboard
+   chrome for logged-in users, where the header is `DashboardHeader` and this
+   offset would be an 80px hole. Scoping keeps the class inert there, so pages
+   can carry it unconditionally.
+
+   Caveat for anyone adding a public page: if its first section lacks this
+   class, its content will sit 80px too high and slide under the header. */
+:root {
+  --public-header-h: 5rem; /* matches the header's inner `h-20` */
+}
+
+[data-public-chrome] .under-public-header::before {
+  content: '';
+  display: block;
+  height: var(--public-header-h);
+}

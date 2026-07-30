@@ -39,7 +39,7 @@ export default async function CandidatePricingPage({
     <PublicLayout>
       <div className="bg-[var(--bg)]">
         {/* Hero */}
-        <section className="bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-16 sm:px-6 lg:px-8">
+        <section className="under-public-header bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-16 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-4xl text-center">
             <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
               <GraduationCap className="h-3.5 w-3.5" />

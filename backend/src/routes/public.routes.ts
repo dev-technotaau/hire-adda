@@ -218,6 +218,17 @@ router.get(
   searchHistoryCtrl.aggregates
 );
 
+// Per-dataset newest-updatedAt, consumed by the sitemap index to stamp each
+// child sitemap with a real <lastmod>. Cheap (indexed MAX per dataset) and
+// cached for 10 minutes to match the sitemap index's own revalidate window.
+router.get(
+  '/sitemap-lastmod',
+  publicLimiter,
+  etagCache({ ttl: 600, publicCdnCache: true }),
+  cache({ ttl: 600 }),
+  publicStatsCtrl.sitemapLastmods
+);
+
 // ─── Curated listings (mega-menu + footer + SEO landings) ──────────────
 router.get(
   '/curated/menu',
