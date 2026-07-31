@@ -1027,23 +1027,46 @@ export async function resolveCompanyRef(ref: {
 // ─────────────────────────────────────────────────────────────────────
 // getMyVotes — surfaces existing helpful/not-helpful for a list of
 // review ids so the UI can render initial state correctly.
+//
+// GUEST LOOKUP TAKES ONE HASH PER REVIEW, not one hash for the page.
+// `voteFingerprint()` hashes the reviewId into the digest, so every stored
+// guest vote has a DIFFERENT fingerprintHash. This used to accept a single
+// hash (built from the company id) and match it against every review, which
+// could never equal any stored row — so a logged-out visitor voted, reloaded,
+// and their vote appeared to vanish. Callers now pass reviewId → the same
+// `voteFingerprint(req, reviewId)` value the write path stores.
 // ─────────────────────────────────────────────────────────────────────
 
 export async function getMyVotes(
   reviewIds: string[],
   userId: string | null,
-  fingerprintHash: string
+  /** reviewId → `voteFingerprint(req, reviewId)`. Ignored when `userId` is set. */
+  fingerprintByReviewId: Map<string, string> | null
 ): Promise<Map<string, boolean>> {
   if (reviewIds.length === 0) return new Map();
-  const rows = userId
-    ? await prisma.companyReviewVote.findMany({
-        where: { reviewId: { in: reviewIds }, userId },
-        select: { reviewId: true, helpful: true },
-      })
-    : await prisma.companyReviewVote.findMany({
-        where: { reviewId: { in: reviewIds }, fingerprintHash },
-        select: { reviewId: true, helpful: true },
-      });
+
+  let rows: { reviewId: string; helpful: boolean }[];
+  if (userId) {
+    rows = await prisma.companyReviewVote.findMany({
+      where: { reviewId: { in: reviewIds }, userId },
+      select: { reviewId: true, helpful: true },
+    });
+  } else {
+    // Exact (reviewId, fingerprintHash) pairs — an OR of equality pairs rather
+    // than two independent `in` lists, so one review's hash can never satisfy
+    // another review's row.
+    const pairs = reviewIds
+      .map((reviewId) => ({ reviewId, fingerprintHash: fingerprintByReviewId?.get(reviewId) }))
+      .filter((p): p is { reviewId: string; fingerprintHash: string } =>
+        Boolean(p.fingerprintHash)
+      );
+    if (pairs.length === 0) return new Map();
+    rows = await prisma.companyReviewVote.findMany({
+      where: { OR: pairs },
+      select: { reviewId: true, helpful: true },
+    });
+  }
+
   const map = new Map<string, boolean>();
   for (const r of rows) map.set(r.reviewId, r.helpful);
   return map;

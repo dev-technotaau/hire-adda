@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import Image from 'next/image';
-import { Mail, MapPin, Clock, Send } from 'lucide-react';
+import { Mail, MapPin, Clock, Phone, Send } from 'lucide-react';
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicLayout from '@/components/layout/PublicLayout';
@@ -35,11 +35,14 @@ const contactInfo: ContactCard[] = [
     description: 'We typically respond within 24 hours',
   },
   {
-    brand: 'whatsapp',
-    title: 'WhatsApp',
-    detail: '+91 80540 50551',
-    description: 'Chat with us — we reply during office hours',
-    href: 'https://wa.me/918054050551',
+    // WhatsApp moved out of this list to the sitewide floating button
+    // (`components/common/WhatsAppFloatingButton.tsx`), which keeps the same
+    // wa.me destination. This card is the phone line.
+    icon: Phone,
+    title: 'Call Us',
+    detail: '+91 1762 469136',
+    description: 'Mon - Fri, 9:00 AM - 6:00 PM IST',
+    href: 'tel:+911762469136',
   },
   {
     icon: MapPin,

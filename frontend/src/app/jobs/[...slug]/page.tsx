@@ -137,7 +137,7 @@ export async function generateMetadata({
   const next = pageNum < totalPages ? `${canonical}?page=${pageNum + 1}` : undefined;
 
   return buildMetadata({
-    title: pageNum > 1 ? `${hero.h1} — Page ${pageNum} of ${totalPages}` : `${hero.h1} — Hire Adda`,
+    title: pageNum > 1 ? `${hero.h1} — Page ${pageNum} of ${totalPages}` : hero.h1,
     description: `${hero.h1}. ${hero.subtitle}. Apply on Hire Adda — verified employers, no scams.`,
     url: canonical,
     pagination: { prev, next },

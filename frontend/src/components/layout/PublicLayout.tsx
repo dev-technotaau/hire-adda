@@ -44,6 +44,7 @@ import Footer from './Footer';
 import DashboardHeader from './DashboardHeader';
 import Sidebar from './Sidebar';
 import MobileSidebar from './MobileSidebar';
+import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 import { useAuthStore } from '@/store/auth.store';
 
 interface PublicLayoutProps {
@@ -88,6 +89,14 @@ function PublicChrome({
         {children}
       </main>
       <Footer hideMegaSection={hideFooterMegaSection} />
+      {/*
+        Public-only floating WhatsApp button. Mounted HERE rather than in the
+        root layout (where BackToTop lives) precisely so it never appears on
+        dashboard chrome — including the `InAppChrome` branch below, which
+        logged-in candidates/employers get on /pricing, /vendors and company
+        detail. It stacks directly above BackToTop; see the component.
+      */}
+      <WhatsAppFloatingButton />
     </div>
   );
 }

@@ -17,7 +17,7 @@ const registerJsonLd = graph(
 );
 
 export const metadata = {
-  title: 'Employer Registration — Hire Adda',
+  title: 'Employer Registration',
   description: 'Create your employer account on Hire Adda to post jobs and find candidates.',
 };
 

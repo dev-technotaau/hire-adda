@@ -9,6 +9,7 @@ import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { CANDIDATE_TESTIMONIALS } from '@/data/testimonials';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import Footer from '@/components/layout/Footer';
+import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 
 interface CandidateAuthShellProps {
   mode: 'login' | 'register';
@@ -112,6 +113,10 @@ export default function CandidateAuthShell({ mode, children }: CandidateAuthShel
 
       {/* ── Full site footer (with the mega-menu section) ── */}
       <Footer />
+
+      {/* Public-only floating WhatsApp button — these shells render Header/Footer
+          directly instead of via PublicLayout, so they need their own mount. */}
+      <WhatsAppFloatingButton />
     </div>
   );
 }

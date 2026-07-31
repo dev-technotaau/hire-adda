@@ -22,7 +22,7 @@ export async function generateMetadata({
   const { city } = await params;
   const label = titleCase(city);
   return buildMetadata({
-    title: `Companies in ${label} — Hire Adda`,
+    title: `Companies in ${label}`,
     description: `Browse verified companies hiring in ${label}. Filter by industry and size, view open roles, culture, and benefits — all on Hire Adda.`,
     url: `/companies/in/${city}`,
   });

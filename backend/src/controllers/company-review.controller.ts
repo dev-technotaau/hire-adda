@@ -220,13 +220,18 @@ export const list = async (req: Request, res: Response, next: NextFunction) => {
     const result = await svc.listReviews(company.id, filters);
 
     // Attach my-vote map so the UI can render initial helpful state.
+    //
+    // Must use `voteFingerprint(req, reviewId)` — the SAME function and scope the
+    // vote write path uses below. This previously computed a single
+    // `reviewFingerprint(req, 'votes:' + company.id)`, which is a different
+    // function (day-bucketed) over a different scope (company, not review), so it
+    // could never match a stored row and guest vote state silently reset on reload.
     const userId = optionalUserId(req);
-    const fingerprintHash = reviewFingerprint(req, `votes:${company.id}`);
-    const myVotes = await svc.getMyVotes(
-      result.items.map((it) => (it as { id: string }).id),
-      userId,
-      fingerprintHash
-    );
+    const reviewIds = result.items.map((it) => (it as { id: string }).id);
+    const fingerprintByReviewId = userId
+      ? null
+      : new Map(reviewIds.map((id) => [id, voteFingerprint(req, id)]));
+    const myVotes = await svc.getMyVotes(reviewIds, userId, fingerprintByReviewId);
     const enriched = (result.items as { id: string }[]).map((it) => ({
       ...(it as object),
       myVote: myVotes.has(it.id) ? myVotes.get(it.id)! : null,

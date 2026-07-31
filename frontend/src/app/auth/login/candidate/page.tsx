@@ -17,7 +17,7 @@ const loginJsonLd = graph(
 );
 
 export const metadata = {
-  title: 'Candidate Sign In — Hire Adda',
+  title: 'Candidate Sign In',
   description: 'Sign in as a candidate to find jobs and manage your profile on Hire Adda.',
 };
 

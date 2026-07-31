@@ -110,14 +110,31 @@ function MaintenanceGate({ children }: { children: ReactNode }) {
     );
   }
 
-  // Block rendering ONLY on initial load (state ensures this never re-triggers)
-  if (!resolved) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--border)] border-t-[var(--primary)]" />
-      </div>
-    );
-  }
+  // NOTE: this gate must NEVER block the initial render.
+  //
+  // It used to return a full-screen spinner while `!resolved`. Because
+  // `useFeatureFlags()` is a plain client-side `useQuery` with no SSR
+  // prefetch, `isPending` is ALWAYS true during server rendering — so
+  // `resolved` was always false on the server and this component returned a
+  // spinner **instead of the entire application, on every page**.
+  //
+  // What that produced on the wire (measured against production):
+  //   · 243 KB of HTML, of which 90% was the RSC payload inside <script>
+  //   · 234 characters of visible text, zero <h1>, zero <h2>
+  //   · the only rendered element was this spinner
+  //
+  // Googlebot and YandexBot execute JavaScript, so they waited for the flags
+  // request and indexed the hydrated page — which is why this stayed hidden.
+  // Bingbot renders JS far more selectively and would not spend that budget,
+  // so it saw an empty spinner page and reported every URL as
+  // "Discovered but not crawled".
+  //
+  // The trade-off, made deliberately: while maintenance mode is ON, a visitor
+  // may now see the real page for the few hundred ms before flags resolve,
+  // instead of a spinner. Maintenance is a rare, short-lived state and the API
+  // independently returns 503; serving an empty shell to every crawler on
+  // every page, permanently, is far worse. Server and client-first-render both
+  // produce `children` here, so there is no hydration mismatch.
 
   // Feature-flag path OR api-triggered (when flags also confirm maintenance)
   if ((maintenanceFlag || apiTriggered) && !isBypassed) {

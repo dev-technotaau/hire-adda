@@ -419,6 +419,18 @@ const envSchema = z
     BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY: z.string().default('2'),
   })
   .superRefine((data, ctx) => {
+    // Turnstile must be configured in production. The middleware now fails
+    // closed without it, so a missing key would take down every CAPTCHA-guarded
+    // endpoint at request time — this turns that into a startup failure instead,
+    // which is the loud, early version of the same signal.
+    if (data.NODE_ENV === 'production' && !data.CF_TURNSTILE_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'CF_TURNSTILE_SECRET_KEY is required in production',
+        path: ['CF_TURNSTILE_SECRET_KEY'],
+      });
+    }
+
     // RS256 requires both private and public keys
     if (data.JWT_ALGORITHM === 'RS256') {
       if (!data.JWT_PRIVATE_KEY) {

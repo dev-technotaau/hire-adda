@@ -9,6 +9,7 @@ import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { EMPLOYER_TESTIMONIALS } from '@/data/testimonials';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import Footer from '@/components/layout/Footer';
+import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 
 interface EmployerAuthShellProps {
   mode: 'login' | 'register';
@@ -111,6 +112,10 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
 
       {/* ── Site footer (without the mega-menu section) ── */}
       <Footer hideMegaSection />
+
+      {/* Public-only floating WhatsApp button — these shells render Header/Footer
+          directly instead of via PublicLayout, so they need their own mount. */}
+      <WhatsAppFloatingButton />
     </div>
   );
 }

@@ -22,8 +22,13 @@ export const verifyTurnstile = async (req: Request, _res: Response, next: NextFu
   }
 
   if (!secretKey) {
-    logger.warn('Turnstile secret key is missing!');
-    return next();
+    // FAIL CLOSED. This used to `return next()`, so a production deployment
+    // missing the key silently accepted any string as a CAPTCHA token — every
+    // protected endpoint lost its bot defence with only a log line to show for
+    // it. Non-production without a key already short-circuited above, so
+    // reaching here at all means the key is genuinely missing where it matters.
+    logger.error('Turnstile secret key is missing — rejecting CAPTCHA-protected request');
+    throw new BadRequestError('CAPTCHA verification is unavailable');
   }
 
   try {

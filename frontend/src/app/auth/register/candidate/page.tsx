@@ -17,7 +17,7 @@ const registerJsonLd = graph(
 );
 
 export const metadata = {
-  title: 'Candidate Registration — Hire Adda',
+  title: 'Candidate Registration',
   description: 'Create your candidate account on Hire Adda to apply for jobs. Free to join.',
 };
 
