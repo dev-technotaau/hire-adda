@@ -61,6 +61,24 @@ ARG NEXT_PUBLIC_R2_PUBLIC_URL
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ARG NEXT_PUBLIC_NOMINATIM_BASE_URL
 ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
+# Raise the V8 old-space limit for the build.
+#
+# `next build` OOM'd here with "FATAL ERROR: Reached heap limit Allocation
+# failed - JavaScript heap out of memory" (exit 134 / SIGABRT). Node picks a
+# default max-old-space from available memory, which is below what prerendering
+# this app now needs.
+#
+# It got heavier for a specific reason: MaintenanceGate used to short-circuit
+# every route to a spinner during render, so prerendering produced trivial
+# output. Removing that (so crawlers get real HTML) means each route now
+# renders its full component tree at build time. Correct behaviour, higher peak
+# memory — so the limit has to be raised rather than the fix reverted.
+#
+# Set as ENV, not inline, so it also covers any other node invocation in this
+# stage. Not set in package.json: `NODE_OPTIONS=... next build` is POSIX-only
+# syntax and would break local Windows builds (cross-env is not a dependency).
+ENV NODE_OPTIONS=--max-old-space-size=4096
+
 # Sentry token mounted as secret, not baked into layer
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
     SENTRY_AUTH_TOKEN=$(cat /run/secrets/SENTRY_AUTH_TOKEN 2>/dev/null) \

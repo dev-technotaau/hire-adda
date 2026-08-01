@@ -240,7 +240,16 @@ jobs:
       K8S_HOST: ${{ secrets.K8S_HOST }}
       K8S_USER: ${{ secrets.K8S_USER }}
       K8S_DEPLOY_PATH: ${{ secrets.K8S_DEPLOY_PATH }}
-      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # MUST be the long-lived PAT, never GITHUB_TOKEN.
+      #
+      # This line previously read `${{ secrets.GITHUB_TOKEN }}`, which hard-wired
+      # the reusable workflow's GHCR_TOKEN to the per-run Actions token. GitHub
+      # revokes that the moment the run ends, so every deploy wrote an
+      # imagePullSecret that was dead within minutes — and because the caller
+      # overrode it here, setting the GHCR_TOKEN repo secret had no effect at
+      # all. That is the root cause of the 2026-08-01 frontend outage:
+      # ImagePullBackOff / 403 Forbidden hours after a deploy reported success.
+      GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
 
   # ── IndexNow ping (post-deploy) ──
   # After a successful deploy, fan a bulk URL list to Bing/Yandex/Naver
