@@ -198,19 +198,74 @@ jobs:
             ./infra/ \
             ${{ secrets.K8S_USER }}@${{ secrets.K8S_HOST }}:${{ secrets.K8S_DEPLOY_PATH }}/infra/
 
+      # ── GHCR pull secret ──────────────────────────────────────────────
+      # This step previously fell back to GITHUB_TOKEN when GHCR_TOKEN was
+      # unset. GITHUB_TOKEN is minted per workflow run and REVOKED the moment
+      # the run finishes, so the k8s secret was born valid and dead within
+      # minutes. Pods that had already pulled kept running, which hid the
+      # problem until something restarted — then ImagePullBackOff with
+      # "403 Forbidden", hours after a deploy that reported success.
+      #
+      # That is exactly the 2026-08-01 frontend outage. Worse: because the
+      # packages are public, a BROKEN credential is strictly worse than none —
+      # GHCR answers 403 to a bad token where it answers 200 anonymously.
+      #
+      # So: fail loudly if GHCR_TOKEN is missing rather than writing a
+      # credential that is guaranteed to expire.
+      - name: Verify GHCR_TOKEN is configured
+        if: steps.plan.outputs.action == 'deploy'
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "::error::GHCR_TOKEN is not set. Refusing to write an imagePullSecret from the"
+            echo "::error::ephemeral GITHUB_TOKEN, which GitHub revokes when this run ends and which"
+            echo "::error::caused the 2026-08-01 outage. Set a long-lived PAT with read:packages:"
+            echo "::error::  gh secret set GHCR_TOKEN --body '<PAT>'"
+            exit 1
+          fi
+          echo "GHCR_TOKEN present."
+
       - name: Ensure GHCR pull secret is current
         if: steps.plan.outputs.action == 'deploy'
         run: |
+          # The token is substituted by GitHub into the heredoc BODY, which is
+          # piped over stdin — so it never appears in the remote process's
+          # argv (where `ps` on the VPS would expose it). Remote-evaluated
+          # shell variables are backslash-escaped so the runner leaves them
+          # alone and the remote shell expands them instead.
           ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
             ${{ secrets.K8S_USER }}@${{ secrets.K8S_HOST }} bash -s << REMOTE_SCRIPT
-            # Recreate ghcr-credentials to ensure the PAT is current
+            set -euo pipefail
             sudo k3s kubectl delete secret ghcr-credentials -n hire-adda --ignore-not-found
             sudo k3s kubectl create secret docker-registry ghcr-credentials \
               --namespace=hire-adda \
               --docker-server=ghcr.io \
-              --docker-username=${{ github.actor }} \
-              --docker-password=${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }} \
+              --docker-username='${{ github.actor }}' \
+              --docker-password='${{ secrets.GHCR_TOKEN }}' \
               --docker-email=admin@hireadda.in
+
+            # Refreshing the secret alone does NOT make backed-off pods retry.
+            # On 2026-08-01 a fully successful CD run left the frontend in
+            # ImagePullBackOff because the image tag was unchanged, so nothing
+            # in the pod spec differed and Kubernetes had no reason to recreate
+            # anything — kubelet just sat on its ~5-minute backoff. Any pod
+            # already stuck must be deleted to force an immediate pull with the
+            # new credential. Healthy pods are untouched.
+            #
+            # NOTE: \$ escapes below are required. This heredoc is UNQUOTED so
+            # that GitHub can substitute the secret above; without the escapes
+            # the GitHub runner's shell would expand these instead of the
+            # remote one.
+            for app in frontend backend; do
+              stuck=\$(sudo k3s kubectl get pods -n hire-adda -l app=\$app \
+                -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].state.waiting.reason}{"\n"}{end}' \
+                2>/dev/null | grep -E 'ImagePullBackOff|ErrImagePull' | awk '{print \$1}' || true)
+              if [ -n "\$stuck" ]; then
+                echo "Deleting stuck \$app pods to force a re-pull: \$stuck"
+                echo "\$stuck" | xargs -r sudo k3s kubectl delete pod -n hire-adda
+              fi
+            done
           REMOTE_SCRIPT
 
       - name: Run deploy
