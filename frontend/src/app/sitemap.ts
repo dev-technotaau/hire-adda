@@ -109,7 +109,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     source: 'src/app/page.tsx',
     changeFrequency: 'daily',
     priority: 1.0,
-    images: ['/images/og-home.png', '/icons/logo.png'],
+    images: ['/images/og-home.jpg', '/icons/logo.png'],
   },
   // Public job board + company directory — top-level listing pages.
   // These are SEPARATE from the dynamic /sitemap/2..K shards (which
@@ -121,14 +121,14 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     source: 'src/app/jobs/page.tsx',
     changeFrequency: 'daily',
     priority: 0.9,
-    images: ['/images/og-home.png'],
+    images: ['/images/og-home.jpg'],
   },
   {
     path: '/companies',
     source: 'src/app/companies/page.tsx',
     changeFrequency: 'daily',
     priority: 0.9,
-    images: ['/images/og-home.png'],
+    images: ['/images/og-home.jpg'],
   },
   // Standalone review-write entry — open form, no company prefill.
   {

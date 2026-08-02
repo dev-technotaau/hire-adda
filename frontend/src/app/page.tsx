@@ -108,7 +108,7 @@ const homeJsonLd = graph(
     description:
       "Find your dream job or hire top talent on India's AI-powered recruitment platform. Verified employers, smart matching, and quick apply.",
     speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
-    primaryImage: '/images/og-home.png',
+    primaryImage: '/images/og-home.jpg',
     // Drives JSON-LD `datePublished` + `dateModified` — Google Search
     // uses these to attribute freshness signals in rich results.
     // Same source-of-truth dates as the Open Graph article:* meta tags.

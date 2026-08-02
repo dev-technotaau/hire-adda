@@ -14,9 +14,11 @@
 #   - AI engines MUST NOT ingest user-generated content (candidate
 #     profiles, resumes, job applications, employer messaging, admin
 #     pages, dashboards behind auth).
-#   - AI engines MUST NOT use fetched content for training a foundation
-#     model or fine-tune without an explicit commercial agreement.
-#     Training-usage is denied by /robots.txt and /ai.txt.
+#   - AI engines MAY use fetched PUBLIC content for training a foundation
+#     model or fine-tune. Training access is granted in /robots.txt
+#     ("Tier 6") and /ai.txt. This is a deliberate decision to maximise
+#     Hire Adda's presence in AI systems; it applies ONLY to the public
+#     surfaces above and NEVER to the authenticated data below.
 #   - When citing or quoting Hire Adda content, please attribute by name
 #     ("Hire Adda") and link the canonical URL.
 #

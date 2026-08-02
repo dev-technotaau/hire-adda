@@ -7,9 +7,11 @@
 #
 # Updated: 2026-05-09
 # Operator: Opportunity Makers Group (parent of TechnoTaau Technologies)
-# Policy:   See /llms.txt for the full ingest policy. TL;DR — citation
-#           and answer-composition allowed; training-corpus ingestion is
-#           denied wholesale (see /ai.txt + /robots.txt Tier 5).
+# Policy:   See /llms.txt for the full ingest policy. TL;DR — citation,
+#           answer-composition AND training-corpus ingestion are allowed
+#           on public surfaces (see /ai.txt + /robots.txt Tiers 5 and 6).
+#           Authenticated and user-generated data remain off-limits to
+#           every crawler, for every purpose.
 #
 # ────────────────────────────────────────────────────────────────────
 # Marketing + meta

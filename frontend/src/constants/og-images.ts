@@ -39,21 +39,21 @@ export interface OgImageVariant {
 export const OG_IMAGE_VARIANTS: OgImageVariant[] = [
   {
     kind: 'wide',
-    url: '/images/og-home.png',
+    url: '/images/og-home.jpg',
     width: 1200,
     height: 630,
     alt: 'Hire Adda — Find Your Dream Job',
   },
   {
     kind: 'square',
-    url: '/images/og-square.png',
+    url: '/images/og-square.jpg',
     width: 1200,
     height: 1200,
     alt: 'Hire Adda — Find Your Dream Job',
   },
   {
     kind: 'tall',
-    url: '/images/og-tall.png',
+    url: '/images/og-tall.jpg',
     width: 1000,
     height: 1500,
     alt: 'Hire Adda — Find Your Dream Job',

@@ -285,6 +285,16 @@ const nextConfig: NextConfig = {
         destination: '/auth/reset-password',
         permanent: false, // 307 — URL could change between releases
       },
+      {
+        // Legacy top-level security.txt. RFC 9116 §3 mandates
+        // /.well-known/security.txt as the canonical location, but many
+        // scanners, bug-bounty triage tools and researchers still probe the
+        // root first — where we were returning 404. A 301 costs nothing and
+        // means a would-be reporter always lands on the real policy.
+        source: '/security.txt',
+        destination: '/.well-known/security.txt',
+        permanent: true, // 301 — the canonical location is fixed by the RFC
+      },
 
       // ── Legacy URL migration registry ──────────────────────────────────
       // When content moves, add a 308 (permanent) entry here. Google

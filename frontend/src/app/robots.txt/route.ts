@@ -132,57 +132,97 @@ const YANDEX_CLEAN_PARAMS = [
   'ref',
 ];
 
-// AI training crawlers — intent-level block at robots.txt (WAF/edge should
-// enforce for misbehaving UAs). Sourced from public publisher block-lists.
+// ── AI crawler policy ───────────────────────────────────────────────────
+//
+// These lists were previously ONE list (`AI_TRAINING_BOTS`) rendered with
+// `Disallow: /`, and then FIFTEEN of the same user-agents were rendered a
+// second time with an allow-list. That is a contradictory robots.txt: a
+// crawler matching two groups either merges them or honours the first, and
+// behaviour differs per implementation — so the safe assumption is that the
+// `Disallow: /` won.
+//
+// Cloudflare's AI Crawl Control confirmed it. Every UA in both lists showed
+// heavy failures (ClaudeBot 18, GPTBot 17, ChatGPT-User 12, OAI-SearchBot 12,
+// PerplexityBot 11) while every UA in neither (Googlebot, Baidu, BingBot,
+// Applebot) showed Unsuccessful: 0.
+//
+// A user-agent must now appear in EXACTLY ONE list. `assertNoDuplicateAgents`
+// below enforces that at build time so this cannot silently regress.
+
+// AI search / answer engines and user-triggered assistants.
+// These CITE and LINK BACK — they are a traffic source, equivalent to a search
+// engine. Blocking them removes the site from AI answers entirely.
+const AI_SEARCH_BOTS = [
+  // OpenAI — search index + user-triggered fetch
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  // Anthropic — search index + user-triggered fetch
+  'Claude-SearchBot',
+  'Claude-User',
+  'ClaudeBot-User',
+  // Perplexity
+  'PerplexityBot',
+  'Perplexity-User',
+  // DuckDuckGo assistant
+  'DuckAssistBot',
+  // Mistral / xAI user-triggered
+  'MistralAI-User',
+  'xAI-Bot',
+  'GrokBot',
+  // Meta user-triggered fetch (distinct from Meta-ExternalAgent training)
+  'Meta-ExternalFetcher',
+  // Answer engines
+  'YouBot',
+  'PhindBot',
+  // Newer assistants seen in Cloudflare AI Crawl Control
+  'Manus Bot',
+  'Novellum AI Crawl',
+  'ProRataInc',
+  'Anchor Browser',
+];
+
+// AI model-training crawlers. These ingest content for training and generally
+// do NOT send traffic back.
+//
+// Allowed here by explicit product decision — the goal is maximum presence in
+// AI systems. This is a reversible business choice, not a technical necessity:
+// flip this list to `Disallow: /` to opt out of training while KEEPING the
+// AI_SEARCH_BOTS above allowed, which is the usual publisher stance.
 const AI_TRAINING_BOTS = [
   // OpenAI
   'GPTBot',
-  'ChatGPT-User',
-  'OAI-SearchBot',
   // Anthropic
   'ClaudeBot',
   'Claude-Web',
-  'ClaudeBot-User',
   'anthropic-ai',
   // Google AI
   'Google-Extended',
   'GoogleOther',
   'GoogleOther-Image',
   'GoogleOther-Video',
+  'Google-CloudVertexBot',
   // Meta AI
   'Meta-ExternalAgent',
-  'Meta-ExternalFetcher',
   'FacebookBot',
-  // Apple AI
+  // Apple AI (training opt-out UA; plain Applebot is a search engine, Tier 1)
   'Applebot-Extended',
   // Amazon
   'Amazonbot',
-  // Perplexity
-  'PerplexityBot',
-  'Perplexity-User',
-  // Cohere / Mistral / xAI / misc. labs
+  // Cohere
   'cohere-ai',
   'cohere-training-data-crawler',
-  'MistralAI-User',
-  'xAI-Bot',
-  'GrokBot',
-  // Common Crawl
+  // Common Crawl — feeds most open training corpora
   'CCBot',
-  // Chinese vendors
+  // Chinese / Korean vendors
   'Bytespider',
+  'TikTok Spider',
   'PetalBot',
   'PanguBot',
-  'Yeti', // Naver
+  'Yeti',
   'Sogou web spider',
   'Sogou inst spider',
-  // You.com / Phind / DuckAssist
-  'YouBot',
-  'PhindBot',
-  'DuckAssistBot',
-  // Scraping services + dataset labs
-  'Diffbot',
-  'Scrapy',
-  'DataForSeoBot',
+  'iaskspider/2.0',
+  // Dataset labs and research crawlers
   'AI2Bot',
   'AI2Bot-Dolma',
   'ImagesiftBot',
@@ -197,10 +237,48 @@ const AI_TRAINING_BOTS = [
   'VelenPublicWebCrawler',
   'NovaAct',
   'Crawlspace',
-  'iaskspider/2.0',
   'IntelliSeek.ai',
   'BrightBot',
+  'Cloudflare Crawler',
 ];
+
+// Web archives. Preserve the public record; negligible traffic cost.
+const ARCHIVE_BOTS = ['archive.org_bot', 'ia_archiver', 'Arquivo-web-crawler', 'Wayback'];
+
+// Commercial scrapers and generic scraping frameworks. NOT AI search, NOT an
+// archive, no citation or traffic benefit — they resell or harvest content.
+// Deliberately still blocked; this is the one category left disallowed.
+const SCRAPER_BOTS = ['Diffbot', 'Scrapy', 'DataForSeoBot', 'SemrushBot', 'AhrefsBot', 'MJ12bot'];
+
+/**
+ * A user-agent declared in two groups makes robots.txt ambiguous — a crawler
+ * either merges the groups or honours the first, depending on implementation.
+ * That was this file's original defect: 15 AI user-agents appeared in both a
+ * `Disallow: /` group and an allow-list group.
+ *
+ * Validates the FINAL RENDERED TEXT rather than the source arrays. An earlier
+ * version checked only the AI constant lists and consequently missed
+ * `Applebot`, which was duplicated between two inline tier arrays. Checking
+ * the output is the only version that cannot have blind spots.
+ *
+ * Throws outside production so it surfaces in dev and CI; in production it
+ * logs instead, because a hard throw would take robots.txt down entirely —
+ * an ambiguous file is bad, no file at all is worse.
+ */
+function assertNoDuplicateAgents(rendered: string): void {
+  const counts = new Map<string, number>();
+  for (const line of rendered.split('\n')) {
+    if (!line.startsWith('User-agent:')) continue;
+    const ua = line.slice('User-agent:'.length).trim().toLowerCase();
+    counts.set(ua, (counts.get(ua) ?? 0) + 1);
+  }
+  const dupes = [...counts.entries()].filter(([, n]) => n > 1).map(([ua, n]) => `${ua} (x${n})`);
+  if (!dupes.length) return;
+
+  const msg = `robots.txt: duplicate user-agents make the file ambiguous: ${dupes.join(', ')}`;
+  if (process.env.NODE_ENV !== 'production') throw new Error(msg);
+  console.error(msg);
+}
 
 // ── Serialisation helpers ───────────────────────────────────────────────
 function renderRule(
@@ -241,12 +319,63 @@ function buildRobotsTxt(): string {
       [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
     ),
     '',
+    // No Crawl-delay here, deliberately.
+    //
+    // This group carried `Crawl-delay: 1`, which caps these engines at one
+    // request per second. Bing honours the directive, and Microsoft's own
+    // guidance is to control Bing's rate through Crawl Control in Bing
+    // Webmaster Tools rather than robots.txt — a static delay overrides their
+    // adaptive scheduling and can only ever lower the ceiling.
+    //
+    // Context: Bing spent months seeing an empty page on every URL, because
+    // MaintenanceGate blocked SSR and served a spinner (fixed 2026-08-01).
+    // Every URL sat at "Discovered but not crawled". While recovering that
+    // crawl budget there is no reason to keep an artificial rate cap in place
+    // — Bing was managing ~6 requests/day against Googlebot's ~190, so the
+    // limit was not binding, but it is one less ceiling in the way.
+    //
+    // Googlebot (above) never had a Crawl-delay, so this also makes the two
+    // Tier-1 groups consistent. Google ignores the directive entirely.
+    // Applebot is a SEARCH ENGINE crawler (Siri / Spotlight / Safari
+    // suggestions) and belongs here, not with the AI tiers — the AI opt-out
+    // UA is the separate `Applebot-Extended`. Baidu likewise.
     renderRule(
-      ['Bingbot', 'Slurp', 'DuckDuckBot', 'YandexBot', 'Yandex'],
+      [
+        'Bingbot',
+        'Slurp',
+        'DuckDuckBot',
+        'Applebot',
+        'Baiduspider',
+        'Baiduspider-render',
+        // Ceramic's search crawler. Cloudflare classes it "Search Engine
+        // Crawler"; without an explicit group it falls through to `*` and gets
+        // the narrower catch-all allow-list rather than the full public set.
+        'TerracottaBot',
+        'Terracotta',
+      ],
       PUBLIC_ALLOW_PATHS,
       [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
-      1,
     ),
+    '',
+
+    // Yandex gets its OWN group so `Clean-param` can live inside it.
+    //
+    // Clean-param is a Yandex-only extension. It used to be emitted at the top
+    // level, outside every user-agent group, where Bing's robots.txt tester
+    // flags it as a hard error (along with the `Host:` directive, now removed).
+    //
+    // NOTE: the allow/disallow lists are intentionally repeated here rather
+    // than folding Yandex in with Bingbot above. A crawler obeys ONLY its most
+    // specific matching group — so a bare `User-agent: Yandex` block carrying
+    // just Clean-param would silently drop every Disallow, exposing /admin,
+    // /super-admin and the rest to Yandex. The duplication is load-bearing.
+    renderRule(['YandexBot', 'Yandex'], PUBLIC_ALLOW_PATHS, [
+      ...PRIVATE_DISALLOW_PATHS,
+      ...TRACKING_PARAM_DISALLOW,
+    ]),
+    // Inside the Yandex group — no blank line above, or it becomes a separate
+    // record and stops applying to Yandex.
+    `Clean-param: ${YANDEX_CLEAN_PARAMS.join('&')} /`,
     '',
 
     // Tier 2: Social link-preview crawlers
@@ -262,7 +391,9 @@ function buildRobotsTxt(): string {
         'TelegramBot',
         'Discordbot',
         'WhatsApp',
-        'Applebot',
+        // 'Applebot' intentionally NOT here — it is a search-engine crawler
+        // (Siri / Spotlight / Safari suggestions) and lives in Tier 1. Listing
+        // it twice made robots.txt ambiguous for it.
         'SkypeUriPreview',
         'Pinterest',
         'Pinterestbot',
@@ -320,79 +451,58 @@ function buildRobotsTxt(): string {
     ),
     '',
 
-    // Tier 5: AI training crawlers — full disallow
-    '# ── Tier 5: AI training crawlers — full disallow ─────────────────',
-    renderRule(AI_TRAINING_BOTS, [], ['/']),
+    // ── Tier 5: AI search / answer engines / assistants ──────────────
+    // These cite and link back — a traffic source, like a search engine.
+    // Same public surface as Tier 1: if a human may read it, an AI answer
+    // engine may too.
+    '# ── Tier 5: AI search engines & assistants — public surfaces ─────',
+    renderRule(AI_SEARCH_BOTS, PUBLIC_ALLOW_PATHS, [
+      ...PRIVATE_DISALLOW_PATHS,
+      ...TRACKING_PARAM_DISALLOW,
+    ]),
     '',
 
-    // Tier 5b: AI search/answer engines — selective allow on public
-    // job + company surfaces only. This makes our content discoverable
-    // when users query AI search ("find me web developer jobs in noida"
-    // on Perplexity/ChatGPT/Claude/Gemini) WITHOUT opening the rest of
-    // the site for training-data scraping.
-    '# ── Tier 5b: AI search engines — public surfaces only ────────────',
-    renderRule(
-      [
-        'GPTBot',
-        'OAI-SearchBot',
-        'ChatGPT-User',
-        'ClaudeBot',
-        'Claude-Web',
-        'ClaudeBot-User',
-        'PerplexityBot',
-        'Perplexity-User',
-        'Google-Extended',
-        'Applebot-Extended',
-        'YouBot',
-        'PhindBot',
-        'DuckAssistBot',
-        'MistralAI-User',
-        'xAI-Bot',
-      ],
-      [
-        '/',
-        '/about',
-        '/help',
-        '/jobs',
-        '/jobs/',
-        '/companies',
-        '/companies/',
-        '/vendors',
-        '/vendors/',
-        '/pricing',
-        '/pricing/',
-        // AI search engines should also surface the enterprise quote
-        // page when users ask "where do I get a bulk CV access quote
-        // on hire adda" / similar high-intent procurement queries.
-        '/billing/quote',
-        '/billing/quote/',
-        '/site-map',
-        '/feed.xml',
-        '/feed.atom',
-        '/feed.json',
-        '/llms.txt',
-        '/sitemap.xml',
-        '/sitemap-index.xml',
-      ],
-      [...PRIVATE_DISALLOW_PATHS],
-    ),
+    // ── Tier 6: AI model-training crawlers ───────────────────────────
+    // Allowed by explicit product decision (maximum AI presence). Unlike
+    // Tier 5 these generally send no traffic back, so this is the list to
+    // flip to `Disallow: /` if the trade stops being worth it.
+    '# ── Tier 6: AI training crawlers — public surfaces ───────────────',
+    renderRule(AI_TRAINING_BOTS, PUBLIC_ALLOW_PATHS, [
+      ...PRIVATE_DISALLOW_PATHS,
+      ...TRACKING_PARAM_DISALLOW,
+    ]),
     '',
 
-    // Yandex Clean-param: dedupe tracking-parameter URL variants
-    '# ── Yandex Clean-param — canonical URL collapsing ────────────────',
-    `Clean-param: ${YANDEX_CLEAN_PARAMS.join('&')} /`,
+    // ── Tier 7: Web archives ─────────────────────────────────────────
+    '# ── Tier 7: Web archives ─────────────────────────────────────────',
+    renderRule(ARCHIVE_BOTS, PUBLIC_ALLOW_PATHS, [...PRIVATE_DISALLOW_PATHS]),
     '',
+
+    // ── Tier 8: Commercial scrapers — full disallow ──────────────────
+    // The one category still blocked: no citation, no traffic, resells or
+    // harvests content. Not an AI answer engine and not an archive.
+    '# ── Tier 8: Commercial scrapers / SEO harvesters — disallow ──────',
+    renderRule(SCRAPER_BOTS, [], ['/']),
+    '',
+
+    // Clean-param now lives INSIDE the Yandex group above, not here.
+    // `Host:` has been removed entirely: Yandex dropped support for it in
+    // 2018 in favour of 301s + rel=canonical (both of which this site already
+    // does), so it was dead weight — and Bing's robots.txt tester reports it
+    // as an error. Two fewer parse errors for a directive that did nothing.
 
     // Sitemap references — canonical index (references every shard + the news
-    // sitemap) followed by the standalone Google News sitemap.
+    // sitemap) followed by the standalone Google News sitemap. These are
+    // correctly top-level: `Sitemap` is a cross-crawler directive, unlike
+    // Clean-param/Host.
     `Sitemap: ${BASE_URL}/sitemap-index.xml`,
     `Sitemap: ${BASE_URL}/sitemap-news.xml`,
-    // Yandex `Host:` directive — explicit canonical-host hint.
-    'Host: hireadda.in',
     '',
   ];
 
-  return blocks.join('\n');
+  const rendered = blocks.join('\n');
+  assertNoDuplicateAgents(rendered);
+  return rendered;
 }
 
 export async function GET() {
