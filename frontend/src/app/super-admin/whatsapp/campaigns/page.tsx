@@ -48,7 +48,10 @@ export default function SuperAdminWhatsappCampaignsPage() {
   }, [socket, qc]);
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.campaigns.view"
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">

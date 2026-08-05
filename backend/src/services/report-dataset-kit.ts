@@ -42,6 +42,23 @@
  *      generic where-builder assigns `where[key] = value` verbatim.
  */
 import type { Prisma } from '@prisma/client';
+import { Role } from '@prisma/client';
+
+/**
+ * Roles a user-facing export may contain.
+ *
+ * Staff accounts are deliberately absent. A "users report" means the platform's
+ * USERS — candidates and employers — and an admin roster is a different thing
+ * with a different audience: it carries every admin's email, mobile and
+ * last-login, which is exactly the admin-management data that is never
+ * delegable to an ADMIN (the registry marks `users.admins.*` superAdminOnly).
+ * Leaving staff in meant anyone holding `reports.exports.users` could download
+ * the full admin roster as a spreadsheet, sidestepping that rule entirely.
+ *
+ * Super-admins who want the admin list have /super-admin/admins, which is the
+ * surface built for it.
+ */
+export const EXPORTABLE_USER_ROLES: Role[] = [Role.CANDIDATE, Role.EMPLOYER];
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */

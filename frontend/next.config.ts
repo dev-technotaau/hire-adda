@@ -30,11 +30,10 @@ const nextConfig: NextConfig = {
           // Process isolation — modern browsers run this origin in a
           // dedicated process. Reduces Spectre / cross-origin info leaks.
           { key: 'Origin-Agent-Cluster', value: '?1' },
-          // Cross-Origin-Resource-Policy — limits cross-site embedding
-          // of our resources to same-origin or explicit cross-origin
-          // (we use `same-site` so subdomains can embed; tighten to
-          // `same-origin` later if no subdomains need cross-embed).
-          { key: 'Cross-Origin-Resource-Policy', value: 'same-site' },
+          // Cross-Origin-Resource-Policy is NOT set here — it is applied by
+          // the two path-scoped rules at the end of this array, so that a
+          // given path never receives the header twice (duplicate CORP is
+          // treated as invalid and fails closed).
           // Cross-Origin-Opener-Policy — top-level browsing-context
           // isolation. `same-origin-allow-popups` because the OAuth
           // flow opens Google/LinkedIn windows that we re-attach via
@@ -222,6 +221,32 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+
+      // ── Cross-Origin-Resource-Policy, applied exactly once per path ──
+      //
+      // Brand assets under /icons are embedded in OUTBOUND EMAIL, which means
+      // they are loaded by pages we do not control: a webmail client, a
+      // temp-mail viewer, or a sandboxed preview iframe (an empty `sandbox`
+      // attribute gives the frame an OPAQUE origin, which CORP also treats as
+      // cross-site). Under the previous blanket `same-site` every one of
+      // those blocked the logo.
+      //
+      // Gmail hid the problem: it proxies images through googleusercontent,
+      // and a server-side fetch never evaluates CORP — so the logo appeared
+      // to work while being broken in every non-proxying client.
+      //
+      // These are public brand images with no user data, so `cross-origin`
+      // costs nothing. Everything else keeps `same-site`.
+      {
+        source: '/icons/:path*',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
+        // `(?!icons(?:/|$))` — excludes the bare /icons path too, so no path
+        // ever matches BOTH rules and receives the header twice.
+        source: '/:path((?!icons(?:/|$)).*)',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'same-site' }],
+      },
     ];
   },
   /**
@@ -294,6 +319,20 @@ const nextConfig: NextConfig = {
         source: '/security.txt',
         destination: '/.well-known/security.txt',
         permanent: true, // 301 — the canonical location is fixed by the RFC
+      },
+      {
+        // OG images moved .png -> .jpg (2026-08-02) when they were re-encoded
+        // to fit WhatsApp's ~300KB preview ceiling. Googlebot had the .png
+        // URLs indexed via the image-sitemap entries in sitemap.ts and began
+        // 404ing on them immediately — confirmed in the ingress log, the only
+        // genuine Googlebot errors in a 24h window.
+        //
+        // Social scrapers cache og:image URLs for a long time, so old shares
+        // on Facebook/LinkedIn/X still reference the .png. Without this they
+        // silently lose their preview image.
+        source: '/images/:name(og-home|og-square|og-tall).png',
+        destination: '/images/:name.jpg',
+        permanent: true, // 301 — the rename is final
       },
 
       // ── Legacy URL migration registry ──────────────────────────────────

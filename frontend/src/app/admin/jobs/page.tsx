@@ -153,7 +153,7 @@ export default function JobModerationPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="jobs.listing.view">
       <div className="space-y-6">
         {/* Header */}
         <div>

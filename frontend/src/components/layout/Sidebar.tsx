@@ -66,6 +66,7 @@ import {
   TrendingUp,
   SlidersHorizontal,
   Stamp,
+  KeyRound,
   X,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
@@ -75,7 +76,9 @@ import { ROUTES } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { usePermissions } from '@/hooks/use-permissions';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
+import { PERM } from '@/constants/permissions';
 import { getRolePricingHref } from '@/lib/pricing-href';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
@@ -90,6 +93,31 @@ export interface NavItem {
    * the feature. Items without a `requiresFeature` are always shown.
    */
   requiresFeature?: string;
+  /**
+   * Admin PBAC key required to see this item. Hidden from admins who do
+   * not hold it; super-admins always pass.
+   *
+   * Hiding is a UX affordance only — the page itself is guarded by
+   * `DashboardLayout`'s `requiredPermission` and the API re-checks every
+   * request. An admin who guesses the URL gets a permission-denied screen,
+   * not data.
+   */
+  requiresPermission?: string;
+  /**
+   * Visible when the admin holds AT LEAST ONE of these.
+   *
+   * Needed where a single page legitimately serves two subjects — the Users
+   * screen serves both `users.candidates.*` and `users.employers.*`, so
+   * gating it on the candidate key alone hides it from an
+   * employers-only admin who can perfectly well use it.
+   */
+  requiresAnyPermission?: string[];
+  /**
+   * Visible to SUPER_ADMIN only, and never grantable. Used for the
+   * permission system itself and break-glass infrastructure (queues,
+   * Kafka replay) — see the `superAdminOnly` nodes in the backend registry.
+   */
+  superAdminOnly?: boolean;
   /**
    * When set, the sidebar fetches the unread count for this notification
    * category and renders a small badge next to the label.
@@ -155,16 +183,66 @@ function buildBillingNav(role: Role | undefined): NavItem[] {
 
 // Super-admin financial centre — its own grouped section.
 const superAdminBillingNav: NavItem[] = [
-  { label: 'Financial Centre', href: '/super-admin/billing', icon: DollarSign },
-  { label: 'Transactions', href: '/super-admin/billing/transactions', icon: Receipt },
-  { label: 'Refunds', href: '/super-admin/billing/refunds', icon: AlertCircle },
-  { label: 'Settlements', href: '/super-admin/billing/settlements', icon: DollarSign },
-  { label: 'Disputes', href: '/super-admin/billing/disputes', icon: AlertCircle },
-  { label: 'Plan Catalog', href: '/super-admin/billing/plans', icon: Tag },
-  { label: 'Coupons', href: '/super-admin/billing/coupons', icon: Tag },
-  { label: 'Quote Requests', href: '/super-admin/billing/quotes', icon: MessageSquare },
-  { label: 'Fraud Queue', href: '/super-admin/billing/fraud', icon: Shield },
-  { label: 'Billing Settings', href: '/super-admin/billing/settings', icon: Settings },
+  {
+    label: 'Financial Centre',
+    href: '/super-admin/billing',
+    icon: DollarSign,
+    requiresPermission: PERM.BILLING_DASHBOARD,
+  },
+  {
+    label: 'Transactions',
+    href: '/super-admin/billing/transactions',
+    icon: Receipt,
+    requiresPermission: PERM.BILLING_TRANSACTIONS_VIEW,
+  },
+  {
+    label: 'Refunds',
+    href: '/super-admin/billing/refunds',
+    icon: AlertCircle,
+    requiresPermission: PERM.BILLING_REFUNDS_VIEW,
+  },
+  {
+    label: 'Settlements',
+    href: '/super-admin/billing/settlements',
+    icon: DollarSign,
+    requiresPermission: PERM.BILLING_SETTLEMENTS_VIEW,
+  },
+  {
+    label: 'Disputes',
+    href: '/super-admin/billing/disputes',
+    icon: AlertCircle,
+    requiresPermission: PERM.BILLING_DISPUTES_VIEW,
+  },
+  {
+    label: 'Plan Catalog',
+    href: '/super-admin/billing/plans',
+    icon: Tag,
+    requiresPermission: PERM.BILLING_PLANS_VIEW,
+  },
+  {
+    label: 'Coupons',
+    href: '/super-admin/billing/coupons',
+    icon: Tag,
+    requiresPermission: PERM.BILLING_COUPONS_VIEW,
+  },
+  {
+    label: 'Quote Requests',
+    href: '/super-admin/billing/quotes',
+    icon: MessageSquare,
+    requiresPermission: PERM.BILLING_QUOTES_VIEW,
+  },
+  {
+    label: 'Fraud Queue',
+    href: '/super-admin/billing/fraud',
+    icon: Shield,
+    requiresPermission: PERM.BILLING_FRAUD_VIEW,
+  },
+  {
+    label: 'Billing Settings',
+    href: '/super-admin/billing/settings',
+    icon: Settings,
+    requiresPermission: PERM.BILLING_SETTINGS_VIEW,
+  },
 ];
 
 // ───────────────────────────────────────────────────────────────────────
@@ -329,102 +407,200 @@ function employerStructure(): NavStructure {
   };
 }
 
-function adminStructure(): NavStructure {
-  return {
-    top: [
-      { label: 'Dashboard', href: ROUTES.ADMIN.DASHBOARD, icon: LayoutDashboard },
-      { label: 'Analytics', href: ROUTES.ADMIN.ANALYTICS, icon: BarChart3 },
-    ],
-    groups: [
-      {
-        label: 'Management',
-        icon: Users,
-        items: [
-          { label: 'Users', href: ROUTES.ADMIN.USERS, icon: Users },
-          { label: 'Jobs', href: ROUTES.ADMIN.JOBS, icon: Briefcase },
-          { label: 'Applications', href: ROUTES.ADMIN.APPLICATIONS, icon: FileText },
-        ],
-      },
-      {
-        label: 'Trust & Safety',
-        icon: ShieldCheck,
-        items: [
-          { label: 'Verifications', href: ROUTES.ADMIN.VERIFICATIONS, icon: ShieldCheck },
-          { label: 'Moderation', href: ROUTES.ADMIN.MODERATION, icon: Shield },
-        ],
-      },
-      {
-        label: 'Operations',
-        icon: SlidersHorizontal,
-        items: [
-          { label: 'Audit Logs', href: ROUTES.ADMIN.AUDIT_LOGS, icon: ClipboardList },
-          // Reports & Exports is SUPER_ADMIN-only — it lives in the super-admin
-          // "Platform" group instead. Linking it here would send ADMINs to a
-          // page their role cannot open.
-          { label: 'Email Templates', href: ROUTES.ADMIN.EMAIL_TEMPLATES, icon: Mail },
-          { label: 'Support Tickets', href: ROUTES.ADMIN.TICKETS, icon: MessageSquare },
-          { label: 'Settings', href: ROUTES.ADMIN.SETTINGS, icon: Settings },
-        ],
-      },
-    ],
-  };
-}
+/**
+ * The admin console nav — ONE structure shared by ADMIN and SUPER_ADMIN.
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * This used to be two hand-maintained trees: a thin `adminStructure()` and
+ * a large `superAdminStructure()`. That modelled access as a fixed
+ * two-tier hierarchy, which is exactly what the PBAC work replaces.
+ *
+ * Now there is one tree, and every item declares the permission that
+ * unlocks it. An admin sees precisely the items they hold permissions for;
+ * a super-admin sees everything. Granting `whatsapp.inbox.view` therefore
+ * makes the real WhatsApp Inbox page appear in that admin's sidebar — no
+ * duplicated `/admin/whatsapp` page, no drift between two copies of the
+ * same screen.
+ *
+ * The `/super-admin/*` hrefs are shared surfaces, not a claim about who may
+ * open them: the pages are permission-guarded, and the API re-checks every
+ * request. The path prefix is kept for URL stability.
+ *
+ * `superAdminOnly: true` marks the handful of items that are never
+ * delegable — admin management, the permission system, and break-glass
+ * infrastructure. Those mirror the `superAdminOnly` nodes in the backend
+ * registry, so they can be neither granted nor navigated to.
+ */
+function adminConsoleStructure(role: string | undefined): NavStructure {
+  const isSuper = role === 'SUPER_ADMIN';
 
-function superAdminStructure(): NavStructure {
   return {
     top: [
-      { label: 'Dashboard', href: ROUTES.SUPER_ADMIN.DASHBOARD, icon: LayoutDashboard },
-      { label: 'Platform Analytics', href: ROUTES.SUPER_ADMIN.ANALYTICS, icon: BarChart3 },
+      {
+        label: 'Dashboard',
+        href: isSuper ? ROUTES.SUPER_ADMIN.DASHBOARD : ROUTES.ADMIN.DASHBOARD,
+        icon: LayoutDashboard,
+      },
+      {
+        label: isSuper ? 'Platform Analytics' : 'Analytics',
+        href: isSuper ? ROUTES.SUPER_ADMIN.ANALYTICS : ROUTES.ADMIN.ANALYTICS,
+        icon: BarChart3,
+        requiresPermission: PERM.ANALYTICS_OVERVIEW,
+      },
     ],
     groups: [
       {
         label: 'People & Access',
         icon: Users,
         items: [
-          { label: 'Manage Users', href: ROUTES.SUPER_ADMIN.USERS, icon: Users },
-          { label: 'Manage Admins', href: ROUTES.SUPER_ADMIN.ADMINS, icon: Shield },
-          { label: 'Teams', href: '/super-admin/teams', icon: Users },
+          {
+            label: 'Manage Users',
+            href: isSuper ? ROUTES.SUPER_ADMIN.USERS : ROUTES.ADMIN.USERS,
+            icon: Users,
+            // One screen, two subjects. Gating on the candidate key alone
+            // would hide Users entirely from an employers-only admin.
+            requiresAnyPermission: [PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW],
+          },
+          {
+            label: 'Manage Admins',
+            href: ROUTES.SUPER_ADMIN.ADMINS,
+            icon: Shield,
+            superAdminOnly: true,
+          },
+          {
+            label: 'Admin Control Centre',
+            href: '/super-admin/admin-control',
+            icon: KeyRound,
+            superAdminOnly: true,
+          },
+          {
+            label: 'Teams',
+            href: '/super-admin/teams',
+            icon: Users,
+            requiresPermission: PERM.TEAMS_VIEW,
+          },
         ],
       },
       {
         label: 'Content & Moderation',
         icon: Shield,
         items: [
-          { label: 'Jobs', href: ROUTES.SUPER_ADMIN.JOBS, icon: Briefcase },
-          { label: 'Post a Job', href: ROUTES.SUPER_ADMIN.JOB_NEW, icon: PlusCircle },
-          { label: 'Applications', href: ROUTES.ADMIN.APPLICATIONS, icon: FileText },
-          { label: 'Verifications', href: ROUTES.ADMIN.VERIFICATIONS, icon: ShieldCheck },
-          { label: 'Moderation', href: ROUTES.ADMIN.MODERATION, icon: Shield },
+          {
+            label: 'Jobs',
+            href: isSuper ? ROUTES.SUPER_ADMIN.JOBS : ROUTES.ADMIN.JOBS,
+            icon: Briefcase,
+            requiresPermission: PERM.JOBS_VIEW,
+          },
+          {
+            label: 'Post a Job',
+            href: ROUTES.SUPER_ADMIN.JOB_NEW,
+            icon: PlusCircle,
+            requiresPermission: PERM.JOBS_AUTHOR_CREATE,
+          },
+          {
+            label: 'Applications',
+            href: ROUTES.ADMIN.APPLICATIONS,
+            icon: FileText,
+            requiresPermission: PERM.JOBS_APPLICATIONS_VIEW,
+          },
+          {
+            label: 'Verifications',
+            href: ROUTES.ADMIN.VERIFICATIONS,
+            icon: ShieldCheck,
+            // One queue, two subjects — gating on the candidate key alone
+            // hid it entirely from an employer-scoped reviewer.
+            requiresAnyPermission: [
+              PERM.VERIFICATIONS_CANDIDATE_VIEW,
+              PERM.VERIFICATIONS_EMPLOYER_VIEW,
+            ],
+          },
+          {
+            label: 'Moderation',
+            href: ROUTES.ADMIN.MODERATION,
+            icon: Shield,
+            requiresPermission: PERM.MODERATION_KEYWORDS_VIEW,
+          },
           {
             label: 'Reviews',
             href: '/super-admin/reviews',
             icon: Star,
             notificationCategory: 'review_auto_flagged',
+            requiresPermission: PERM.REVIEWS_VIEW,
           },
-          { label: 'Curated Listings', href: '/super-admin/curated-listings', icon: ListPlus },
+          {
+            label: 'Curated Listings',
+            href: '/super-admin/curated-listings',
+            icon: ListPlus,
+            requiresPermission: PERM.CURATED_VIEW,
+          },
           {
             label: 'Resume Watermark',
             href: ROUTES.SUPER_ADMIN.RESUME_WATERMARK,
             icon: Stamp,
+            // Any-of, NOT the domain root. Prefix matching runs
+            // parent→child: a grant on `resume_watermark` satisfies
+            // `resume_watermark.on_platform.view`, but the reverse is false,
+            // so gating on the root would hide the item from an admin
+            // granted only the tab they can actually use. Gating on
+            // `config.view` alone had the same effect for the same reason —
+            // the page's DEFAULT tab is on-platform, not settings.
+            requiresAnyPermission: [
+              PERM.RESUME_WATERMARK_ON_PLATFORM_VIEW,
+              PERM.RESUME_WATERMARK_OFF_PLATFORM_VIEW,
+              PERM.RESUME_WATERMARK_CONFIG_VIEW,
+            ],
           },
-          { label: 'Follow Graph', href: '/super-admin/follows', icon: Heart },
+          {
+            label: 'Follow Graph',
+            href: '/super-admin/follows',
+            icon: Heart,
+            requiresPermission: PERM.FOLLOWS_VIEW,
+          },
         ],
       },
       {
         label: 'Vendors & Hiring',
         icon: Handshake,
         items: [
-          { label: 'Vendors', href: '/super-admin/vendors', icon: Building2 },
-          { label: 'Assisted Hiring', href: '/super-admin/assisted-hiring', icon: Headphones },
+          {
+            label: 'Vendors',
+            href: '/super-admin/vendors',
+            icon: Building2,
+            requiresPermission: PERM.VENDORS_VIEW,
+          },
+          {
+            label: 'Assisted Hiring',
+            href: '/super-admin/assisted-hiring',
+            icon: Headphones,
+            requiresPermission: PERM.ASSISTED_HIRING_VIEW,
+          },
         ],
       },
       {
         label: 'Support',
         icon: Headphones,
         items: [
-          { label: 'Support Tickets', href: ROUTES.ADMIN.TICKETS, icon: MessageSquare },
-          { label: 'Ticket Analytics', href: ROUTES.SUPER_ADMIN.TICKETS, icon: BarChart3 },
-          { label: 'Email Templates', href: ROUTES.ADMIN.EMAIL_TEMPLATES, icon: Mail },
+          {
+            label: 'Support Tickets',
+            href: ROUTES.ADMIN.TICKETS,
+            icon: MessageSquare,
+            // `.view` = own assignments, `.view_all` = whole queue. Either
+            // makes the page useful, so gating on `.view` alone hid it from
+            // agents granted only the broader key.
+            requiresAnyPermission: [PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL],
+          },
+          {
+            label: 'Ticket Analytics',
+            href: ROUTES.SUPER_ADMIN.TICKETS,
+            icon: BarChart3,
+            requiresPermission: PERM.SUPPORT_ANALYTICS,
+          },
+          {
+            label: 'Email Templates',
+            href: ROUTES.ADMIN.EMAIL_TEMPLATES,
+            icon: Mail,
+            requiresPermission: PERM.PLATFORM_EMAIL_TEMPLATES_VIEW,
+          },
         ],
       },
       {
@@ -437,38 +613,117 @@ function superAdminStructure(): NavStructure {
             href: ROUTES.SUPER_ADMIN.WHATSAPP,
             icon: MessageCircle,
             whatsappUnread: true,
+            requiresPermission: PERM.WA_INBOX_VIEW,
           },
-          { label: 'Templates', href: ROUTES.SUPER_ADMIN.WHATSAPP_TEMPLATES, icon: FileText },
-          { label: 'Contacts', href: ROUTES.SUPER_ADMIN.WHATSAPP_CONTACTS, icon: Users },
+          {
+            label: 'Templates',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_TEMPLATES,
+            icon: FileText,
+            requiresPermission: PERM.WA_TEMPLATES_VIEW,
+          },
+          {
+            label: 'Contacts',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_CONTACTS,
+            icon: Users,
+            requiresPermission: PERM.WA_CONTACTS_VIEW,
+          },
           {
             label: 'Platform Users',
             href: ROUTES.SUPER_ADMIN.WHATSAPP_PLATFORM_USERS,
             icon: UserCheck,
+            requiresPermission: PERM.WA_CONTACTS_PLATFORM_USERS,
           },
-          { label: 'Campaigns', href: ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS, icon: Send },
-          { label: 'Analytics', href: ROUTES.SUPER_ADMIN.WHATSAPP_ANALYTICS, icon: BarChart3 },
-          { label: 'Settings', href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS, icon: Settings },
+          {
+            label: 'Campaigns',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS,
+            icon: Send,
+            requiresPermission: PERM.WA_CAMPAIGNS_VIEW,
+          },
+          {
+            label: 'Analytics',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_ANALYTICS,
+            icon: BarChart3,
+            requiresPermission: PERM.WA_ANALYTICS_VIEW,
+          },
+          {
+            label: 'Settings',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_SETTINGS,
+            icon: Settings,
+            requiresPermission: PERM.WA_SETTINGS_VIEW,
+          },
         ],
       },
       {
         label: 'Email',
         icon: Mail,
         items: [
-          { label: 'Inbox', href: ROUTES.SUPER_ADMIN.EMAIL, icon: Inbox, emailUnread: true },
-          { label: 'Mailbox', href: ROUTES.SUPER_ADMIN.EMAIL_MAIL, icon: AtSign },
-          { label: 'Templates', href: ROUTES.SUPER_ADMIN.EMAIL_TEMPLATES, icon: FileText },
-          { label: 'Campaigns', href: ROUTES.SUPER_ADMIN.EMAIL_CAMPAIGNS, icon: Send },
-          { label: 'Contacts', href: ROUTES.SUPER_ADMIN.EMAIL_CONTACTS, icon: Users },
-          { label: 'Sets', href: ROUTES.SUPER_ADMIN.EMAIL_SETS, icon: ListPlus },
+          {
+            label: 'Inbox',
+            href: ROUTES.SUPER_ADMIN.EMAIL,
+            icon: Inbox,
+            emailUnread: true,
+            requiresPermission: PERM.EMAIL_INBOX_VIEW,
+          },
+          {
+            label: 'Mailbox',
+            href: ROUTES.SUPER_ADMIN.EMAIL_MAIL,
+            icon: AtSign,
+            requiresPermission: PERM.EMAIL_MAILBOX_VIEW,
+          },
+          {
+            label: 'Templates',
+            href: ROUTES.SUPER_ADMIN.EMAIL_TEMPLATES,
+            icon: FileText,
+            requiresPermission: PERM.EMAIL_TEMPLATES_VIEW,
+          },
+          {
+            label: 'Campaigns',
+            href: ROUTES.SUPER_ADMIN.EMAIL_CAMPAIGNS,
+            icon: Send,
+            requiresPermission: PERM.EMAIL_CAMPAIGNS_VIEW,
+          },
+          {
+            label: 'Contacts',
+            href: ROUTES.SUPER_ADMIN.EMAIL_CONTACTS,
+            icon: Users,
+            requiresPermission: PERM.EMAIL_CONTACTS_VIEW,
+          },
+          {
+            label: 'Sets',
+            href: ROUTES.SUPER_ADMIN.EMAIL_SETS,
+            icon: ListPlus,
+            requiresPermission: PERM.EMAIL_SETS_VIEW,
+          },
           {
             label: 'Platform Users',
             href: ROUTES.SUPER_ADMIN.EMAIL_PLATFORM_USERS,
             icon: UserCheck,
+            requiresPermission: PERM.EMAIL_CONTACTS_PLATFORM_USERS,
           },
-          { label: 'Analytics', href: ROUTES.SUPER_ADMIN.EMAIL_ANALYTICS, icon: BarChart3 },
-          { label: 'Suppression', href: ROUTES.SUPER_ADMIN.EMAIL_SUPPRESSION, icon: Shield },
-          { label: 'Unsubscribes', href: ROUTES.SUPER_ADMIN.EMAIL_UNSUBSCRIBES, icon: MailX },
-          { label: 'Settings', href: ROUTES.SUPER_ADMIN.EMAIL_SETTINGS, icon: Settings },
+          {
+            label: 'Analytics',
+            href: ROUTES.SUPER_ADMIN.EMAIL_ANALYTICS,
+            icon: BarChart3,
+            requiresPermission: PERM.EMAIL_ANALYTICS_VIEW,
+          },
+          {
+            label: 'Suppression',
+            href: ROUTES.SUPER_ADMIN.EMAIL_SUPPRESSION,
+            icon: Shield,
+            requiresPermission: PERM.EMAIL_SUPPRESSION_VIEW,
+          },
+          {
+            label: 'Unsubscribes',
+            href: ROUTES.SUPER_ADMIN.EMAIL_UNSUBSCRIBES,
+            icon: MailX,
+            requiresPermission: PERM.EMAIL_UNSUBSCRIBES_VIEW,
+          },
+          {
+            label: 'Settings',
+            href: ROUTES.SUPER_ADMIN.EMAIL_SETTINGS,
+            icon: Settings,
+            requiresPermission: PERM.EMAIL_SETTINGS_VIEW,
+          },
         ],
       },
       { label: 'Billing & Finance', icon: Coins, items: superAdminBillingNav },
@@ -476,11 +731,37 @@ function superAdminStructure(): NavStructure {
         label: 'Platform',
         icon: SlidersHorizontal,
         items: [
-          { label: 'Audit Logs', href: ROUTES.ADMIN.AUDIT_LOGS, icon: ClipboardList },
-          { label: 'Reports', href: ROUTES.ADMIN.REPORTS, icon: FileBarChart },
-          { label: 'Feature Flags', href: ROUTES.SUPER_ADMIN.FEATURE_FLAGS, icon: ToggleLeft },
-          { label: 'System Config', href: ROUTES.SUPER_ADMIN.CONFIG, icon: Settings },
-          { label: 'Security', href: ROUTES.SUPER_ADMIN.SETTINGS, icon: Shield },
+          {
+            label: 'Audit Logs',
+            href: ROUTES.ADMIN.AUDIT_LOGS,
+            icon: ClipboardList,
+            requiresPermission: PERM.PLATFORM_AUDIT_LOGS_VIEW,
+          },
+          {
+            label: 'Reports',
+            href: ROUTES.ADMIN.REPORTS,
+            icon: FileBarChart,
+            requiresPermission: PERM.REPORTS_VIEW,
+          },
+          {
+            label: 'Feature Flags',
+            href: ROUTES.SUPER_ADMIN.FEATURE_FLAGS,
+            icon: ToggleLeft,
+            requiresPermission: PERM.PLATFORM_FEATURE_FLAGS_VIEW,
+          },
+          {
+            label: 'System Config',
+            href: ROUTES.SUPER_ADMIN.CONFIG,
+            icon: Settings,
+            requiresPermission: PERM.PLATFORM_SYSTEM_CONFIG_VIEW,
+          },
+          // Every admin needs their own security/settings page — it is where
+          // MFA and sessions live, so it is never permission-gated.
+          {
+            label: isSuper ? 'Security' : 'Settings',
+            href: isSuper ? ROUTES.SUPER_ADMIN.SETTINGS : ROUTES.ADMIN.SETTINGS,
+            icon: Shield,
+          },
         ],
       },
     ],
@@ -494,17 +775,66 @@ export function getNavStructure(role: string | undefined): NavStructure {
     case 'EMPLOYER':
       return employerStructure();
     case 'ADMIN':
-      return adminStructure();
     case 'SUPER_ADMIN':
-      return superAdminStructure();
+      return adminConsoleStructure(role);
     default:
       return { top: [], groups: [] };
   }
 }
 
 /**
- * Drop feature-gated items the user can't access, then drop any group that
- * became empty. Preserves each group's `icon`. Shared by the desktop + mobile
+ * Build the nav predicate from the two independent gates an item can carry.
+ *
+ * Feature gating (entitlements) and permission gating (admin PBAC) are
+ * orthogonal and never apply to the same item in practice — entitlements
+ * gate candidate/employer surfaces, permissions gate the admin console —
+ * but both are evaluated so a future item could use either.
+ *
+ * ── Loading semantics differ on purpose ────────────────────────────────
+ * While ENTITLEMENTS load we keep items (optimistic): the cost of a brief
+ * extra item is a dead click, and hiding paid features from a paying user
+ * mid-load reads as a billing bug.
+ *
+ * While PERMISSIONS load we DROP items (pessimistic): the cost of guessing
+ * wrong is briefly showing an admin the full super-admin console, which
+ * reads as a security hole even though every click would 403. The sidebar
+ * renders a skeleton for that fraction of a second instead.
+ */
+export function buildNavFilter({
+  hasFeature,
+  entitlementsLoading,
+  can,
+  canAny,
+  isSuperAdmin,
+  permissionsLoading,
+}: {
+  hasFeature: (key: string) => boolean;
+  entitlementsLoading: boolean;
+  can: (key: string) => boolean;
+  canAny: (...keys: string[]) => boolean;
+  isSuperAdmin: boolean;
+  permissionsLoading: boolean;
+}) {
+  return (it: NavItem): boolean => {
+    if (it.superAdminOnly && !isSuperAdmin) return false;
+
+    if (it.requiresFeature && !entitlementsLoading && !hasFeature(it.requiresFeature)) {
+      return false;
+    }
+
+    if (!isSuperAdmin && (it.requiresPermission || it.requiresAnyPermission?.length)) {
+      if (permissionsLoading) return false;
+      if (it.requiresPermission && !can(it.requiresPermission)) return false;
+      if (it.requiresAnyPermission?.length && !canAny(...it.requiresAnyPermission)) return false;
+    }
+
+    return true;
+  };
+}
+
+/**
+ * Drop gated items the user can't access, then drop any group that became
+ * empty. Preserves each group's `icon`. Shared by the desktop + mobile
  * sidebars so they stay in lockstep.
  */
 export function filterStructureByFeature(
@@ -1172,6 +1502,7 @@ export default function Sidebar() {
   const { user } = useAuthStore();
   const { sidebarCollapsed, toggleSidebarCollapsed } = useUIStore();
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
+  const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -1188,9 +1519,17 @@ export default function Sidebar() {
     return () => window.cancelAnimationFrame(id);
   }, [entitlementsLoading]);
 
-  const keep = (it: NavItem) =>
-    !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature);
-  const structure = filterStructureByFeature(getNavStructure(user?.role), keep);
+  const structure = filterStructureByFeature(
+    getNavStructure(user?.role),
+    buildNavFilter({
+      hasFeature,
+      entitlementsLoading,
+      can,
+      canAny,
+      isSuperAdmin,
+      permissionsLoading,
+    }),
+  );
 
   return (
     <aside
@@ -1262,15 +1601,20 @@ function NavItemUnreadBadge({ category }: { category: string }) {
 }
 
 /**
- * Unread badge for the super-admin WhatsApp Inbox nav item. Real-time via
- * socket + 60s poll fallback; SUPER_ADMIN only; hides at zero. `compact` renders
- * the smaller header/rollup variant.
+ * Unread badge for the WhatsApp Inbox nav item. Real-time via socket + 60s
+ * poll fallback; hides at zero. `compact` renders the smaller header/rollup
+ * variant.
+ *
+ * Gated on the PERMISSION, not the role: the nav item it hangs off is
+ * permission-gated and the backend serves the count on the same key, so a
+ * role check here meant a granted admin saw the Inbox link with a
+ * permanently absent badge. `can()` short-circuits true for super-admins.
  */
 function WhatsappUnreadBadge({ compact = false }: { compact?: boolean }) {
-  const { user } = useAuthStore();
   const { socket } = useSocket();
   const qc = useQueryClient();
-  const enabled = user?.role === 'SUPER_ADMIN';
+  const { can } = usePermissions();
+  const enabled = can(PERM.WA_INBOX_VIEW);
   const { data } = useQuery({
     queryKey: ['wa-inbox-unread-total'],
     queryFn: () => superAdminWhatsappService.getUnreadTotal(),
@@ -1318,15 +1662,17 @@ function WhatsappUnreadBadge({ compact = false }: { compact?: boolean }) {
 }
 
 /**
- * Unread badge for the super-admin Email Inbox nav item. Real-time via socket +
- * 60s poll fallback; SUPER_ADMIN only; hides at zero. `compact` renders the
- * smaller header/rollup variant.
+ * Unread badge for the Email Inbox nav item. Real-time via socket + 60s poll
+ * fallback; hides at zero. `compact` renders the smaller header/rollup
+ * variant.
+ *
+ * Permission-gated for the same reason as its WhatsApp twin above.
  */
 function EmailUnreadBadge({ compact = false }: { compact?: boolean }) {
-  const { user } = useAuthStore();
   const { socket } = useSocket();
   const qc = useQueryClient();
-  const enabled = user?.role === 'SUPER_ADMIN';
+  const { can } = usePermissions();
+  const enabled = can(PERM.EMAIL_INBOX_VIEW);
   const { data } = useQuery({
     queryKey: ['email-inbox-unread-total'],
     queryFn: () => superAdminEmailService.getUnreadCount(),

@@ -116,7 +116,7 @@ async function notifySuperAdminsOfDispute(
         type: 'WARNING',
         category: 'billing',
         link: `/super-admin/billing/disputes/${entity.id}`,
-        channels: ['in_app', 'email', 'fcm', 'whatsapp', 'sms'],
+        channels: ['in_app', 'email', 'fcm', 'whatsapp'],
       })
       .catch(() => {});
     void paymentId;

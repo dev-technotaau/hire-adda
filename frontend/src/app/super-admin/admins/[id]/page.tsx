@@ -1,8 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  ManagedEmailSection,
+  ManagedMobileSection,
+  ManagedWhatsappSection,
+} from '@/components/super-admin/ManagedContactSections';
 import {
   Shield,
   Mail,
@@ -43,6 +48,7 @@ import { adminService } from '@/services/admin.service';
 import { ROUTES } from '@/constants/routes';
 import { formatDate, formatRelativeDate } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
+import AdminPermissionsPanel from '@/components/admin/AdminPermissionsPanel';
 import type { ApiError } from '@/types/api';
 import type { UserDetail, AuditLog, UserSession } from '@/types/admin';
 
@@ -54,7 +60,24 @@ export default function AdminDetailPage() {
   const queryClient = useQueryClient();
   const id = params.id as string;
 
-  const [activeTab, setActiveTab] = useState<TabKey>('account');
+  /** Refetch after a managed email / mobile / WhatsApp change. */
+  const invalidateAdmin = () => {
+    void queryClient.invalidateQueries({ queryKey: ['super-admin', 'admin-detail', id] });
+  };
+
+  // `?tab=permissions` deep-links from the "Permissions" action in the
+  // admins list. Read once as the initial value rather than syncing on every
+  // render, so clicking another tab afterwards isn't undone by the URL.
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    const requested = searchParams.get('tab');
+    return requested === 'permissions' ||
+      requested === 'activity' ||
+      requested === 'sessions' ||
+      requested === 'statistics'
+      ? requested
+      : 'account';
+  });
   const [activityPage, setActivityPage] = useState(1);
   const [activityLimit, setActivityLimit] = useState(20);
   const [showSuspendModal, setShowSuspendModal] = useState(false);
@@ -418,6 +441,14 @@ export default function AdminDetailPage() {
                 </div>
               </Card>
 
+              {/* Managed contact details (OTP-verified).
+                  Previously this page showed the mobile number read-only, so a
+                  super-admin managing an admin had to know to go to the Users
+                  page instead. Same components, same endpoints. */}
+              <ManagedEmailSection userId={id} user={admin} invalidateUser={invalidateAdmin} />
+              <ManagedMobileSection userId={id} user={admin} invalidateUser={invalidateAdmin} />
+              <ManagedWhatsappSection userId={id} user={admin} invalidateUser={invalidateAdmin} />
+
               {admin.isSuspended && (
                 <Card>
                   <div className="flex items-start gap-3">
@@ -586,53 +617,12 @@ export default function AdminDetailPage() {
             </>
           )}
 
-          {/* Permissions Tab */}
+          {/* Permissions Tab — the live PBAC editor.
+              This used to be a hardcoded list with `granted={true}` on every
+              row, which claimed every admin held every capability. It now
+              reflects and edits the real grant set. */}
           {activeTab === 'permissions' && (
-            <Card>
-              <h3 className="mb-4 text-lg font-semibold text-[var(--text)]">Admin Capabilities</h3>
-              <div className="space-y-4">
-                <PermissionItem
-                  label="User Management"
-                  description="View, suspend, and manage user accounts"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Job Moderation"
-                  description="Approve, reject, and moderate job postings"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Verification Handling"
-                  description="Process user and company verification requests"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Analytics Access"
-                  description="View platform analytics and reports"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Support Tickets"
-                  description="Handle user support requests"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Email Templates"
-                  description="Preview and test email templates"
-                  granted={true}
-                />
-                <PermissionItem
-                  label="Admin Management"
-                  description="Create and manage other admin accounts"
-                  granted={admin.role === 'SUPER_ADMIN'}
-                />
-                <PermissionItem
-                  label="System Configuration"
-                  description="Modify system settings and feature flags"
-                  granted={admin.role === 'SUPER_ADMIN'}
-                />
-              </div>
-            </Card>
+            <AdminPermissionsPanel adminId={id} adminRole={admin.role} />
           )}
         </div>
 
@@ -820,31 +810,6 @@ function StatCard({
   );
 }
 
-function PermissionItem({
-  label,
-  description,
-  granted,
-}: {
-  label: string;
-  description: string;
-  granted: boolean;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-[var(--border)] p-4">
-      <div className="flex-1">
-        <div className="flex items-center gap-2">
-          <p className="font-medium text-[var(--text)]">{label}</p>
-          {granted ? (
-            <CheckCircle className="h-4 w-4 text-[var(--success)]" />
-          ) : (
-            <XCircle className="h-4 w-4 text-[var(--text-muted)]" />
-          )}
-        </div>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">{description}</p>
-      </div>
-      <Badge variant={granted ? 'success' : 'neutral'} size="sm">
-        {granted ? 'Granted' : 'Not Available'}
-      </Badge>
-    </div>
-  );
-}
+// `PermissionItem` was removed with the hardcoded capability list — the
+// Permissions tab now renders <AdminPermissionsPanel>, which reads and
+// writes real grants.

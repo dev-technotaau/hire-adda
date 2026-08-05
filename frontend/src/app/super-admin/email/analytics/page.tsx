@@ -274,7 +274,10 @@ export default function SuperAdminEmailAnalyticsPage() {
   const funnelMax = Math.max(1, ...funnel.map((f) => f.value));
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.analytics.view"
+    >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">

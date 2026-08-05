@@ -391,40 +391,11 @@ export default function DashboardHeader() {
             fields filled in. Mirrors `HeroJobSearchBar.tsx`. */}
         {hasSearchPage ? (
           isEmployer ? (
-            /* EMPLOYER — the search row is collapsed behind a button. The panel
-               renders `searchFields(true)`, i.e. the identical controls and the
-               identical submit(), so behaviour is unchanged; only the chrome
-               around it differs. */
-            <div
-              ref={searchDropdownRef}
-              className="relative hidden min-w-0 flex-1 justify-center px-6 md:flex"
-            >
-              <Tooltip content="Find candidates">
-                <button
-                  type="button"
-                  onClick={() => setSearchOpen((v) => !v)}
-                  aria-expanded={searchOpen}
-                  aria-haspopup="dialog"
-                  className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--text-muted)] hover:bg-white"
-                >
-                  <Search className="h-4 w-4" />
-                  <span>Find candidates</span>
-                  <ChevronDown
-                    className={cn('h-4 w-4 transition-transform', searchOpen && 'rotate-180')}
-                  />
-                </button>
-              </Tooltip>
-              {searchOpen && (
-                <div
-                  ref={searchRowRef}
-                  role="dialog"
-                  aria-label="Find candidates"
-                  className="animate-scale-in absolute top-full left-1/2 z-50 mt-2 flex w-[min(90vw,26rem)] -translate-x-1/2 flex-col gap-3 rounded-2xl border border-[var(--border)] bg-white p-4 shadow-xl"
-                >
-                  {searchFields(true)}
-                </div>
-              )}
-            </div>
+            /* EMPLOYER — "Find candidates" is NOT here. It lives in the
+               right-hand cluster beside the add-on shortcuts, because centred it
+               read as belonging to neither side of the header. All this branch
+               does is hold the space that keeps that cluster right-aligned. */
+            <div className="hidden min-w-0 flex-1 md:block" />
           ) : (
             /* CANDIDATE — untouched inline row. */
             <div
@@ -468,6 +439,46 @@ export default function DashboardHeader() {
                 <Search className="h-5 w-5" />
               </button>
             </Tooltip>
+          )}
+
+          {/* EMPLOYER — the candidate search, collapsed behind a button and
+              sitting immediately left of the add-on shortcuts. The panel renders
+              `searchFields(true)`, i.e. the identical controls and the identical
+              submit(), so behaviour is unchanged; only its position differs.
+              `md:block` mirrors the old centred wrapper — below that the mobile
+              search icon above already covers this role. */}
+          {hasSearchPage && isEmployer && (
+            <div ref={searchDropdownRef} className="relative hidden md:block">
+              <Tooltip content="Find candidates">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((v) => !v)}
+                  aria-expanded={searchOpen}
+                  aria-haspopup="dialog"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--text-muted)] hover:bg-white"
+                >
+                  <Search className="h-4 w-4" />
+                  <span>Find candidates</span>
+                  <ChevronDown
+                    className={cn('h-4 w-4 transition-transform', searchOpen && 'rotate-180')}
+                  />
+                </button>
+              </Tooltip>
+              {searchOpen && (
+                <div
+                  ref={searchRowRef}
+                  role="dialog"
+                  aria-label="Find candidates"
+                  /* Anchored to the button's RIGHT edge, not centred on it. The
+                     old `left-1/2 -translate-x-1/2` was safe mid-header; this
+                     close to the right edge it would push a 26rem panel
+                     off-screen. */
+                  className="animate-scale-in absolute top-full right-0 z-50 mt-2 flex w-[min(90vw,26rem)] flex-col gap-3 rounded-2xl border border-[var(--border)] bg-white p-4 shadow-xl"
+                >
+                  {searchFields(true)}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Employer-only add-on shortcuts, beside the plan/quota badges. Not

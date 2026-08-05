@@ -53,7 +53,10 @@ export default function SystemConfigPage() {
   });
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="platform.system_config.view"
+    >
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>

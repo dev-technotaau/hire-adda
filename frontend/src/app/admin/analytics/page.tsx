@@ -2,7 +2,8 @@
 
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
 import {
   BarChart3,
   Users,
@@ -154,11 +155,13 @@ export default function AdminAnalyticsPage() {
   const [groupBy, setGroupBy] = useState<'day' | 'week' | 'month'>('week');
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [exportingType, setExportingType] = useState<string | null>(null);
-  // The /reports/* endpoints are SUPER_ADMIN-only, so the export buttons render
-  // for that role alone — an ADMIN reading this page keeps every chart, just not
-  // the download that would 403.
-  const { user } = useAuth();
-  const canExport = user?.role === 'SUPER_ADMIN';
+  // Per-export permission. The /reports/* endpoints are permission-gated now
+  // (report.routes.ts), not super-admin-only, so an admin granted
+  // `reports.exports.jobs` gets exactly that button and no other.
+  const { can } = usePermissions();
+  const exportTypes = (['analytics', 'users', 'jobs'] as const).filter((t) =>
+    can(`reports.exports.${t}`),
+  );
 
   const handlePreset = (key: string) => {
     const range = getDatePresetRange(key);
@@ -174,30 +177,45 @@ export default function AdminAnalyticsPage() {
   };
 
   // ── Queries ──
+  //
+  // Each dataset here has its own server-side gate, and the advanced tab's
+  // five BigQuery routes accept `analytics.overview` OR a narrower key. An
+  // admin scoped to, say, job analytics alone was still firing all nine
+  // requests and collecting 403s for the ones they cannot see, with the
+  // live-counters poll repeating it every 30s. Mirror the server's rule on
+  // the client so we ask only for what we may have.
+  const canOverview = can(PERM.ANALYTICS_OVERVIEW);
+  const canJobAnalytics = canOverview || can(PERM.ANALYTICS_JOBS);
+  const advancedTab = activeTab === 'advanced';
 
   const { data: statsData, isLoading: statsLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.COMPREHENSIVE_STATS,
     queryFn: () => adminService.getComprehensiveStats(),
+    enabled: canOverview,
   });
 
   const { data: analyticsData, isLoading: analyticsLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.ANALYTICS(filters as unknown as Record<string, unknown>),
     queryFn: () => adminService.getAnalytics(filters),
+    enabled: canOverview,
   });
 
   const { data: appStatsData, isLoading: appStatsLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.APPLICATION_STATS,
     queryFn: () => adminService.getApplicationStats(),
+    enabled: can(PERM.JOBS_APPLICATIONS_STATS),
   });
 
   const { data: dauData, isLoading: dauLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.DAILY_ACTIVE_USERS,
     queryFn: () => adminService.getDailyActiveUsers(30),
+    enabled: can(PERM.ANALYTICS_USERS),
   });
 
   const { data: liveCountersData } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.LIVE_COUNTERS,
     queryFn: () => adminService.getLiveCounters(),
+    enabled: can(PERM.ANALYTICS_LIVE),
     refetchInterval: 30000,
   });
 
@@ -205,34 +223,36 @@ export default function AdminAnalyticsPage() {
   const { data: skillsData, isLoading: skillsLoading } = useQuery({
     queryKey: QUERY_KEYS.ADVANCED_ANALYTICS.SKILLS,
     queryFn: () => advancedAnalyticsService.getPopularSkills(20),
-    enabled: activeTab === 'advanced',
+    enabled: advancedTab && (canJobAnalytics || can(PERM.ANALYTICS_TRENDING)),
   });
 
   const { data: funnelData, isLoading: funnelLoading } = useQuery({
     queryKey: QUERY_KEYS.ADVANCED_ANALYTICS.FUNNEL(startDate, endDate),
     queryFn: () =>
       advancedAnalyticsService.getApplicationFunnel(startDate || undefined, endDate || undefined),
-    enabled: activeTab === 'advanced' || activeTab === 'applications',
+    enabled:
+      (advancedTab || activeTab === 'applications') &&
+      (canOverview || can(PERM.ANALYTICS_APPLICATIONS)),
   });
 
   const { data: userGrowthData, isLoading: growthLoading } = useQuery({
     queryKey: QUERY_KEYS.ADVANCED_ANALYTICS.USER_GROWTH(startDate, endDate),
     queryFn: () =>
       advancedAnalyticsService.getUserGrowth(startDate || undefined, endDate || undefined),
-    enabled: activeTab === 'advanced',
+    enabled: advancedTab && (canOverview || can(PERM.ANALYTICS_USERS)),
   });
 
   const { data: salaryData, isLoading: salaryLoading } = useQuery({
     queryKey: QUERY_KEYS.ADVANCED_ANALYTICS.SALARY,
     queryFn: () => advancedAnalyticsService.getSalaryTrends(),
-    enabled: activeTab === 'advanced',
+    enabled: advancedTab && canJobAnalytics,
   });
 
   const { data: jobTrendsData, isLoading: jobTrendsLoading } = useQuery({
     queryKey: QUERY_KEYS.ADVANCED_ANALYTICS.JOB_TRENDS(startDate, endDate),
     queryFn: () =>
       advancedAnalyticsService.getJobTrends(startDate || undefined, endDate || undefined),
-    enabled: activeTab === 'advanced',
+    enabled: advancedTab && canJobAnalytics,
   });
 
   // ── Derived data ──
@@ -514,7 +534,10 @@ export default function AdminAnalyticsPage() {
   ];
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="analytics.overview"
+    >
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -524,25 +547,22 @@ export default function AdminAnalyticsPage() {
               Comprehensive platform-wide analytics, hiring insights, and advanced intelligence.
             </p>
           </div>
-          {/* Report endpoints are SUPER_ADMIN-only now, so an ADMIN must not be
-              shown a button that would 403. Full controls live on
-              /admin/reports, which is likewise SUPER_ADMIN-gated. */}
+          {/* One button per export the caller actually holds. */}
           <div className="flex gap-2">
-            {canExport &&
-              (['analytics', 'users', 'jobs'] as const).map((type) => (
-                <Button
-                  key={type}
-                  variant="outline"
-                  size="sm"
-                  tooltip={`Export ${type} report as CSV`}
-                  onClick={() => handleExport(type)}
-                  isLoading={exportingType === type}
-                  disabled={!!exportingType}
-                >
-                  <Download className="mr-1.5 h-4 w-4" />
-                  Export {type.charAt(0).toUpperCase() + type.slice(1)}
-                </Button>
-              ))}
+            {exportTypes.map((type) => (
+              <Button
+                key={type}
+                variant="outline"
+                size="sm"
+                tooltip={`Export ${type} report as CSV`}
+                onClick={() => handleExport(type)}
+                isLoading={exportingType === type}
+                disabled={!!exportingType}
+              >
+                <Download className="mr-1.5 h-4 w-4" />
+                Export {type.charAt(0).toUpperCase() + type.slice(1)}
+              </Button>
+            ))}
           </div>
         </div>
 

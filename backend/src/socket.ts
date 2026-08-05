@@ -90,6 +90,27 @@ export const initSocket = (httpServer: HttpServer) => {
       if (typeof threadId === 'string' && threadId) socket.leave(`email:thread:${threadId}`);
     });
 
+    // ── Admin soft locks / presence ──
+    // An admin opening a shared record joins that record's room so lock and
+    // presence changes arrive without polling. Joining a room only receives
+    // lock STATE (who is here) — never the record itself — so this needs no
+    // permission check beyond "is an admin"; the record's own endpoint still
+    // decides whether they can read it.
+    if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+      socket.on('lock:watch', (payload: { resourceType?: string; resourceId?: string }) => {
+        const { resourceType, resourceId } = payload ?? {};
+        if (typeof resourceType !== 'string' || typeof resourceId !== 'string') return;
+        if (!resourceType || !resourceId) return;
+        socket.join(`lock:${resourceType}:${resourceId}`);
+      });
+      socket.on('lock:unwatch', (payload: { resourceType?: string; resourceId?: string }) => {
+        const { resourceType, resourceId } = payload ?? {};
+        if (typeof resourceType !== 'string' || typeof resourceId !== 'string') return;
+        if (!resourceType || !resourceId) return;
+        socket.leave(`lock:${resourceType}:${resourceId}`);
+      });
+    }
+
     // ── One-on-one webmail: live IMAP IDLE push ──
     // Subscribe to real-time updates for a personal mailbox folder. Ownership is
     // enforced (getAccountRow throws unless the account belongs to this user);
@@ -98,8 +119,9 @@ export const initSocket = (httpServer: HttpServer) => {
     socket.on('mailbox:subscribe', async (payload: { accountId?: string; folder?: string }) => {
       const accountId = payload?.accountId;
       const folder = payload?.folder;
-      if (typeof accountId !== 'string' || typeof folder !== 'string' || !accountId || !folder)
+      if (typeof accountId !== 'string' || typeof folder !== 'string' || !accountId || !folder) {
         return;
+      }
       if (userRole !== 'SUPER_ADMIN') return;
       const key = `${accountId}::${folder}`;
       if (mailboxUnsubs.has(key)) return;

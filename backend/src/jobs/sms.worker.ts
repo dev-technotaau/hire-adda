@@ -4,12 +4,17 @@ import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { SMS_QUEUE_NAME } from './sms.queue';
-import { sendSMS } from '../services/sms.service';
+import { sendSMS, PermanentSmsError } from '../services/sms.service';
+import { UnrecoverableError } from 'bullmq';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
 interface SmsJobData {
   to: string;
   body: string;
+  /** What produced this message, e.g. `otp.mobile_verify` — stored for analytics. */
+  purpose?: string;
+  /** Owning user when known, so delivery can be traced per account. */
+  userId?: string;
 }
 
 export function createSmsWorker(): Worker<SmsJobData> {
@@ -30,7 +35,10 @@ export function createSmsWorker(): Worker<SmsJobData> {
             logger.info(`Processing SMS job ${job.id} to ${job.data.to}`);
 
             const sent = await Promise.race([
-              sendSMS(job.data.to, job.data.body),
+              sendSMS(job.data.to, job.data.body, {
+                purpose: job.data.purpose,
+                userId: job.data.userId,
+              }),
               new Promise<never>((_resolve, reject) =>
                 setTimeout(() => reject(new Error('SMS worker timeout after 30s')), TIMEOUT_MS)
               ),
@@ -40,6 +48,17 @@ export function createSmsWorker(): Worker<SmsJobData> {
             }
             return { sent };
           } catch (error) {
+            // ── Do not retry what can never succeed ──
+            // An invalid number, a landline, or a recipient who sent STOP will
+            // fail identically on all three attempts — burning API calls and
+            // holding a concurrency slot. UnrecoverableError tells BullMQ to
+            // fail the job immediately and keep it for inspection.
+            if (error instanceof PermanentSmsError) {
+              logger.error(
+                `SMS to ${job.data.to} permanently failed (code=${error.code}) — not retrying`
+              );
+              throw new UnrecoverableError(`Twilio ${error.code}: ${error.message}`);
+            }
             logger.error(`Failed to send SMS to ${job.data.to}:`, error);
             throw error;
           } finally {

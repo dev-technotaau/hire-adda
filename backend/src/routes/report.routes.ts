@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requirePermission } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import * as reportController from '../controllers/report.controller';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
@@ -30,21 +32,42 @@ import { audit } from '../middleware/audit';
 const router = Router();
 
 router.use(protect);
-router.use(restrictTo(Role.SUPER_ADMIN));
+router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+router.use(trackAdminActivity);
 
 /* ─── Quick exports — now filterable by range + segment ──────────── */
-router.get('/users/export', validate(exportReportSchema), reportController.exportUsersExcel);
-router.get('/jobs/export', validate(exportReportSchema), reportController.exportJobsExcel);
-router.get('/analytics/export', reportController.exportAnalyticsPdf);
+router.get(
+  '/users/export',
+  requirePermission('reports.exports.users'),
+  validate(exportReportSchema),
+  reportController.exportUsersExcel
+);
+router.get(
+  '/jobs/export',
+  requirePermission('reports.exports.jobs'),
+  validate(exportReportSchema),
+  reportController.exportJobsExcel
+);
+router.get(
+  '/analytics/export',
+  requirePermission('reports.exports.analytics'),
+  reportController.exportAnalyticsPdf
+);
 
 /* ─── Custom builder ─────────────────────────────────────────────── */
 
-router.get('/datasets', reportController.listReportDatasets);
+router.get('/datasets', requirePermission('reports.view'), reportController.listReportDatasets);
 
-router.post('/preview', validate(previewReportSchema), reportController.previewReport);
+router.post(
+  '/preview',
+  requirePermission('reports.preview'),
+  validate(previewReportSchema),
+  reportController.previewReport
+);
 
 router.post(
   '/generate',
+  requirePermission('reports.generate'),
   validate(generateReportSchema),
   // Route-level audit records the attempt with IP/user-agent; the service adds a
   // second, richer entry with row count and the resolved PII columns.

@@ -21,7 +21,6 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { env } from '../config/env';
 import * as billingEmail from '../templates/email/billing';
-import * as billingSms from '../templates/sms';
 import * as billingWa from '../templates/whatsapp';
 
 // =====================================================================
@@ -32,7 +31,6 @@ type Channel = 'EMAIL' | 'SMS' | 'WHATSAPP' | 'FCM' | 'WEBPUSH' | 'INAPP';
 
 interface ChannelMap {
   email: 'EMAIL';
-  sms: 'SMS';
   whatsapp: 'WHATSAPP';
   fcm: 'FCM';
   web_push: 'WEBPUSH';
@@ -41,7 +39,6 @@ interface ChannelMap {
 
 const CHANNEL_NAME: ChannelMap = {
   email: 'EMAIL',
-  sms: 'SMS',
   whatsapp: 'WHATSAPP',
   fcm: 'FCM',
   web_push: 'WEBPUSH',
@@ -62,32 +59,32 @@ interface KindConfig {
 const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
   ORDER_PLACED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
   PAYMENT_CAPTURED: {
-    channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm', 'web_push'],
+    channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
     type: 'SUCCESS',
   },
   PAYMENT_FAILED: {
-    channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm', 'web_push'],
+    channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
     type: 'ERROR',
   },
   SUBSCRIPTION_ACTIVATED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
   SUBSCRIPTION_RENEWED: { channels: ['in_app', 'email', 'whatsapp'], type: 'SUCCESS' },
   SUBSCRIPTION_FAILED: {
-    channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm', 'web_push'],
+    channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
     type: 'ERROR',
   },
   SUBSCRIPTION_CANCELLED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
   REMINDER_7: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   REMINDER_3: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
-  REMINDER_1: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'WARNING' },
-  PLAN_EXPIRED: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'WARNING' },
+  REMINDER_1: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
+  PLAN_EXPIRED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
   // Customer raised a refund request — an acknowledgement, not money moving,
   // so it stays in-app + email (no SMS/WhatsApp spend on a "we got it").
   REFUND_REQUESTED: { channels: ['in_app', 'email'], type: 'INFO' },
   REFUND_REJECTED: { channels: ['in_app', 'email'], type: 'WARNING' },
-  REFUND_PROCESSED: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'SUCCESS' },
+  REFUND_PROCESSED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
   CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
-  FRAUD_ALERT: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'ERROR' },
-  QUOTE_RECEIVED: { channels: ['in_app', 'email', 'sms', 'whatsapp', 'fcm'], type: 'INFO' },
+  FRAUD_ALERT: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'ERROR' },
+  QUOTE_RECEIVED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   UPGRADED: { channels: ['in_app', 'email', 'whatsapp'], type: 'SUCCESS' },
   DOWNGRADED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
 };
@@ -175,7 +172,6 @@ export async function sendBillingNotification(
       metadata: args.metadata,
       channels,
       emailOptions: rendered.emailOptions,
-      smsOptions: rendered.smsOptions,
       whatsappOptions: rendered.whatsappOptions,
     })
     .catch((err) => logger.error('billing notification send failed', { kind: args.kind, err }));
@@ -254,7 +250,6 @@ export function formatINR(paise: number): string {
 
 interface RenderedTemplates {
   emailOptions?: { to: string; subject: string; html: string; text?: string };
-  smsOptions?: { to: string; body: string };
   whatsappOptions?: {
     to: string;
     templateName: string;
@@ -303,7 +298,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
     typeof meta.validUntil === 'string' ? meta.validUntil : new Date().toISOString();
 
   const emailDest = user.isEmailVerified ? user.email : null;
-  const smsDest = user.mobileNumber;
   const waDest = user.isWhatsappVerified && user.whatsappNumber ? user.whatsappNumber : null;
 
   const out: RenderedTemplates = {};
@@ -346,12 +340,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest) {
-        out.smsOptions = {
-          to: smsDest,
-          body: billingSms.paymentCapturedSms(planName, amountPaise).text,
-        };
-      }
       if (waDest) {
         const w = billingWa.paymentSuccessWhatsapp(planName, amountPaise, validUntilStr);
         out.whatsappOptions = {
@@ -374,9 +362,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
-      }
-      if (smsDest) {
-        out.smsOptions = { to: smsDest, body: billingSms.paymentFailedSms(planName).text };
       }
       if (waDest) {
         const w = billingWa.paymentFailedWhatsapp(planName, link);
@@ -455,12 +440,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest) {
-        out.smsOptions = {
-          to: smsDest,
-          body: billingSms.subscriptionRenewalFailedSms(planName).text,
-        };
-      }
       if (waDest) {
         const w = billingWa.subscriptionFailedWhatsapp(
           planName,
@@ -530,9 +509,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest && days === 1) {
-        out.smsOptions = { to: smsDest, body: billingSms.renewalReminderSms(days, planName).text };
-      }
       if (waDest) {
         const w = billingWa.renewalReminderWhatsapp(planName, days, link);
         out.whatsappOptions = {
@@ -549,7 +525,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest) out.smsOptions = { to: smsDest, body: billingSms.planExpiredSms(planName).text };
       if (waDest) {
         const w = billingWa.planExpiredWhatsapp(planName, link);
         out.whatsappOptions = {
@@ -570,9 +545,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
-      }
-      if (smsDest) {
-        out.smsOptions = { to: smsDest, body: billingSms.refundProcessedSms(amountPaise).text };
       }
       if (waDest) {
         const w = billingWa.refundProcessedWhatsapp(amountPaise, String(meta.refundId ?? ''));
@@ -629,7 +601,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest) out.smsOptions = { to: smsDest, body: billingSms.fraudAlertSms(signal).text };
       if (waDest) {
         const w = billingWa.fraudAlertWhatsapp(signal, severity, link);
         out.whatsappOptions = {
@@ -653,12 +624,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
-      }
-      if (smsDest) {
-        out.smsOptions = {
-          to: smsDest,
-          body: billingSms.quoteReceivedSms(String(meta.companyName ?? '')).text,
-        };
       }
       if (waDest) {
         const w = billingWa.quoteReceivedWhatsapp(
@@ -691,9 +656,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
-      if (smsDest) {
-        out.smsOptions = { to: smsDest, body: billingSms.planUpgradedSms(planName).text };
-      }
       if (waDest) {
         const w = billingWa.planUpgradedWhatsapp(fromPlanName, planName, link);
         out.whatsappOptions = {
@@ -716,9 +678,6 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
-      }
-      if (smsDest) {
-        out.smsOptions = { to: smsDest, body: billingSms.planDowngradedSms(planName).text };
       }
       if (waDest) {
         const w = billingWa.planDowngradedWhatsapp(fromPlanName, planName, link);

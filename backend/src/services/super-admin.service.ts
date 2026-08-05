@@ -144,6 +144,22 @@ class SuperAdminService {
     if (admin.role === Role.SUPER_ADMIN) throw new AppError('Cannot remove a super admin', 403);
     if (admin.role !== Role.ADMIN) throw new AppError('User is not an admin', 400);
 
+    // Strip PBAC access before demoting.
+    //
+    // Grants and role assignments survive a demotion — they key on the user
+    // id, not the role — so a demoted admin's full permission set sat
+    // dormant and unreachable. Promote that account back to ADMIN later (a
+    // returning employee, a re-engaged contractor) and every old permission
+    // silently reactivated, including anything since revoked from their
+    // peers. Revoking here makes re-promotion start from zero, which is the
+    // only defensible default.
+    const { permissionService } = await import('./permission.service');
+    const [grantCount, roleCount] = await Promise.all([
+      prisma.adminPermissionGrant.count({ where: { adminId } }),
+      prisma.adminRoleAssignment.count({ where: { adminId } }),
+    ]);
+    await permissionService.revokeAllGrants(adminId);
+
     await prisma.user.update({ where: { id: adminId }, data: { role: Role.CANDIDATE } });
 
     await prisma.auditLog.create({
@@ -152,6 +168,7 @@ class SuperAdminService {
         entity: 'User',
         entityId: adminId,
         performedBy: superAdminId,
+        details: { revokedGrants: grantCount, revokedRoles: roleCount },
       },
     });
 
@@ -192,10 +209,30 @@ class SuperAdminService {
       role: Role;
       mobileNumber?: string;
     },
-    superAdminId: string
+    superAdminId: string,
+    /**
+     * The CALLER's role. Required to decide whether an ADMIN target is
+     * permitted — see the guard below. Optional only so existing internal
+     * callers keep compiling; omitting it is treated as the restrictive
+     * case (non-super-admin), so the default fails closed.
+     */
+    actorRole?: Role
   ) {
     if (data.role === Role.SUPER_ADMIN) {
       throw new AppError('Cannot create super admin accounts', 403);
+    }
+
+    // A delegated ADMIN holding `users.create` must not be able to mint a
+    // peer. This endpoint is otherwise a complete bypass of the
+    // `superAdminOnly` lock on POST /admins and of the role-promotion lock
+    // on PATCH /users/:id/role — both of which already close the same door
+    // from a different side. Mirrors admin.service.ts#updateUserRole.
+    if (data.role === Role.ADMIN && actorRole !== Role.SUPER_ADMIN) {
+      throw new AppError(
+        'Only a super-admin can create admin accounts.',
+        403,
+        'SUPER_ADMIN_REQUIRED'
+      );
     }
 
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
@@ -294,7 +331,15 @@ class SuperAdminService {
       isMobileVerified?: boolean;
       isWhatsappVerified?: boolean;
     },
-    superAdminId: string
+    superAdminId: string,
+    /**
+     * The CALLER's role and id, used to enforce the `credentials.*` split
+     * below. Optional so existing internal callers keep compiling; omitting
+     * `actorRole` is treated as the restrictive case, so the default fails
+     * closed.
+     */
+    actorRole?: Role,
+    actorId?: string
   ) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new AppError('User not found', 404);
@@ -321,6 +366,47 @@ class SuperAdminService {
       }
     }
 
+    // ── Credential fields need the credential permission, not `profile.edit` ──
+    //
+    // This route is gated on `users.candidates.profile.edit` /
+    // `users.employers.company.edit` — ordinary help-desk grants. But the
+    // payload also carries email, mobile, WhatsApp and their verified flags,
+    // which the registry deliberately splits into a SEPARATE `credentials.*`
+    // group precisely so a help-desk role cannot rotate someone's login out
+    // from under them (see config/permissions.ts, credentialsGroup).
+    //
+    // Without this, an admin with only `profile.edit` could set a candidate's
+    // email to an address they control — `isEmailVerified` is never reset, so
+    // the new address inherits verified status — then run a password reset and
+    // take the account over. The mobile path is the same via SMS OTP.
+    //
+    // Super-admins short-circuit inside `hasCallerPermission`.
+    if (actorRole !== Role.SUPER_ADMIN && actorId) {
+      const subject = user.role === Role.EMPLOYER ? 'users.employers' : 'users.candidates';
+      const needs: [boolean, string][] = [
+        [data.email !== undefined, `${subject}.credentials.email`],
+        [
+          data.mobileNumber !== undefined || data.isMobileVerified !== undefined,
+          `${subject}.credentials.mobile`,
+        ],
+        [
+          data.whatsappNumber !== undefined || data.isWhatsappVerified !== undefined,
+          `${subject}.credentials.whatsapp`,
+        ],
+      ];
+      for (const [touched, key] of needs) {
+        if (!touched) continue;
+        const { can } = await import('./permission.service');
+        if (!(await can(actorId, actorRole ?? 'ADMIN', key))) {
+          throw new AppError(
+            `Changing this contact field requires the "${key}" permission.`,
+            403,
+            'PERMISSION_DENIED'
+          );
+        }
+      }
+    }
+
     if (data.email && data.email !== user.email) {
       const existing = await prisma.user.findUnique({ where: { email: data.email } });
       if (existing) throw new AppError('Email already in use', 400);
@@ -341,7 +427,13 @@ class SuperAdminService {
     const updateData: Record<string, unknown> = {};
     if (data.firstName) updateData.firstName = data.firstName;
     if (data.lastName) updateData.lastName = data.lastName;
-    if (data.email) updateData.email = data.email;
+    if (data.email) {
+      updateData.email = data.email;
+      // A rotated address must be re-proven. Without this the new email
+      // inherited the old one's verified status, so an operator-set address
+      // was immediately usable for sign-in and password reset.
+      if (data.email !== user.email) updateData.isEmailVerified = false;
+    }
 
     // Mobile number handling
     if (data.mobileNumber !== undefined) {
@@ -882,10 +974,11 @@ class SuperAdminService {
     }
 
     try {
-      const { smsQueue } = await import('../jobs/sms.queue');
-      await smsQueue.add('send-sms', {
+      const { addSMSJob } = await import('../jobs/sms.queue');
+      await addSMSJob({
         to: data.mobileNumber,
         body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
+        purpose: 'otp.admin_mobile_change',
       });
     } catch (error) {
       logger.error('Failed to send admin mobile OTP', error);
@@ -987,10 +1080,11 @@ class SuperAdminService {
     }
 
     try {
-      const { smsQueue } = await import('../jobs/sms.queue');
-      await smsQueue.add('send-sms', {
+      const { addSMSJob } = await import('../jobs/sms.queue');
+      await addSMSJob({
         to: user.pendingMobileNumber,
         body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
+        purpose: 'otp.admin_mobile_change_resend',
       });
     } catch (error) {
       logger.error('Failed to resend admin mobile OTP', error);

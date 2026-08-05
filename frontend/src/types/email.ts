@@ -396,6 +396,8 @@ export interface EmailSettings {
   awayMode: boolean;
   awayMessage: string | null;
   welcomeMessage: string | null;
+  /** Optimistic-concurrency token — echoed back as `expectedUpdatedAt`. */
+  updatedAt?: string;
 }
 
 export interface EmailPlatformUser {

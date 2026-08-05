@@ -66,7 +66,10 @@ export default function SuperAdminWhatsappPlatformUsersPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.contacts.platform_users"
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>

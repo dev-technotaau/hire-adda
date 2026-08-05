@@ -1218,7 +1218,19 @@ export class CandidateService {
   /**
    * Get candidate public profile (for employer viewing)
    */
-  async getCandidatePublicProfile(idOrUserId: string, requester?: { id: string; role: string }) {
+  async getCandidatePublicProfile(
+    idOrUserId: string,
+    requester?: {
+      id: string;
+      role: string;
+      /**
+       * ADMIN callers only: whether they hold
+       * `users.candidates.profile.contact`. Undefined for every other role,
+       * which keeps the employer paywall path untouched.
+       */
+      privileged?: boolean;
+    }
+  ) {
     const profile = await prisma.candidateProfile.findFirst({
       where: { OR: [{ id: idOrUserId }, { userId: idOrUserId }] },
       include: {
@@ -1259,7 +1271,12 @@ export class CandidateService {
     // only to admins, unlimited-unlock plans, prior unlockers, or
     // employers this candidate applied to. Everyone else gets the
     // profile with contacts stripped + the Unlock CTA on the frontend.
-    let contactUnlocked = requester?.role === 'ADMIN' || requester?.role === 'SUPER_ADMIN';
+    // An ADMIN reveals contacts only with `users.candidates.profile.contact`
+    // (resolved by the controller). Keying this on the ROLE meant every admin
+    // bypassed the paywall that the whole CV_UNLOCK product is built on.
+    let contactUnlocked =
+      requester?.role === 'SUPER_ADMIN' ||
+      (requester?.role === 'ADMIN' && requester?.privileged === true);
     if (!contactUnlocked && requester) {
       try {
         const { canViewContact } = await import('./cv-unlock.service');

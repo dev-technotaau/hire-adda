@@ -15,6 +15,7 @@
 import { Queue } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
+import { safeJobId } from './job-id';
 
 export const FOLLOWER_NOTIFY_QUEUE = 'follower-notify-queue';
 
@@ -52,7 +53,10 @@ export async function enqueueFollowerNotify(
     await followerNotifyQueue.add('notify-followers', data, {
       // Job id matches (companyId, jobId) so duplicate enqueues
       // collapse into one — BullMQ rejects duplicate ids by default.
-      jobId: `${data.companyId}:${data.jobId}`,
+      // The bare `a:b` form threw, and the throw was swallowed by the
+      // catch below as "non-fatal" — so followers were silently never
+      // notified of a new job.
+      jobId: safeJobId('follow', data.companyId, data.jobId),
     });
   } catch (err) {
     logger.warn('enqueueFollowerNotify failed (non-fatal)', err);

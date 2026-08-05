@@ -15,7 +15,10 @@ import {
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.settlements.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const TONE: Record<AdminSettlement['status'], string> = {
   SCHEDULED: 'bg-yellow-100 text-yellow-900',
@@ -65,7 +68,7 @@ export default function SuperAdminSettlements() {
   const totalNet = items.reduce((s, x) => s + x.netPaise, 0);
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.settlements.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="settlements" />
         <div className="mt-6 mb-4 flex items-center justify-between">

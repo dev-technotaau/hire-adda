@@ -338,7 +338,9 @@ export const superAdminBillingService = {
     const { data } = await api.post<BackendEnvelope<AdminPlan>>('/super-admin/plans', input);
     return data.data;
   },
-  async updatePlanAdmin(id: string, input: Partial<Plan>) {
+  /** `expectedUpdatedAt` opts into optimistic concurrency — the server
+   *  409s with STALE_WRITE if the plan moved since it was loaded. */
+  async updatePlanAdmin(id: string, input: Partial<Plan> & { expectedUpdatedAt?: string }) {
     const { data } = await api.patch<BackendEnvelope<AdminPlan>>(
       `/super-admin/plans/${encodeURIComponent(id)}`,
       input,
@@ -376,7 +378,11 @@ export const superAdminBillingService = {
     const { data } = await api.post<BackendEnvelope<AdminCoupon>>('/super-admin/coupons', input);
     return data.data;
   },
-  async updateCouponAdmin(id: string, input: Partial<AdminCoupon>) {
+  /** See `updatePlanAdmin` for the `expectedUpdatedAt` contract. */
+  async updateCouponAdmin(
+    id: string,
+    input: Partial<AdminCoupon> & { expectedUpdatedAt?: string },
+  ) {
     const { data } = await api.patch<BackendEnvelope<AdminCoupon>>(
       `/super-admin/coupons/${encodeURIComponent(id)}`,
       input,

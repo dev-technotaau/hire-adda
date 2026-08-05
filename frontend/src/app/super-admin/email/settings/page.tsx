@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Settings,
@@ -14,6 +14,8 @@ import {
   Flame,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import LockBanner, { StaleWriteNotice } from '@/components/admin/LockBanner';
+import { useResourceLock } from '@/hooks/use-resource-lock';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
@@ -97,6 +99,28 @@ export default function SuperAdminEmailSettingsPage() {
     queryFn: () => svc.listSenders(),
   });
   const senders = sendersData?.data ?? [];
+  const settings = settingsData?.data;
+
+  const [staleConflict, setStaleConflict] = useState(false);
+
+  /**
+   * The email settings document is a single shared record every admin with
+   * `email.settings.edit` can open, and this form posts ALL of it — so two
+   * admins tuning different sections would silently clobber each other. The
+   * lock makes the collision visible; `expectedUpdatedAt` makes it safe.
+   */
+  const lock = useResourceLock('EmailSettings', 'default');
+  const editHeld = useRef(false);
+  const claimEdit = () => {
+    if (lock.isReadOnly) return false;
+    if (!editHeld.current) {
+      editHeld.current = true;
+      void lock.beginEdit().then((ok) => {
+        if (!ok) editHeld.current = false;
+      });
+    }
+    return true;
+  };
 
   const [form, setForm] = useState<SettingsForm>({});
   const [editingSender, setEditingSender] = useState<EmailSender | null>(null);
@@ -128,17 +152,26 @@ export default function SuperAdminEmailSettingsPage() {
       days: bhDays.map((x) => (x.day === d ? { ...x, [field]: val } : x)),
     });
 
-  async function saveSettings() {
+  async function saveSettings(forceOverwrite = false) {
+    setStaleConflict(false);
     try {
       await svc.updateSettings({
         ...form,
         defaultFromName: form.defaultFromName?.trim() || null,
         defaultReplyTo: form.defaultReplyTo?.trim() || null,
-      } as Partial<EmailSettings>);
+        // This form posts the WHOLE settings document, so a colleague saving
+        // while it was open would otherwise be reverted without a trace.
+        ...(forceOverwrite || !settings?.updatedAt
+          ? {}
+          : { expectedUpdatedAt: settings.updatedAt }),
+      } as Partial<EmailSettings> & { expectedUpdatedAt?: string });
       showToast.success('Settings saved');
+      editHeld.current = false;
+      void lock.endEdit();
       qc.invalidateQueries({ queryKey: ['email-settings'] });
-    } catch {
-      showToast.error('Save failed');
+    } catch (e) {
+      if ((e as { code?: string }).code === 'STALE_WRITE') setStaleConflict(true);
+      else showToast.error('Save failed');
     }
   }
 
@@ -198,11 +231,18 @@ export default function SuperAdminEmailSettingsPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
-      <div className="mx-auto max-w-3xl space-y-6">
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.settings.view"
+    >
+      <div className="mx-auto max-w-3xl space-y-6" onFocusCapture={() => claimEdit()}>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
           <Settings className="h-6 w-6 text-blue-600" /> Email Settings
         </h1>
+
+        {/* Presence: this document is shared by every admin holding
+            email.settings.edit, so show who else has it open. */}
+        <LockBanner lock={lock} entityLabel="settings document" />
 
         {/* Senders / deliverability */}
         <section className="rounded-xl border border-[var(--border)] bg-white p-4">
@@ -499,7 +539,18 @@ export default function SuperAdminEmailSettingsPage() {
               onChange={(next) => set('warmupSchedule', next)}
             />
 
-            <Button leftIcon={<Save className="h-4 w-4" />} onClick={saveSettings}>
+            {staleConflict && (
+              <StaleWriteNotice
+                entityLabel="settings document"
+                onReload={() => window.location.reload()}
+                onOverwrite={() => void saveSettings(true)}
+              />
+            )}
+            <Button
+              leftIcon={<Save className="h-4 w-4" />}
+              onClick={() => void saveSettings()}
+              disabled={lock.isReadOnly}
+            >
               Save settings
             </Button>
           </div>

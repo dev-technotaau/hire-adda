@@ -121,6 +121,13 @@ export interface CompanyProfile {
   contactPhone: string | null;
   contactPersonName: string | null;
   contactPersonDesignation: string | null;
+  /**
+   * Set by the admin user-detail endpoint when the four fields above were
+   * blanked because the caller lacks `users.employers.company.contact` —
+   * the private line the employer gave us, deliberately absent from every
+   * public payload.
+   */
+  contactRedacted?: boolean;
   addressLine1: string | null;
   addressLine2: string | null;
   city: string | null;

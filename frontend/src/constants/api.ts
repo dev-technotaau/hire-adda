@@ -555,6 +555,7 @@ export const API = {
     CLOSE: (id: string) => `/tickets/${id}/close`,
     REOPEN: (id: string) => `/tickets/${id}/reopen`,
     SATISFACTION: (id: string) => `/tickets/${id}/satisfaction`,
+    AGENTS: '/tickets/agents',
     STATS: '/tickets/stats',
     ANALYTICS: '/tickets/analytics',
   },

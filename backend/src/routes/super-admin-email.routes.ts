@@ -6,6 +6,9 @@ import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requireMfaEnabled } from '../middleware/require-mfa';
+import { enforcePermissionMap } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { EMAIL_FALLBACK, EMAIL_PERMISSION_RULES } from '../config/permission-maps';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { redis } from '../config/redis';
@@ -96,10 +99,15 @@ const emailSendLimiter = rateLimit({
   message: { status: 'fail', message: 'Too many email send requests. Please slow down.' },
 });
 
-// All routes: authenticated SUPER_ADMIN with MFA enabled.
+// All routes: an authenticated admin with MFA, holding the Email
+// permission the specific route requires. See config/permission-maps.ts —
+// EMAIL_PERMISSION_RULES is the readable statement of this domain's access
+// model, including the webmail/campaign split.
 router.use(protect);
-router.use(restrictTo(Role.SUPER_ADMIN));
+router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
 router.use(requireMfaEnabled);
+router.use(trackAdminActivity);
+router.use(enforcePermissionMap(EMAIL_PERMISSION_RULES, EMAIL_FALLBACK));
 
 // ── Senders ──
 router.get('/senders', ctrl.listSenders);

@@ -79,7 +79,7 @@ export default function SuperAdminVendorDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
         <div className="flex min-h-[40vh] items-center justify-center">
           <Spinner size="lg" />
         </div>
@@ -89,7 +89,7 @@ export default function SuperAdminVendorDetailPage() {
 
   if (!data) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
         <Card padding="lg">
           <p className="text-sm text-[var(--text-muted)]">Vendor not found.</p>
           <Link
@@ -113,10 +113,12 @@ export default function SuperAdminVendorDetailPage() {
     contactReveals,
     revealCount,
     savedCount,
+    leadsRedacted,
+    reviewsRedacted,
   } = data;
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
       <div className="space-y-6">
         <Link
           href="/super-admin/vendors"
@@ -243,7 +245,12 @@ export default function SuperAdminVendorDetailPage() {
         {/* Leads */}
         <Card padding="lg">
           <h2 className="text-lg font-semibold text-[var(--text)]">Recent leads</h2>
-          {leads.length === 0 ? (
+          {leadsRedacted ? (
+            <p className="mt-2 text-sm text-[var(--text-muted)]">
+              This vendor has leads, but they name the employers who sent them — viewing that needs
+              the vendor leads permission.
+            </p>
+          ) : leads.length === 0 ? (
             <p className="mt-2 text-sm text-[var(--text-muted)]">No leads received.</p>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--border)]">
@@ -336,7 +343,12 @@ export default function SuperAdminVendorDetailPage() {
         {/* Reviews + moderation */}
         <Card padding="lg">
           <h2 className="text-lg font-semibold text-[var(--text)]">Reviews</h2>
-          {reviews.length === 0 ? (
+          {reviewsRedacted ? (
+            <p className="mt-2 text-sm text-[var(--text-muted)]">
+              This vendor has reviews, but they name their authors — viewing that needs the vendor
+              reviews permission.
+            </p>
+          ) : reviews.length === 0 ? (
             <p className="mt-2 text-sm text-[var(--text-muted)]">No reviews submitted.</p>
           ) : (
             <ul className="mt-3 space-y-3">

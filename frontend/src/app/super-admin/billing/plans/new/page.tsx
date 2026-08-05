@@ -12,7 +12,10 @@ import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { Plan, AdminPlan } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.plans.create'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const CATEGORIES = [
   'CANDIDATE_PREMIUM',
@@ -67,7 +70,7 @@ export default function NewPlanPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.create">
       <div className="mx-auto max-w-3xl px-6 py-8">
         <BillingNav active="plans" />
         <Link

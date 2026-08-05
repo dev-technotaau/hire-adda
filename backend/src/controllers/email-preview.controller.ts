@@ -365,6 +365,541 @@ const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Contact form submission notification to support',
   },
+
+  // ── Jobs & matching (event-driven) ──
+  'job.postedConfirmation': {
+    module: '../templates/email/job',
+    export: 'jobPostedConfirmation',
+    sampleArgs: () => ['Acme Corp', 'Senior React Developer', 'job-123'],
+    description: 'Confirms to the employer that their job is live',
+  },
+  'job.closedNotification': {
+    module: '../templates/email/job',
+    export: 'jobClosedNotification',
+    sampleArgs: () => ['Rahul Sharma', 'Senior React Developer', 'Acme Corp'],
+    description: 'Tells applicants a job they applied to has closed',
+  },
+  'job.matchFound': {
+    module: '../templates/email/job',
+    export: 'jobMatchFound',
+    sampleArgs: () => ['Rahul Sharma', 'Senior React Developer', 'Acme Corp', 'job-123', 0.92],
+    description: 'Single job match (sent when exactly one new match)',
+  },
+  'job.matchDigest': {
+    module: '../templates/email/job',
+    export: 'jobMatchDigest',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      [
+        {
+          title: 'Senior React Developer',
+          company: 'Acme Corp',
+          location: 'Bengaluru',
+          link: 'https://hireadda.in/candidate/jobs/job-1',
+          score: 0.94,
+        },
+        {
+          title: 'Frontend Lead',
+          company: 'Globex',
+          location: 'Remote',
+          link: 'https://hireadda.in/candidate/jobs/job-2',
+          score: 0.88,
+        },
+        {
+          title: 'UI Engineer',
+          company: 'Initech',
+          location: 'Pune',
+          link: 'https://hireadda.in/candidate/jobs/job-3',
+          score: 0.81,
+        },
+      ],
+      37,
+    ],
+    description: 'Batched job-match digest (2+ matches): top 5 + view all',
+  },
+  'job.matchingCandidatesFound': {
+    module: '../templates/email/job',
+    export: 'matchingCandidatesFound',
+    sampleArgs: () => ['Acme Corp', 'Senior React Developer', 12, 'job-123'],
+    description: 'Tells an employer their new job matched candidates',
+  },
+
+  // ── Recurring digests (marketing-class, opt-out per category) ──
+  'digest.followedCompanyJobs': {
+    module: '../templates/email/digests',
+    export: 'followedCompanyJobs',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      [
+        {
+          title: 'Senior React Developer',
+          company: 'Acme Corp',
+          location: 'Bengaluru',
+          jobId: 'job-1',
+        },
+        { title: 'Backend Engineer', company: 'Globex', location: 'Remote', jobId: 'job-2' },
+      ],
+      6,
+    ],
+    description: 'Weekly: new roles at companies the candidate follows',
+  },
+  'digest.profileViews': {
+    module: '../templates/email/digests',
+    export: 'profileViewsDigest',
+    sampleArgs: () => ['Rahul Sharma', 14, ['Acme Corp', 'Globex', 'Initech'], 'this week'],
+    description: 'Weekly: how many recruiters viewed the profile',
+  },
+  'digest.savedJobsClosing': {
+    module: '../templates/email/digests',
+    export: 'savedJobsClosing',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      [
+        { title: 'Senior React Developer', company: 'Acme Corp', jobId: 'job-1', daysLeft: 0 },
+        { title: 'Frontend Lead', company: 'Globex', jobId: 'job-2', daysLeft: 2 },
+      ],
+    ],
+    description: 'Daily: saved jobs that stop accepting applications soon',
+  },
+  'digest.similarJobsApplied': {
+    module: '../templates/email/digests',
+    export: 'similarJobs',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      'Senior React Developer',
+      [
+        { title: 'Frontend Lead', company: 'Globex', location: 'Remote', jobId: 'job-2' },
+        { title: 'UI Engineer', company: 'Initech', location: 'Pune', jobId: 'job-3' },
+      ],
+      'applied',
+    ],
+    description: 'Follow-up 24h after applying: more roles like that one',
+  },
+  'digest.similarJobsRejected': {
+    module: '../templates/email/digests',
+    export: 'similarJobs',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      'Senior React Developer',
+      [
+        { title: 'Frontend Lead', company: 'Globex', location: 'Remote', jobId: 'job-2' },
+        { title: 'UI Engineer', company: 'Initech', location: 'Pune', jobId: 'job-3' },
+      ],
+      'rejected',
+    ],
+    description: 'Same list, softened copy — sent after a rejection',
+  },
+  'digest.candidateRecommendations': {
+    module: '../templates/email/digests',
+    export: 'candidateRecommendations',
+    sampleArgs: () => [
+      'Acme Corp',
+      [
+        {
+          jobTitle: 'Senior React Developer',
+          jobId: 'job-1',
+          count: 8,
+          topNames: ['Rahul Sharma', 'Priya Verma'],
+        },
+        { jobTitle: 'Backend Engineer', jobId: 'job-2', count: 3, topNames: ['Amit Kumar'] },
+      ],
+      11,
+    ],
+    description: 'Weekly (employer): new candidates matching open roles',
+  },
+  'digest.applicationsAwaiting': {
+    module: '../templates/email/digests',
+    export: 'applicationsAwaiting',
+    sampleArgs: () => [
+      'Acme Corp',
+      [
+        { jobTitle: 'Senior React Developer', jobId: 'job-1', count: 14, oldestDays: 6 },
+        { jobTitle: 'Backend Engineer', jobId: 'job-2', count: 3, oldestDays: 2 },
+      ],
+      17,
+    ],
+    description: 'Daily (employer): applications sitting unreviewed',
+  },
+  'digest.cvSearchAlerts': {
+    module: '../templates/email/digests',
+    export: 'cvSearchAlerts',
+    sampleArgs: () => [
+      'Acme Corp',
+      [
+        { name: 'React devs, Bengaluru, 5+ yrs', count: 12 },
+        { name: 'DevOps, Remote', count: 4 },
+      ],
+      16,
+    ],
+    description: 'Weekly (employer): new candidates in saved CV searches',
+  },
+
+  // ── Billing / payments ──
+  'billing.orderConfirmation': {
+    module: '../templates/email/billing',
+    export: 'orderConfirmationEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        orderId: 'ord_ABC123',
+        amountPaise: 499900,
+        validityDays: 90,
+        payUrl: 'https://hireadda.in/billing/pay/ord_ABC123',
+      },
+    ],
+    description: 'Order created — complete your payment',
+  },
+  'billing.paymentCaptured': {
+    module: '../templates/email/billing',
+    export: 'paymentCapturedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        paymentId: 'pay_XYZ789',
+        invoiceUrl: 'https://hireadda.in/billing/invoices/inv-1',
+        validUntil: new Date('2026-08-05T10:30:00Z'),
+      },
+    ],
+    description: 'Payment received — plan active',
+  },
+  'billing.paymentFailed': {
+    module: '../templates/email/billing',
+    export: 'paymentFailedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        reason: 'Card declined by issuing bank',
+        retryUrl: 'https://hireadda.in/billing/pay/ord_ABC123',
+      },
+    ],
+    description: 'Payment failed — retry link',
+  },
+  'billing.refundProcessed': {
+    module: '../templates/email/billing',
+    export: 'refundProcessedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        amountPaise: 499900,
+        refundId: 'rfnd_abc123',
+        paymentId: 'pay_XYZ789',
+        expectedDate: '12 Aug 2026',
+      },
+    ],
+    description: 'Refund processed confirmation',
+  },
+  'billing.refundRequestReceived': {
+    module: '../templates/email/billing',
+    export: 'refundRequestReceivedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'RCP-2026-0042',
+        orderUrl: 'https://hireadda.in/billing/orders/ord_ABC123',
+      },
+    ],
+    description: 'Refund request acknowledged',
+  },
+  'billing.refundRequestRejected': {
+    module: '../templates/email/billing',
+    export: 'refundRequestRejectedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'RCP-2026-0042',
+        reviewNotes: 'Requested outside the 2-day refund window.',
+        supportUrl: 'https://hireadda.in/support',
+      },
+    ],
+    description: 'Refund request declined, with reason',
+  },
+  'billing.invoiceIssued': {
+    module: '../templates/email/billing',
+    export: 'invoiceIssuedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        invoiceNumber: 'INV-2026-0042',
+        totalPaise: 499900,
+        invoiceUrl: 'https://hireadda.in/billing/invoices/inv-1',
+        issuedAt: new Date('2026-08-05T10:30:00Z'),
+      },
+    ],
+    description: 'Invoice issued with PDF link',
+  },
+  'billing.subscriptionActivated': {
+    module: '../templates/email/billing',
+    export: 'subscriptionActivatedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Vendor Connect',
+        amountPaise: 300000,
+        cycle: 'monthly',
+        nextChargeAt: new Date('2026-08-05T10:30:00Z'),
+        manageUrl: 'https://hireadda.in/billing/subscriptions',
+      },
+    ],
+    description: 'Subscription is now active',
+  },
+  'billing.subscriptionRenewed': {
+    module: '../templates/email/billing',
+    export: 'subscriptionRenewedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Vendor Connect',
+        amountPaise: 300000,
+        invoiceUrl: 'https://hireadda.in/billing/invoices/inv-2',
+        nextChargeAt: new Date('2026-08-05T10:30:00Z'),
+      },
+    ],
+    description: 'Subscription renewed for another cycle',
+  },
+  'billing.subscriptionCancelled': {
+    module: '../templates/email/billing',
+    export: 'subscriptionCancelledEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Vendor Connect',
+        validUntil: new Date('2026-08-05T10:30:00Z'),
+        reactivateUrl: 'https://hireadda.in/billing/subscriptions',
+      },
+    ],
+    description: 'Subscription cancelled — access until date',
+  },
+  'billing.subscriptionGrace': {
+    module: '../templates/email/billing',
+    export: 'subscriptionGraceEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Vendor Connect',
+        amountPaise: 300000,
+        retryAt: new Date('2026-08-05T10:30:00Z'),
+        graceUntil: new Date('2026-08-05T10:30:00Z'),
+        updateMethodUrl: 'https://hireadda.in/billing/payment-methods',
+      },
+    ],
+    description: 'Renewal failed — grace period, update payment method',
+  },
+  'billing.expiry1Day': {
+    module: '../templates/email/billing',
+    export: 'expiry1DayEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        expiresAt: new Date('2026-08-05T10:30:00Z'),
+        renewUrl: 'https://hireadda.in/billing/renew',
+      },
+    ],
+    description: 'Plan expires tomorrow reminder',
+  },
+  'billing.planUpgraded': {
+    module: '../templates/email/billing',
+    export: 'planUpgradedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        fromPlanName: 'Employer Standard',
+        toPlanName: 'Employer Premium',
+        amountPaise: 250000,
+        prorationCreditPaise: 120000,
+        validUntil: new Date('2026-08-05T10:30:00Z'),
+        manageUrl: 'https://hireadda.in/billing/subscriptions',
+      },
+    ],
+    description: 'Plan upgraded with pro-rata credit',
+  },
+  'billing.planDowngraded': {
+    module: '../templates/email/billing',
+    export: 'planDowngradedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        fromPlanName: 'Employer Premium',
+        toPlanName: 'Employer Standard',
+        validUntil: new Date('2026-08-05T10:30:00Z'),
+        manageUrl: 'https://hireadda.in/billing/subscriptions',
+      },
+    ],
+    description: 'Scheduled downgrade took effect',
+  },
+  'billing.planExpired': {
+    module: '../templates/email/billing',
+    export: 'planExpiredEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        renewUrl: 'https://hireadda.in/billing/renew',
+      },
+    ],
+    description: 'Plan has expired — renew to restore access',
+  },
+  'billing.customPlanOffer': {
+    module: '../templates/email/billing',
+    export: 'customPlanOfferEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        totalPaise: 7500000,
+        validityDays: 365,
+        cvUnlocks: 5000,
+        seats: 10,
+        offerExpiresAt: new Date('2026-08-05T10:30:00Z'),
+        acceptUrl: 'https://hireadda.in/billing/quotes/q_123',
+      },
+    ],
+    description: 'Custom enterprise quote ready to accept',
+  },
+  'billing.fraudAlert': {
+    module: '../templates/email/billing',
+    export: 'fraudAlertEmail',
+    sampleArgs: () => [
+      {
+        signal: 'Multiple cards, same device',
+        severity: 'HIGH',
+        userId: 'user-123',
+        orderId: 'ord_ABC123',
+        paymentId: 'pay_XYZ789',
+        reviewUrl: 'https://hireadda.in/super-admin/billing/fraud',
+      },
+    ],
+    description: 'Internal: fraud signal raised for review',
+  },
+  'billing.quoteReceived': {
+    module: '../templates/email/billing',
+    export: 'quoteReceivedEmail',
+    sampleArgs: () => [
+      {
+        companyName: 'Acme Corp',
+        contactPerson: 'Priya Verma',
+        email: 'priya@acme.com',
+        phone: '+919876543210',
+        hiringNeed: '10 senior engineers in Q4',
+        cvCount: 5000,
+        reviewUrl: 'https://hireadda.in/super-admin/billing/quotes/q_123',
+      },
+    ],
+    description: 'Internal: new enterprise quote request',
+  },
+
+  // ── Team / vendor / assisted hiring ──
+  'team.invite': {
+    module: '../templates/email/team',
+    export: 'teamInviteEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Priya Verma',
+        companyName: 'Acme Corp',
+        inviterName: 'Rahul Sharma',
+        role: 'RECRUITER',
+        acceptUrl: 'https://hireadda.in/team/accept?token=abc',
+        expiresInDays: 7,
+      },
+    ],
+    description: 'Invite to join an employer team',
+  },
+  'team.ownershipTransferred': {
+    module: '../templates/email/team',
+    export: 'teamOwnershipTransferredEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Priya Verma',
+        companyName: 'Acme Corp',
+        previousOwnerName: 'Rahul Sharma',
+        dashboardUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description: 'Team ownership handed over',
+  },
+  'vendor.newLead': {
+    module: '../templates/email/vendor',
+    export: 'vendorNewLeadEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Priya Verma',
+        employerName: 'Acme Corp',
+        jobTitle: 'Senior React Developer',
+        requirementPreview: 'Looking for 3 senior React engineers, Bengaluru, immediate joiners.',
+        inboxUrl: 'https://hireadda.in/employer/vendor/leads',
+      },
+    ],
+    description: 'Vendor received a new hiring lead',
+  },
+  'assistedHiring.delivered': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringDeliveryEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Acme Corp',
+        roleTitle: 'Senior React Developer',
+        profiles: [
+          {
+            name: 'Rahul Sharma',
+            headline: '6 yrs · React, Node',
+            experienceYears: 6,
+            location: 'Bengaluru',
+            resumeUrl: 'https://hireadda.in/r/1',
+          },
+        ],
+        customMessage: 'Shortlisted against your brief.',
+      },
+    ],
+    description: 'Assisted-hiring shortlist delivered to the employer',
+  },
+
+  // ── Security & account ──
+  'security.mfaRecoveryOtp': {
+    module: '../templates/email/security',
+    export: 'mfaRecoveryOtp',
+    sampleArgs: () => ['483920'],
+    description: 'MFA recovery one-time code',
+  },
+  'auth.accountDeletionRequested': {
+    module: '../templates/email/auth',
+    export: 'accountDeletionRequested',
+    sampleArgs: () => ['Rahul Sharma'],
+    description: 'Account deletion requested confirmation',
+  },
+  'security.newDeviceLogin': {
+    module: '../templates/email/new-device-login',
+    export: 'newDeviceLoginEmail',
+    sampleArgs: () => [
+      'Rahul Sharma',
+      'Chrome 126 on Windows 11',
+      'Bengaluru, India',
+      '05 Aug 2026, 10:30 AM IST',
+    ],
+    description: 'Sign-in from a new device',
+  },
+  'verification.employmentRequest': {
+    module: '../templates/email/employment-verification',
+    export: 'employmentVerificationRequest',
+    sampleArgs: () => [
+      'Priya Verma',
+      'Rahul Sharma',
+      'Acme Corp',
+      'Senior React Developer',
+      'Jan 2022 – Mar 2026',
+      'https://hireadda.in/verify/emp/confirm?token=abc',
+      'https://hireadda.in/verify/emp/deny?token=abc',
+    ],
+    description: 'Asks a former employer to confirm employment',
+  },
 };
 
 /**

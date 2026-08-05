@@ -149,7 +149,10 @@ export default function SuperAdminTransactionDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.transactions.view"
+      >
         <div className="mx-auto flex max-w-5xl justify-center px-4 py-16">
           <Spinner />
         </div>
@@ -159,7 +162,10 @@ export default function SuperAdminTransactionDetailPage() {
 
   if (error || !payment) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.transactions.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="transactions" />
           <Card padding="lg">
@@ -185,7 +191,10 @@ export default function SuperAdminTransactionDetailPage() {
   const canRetryCapture = payment.status === 'AUTHORIZED';
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.transactions.view"
+    >
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="transactions" />
 

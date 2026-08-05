@@ -43,7 +43,10 @@ export default function FeatureFlagsPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="platform.feature_flags.view"
+      >
         <div className="space-y-6">
           <Skeleton variant="rect" height={60} />
           {Array.from({ length: 6 }).map((_, i) => (
@@ -57,7 +60,10 @@ export default function FeatureFlagsPage() {
   const flagEntries = flags ? Object.entries(flags) : [];
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="platform.feature_flags.view"
+    >
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">

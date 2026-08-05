@@ -117,7 +117,10 @@ export default function SuperAdminBillingSettingsPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.settings.view"
+    >
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="settings" />
 

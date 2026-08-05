@@ -145,7 +145,10 @@ export default function SuperAdminEmailTemplatesPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.templates.view"
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">

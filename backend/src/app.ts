@@ -168,6 +168,22 @@ app.get('/l/:code', async (req: Request, res: Response) => {
 import emailTrackingRoutes from './routes/email-tracking.routes';
 app.use('/api/v1/webhooks/email', emailTrackingRoutes);
 
+// ----------------------------------------------------------
+// Twilio SMS delivery receipts — mounted HERE, before the API rate limiter
+// and the CSRF layer, because Twilio has no credential to present. The
+// handler verifies the X-Twilio-Signature instead.
+//
+// Its own urlencoded parser: Twilio POSTs application/x-www-form-urlencoded
+// and the global parser is mounted further down, so without this req.body
+// would be empty and every receipt silently ignored.
+// ----------------------------------------------------------
+import { smsStatusCallback } from './controllers/sms-status.controller';
+app.post(
+  '/api/v1/webhooks/sms/status',
+  express.urlencoded({ extended: false, limit: '16kb' }),
+  smsStatusCallback
+);
+
 // Apply rate limits
 // authLimiter is applied inside auth.routes.ts via router.use(authLimiter)
 app.use('/api', apiLimiter);
@@ -373,6 +389,7 @@ import deviceRoutes from './routes/device.routes';
 import draftRoutes from './routes/draft.routes';
 import sessionRoutes from './routes/session.routes';
 import superAdminRoutes from './routes/super-admin.routes';
+import adminPermissionRoutes from './routes/admin-permission.routes';
 import savedCandidateRoutes from './routes/saved-candidate.routes';
 import teamRoutes from './routes/team.routes';
 import vendorRoutes from './routes/vendor.routes';
@@ -425,6 +442,10 @@ apiV1Router.use('/notifications', notificationRoutes);
 apiV1Router.use('/devices', deviceRoutes);
 apiV1Router.use('/drafts', draftRoutes);
 apiV1Router.use('/sessions', sessionRoutes);
+// Mounted BEFORE `/super-admin` so its `/admin-control/*` paths are claimed
+// by the dedicated (triple-locked) router rather than falling through to the
+// general super-admin router.
+apiV1Router.use('/super-admin/admin-control', adminPermissionRoutes);
 apiV1Router.use('/super-admin', superAdminRoutes);
 apiV1Router.use('/saved-candidates', savedCandidateRoutes);
 apiV1Router.use('/employer/team', teamRoutes);

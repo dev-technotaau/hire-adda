@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -42,6 +43,15 @@ interface RichTextEditorProps {
   error?: string;
   required?: boolean;
   className?: string;
+  /**
+   * Render read-only.
+   *
+   * Needed because TipTap is contentEditable, not a form control, so a
+   * wrapping `<fieldset disabled>` does NOT reach it. Without this, the
+   * admin soft-lock's read-only mode left every rich-text field fully
+   * editable while all the plain inputs around them were inert.
+   */
+  disabled?: boolean;
 }
 
 function ToolbarButton({
@@ -281,9 +291,14 @@ export default function RichTextEditor({
   error,
   required,
   className,
+  disabled = false,
 }: RichTextEditorProps) {
   const editor = useEditor({
     immediatelyRender: false,
+    // Initial value only — TipTap reads this once at construction, so a
+    // later `disabled` flip needs `setEditable` (below). Passing it here as
+    // well means an editor that mounts already-disabled starts correct.
+    editable: !disabled,
     extensions: [
       // StarterKit already bundles bold/italic/underline/strike/heading/lists/
       // blockquote/horizontalRule + undo/redo. Disable its link so the custom
@@ -302,6 +317,21 @@ export default function RichTextEditor({
     },
   });
 
+  /**
+   * Apply `disabled` changes AFTER mount.
+   *
+   * `useEditor`'s config is read once at construction, so the initial
+   * `editable` above never updates. Without this the admin soft-lock's
+   * read-only mode had no effect on any rich-text field in practice: the
+   * lock is acquired asynchronously, so `disabled` is virtually always
+   * false on the render that constructs the editor and true only later.
+   */
+  useEffect(() => {
+    if (editor && editor.isEditable === disabled) {
+      editor.setEditable(!disabled);
+    }
+  }, [editor, disabled]);
+
   return (
     <div className={cn('w-full', className)}>
       {label && (
@@ -315,9 +345,10 @@ export default function RichTextEditor({
           'overflow-hidden rounded-lg border border-[var(--border)] bg-white transition-colors',
           'focus-within:border-primary focus-within:ring-primary/20 focus-within:ring-2',
           error && 'border-error focus-within:border-error focus-within:ring-error/20',
+          disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
         )}
       >
-        {editor && <Toolbar editor={editor} />}
+        {editor && !disabled && <Toolbar editor={editor} />}
         <EditorContent
           editor={editor}
           className="prose prose-sm min-h-[120px] max-w-none px-3 py-2 text-sm text-[var(--text)] [&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-[var(--text-muted)] [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_.tiptap]:min-h-[100px] [&_.tiptap]:outline-none"

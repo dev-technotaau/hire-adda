@@ -37,6 +37,17 @@ export interface ApiError {
   errors?: Record<string, string[]> | unknown;
   code?: string;
   requestId?: string;
+  /**
+   * Structured payload the server attached for the client to act on, as
+   * opposed to `errors` which carries field-level validation messages.
+   *
+   * Used by the admin concurrency layer:
+   *   • `STALE_WRITE`     → `{ entity, expected, actual }` so the UI can
+   *     offer reload-vs-overwrite instead of a bare "conflict" toast.
+   *   • `RESOURCE_LOCKED` → `{ holder }` so the lock banner can name who is
+   *     editing rather than saying "someone".
+   */
+  details?: unknown;
 }
 
 export interface SortParams {

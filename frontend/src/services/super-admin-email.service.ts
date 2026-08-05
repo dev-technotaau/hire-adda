@@ -533,7 +533,11 @@ export const superAdminEmailService = {
   async getSettings(): Promise<ApiResponse<EmailSettings>> {
     return (await api.get(A.EMAIL_SETTINGS)).data;
   },
-  async updateSettings(body: Partial<EmailSettings>): Promise<ApiResponse<EmailSettings>> {
+  /** `expectedUpdatedAt` opts into optimistic concurrency — the server 409s
+   *  with code STALE_WRITE if the row moved since it was loaded. */
+  async updateSettings(
+    body: Partial<EmailSettings> & { expectedUpdatedAt?: string },
+  ): Promise<ApiResponse<EmailSettings>> {
     return (await api.put(A.EMAIL_SETTINGS, body)).data;
   },
 

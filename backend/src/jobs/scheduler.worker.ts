@@ -9,6 +9,15 @@ import { handleJobExpiration } from './job-expiration.worker';
 import { handleJobEngagementNudge } from './job-engagement-nudge.worker';
 import { handleTokenCleanup } from './token-cleanup.worker';
 import { handleJobAlert } from './job-alert.worker';
+import { handleJobRecommendationDigest } from './job-recommendation-digest.worker';
+import {
+  handleFollowedCompanyJobsDigest,
+  handleProfileViewsDigest,
+  handleSavedJobsClosingDigest,
+  handleCandidateRecommendationsDigest,
+  handleApplicationsAwaitingDigest,
+  handleCvSearchAlertsDigest,
+} from './recurring-digests.worker';
 import { handleSlaCheck } from './sla-check.worker';
 import { handleProfileReminder } from './profile-reminder.worker';
 import { handleScheduledPublish } from './scheduled-publish.worker';
@@ -31,6 +40,7 @@ import {
   handleAutoRenewOneTimePlans,
 } from './payment-retry.worker';
 import { handleWebhookRetrySweep } from './webhook-retry-sweep.worker';
+import { handlePbacSweepGrants, handlePbacSweepLocks } from './admin-pbac-cron.worker';
 import { handleVendorLeadExpiry } from './vendor-lead-expiry.worker';
 import { handleSearchHistorySweep } from './search-history.worker';
 import { handleReviewIndustryAverages, handleReviewAggregateSweep } from './review-cron.worker';
@@ -80,6 +90,20 @@ export function createSchedulerWorker(): Worker {
               return handleTokenCleanup(job);
             case 'process-alerts':
               return handleJobAlert(job);
+            case 'send-job-recommendations':
+              return handleJobRecommendationDigest(job);
+            case 'digest-saved-jobs-closing':
+              return handleSavedJobsClosingDigest(job);
+            case 'digest-applications-awaiting':
+              return handleApplicationsAwaitingDigest(job);
+            case 'digest-followed-companies':
+              return handleFollowedCompanyJobsDigest(job);
+            case 'digest-candidate-recommendations':
+              return handleCandidateRecommendationsDigest(job);
+            case 'digest-cv-search-alerts':
+              return handleCvSearchAlertsDigest(job);
+            case 'digest-profile-views':
+              return handleProfileViewsDigest(job);
             case 'check-sla-breaches':
               return handleSlaCheck(job);
             case 'send-profile-reminders':
@@ -166,6 +190,10 @@ export function createSchedulerWorker(): Worker {
               return handleEmailDeliverabilityVerify();
             case 'email-bulk-cleanup':
               return handleEmailBulkCleanup();
+            case 'pbac-sweep-locks':
+              return handlePbacSweepLocks();
+            case 'pbac-sweep-grants':
+              return handlePbacSweepGrants();
             default:
               logger.warn(`Unknown scheduler job name: ${job.name}`);
               return null;

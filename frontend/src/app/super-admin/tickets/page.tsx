@@ -132,7 +132,7 @@ export default function SuperAdminTicketsPage() {
   const escalatedTickets = analytics?.escalatedTickets || [];
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="support.analytics">
       <div className="space-y-6">
         {/* Header */}
         <div>

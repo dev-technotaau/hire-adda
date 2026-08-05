@@ -64,7 +64,10 @@ export default function SuperAdminSettlementDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.settlements.view"
+      >
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -73,7 +76,10 @@ export default function SuperAdminSettlementDetailPage() {
   }
   if (error || !data) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.settlements.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="settlements" />
           <Card padding="lg">
@@ -91,7 +97,10 @@ export default function SuperAdminSettlementDetailPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.settlements.view"
+    >
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="settlements" />
 

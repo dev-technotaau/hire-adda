@@ -32,7 +32,10 @@ import {
 } from '@/types/refund';
 import type { ApiError } from '@/types/api';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.refunds.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const STATUS_META: Record<
   RefundRequestStatus,
@@ -158,7 +161,7 @@ export default function SuperAdminRefundRequests() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.refunds.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="refund-requests" />
 

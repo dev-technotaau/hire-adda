@@ -97,7 +97,10 @@ export default function AuditLogsPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="platform.audit_logs.view"
+    >
       <div className="space-y-6">
         {/* Header */}
         <div>

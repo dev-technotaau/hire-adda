@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import * as candidateController from '../controllers/candidate.controller';
 import * as jobAlertController from '../controllers/job-alert.controller';
 import { Role } from '@prisma/client';
@@ -48,6 +49,10 @@ const imageUpload = multer({
 });
 
 router.use(protect);
+// The CV-database routes below are ADMIN-reachable and now permission-gated,
+// so admin access to candidate records belongs in the activity feed like every
+// other admin surface. Non-admin traffic is ignored by the middleware.
+router.use(trackAdminActivity);
 
 // Candidate-only routes
 router.get('/me/dashboard', restrictTo(Role.CANDIDATE), candidateController.getDashboard);

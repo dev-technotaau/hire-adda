@@ -84,3 +84,18 @@ export function preferencesUrl(payload: {
 export function confirmUrl(payload: { e: string }): string {
   return `${EMAIL_WEBHOOK_PREFIX}/confirm/${signToken({ ...payload, a: 'confirm' })}`;
 }
+
+/**
+ * One-click unsubscribe URL for a NOTIFICATION digest (not a campaign).
+ *
+ * Deliberately a separate path (`/n/u/`) and a separate payload shape from
+ * `unsubscribeUrl` above: campaign unsubscribes flip an `EmailContact` to
+ * UNSUBSCRIBED, which is the wrong outcome here. A candidate turning off
+ * "Profile views" must not lose application-status mail, and must not be
+ * removed from a marketing contact list they were never on.
+ *
+ * `u` = userId. `k` = digest category; omit it to mean "all digests off".
+ */
+export function notificationUnsubscribeUrl(payload: { u: string; k?: string }): string {
+  return `${EMAIL_WEBHOOK_PREFIX}/n/u/${signToken(payload)}`;
+}

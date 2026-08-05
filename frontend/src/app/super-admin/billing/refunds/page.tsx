@@ -17,7 +17,10 @@ import {
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.refunds.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const REASONS = [
   'USER_REQUESTED',
@@ -107,7 +110,7 @@ export default function SuperAdminRefunds() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.refunds.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="refunds" />
         <div className="mt-6 mb-4 flex flex-wrap items-end justify-between gap-3">

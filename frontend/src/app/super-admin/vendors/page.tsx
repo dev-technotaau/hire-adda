@@ -41,7 +41,7 @@ export default function SuperAdminVendorsPage() {
   });
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Vendors</h1>

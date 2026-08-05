@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { digestPrefsShape } from './digest-prefs.schema';
 import {
   Gender,
   WorkStatus,
@@ -317,6 +318,8 @@ export const updateCandidateProfileSchema = z.object({
           inAppNotifications: z.boolean().optional(),
           fcmNotifications: z.boolean().optional(),
           webPushNotifications: z.boolean().optional(),
+          // Per-category cadence + quiet hours for the recurring digests.
+          ...digestPrefsShape,
         })
         .optional(),
 

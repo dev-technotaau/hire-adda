@@ -8,6 +8,8 @@ import './job-engagement-nudge.queue';
 import './token-cleanup.queue';
 import './sla-check.queue';
 import './job-alert.queue';
+import './job-recommendation-digest.queue';
+import './recurring-digests.queue';
 import './profile-reminder.queue';
 import './scheduled-publish.queue';
 import './weekly-digest.queue';
@@ -32,6 +34,7 @@ import './follower-notify.queue';
 import './review-cron.queue';
 import './whatsapp-cron.queue';
 import './email-cron.queue';
+import './admin-pbac-cron.queue';
 
 // Scheduler queue for stale job cleanup
 import { schedulerQueue } from './scheduler.queue';

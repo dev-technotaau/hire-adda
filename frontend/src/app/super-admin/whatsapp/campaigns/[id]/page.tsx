@@ -375,7 +375,10 @@ export default function CampaignDetailPage() {
 
   if (isError && !c) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="whatsapp.campaigns.view"
+      >
         <div className="flex flex-col items-center gap-3 p-10 text-center">
           <p className="text-sm text-[var(--text-muted)]">Couldn’t load this campaign.</p>
           <Button
@@ -393,7 +396,10 @@ export default function CampaignDetailPage() {
 
   if (isLoading || !c) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="whatsapp.campaigns.view"
+      >
         <p className="p-6 text-center text-sm text-[var(--text-muted)]">Loading…</p>
       </DashboardLayout>
     );
@@ -427,7 +433,10 @@ export default function CampaignDetailPage() {
   }));
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.campaigns.view"
+    >
       <div className="space-y-6">
         <Link
           href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS}

@@ -147,7 +147,7 @@ export default function SuperAdminEmailInboxPage() {
   }, [socket, qc]);
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="email.inbox.view">
       <div className="flex h-[calc(100vh-8rem)] flex-col gap-3">
         {sel.active && (
           <BulkBar

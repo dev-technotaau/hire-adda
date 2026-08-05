@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, KeyRound, Plus, Trash2, Monitor, Smartphone, LogOut } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import MyAccessCard from '@/components/admin/MyAccessCard';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -26,10 +27,11 @@ export default function AdminSettingsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Settings</h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Manage your passkeys and active sessions
+            Review your access, and manage your passkeys and active sessions
           </p>
         </div>
 
+        <MyAccessCard />
         <PasskeysSection />
         <ActiveSessionsSection />
       </div>

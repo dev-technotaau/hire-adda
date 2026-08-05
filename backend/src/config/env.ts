@@ -197,6 +197,51 @@ const envSchema = z
     TWILIO_ACCOUNT_SID: z.string().optional(),
     TWILIO_AUTH_TOKEN: z.string().optional(),
     TWILIO_PHONE_NUMBER: z.string().optional(),
+
+    /**
+     * API Key + Secret — Twilio's recommended credential for application use.
+     * Preferred over the master Auth Token when both are present, because a
+     * leaked key can be revoked in isolation without rotating the account
+     * credential that every other integration also depends on.
+     */
+    TWILIO_API_KEY_SID: z.string().optional(),
+    TWILIO_API_KEY_SECRET: z.string().optional(),
+
+    /**
+     * Messaging Service SID. Preferred over a bare `from` number: it owns the
+     * sender pool, sticky sender and — for India — the DLT sender-ID and
+     * content-template registration that unregistered A2P traffic is filtered
+     * for. When set, `from` is omitted and Twilio picks the sender.
+     */
+    TWILIO_MESSAGING_SERVICE_SID: z.string().optional(),
+
+    /**
+     * Verify Service SID. When set, OTP delivery moves to Twilio Verify,
+     * which owns code generation, expiry, attempt limiting and — critically
+     * for India — ships pre-registered DLT templates so codes are not carrier
+     * filtered. Unset = the app's own OTP + plain SMS path.
+     */
+    TWILIO_VERIFY_SERVICE_SID: z.string().optional(),
+
+    /** Public URL Twilio POSTs delivery receipts to. Enables status tracking. */
+    TWILIO_STATUS_CALLBACK_URL: z.string().optional(),
+
+    /**
+     * Seconds Twilio may keep trying before dropping the message. An OTP that
+     * arrives after it expires is worse than one that never arrives — default
+     * 600s matches the OTP validity window.
+     */
+    TWILIO_SMS_VALIDITY_PERIOD: z.string().default('600'),
+
+    /** HTTP timeout for the Twilio client itself, in ms. */
+    TWILIO_HTTP_TIMEOUT_MS: z.string().default('10000'),
+
+    /** Optional Twilio region/edge pinning (e.g. `ie1` / `sydney`). */
+    TWILIO_REGION: z.string().optional(),
+    TWILIO_EDGE: z.string().optional(),
+
+    /** Country calling code applied to numbers supplied without one. */
+    DEFAULT_COUNTRY_CODE: z.string().default('91'),
     META_WHATSAPP_PHONE_ID: z.string().optional(),
     // Min length fail-fasts a truncated/garbled token at boot instead of silently
     // failing every Graph send at runtime (Meta tokens are long; app secrets 32-hex).
@@ -313,6 +358,11 @@ const envSchema = z
     BACKUP_DIR: z.string().default('./backups'),
     BACKUP_RETENTION_DAYS: z.coerce.number().default(30),
     OPENSEARCH_SNAPSHOT_REPO: z.string().default('hire_adda_repo'),
+
+    // Admin PBAC — how long the admin activity feed is retained. This is
+    // behavioural telemetry ("who did what recently"), not the compliance
+    // record; AuditLog is the long-lived trail and is unaffected by this.
+    ADMIN_ACTIVITY_RETENTION_DAYS: z.coerce.number().default(90),
 
     // ============================================================
     // Razorpay Payment Suite

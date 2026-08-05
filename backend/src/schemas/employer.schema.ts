@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { digestPrefsShape } from './digest-prefs.schema';
 import { CompanyType, AccountType, HiringType } from '@prisma/client';
 import { CURRENCY_CODES } from '../constants';
 
@@ -175,6 +176,8 @@ export const updateCompanyProfileSchema = z.object({
         fcmNotifications: z.boolean().optional(),
         webPushNotifications: z.boolean().optional(),
         weeklyDigest: z.boolean().optional(),
+        // Per-category cadence + quiet hours for the recurring digests.
+        ...digestPrefsShape,
       })
       .optional(),
 

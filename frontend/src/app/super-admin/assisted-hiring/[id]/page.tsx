@@ -182,7 +182,10 @@ export default function SuperAdminAssistedHiringDetailPage() {
   });
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN', 'ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="assisted_hiring.view"
+    >
       <div className="space-y-6">
         <Button variant="ghost" onClick={() => router.push('/super-admin/assisted-hiring')}>
           <ArrowLeft className="mr-1 h-4 w-4" /> Back to queue

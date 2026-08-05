@@ -192,9 +192,27 @@ class TicketService {
 
     if (!ticket) throw new AppError('Ticket not found', 404, 'TICKET_NOT_FOUND');
 
-    // Non-admin users can only see their own tickets
-    if (!isAdmin && ticket.userId !== requestingUserId) {
+    // Who may read this ticket:
+    //   • `isAdmin` — the caller holds `support.tickets.view_all` (resolved in
+    //     the controller), so the whole queue is theirs.
+    //   • the OWNER — their own ticket.
+    //   • the ASSIGNEE — an agent holding only the narrower
+    //     `support.tickets.view` ("tickets assigned to you"). Without this
+    //     branch that grant is unusable: the agent can list their assigned
+    //     tickets but 403s opening every one of them.
+    const isOwner = ticket.userId === requestingUserId;
+    const isAssignee = Boolean(requestingUserId) && ticket.assignedToId === requestingUserId;
+    if (!isAdmin && !isOwner && !isAssignee) {
       throw new AppError('Forbidden', 403, 'FORBIDDEN');
+    }
+
+    // Internal notes are staff-only. The owner never sees them, and neither
+    // does an assignee who lacks the notes permission — but the assignee IS
+    // staff, so the include above (keyed on `isAdmin`) would have hidden them
+    // from a legitimate agent. Re-filter here rather than widening `isAdmin`,
+    // which also controls queue-wide access.
+    if (!isAdmin && !isAssignee) {
+      ticket.messages = ticket.messages.filter((m) => !m.isInternal);
     }
 
     return ticket;
@@ -203,7 +221,17 @@ class TicketService {
   /**
    * Get ticket by ticket number
    */
-  async getTicketByNumber(ticketNumber: string) {
+  /**
+   * Look a ticket up by its human-readable number.
+   *
+   * `requestingUserId`/`isAdmin` are the same authorisation pair
+   * `getTicketById` takes. Without them this was an unscoped read: any
+   * authenticated candidate or employer who guessed or was shown a ticket
+   * number could pull the full thread — subject, body, and the requester's
+   * name — for someone else's support case. Ticket numbers are sequential
+   * and printed in emails, so this was not a hard thing to hit.
+   */
+  async getTicketByNumber(ticketNumber: string, requestingUserId?: string, isAdmin = false) {
     const ticket = await prisma.supportTicket.findUnique({
       where: { ticketNumber },
       include: {
@@ -216,6 +244,15 @@ class TicketService {
     });
 
     if (!ticket) throw new AppError('Ticket not found', 404, 'TICKET_NOT_FOUND');
+
+    // Same rule as getTicketById: queue-wide readers, the owner, or the
+    // assigned agent.
+    const isOwner = ticket.userId === requestingUserId;
+    const isAssignee = Boolean(requestingUserId) && ticket.assignedToId === requestingUserId;
+    if (!isAdmin && !isOwner && !isAssignee) {
+      throw new AppError('Forbidden', 403, 'FORBIDDEN');
+    }
+
     return ticket;
   }
 
@@ -336,6 +373,21 @@ class TicketService {
     });
 
     if (!ticket) throw new AppError('Ticket not found', 404, 'TICKET_NOT_FOUND');
+
+    // ── Authorisation ──
+    // This had NO ownership check: any authenticated user who learned a
+    // ticket id could inject a message into someone else's support thread,
+    // which then reopened their ticket and emailed/notified them as though
+    // the reply were genuine.
+    //
+    // Staff (`senderType === 'ADMIN'`) are already authorised by the
+    // controller's `support.tickets.reply` check. Everyone else must be the
+    // ticket's owner. `senderId === null` is the inbound-email/system path,
+    // which is matched to the thread upstream rather than by a caller.
+    if (senderType !== 'ADMIN' && senderId && ticket.userId !== senderId) {
+      throw new AppError('Forbidden', 403, 'FORBIDDEN');
+    }
+
     if (ticket.status === TicketStatus.CLOSED) {
       throw new AppError(
         'Cannot reply to a closed ticket. Please reopen it first.',
@@ -576,6 +628,25 @@ class TicketService {
   /**
    * Ticket stats for admin/super-admin
    */
+  /**
+   * Admin accounts a ticket may be assigned to.
+   *
+   * Deliberately narrow: id + name + email, active accounts only. The
+   * general user-listing endpoint refuses to enumerate admins by design, so
+   * this exists to serve the assignee picker without reopening that.
+   */
+  async listAssignableAgents() {
+    return prisma.user.findMany({
+      where: {
+        role: { in: [Role.ADMIN, Role.SUPER_ADMIN] },
+        isActive: true,
+        isSuspended: false,
+      },
+      select: { id: true, firstName: true, lastName: true, email: true },
+      orderBy: [{ firstName: 'asc' }, { email: 'asc' }],
+    });
+  }
+
   async getTicketStats() {
     const [total, open, inProgress, awaitingReply, resolved, closed] = await Promise.all([
       prisma.supportTicket.count(),
@@ -848,18 +919,6 @@ class TicketService {
               })
             );
           })
-          .catch(() => {});
-      }
-
-      // SMS notification (optional, only if enabled)
-      if (ticket.user?.mobileNumber && process.env.ENABLE_TRANSACTIONAL_SMS === 'true') {
-        import('../jobs/sms.queue')
-          .then(({ smsQueue }) =>
-            smsQueue.add('send-sms', {
-              to: ticket.user!.mobileNumber!,
-              message: `Support replied to ticket ${ticket.ticketNumber}. View: ${process.env.FRONTEND_URL}/${helpPath}/help/${ticket.id}`,
-            })
-          )
           .catch(() => {});
       }
     }

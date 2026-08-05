@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { Database, Users, Headphones } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
 import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -11,6 +10,11 @@ import type { PlanCategory } from '@/types/billing';
 /**
  * EmployerQuickActions — header shortcuts to the three add-on offerings,
  * sitting beside the plan/quota badges.
+ *
+ * Text-only by design: an icon for "Vendor Connect" or "Assisted Hiring" has no
+ * conventional glyph, so the icons read as decoration and the label carried the
+ * meaning anyway. Dropping them makes the row narrower at 2xl than the old
+ * icon+label pair, which is why the label no longer waits for that breakpoint.
  *
  * Destination depends on whether the employer already holds that category:
  *   · NOT held → the pricing page, deep-linked to that category's section.
@@ -27,7 +31,6 @@ import type { PlanCategory } from '@/types/billing';
 const OFFERINGS: {
   category: PlanCategory;
   label: string;
-  icon: typeof Database;
   /** Shown when the employer has not bought into this category yet. */
   upsellHint: string;
   /** Shown once they hold it. */
@@ -36,21 +39,18 @@ const OFFERINGS: {
   {
     category: 'EMPLOYER_CV_DATABASE',
     label: 'CV Database',
-    icon: Database,
     upsellHint: 'See CV Database plans',
     ownedHint: 'Manage your CV Database plan',
   },
   {
     category: 'VENDOR_CONNECT',
     label: 'Vendor Connect',
-    icon: Users,
     upsellHint: 'See Vendor Connect plans',
     ownedHint: 'Manage your Vendor Connect plan',
   },
   {
     category: 'EMPLOYER_ASSISTED_HIRING',
     label: 'Assisted Hiring',
-    icon: Headphones,
     upsellHint: 'See Assisted Hiring plans',
     ownedHint: 'Manage your Assisted Hiring plan',
   },
@@ -72,7 +72,7 @@ export default function EmployerQuickActions() {
 
   return (
     <div className="hidden items-center gap-1 xl:flex">
-      {OFFERINGS.map(({ category, label, icon: Icon, upsellHint, ownedHint }) => {
+      {OFFERINGS.map(({ category, label, upsellHint, ownedHint }) => {
         const owned = heldCategories.has(category);
         const href = owned
           ? ROUTES.BILLING.PLAN_CATEGORY(category)
@@ -82,14 +82,13 @@ export default function EmployerQuickActions() {
             <Link
               href={href}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors',
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors',
                 owned
                   ? 'text-primary hover:bg-primary-light'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
               )}
             >
-              <Icon className="h-4 w-4 flex-none" aria-hidden="true" />
-              <span className="hidden 2xl:inline">{label}</span>
+              {label}
               {/* A quiet dot marks "you already own this", so the row reads as
                   status at a glance rather than three identical upsells. */}
               {owned && (
@@ -98,9 +97,9 @@ export default function EmployerQuickActions() {
                   aria-hidden="true"
                 />
               )}
-              <span className="sr-only">
-                {owned ? `${label} — manage your plan` : `${label} — view plans`}
-              </span>
+              {/* Suffix only — the label is now real text, so repeating it here
+                  would make the link announce "CV Database CV Database …". */}
+              <span className="sr-only">{owned ? 'manage your plan' : 'view plans'}</span>
             </Link>
           </Tooltip>
         );

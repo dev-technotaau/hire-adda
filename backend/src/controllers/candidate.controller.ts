@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 import { candidateService } from '../services/candidate.service';
 import { candidateAnalyticsService } from '../services/candidate-analytics.service';
 import { AppError } from '../middleware/error';
+import { assertPermission, hasPermission } from '../middleware/require-permission';
 import { startResumeFlow } from '../jobs/resume-flow';
 import prisma from '../config/prisma';
 
@@ -411,9 +412,22 @@ export const getCandidateProfile = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const candidateUserId = req.params.id as string;
+
+    // Reading a candidate's record is `users.candidates.profile.view`; seeing
+    // their phone/email is the separate, `sensitive` `.contact` key — the same
+    // split already applied to employers (`users.employers.company.contact`)
+    // and to the resume download two handlers below. Previously BOTH came free
+    // with the ADMIN role, so a help-desk admin could harvest the contact
+    // details of every candidate on the platform.
+    const isAdmin = req.user.role === Role.ADMIN;
+    if (isAdmin) await assertPermission(req, 'users.candidates.profile.view');
+
     const profile = await candidateService.getCandidatePublicProfile(candidateUserId, {
       id: req.user.id,
       role: req.user.role,
+      privileged: isAdmin
+        ? await hasPermission(req, 'users.candidates.profile.contact')
+        : undefined,
     });
 
     // Track profile view
@@ -455,6 +469,18 @@ export const getProfileViews = async (
  */
 export const searchCandidates = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // ── The CV database is a PERMISSION, not a role ──
+    // This route admits EMPLOYER and ADMIN. For an employer it is metered and
+    // paywalled by their plan; for an ADMIN the service skipped both
+    // (`isPrivilegedSearcher`), so role alone let ANY admin — including one
+    // holding zero grants — page through every candidate on the platform.
+    // Same key the admin user-detail payload already uses for the candidate
+    // profile block, so the two surfaces agree. SUPER_ADMIN short-circuits
+    // inside `assertPermission`; EMPLOYER never enters this branch.
+    if (req.user?.role === Role.ADMIN) {
+      await assertPermission(req, 'users.candidates.profile.view');
+    }
+
     const q = req.query;
     const filters = {
       keyword: typeof q.keyword === 'string' ? q.keyword : undefined,
@@ -747,6 +773,15 @@ export const getResumeDownloadUrl = async (
       req.user.role !== Role.SUPER_ADMIN
     ) {
       throw new AppError('Not authorized to access this resume', 403);
+    }
+
+    // For ADMINS, resume access is a granted permission rather than a
+    // property of the role. A resume embeds the candidate's phone, email and
+    // address, so `users.candidates.profile.resume` is marked `sensitive` in
+    // the registry — it should not come free with any help-desk grant.
+    // SUPER_ADMIN short-circuits inside `assertPermission`.
+    if (!isSelf && req.user.role === Role.ADMIN) {
+      await assertPermission(req, 'users.candidates.profile.resume');
     }
 
     // For employers, resume access follows the CONTACT PAYWALL — resumes

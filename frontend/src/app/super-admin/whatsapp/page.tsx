@@ -1279,7 +1279,10 @@ export default function SuperAdminWhatsappInboxPage() {
     !!selected?.snoozedUntil && new Date(selected.snoozedUntil).getTime() > nowTs;
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.inbox.view"
+    >
       <div className="flex h-[calc(100vh-9rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {/* Conversation list — full width on mobile; hidden once a pane other
             than "list" is active below lg. */}

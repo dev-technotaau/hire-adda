@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma';
 import { Prisma } from '@prisma/client';
+import { assertUnmodified } from '../utils/optimistic-lock';
 
 /**
  * Singleton email-system settings row (id="default"). Read-side upserts so the
@@ -31,10 +32,24 @@ export interface EmailSettingsPatch {
   trackClicks?: boolean;
   warmupSchedule?: unknown;
   seedAddresses?: string[];
+  /**
+   * Optimistic-concurrency token: the `updatedAt` the editor loaded. The
+   * settings page posts the WHOLE document, so without this a second admin
+   * saving a minute later silently reverted the first one's business hours,
+   * footer and auto-reply copy with no trace. Optional — omitting it is an
+   * explicit "overwrite whatever is there".
+   */
+  expectedUpdatedAt?: string;
 }
 
 /** Apply a partial patch to the singleton settings row (upsert so it can't 404). */
 export async function updateEmailSettings(patch: EmailSettingsPatch) {
+  if (patch.expectedUpdatedAt) {
+    const current = await prisma.emailSettings.findUnique({ where: { id: 'default' } });
+    // A missing row means nothing to clobber — the upsert below creates it.
+    if (current) assertUnmodified(current, patch.expectedUpdatedAt, 'Email settings');
+  }
+
   const data: Prisma.EmailSettingsUpdateInput = {};
   if (patch.businessHours !== undefined) {
     data.businessHours =

@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma';
 import { Role, JobStatus } from '@prisma/client';
 import { describeDatasets, getDataset } from './report-datasets';
+import { EXPORTABLE_USER_ROLES } from './report-dataset-kit';
 import type { ReportColumnDef, ReportDatasetDef } from './report-dataset-kit';
 import { BadRequestError, NotFoundError } from '../exceptions';
 import logger from '../config/logger';
@@ -95,7 +96,15 @@ class ReportService {
    */
   async generateUsersReport(filters?: { role?: Role; startDate?: string; endDate?: string }) {
     const where: any = {};
-    if (filters?.role) where.role = filters.role;
+
+    // Staff never appear in a users export — see EXPORTABLE_USER_ROLES. An
+    // explicit `role` narrows WITHIN that set rather than replacing it, so a
+    // crafted `?role=ADMIN` yields nothing instead of the admin roster.
+    where.role = { in: EXPORTABLE_USER_ROLES };
+    if (filters?.role && EXPORTABLE_USER_ROLES.includes(filters.role)) {
+      where.role = filters.role;
+    }
+
     if (filters?.startDate || filters?.endDate) {
       where.createdAt = {};
       if (filters.startDate) where.createdAt.gte = new Date(filters.startDate);
@@ -221,36 +230,154 @@ class ReportService {
     const scoped = <T extends Record<string, unknown>>(where: T) =>
       range ? { ...where, createdAt: range } : where;
 
+    // JobApplication stamps `appliedAt`, not `createdAt`.
+    const appWhere = range ? { appliedAt: range } : {};
+
     const [
       totalUsers,
       totalCandidates,
       totalEmployers,
+      totalAdmins,
+      suspendedUsers,
+      verifiedEmailUsers,
       totalJobs,
       activeJobs,
       totalApplications,
       verifiedEmployers,
+      totalCompanies,
     ] = await prisma.$transaction([
       prisma.user.count({ where: scoped({}) }),
       prisma.user.count({ where: scoped({ role: Role.CANDIDATE }) }),
       prisma.user.count({ where: scoped({ role: Role.EMPLOYER }) }),
+      prisma.user.count({ where: scoped({ role: Role.ADMIN }) }),
+      prisma.user.count({ where: scoped({ isSuspended: true }) }),
+      prisma.user.count({ where: scoped({ isEmailVerified: true }) }),
       prisma.jobPost.count({ where: scoped({}) }),
       prisma.jobPost.count({ where: scoped({ status: JobStatus.OPEN }) }),
-      // JobApplication stamps `appliedAt`, not `createdAt`. `where: {}` rather
-      // than an empty arg keeps the union assignable inside $transaction.
-      prisma.jobApplication.count({ where: range ? { appliedAt: range } : {} }),
+      prisma.jobApplication.count({ where: appWhere }),
       prisma.companyProfile.count({ where: scoped({ isVerified: true }) }),
+      prisma.companyProfile.count({ where: scoped({}) }),
     ]);
+
+    // ── Breakdowns ──
+    // `groupBy` rather than a count per enum member: one query each instead of
+    // 4–9, and it stays correct when an enum gains a value.
+    const [jobsByStatus, jobsByType, jobsByWorkMode, appsByStatus, verificationsByStatus] =
+      await Promise.all([
+        prisma.jobPost.groupBy({ by: ['status'], where: scoped({}), _count: { _all: true } }),
+        prisma.jobPost.groupBy({ by: ['type'], where: scoped({}), _count: { _all: true } }),
+        prisma.jobPost.groupBy({ by: ['workMode'], where: scoped({}), _count: { _all: true } }),
+        prisma.jobApplication.groupBy({
+          by: ['status'],
+          where: appWhere,
+          _count: { _all: true },
+        }),
+        prisma.verificationRequest.groupBy({
+          by: ['status'],
+          where: scoped({}),
+          _count: { _all: true },
+        }),
+      ]);
+
+    // ── Top-N ──
+    const [topLocationsRaw, topCompaniesRaw] = await Promise.all([
+      prisma.jobPost.groupBy({
+        by: ['location'],
+        where: scoped({}),
+        _count: { _all: true },
+        orderBy: { _count: { location: 'desc' } },
+        take: 10,
+      }),
+      prisma.jobPost.groupBy({
+        by: ['companyId'],
+        where: scoped({}),
+        _count: { _all: true },
+        orderBy: { _count: { companyId: 'desc' } },
+        take: 10,
+      }),
+    ]);
+
+    const companyNames = new Map<string, string>();
+    if (topCompaniesRaw.length) {
+      const rows = await prisma.companyProfile.findMany({
+        where: { id: { in: topCompaniesRaw.map((c) => c.companyId).filter(Boolean) as string[] } },
+        select: { id: true, companyName: true },
+      });
+      for (const r of rows) companyNames.set(r.id, r.companyName);
+    }
+
+    // ── Daily trend ──
+    // Bounded to 90 days so an "all time" export cannot pull every row on the
+    // platform into memory just to bucket it. Only the timestamp is selected.
+    const TREND_DAYS = 90;
+    const trendEnd = range?.lte ?? new Date();
+    const earliestAllowed = new Date(trendEnd.getTime() - (TREND_DAYS - 1) * 86400000);
+    const trendStart = range?.gte && range.gte > earliestAllowed ? range.gte : earliestAllowed;
+    const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+
+    const [trendUsers, trendJobs, trendApps] = await Promise.all([
+      prisma.user.findMany({
+        where: { createdAt: { gte: trendStart, lte: trendEnd } },
+        select: { createdAt: true },
+      }),
+      prisma.jobPost.findMany({
+        where: { createdAt: { gte: trendStart, lte: trendEnd } },
+        select: { createdAt: true },
+      }),
+      prisma.jobApplication.findMany({
+        where: { appliedAt: { gte: trendStart, lte: trendEnd } },
+        select: { appliedAt: true },
+      }),
+    ]);
+
+    const buckets = new Map<string, { users: number; jobs: number; applications: number }>();
+    const bump = (d: Date, field: 'users' | 'jobs' | 'applications') => {
+      const k = dayKey(d);
+      const b = buckets.get(k) ?? { users: 0, jobs: 0, applications: 0 };
+      b[field] += 1;
+      buckets.set(k, b);
+    };
+    trendUsers.forEach((r) => bump(r.createdAt, 'users'));
+    trendJobs.forEach((r) => bump(r.createdAt, 'jobs'));
+    trendApps.forEach((r) => bump(r.appliedAt, 'applications'));
+
+    const trend = [...buckets.entries()]
+      .map(([date, v]) => ({ date, ...v }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const count = <T extends { _count: { _all: number } }>(rows: T[], key: keyof T) =>
+      rows
+        .map((r) => ({ label: String(r[key] ?? 'Unspecified'), count: r._count._all }))
+        .sort((a, b) => b.count - a.count);
 
     return {
       summary: {
         totalUsers,
         totalCandidates,
         totalEmployers,
+        totalAdmins,
+        suspendedUsers,
+        verifiedEmailUsers,
+        totalCompanies,
+        verifiedEmployers,
         totalJobs,
         activeJobs,
         totalApplications,
-        verifiedEmployers,
+        applicationsPerJob: totalJobs > 0 ? +(totalApplications / totalJobs).toFixed(2) : 0,
       },
+      jobsByStatus: count(jobsByStatus, 'status'),
+      jobsByType: count(jobsByType, 'type'),
+      jobsByWorkMode: count(jobsByWorkMode, 'workMode'),
+      applicationsByStatus: count(appsByStatus, 'status'),
+      verificationsByStatus: count(verificationsByStatus, 'status'),
+      topLocations: count(topLocationsRaw, 'location'),
+      topCompanies: topCompaniesRaw.map((c) => ({
+        label: companyNames.get(c.companyId ?? '') ?? 'Unknown company',
+        count: c._count._all,
+      })),
+      trend,
+      trendFrom: dayKey(trendStart),
+      trendTo: dayKey(trendEnd),
       periodStart: filters?.startDate ?? null,
       periodEnd: filters?.endDate ?? null,
       generatedAt: new Date().toISOString(),
@@ -348,7 +475,7 @@ class ReportService {
         doc
           .fontSize(10)
           .text(
-            `Period: ${summary.periodStart ? new Date(summary.periodStart).toDateString() : 'start'} – ${
+            `Period: ${summary.periodStart ? new Date(summary.periodStart).toDateString() : 'start'} to ${
               summary.periodEnd ? new Date(summary.periodEnd).toDateString() : 'now'
             }`,
             { align: 'center' }
@@ -356,27 +483,114 @@ class ReportService {
       } else {
         doc.fontSize(10).text('Period: all time', { align: 'center' });
       }
-      doc.moveDown(2);
+      doc.moveDown(1.5);
 
-      // Summary stats
-      doc.fontSize(14).text('Platform Summary', { underline: true });
-      doc.moveDown();
-      doc.fontSize(11);
+      /* ── Layout helpers ───────────────────────────────────────────────
+         pdfkit auto-paginates text but not our two-column rows, so each
+         writer checks the remaining height first. Without this the tables
+         ran off the bottom of page 1 and the rest of the report was simply
+         invisible — which is what "only a few lines" looked like. */
+      const BOTTOM = doc.page.height - doc.page.margins.bottom;
+      const LEFT = doc.page.margins.left;
+      const RIGHT = doc.page.width - doc.page.margins.right;
+
+      const ensure = (needed: number) => {
+        if (doc.y + needed > BOTTOM) doc.addPage();
+      };
+
+      const section = (heading: string) => {
+        ensure(60);
+        doc.moveDown(0.8);
+        doc.fontSize(13).fillColor('#111').text(heading, { underline: true });
+        doc.moveDown(0.4);
+        doc.fontSize(10).fillColor('#333');
+      };
+
+      /** Label on the left, right-aligned value on the right. */
+      const row = (label: string, value: string | number) => {
+        ensure(16);
+        const y = doc.y;
+        doc.text(String(label), LEFT, y, { width: (RIGHT - LEFT) * 0.62, continued: false });
+        doc.text(String(value), LEFT + (RIGHT - LEFT) * 0.62, y, {
+          width: (RIGHT - LEFT) * 0.38,
+          align: 'right',
+        });
+        doc.y = y + 14;
+      };
+
+      /** A labelled breakdown, with a total and an empty-state line. */
+      const breakdown = (heading: string, rows: { label: string; count: number }[]) => {
+        section(heading);
+        if (!rows.length) {
+          doc.fillColor('#777').text('No data in this period.');
+          doc.fillColor('#333');
+          return;
+        }
+        const total = rows.reduce((a, r) => a + r.count, 0);
+        for (const r of rows) {
+          const pct = total > 0 ? ` (${((r.count / total) * 100).toFixed(1)}%)` : '';
+          row(r.label, `${r.count}${pct}`);
+        }
+        if (rows.length > 1) {
+          ensure(18);
+          doc.moveDown(0.2);
+          doc.font('Helvetica-Bold');
+          row('Total', total);
+          doc.font('Helvetica');
+        }
+      };
 
       const s = summary.summary;
-      const stats = [
-        ['Total Users', s.totalUsers],
-        ['Candidates', s.totalCandidates],
-        ['Employers', s.totalEmployers],
-        ['Verified Employers', s.verifiedEmployers],
-        ['Total Jobs', s.totalJobs],
-        ['Active Jobs', s.activeJobs],
-        ['Total Applications', s.totalApplications],
-      ];
 
-      stats.forEach(([label, value]) => {
-        doc.text(`${label}: ${value}`, { continued: false });
-      });
+      section('Platform Summary');
+      row('Total Users', s.totalUsers);
+      row('  Candidates', s.totalCandidates);
+      row('  Employers', s.totalEmployers);
+      row('  Admins', s.totalAdmins);
+      row('Suspended Users', s.suspendedUsers);
+      row('Email-Verified Users', s.verifiedEmailUsers);
+      row('Companies', s.totalCompanies);
+      row('  Verified Companies', s.verifiedEmployers);
+      row('Total Jobs', s.totalJobs);
+      row('  Active (open) Jobs', s.activeJobs);
+      row('Total Applications', s.totalApplications);
+      row('Applications per Job', s.applicationsPerJob);
+
+      breakdown('Jobs by Status', summary.jobsByStatus);
+      breakdown('Jobs by Type', summary.jobsByType);
+      breakdown('Jobs by Work Mode', summary.jobsByWorkMode);
+      breakdown('Applications by Status', summary.applicationsByStatus);
+      breakdown('Verifications by Status', summary.verificationsByStatus);
+      breakdown('Top Locations by Job Count', summary.topLocations);
+      breakdown('Top Companies by Job Count', summary.topCompanies);
+
+      // Daily trend last, because it is the longest table.
+      section(`Daily Activity (${summary.trendFrom} to ${summary.trendTo})`);
+      if (!summary.trend.length) {
+        doc.fillColor('#777').text('No activity in this period.');
+        doc.fillColor('#333');
+      } else {
+        ensure(20);
+        doc.font('Helvetica-Bold');
+        const hy = doc.y;
+        const col = (RIGHT - LEFT) / 4;
+        doc.text('Date', LEFT, hy, { width: col });
+        doc.text('New Users', LEFT + col, hy, { width: col, align: 'right' });
+        doc.text('New Jobs', LEFT + col * 2, hy, { width: col, align: 'right' });
+        doc.text('Applications', LEFT + col * 3, hy, { width: col, align: 'right' });
+        doc.y = hy + 14;
+        doc.font('Helvetica');
+
+        for (const t of summary.trend) {
+          ensure(16);
+          const y = doc.y;
+          doc.text(t.date, LEFT, y, { width: col });
+          doc.text(String(t.users), LEFT + col, y, { width: col, align: 'right' });
+          doc.text(String(t.jobs), LEFT + col * 2, y, { width: col, align: 'right' });
+          doc.text(String(t.applications), LEFT + col * 3, y, { width: col, align: 'right' });
+          doc.y = y + 13;
+        }
+      }
 
       doc.end();
     });

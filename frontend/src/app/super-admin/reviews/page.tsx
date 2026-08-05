@@ -25,6 +25,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import Can from '@/components/common/Can';
+import { PERM } from '@/constants/permissions';
 import Card from '@/components/ui/Card';
 import Tabs from '@/components/ui/Tabs';
 import Pagination from '@/components/ui/Pagination';
@@ -103,7 +105,7 @@ export default function SuperAdminReviewsPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="reviews.view">
       <div className="space-y-6">
         <header>
           <h1 className="text-2xl font-bold text-[var(--text)]">Reviews moderation</h1>
@@ -239,35 +241,50 @@ function AdminReviewRow({
             : null
         }
         extra={
+          /*
+            Per-ACTION gating, not just per-page. The page opens on
+            `reviews.view`, which the seeded "Read Only Auditor" role holds —
+            without these an auditor saw four fully-enabled moderation
+            buttons that all 403 on click. The API enforces the same keys
+            (company-review.routes.ts); this keeps the UI honest about it.
+          */
           <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => onModerate('APPROVE')}
-              className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
-            >
-              <CheckCircle className="h-3.5 w-3.5" /> Approve
-            </button>
-            <button
-              type="button"
-              onClick={() => onModerate('FLAG')}
-              className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
-            >
-              <Flag className="h-3.5 w-3.5" /> Flag
-            </button>
-            <button
-              type="button"
-              onClick={() => onModerate('REJECT')}
-              className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
-            >
-              <XCircle className="h-3.5 w-3.5" /> Reject
-            </button>
-            <button
-              type="button"
-              onClick={() => onModerate('DELETE')}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-tertiary)] px-2 py-1 text-xs font-medium text-[var(--text-muted)] hover:bg-rose-100 hover:text-rose-700"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </button>
+            <Can permission={PERM.REVIEWS_APPROVE}>
+              <button
+                type="button"
+                onClick={() => onModerate('APPROVE')}
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+              >
+                <CheckCircle className="h-3.5 w-3.5" /> Approve
+              </button>
+            </Can>
+            <Can permission={PERM.REVIEWS_APPROVE}>
+              <button
+                type="button"
+                onClick={() => onModerate('FLAG')}
+                className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
+              >
+                <Flag className="h-3.5 w-3.5" /> Flag
+              </button>
+            </Can>
+            <Can permission={PERM.REVIEWS_APPROVE}>
+              <button
+                type="button"
+                onClick={() => onModerate('REJECT')}
+                className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+              >
+                <XCircle className="h-3.5 w-3.5" /> Reject
+              </button>
+            </Can>
+            <Can permission={PERM.REVIEWS_DELETE}>
+              <button
+                type="button"
+                onClick={() => onModerate('DELETE')}
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-tertiary)] px-2 py-1 text-xs font-medium text-[var(--text-muted)] hover:bg-rose-100 hover:text-rose-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+            </Can>
           </div>
         }
       />

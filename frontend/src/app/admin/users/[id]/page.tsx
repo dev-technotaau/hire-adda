@@ -42,8 +42,13 @@ import {
   Lightbulb,
   Building2,
   Power,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
+import LockBanner from '@/components/admin/LockBanner';
+import { useResourceLock } from '@/hooks/use-resource-lock';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -78,7 +83,12 @@ export default function AdminUserDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
+  const { can, isSuperAdmin } = usePermissions();
   const userId = params.id as string;
+
+  // Ambient presence — see the LockBanner comment in the render for why
+  // this stays VIEWING-only and never acquires an edit lock.
+  const presence = useResourceLock('User', userId);
 
   // Tab state
   type TabKey = 'account' | 'profile' | 'applications' | 'jobs' | 'activity';
@@ -123,18 +133,33 @@ export default function AdminUserDetailPage() {
 
   const user = data?.data;
 
+  /**
+   * Subject-scoped capabilities for the record on screen.
+   *
+   * This page serves BOTH candidates and employers, so every action key is
+   * chosen from the target's own role — the same rule
+   * `requireSubjectPermission` applies on the server. Without this the page
+   * rendered Suspend / Change Role / Delete to every admin who could merely
+   * VIEW a user, and each one 403'd on click.
+   */
+  const subject = user?.role === 'EMPLOYER' ? 'employers' : 'candidates';
+  const canSuspend = can(`users.${subject}.account.suspend`);
+  const canActivate = can(`users.${subject}.account.activate`);
+  const canDelete = can(`users.${subject}.account.delete`);
+  const canSeeAudit = can(`users.${subject}.activity.audit`) || can(PERM.PLATFORM_AUDIT_LOGS_VIEW);
+
   // Applications query
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
     queryKey: ['admin', 'user-applications', userId, applicationsPage, applicationsPageSize],
     queryFn: () => adminService.getUserApplications(userId, applicationsPage, applicationsPageSize),
-    enabled: !!userId && activeTab === 'applications',
+    enabled: !!userId && activeTab === 'applications' && can(PERM.USERS_CANDIDATES_ACTIVITY_APPS),
   });
 
   // Jobs query
   const { data: jobsData, isLoading: jobsLoading } = useQuery({
     queryKey: ['admin', 'user-jobs', userId, jobsPage, jobsPageSize],
     queryFn: () => adminService.getUserJobs(userId, jobsPage, jobsPageSize),
-    enabled: !!userId && activeTab === 'jobs',
+    enabled: !!userId && activeTab === 'jobs' && can(PERM.USERS_EMPLOYERS_ACTIVITY_JOBS),
   });
 
   // Activity query
@@ -150,7 +175,7 @@ export default function AdminUserDetailPage() {
         page: activityPage,
         limit: activityPageSize,
       }),
-    enabled: !!userId && activeTab === 'activity',
+    enabled: !!userId && activeTab === 'activity' && canSeeAudit,
   });
 
   const suspendMutation = useMutation({
@@ -289,8 +314,18 @@ export default function AdminUserDetailPage() {
   ];
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW]}
+    >
       <div className="space-y-6">
+        {/* Presence only — this page has destructive actions (suspend,
+            delete, credential changes) that two admins can fire at once, so
+            knowing a colleague is already on this account is the point. No
+            edit lock: the actions are discrete API calls, not a long-lived
+            form, so there is nothing to hold. */}
+        <LockBanner lock={presence} entityLabel="account" />
+
         {/* Breadcrumb */}
         <Breadcrumb
           items={[
@@ -362,7 +397,7 @@ export default function AdminUserDetailPage() {
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap gap-2">
-                  {user.isSuspended && (
+                  {user.isSuspended && canActivate && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -374,7 +409,7 @@ export default function AdminUserDetailPage() {
                       Unsuspend
                     </Button>
                   )}
-                  {!user.isActive && (
+                  {!user.isActive && canActivate && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -386,7 +421,7 @@ export default function AdminUserDetailPage() {
                       Reactivate
                     </Button>
                   )}
-                  {user.isActive && !user.isSuspended && (
+                  {user.isActive && !user.isSuspended && canSuspend && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -397,27 +432,34 @@ export default function AdminUserDetailPage() {
                       Suspend
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    tooltip="Change user role"
-                    leftIcon={<UserCog className="h-4 w-4" />}
-                    onClick={() => {
-                      setShowRoleModal(true);
-                      setNewRole(user.role);
-                    }}
-                  >
-                    Change Role
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    tooltip="Permanently delete this user"
-                    leftIcon={<Trash2 className="h-4 w-4" />}
-                    onClick={() => setShowDeleteModal(true)}
-                  >
-                    Delete
-                  </Button>
+                  {/* Role changes are `superAdminOnly` on the server
+                      (admin.routes.ts) — no grant can ever unlock them, so
+                      this is a role check, not a `can()`. */}
+                  {isSuperAdmin && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      tooltip="Change user role"
+                      leftIcon={<UserCog className="h-4 w-4" />}
+                      onClick={() => {
+                        setShowRoleModal(true);
+                        setNewRole(user.role);
+                      }}
+                    >
+                      Change Role
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      tooltip="Permanently delete this user"
+                      leftIcon={<Trash2 className="h-4 w-4" />}
+                      onClick={() => setShowDeleteModal(true)}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -510,6 +552,20 @@ export default function AdminUserDetailPage() {
                   )}
                   {user.role === 'EMPLOYER' && user.companyProfile && (
                     <EmployerProfileViewer profile={user.companyProfile} />
+                  )}
+                  {/* A profile the caller may not read is NOT the same as
+                      no profile — say which, or the page quietly implies the
+                      account is empty. */}
+                  {(user.candidateProfileRedacted || user.companyProfileRedacted) && (
+                    <Card>
+                      <EmptyState
+                        icon={Lock}
+                        title="Profile restricted"
+                        description={`This account has a profile, but reading it needs the ${
+                          user.candidateProfileRedacted ? 'candidate profile' : 'company profile'
+                        } permission. Ask a super-admin to grant it.`}
+                      />
+                    </Card>
                   )}
                   {user.role !== 'CANDIDATE' && user.role !== 'EMPLOYER' && (
                     <Card>

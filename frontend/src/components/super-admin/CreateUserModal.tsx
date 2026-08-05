@@ -30,8 +30,8 @@
 import { useCallback, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
-import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -40,9 +40,17 @@ import PhoneInput from '@/components/ui/PhoneInput';
 import Tooltip from '@/components/ui/Tooltip';
 import PasswordStrength from '@/components/auth/PasswordStrength';
 import { showToast } from '@/components/ui/Toast';
+import Skeleton from '@/components/ui/Skeleton';
+import PermissionTree, {
+  fromSelection,
+  type PermissionSelection,
+} from '@/components/admin/PermissionTree';
 import { adminService } from '@/services/admin.service';
+import { adminPermissionService } from '@/services/admin-permission.service';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { createAdminCreatedUserSchema } from '@/validators/auth';
+import { roleColorClass } from '@/constants/permissions';
+import { cn } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 import type { CreateUserRequest } from '@/types/admin';
 
@@ -88,8 +96,27 @@ export default function CreateUserModal({
   roleOptions = [],
 }: Props) {
   const passwordRules = usePasswordRules();
+  const queryClient = useQueryClient();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  /**
+   * Initial access for `admin` mode.
+   *
+   * Set at creation rather than only afterwards: an admin account that
+   * exists for even a minute with no permissions is a support ticket
+   * ("I logged in and the console is empty"), and forcing a second trip to
+   * the Permissions tab made granting feel like an afterthought rather than
+   * part of provisioning.
+   *
+   * Roles are the headline control because they are the maintainable path;
+   * the full tree is collapsed behind a disclosure for the exception case.
+   */
+  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [permissionSelection, setPermissionSelection] = useState<PermissionSelection>(() => ({
+    allow: new Set<string>(),
+    deny: new Set<string>(),
+  }));
 
   const {
     register,
@@ -113,6 +140,10 @@ export default function CreateUserModal({
   const role = useWatch({ control, name: 'role' });
   const mobileNumber = useWatch({ control, name: 'mobileNumber' });
 
+  /** Will this create an admin? True in `admin` mode, or in `user` mode with
+   *  the role picker on Admin. Drives the access step below. */
+  const creatingAdmin = mode === 'admin' || role === 'ADMIN';
+
   /* Clearing on close is event-driven, not an effect: `setState` inside an
      effect trips react-hooks/set-state-in-effect, and there is a real close
      event to hang this on. Every close path — the backdrop, Escape, Cancel and a
@@ -123,6 +154,8 @@ export default function CreateUserModal({
     reset({ ...DEFAULTS, role: mode === 'admin' ? 'ADMIN' : 'CANDIDATE' });
     setShowPassword(false);
     setShowConfirm(false);
+    setSelectedRoleIds([]);
+    setPermissionSelection({ allow: new Set<string>(), deny: new Set<string>() });
     onClose();
   }, [mode, onClose, reset]);
 
@@ -130,27 +163,54 @@ export default function CreateUserModal({
     mutationFn: async (values: FormValues) => {
       const mobileNumber = values.mobileNumber?.trim() || undefined;
       if (mode === 'admin') {
+        const permissions = fromSelection(permissionSelection);
         return adminService.createAdmin({
           email: values.email,
           firstName: values.firstName,
           lastName: values.lastName,
           password: values.password,
           mobileNumber,
+          // Omitted entirely when empty so the server can tell "granted
+          // nothing" from "did not touch access".
+          ...(selectedRoleIds.length ? { roleIds: selectedRoleIds } : {}),
+          ...(permissions.length ? { permissions } : {}),
         });
       }
+      const selectedRole = (values.role ?? 'CANDIDATE') as CreateUserRequest['role'];
+      const permissions = fromSelection(permissionSelection);
       const payload: CreateUserRequest = {
         email: values.email,
         password: values.password,
         firstName: values.firstName,
         lastName: values.lastName,
-        role: (values.role ?? 'CANDIDATE') as CreateUserRequest['role'],
+        role: selectedRole,
         mobileNumber,
+        // Only meaningful for an ADMIN target; the server ignores them for
+        // any other role, and sending them would be noise.
+        ...(selectedRole === 'ADMIN' && selectedRoleIds.length ? { roleIds: selectedRoleIds } : {}),
+        ...(selectedRole === 'ADMIN' && permissions.length ? { permissions } : {}),
       };
       return adminService.createUser(payload);
     },
-    onSuccess: (res) => {
+    onSuccess: (res, values) => {
+      // An admin can be minted from either surface (this modal in `admin`
+      // mode, or the users page with role=ADMIN), but each caller's
+      // `onCreated` only refreshes its OWN list. Invalidate both here so the
+      // new account — and its access summary — appears wherever the operator
+      // looks next, instead of only on the page they happened to start from.
+      const madeAdmin = mode === 'admin' || values.role === 'ADMIN';
+      if (madeAdmin) {
+        void queryClient.invalidateQueries({ queryKey: ['super-admin', 'admins'] });
+        void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+      }
+
+      const grantCount = madeAdmin ? selectedRoleIds.length + permissionSelection.allow.size : 0;
       showToast.success(
-        mode === 'admin' ? 'Admin created successfully' : 'User created successfully',
+        mode === 'admin' || madeAdmin
+          ? grantCount > 0
+            ? 'Admin created with the selected access'
+            : 'Admin created — no permissions granted yet'
+          : 'User created successfully',
       );
       /* The backend returns `breachWarning` when the password appears in a known
          breach corpus. It does not block creation — same as registration — but
@@ -297,11 +357,169 @@ export default function CreateUserModal({
           />
         )}
 
+        {/* Shown whenever the account being created will be an ADMIN —
+            `admin` mode always, and `user` mode when the role picker is set
+            to Admin. Both routes produce the same kind of account, so both
+            offer the same provisioning step. */}
+        {creatingAdmin && (
+          <AdminAccessPicker
+            selectedRoleIds={selectedRoleIds}
+            onRolesChange={setSelectedRoleIds}
+            selection={permissionSelection}
+            onSelectionChange={setPermissionSelection}
+          />
+        )}
+
         <p className="text-xs text-[var(--text-muted)]">
           The account is created unverified — we email a verification code, and the user sets up the
           rest of their profile on first sign-in.
         </p>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Initial access picker, shown only when creating an ADMIN.
+ *
+ * Two tiers, deliberately weighted:
+ *
+ *   1. ROLES (prominent) — the maintainable path. Picking "Support Agent"
+ *      grants a coherent job description in one click and stays live-linked,
+ *      so a later edit to the role reaches this admin too.
+ *   2. INDIVIDUAL PERMISSIONS (collapsed) — the exception path, for the
+ *      "…plus refund approval, just for them" case.
+ *
+ * Both are optional. An admin created with neither is valid — they sign in
+ * to an empty console until a super-admin grants something — but the empty
+ * state says so explicitly, because silently provisioning an admin who can
+ * do nothing is the confusing outcome this picker exists to avoid.
+ */
+function AdminAccessPicker({
+  selectedRoleIds,
+  onRolesChange,
+  selection,
+  onSelectionChange,
+}: {
+  selectedRoleIds: string[];
+  onRolesChange: (ids: string[]) => void;
+  selection: PermissionSelection;
+  onSelectionChange: (next: PermissionSelection) => void;
+}) {
+  const [showTree, setShowTree] = useState(false);
+
+  const { data: roles, isLoading: rolesLoading } = useQuery({
+    queryKey: ['admin-control', 'roles'],
+    queryFn: () => adminPermissionService.listRoles(),
+  });
+
+  // Only fetched once the operator opens the tree — the registry is a large
+  // payload and most admins are provisioned from a role alone.
+  const { data: registry } = useQuery({
+    queryKey: ['admin-control', 'registry'],
+    queryFn: () => adminPermissionService.getRegistry(),
+    staleTime: Infinity,
+    enabled: showTree,
+  });
+
+  const directCount = selection.allow.size + selection.deny.size;
+  const nothingGranted = selectedRoleIds.length === 0 && directCount === 0;
+
+  return (
+    <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+      <div className="flex items-center gap-2">
+        <ShieldCheck className="text-primary h-4 w-4" />
+        <h3 className="text-sm font-semibold text-[var(--text)]">Initial access</h3>
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs text-[var(--text-muted)]">
+          Assign one or more roles. You can change any of this later from the admin&apos;s
+          Permissions tab.
+        </p>
+
+        {rolesLoading ? (
+          <Skeleton />
+        ) : !roles?.length ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            No roles defined yet — create one in the Admin Control Centre, or grant individual
+            permissions below.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {roles.map((r) => {
+              const on = selectedRoleIds.includes(r.id);
+              return (
+                <Tooltip
+                  key={r.id}
+                  content={r.description || `${r.permissions.length} permissions`}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>
+                      onRolesChange(
+                        on
+                          ? selectedRoleIds.filter((id) => id !== r.id)
+                          : [...selectedRoleIds, r.id],
+                      )
+                    }
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 transition-all',
+                      on
+                        ? cn(roleColorClass(r.color), 'ring-2')
+                        : 'bg-white text-[var(--text-muted)] ring-[var(--border)] hover:ring-[var(--border-hover)]',
+                    )}
+                  >
+                    {r.name}
+                    <span className="ml-1.5 text-[10px] opacity-70">{r.permissions.length}</span>
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-[var(--border)] pt-3">
+        <button
+          type="button"
+          onClick={() => setShowTree((v) => !v)}
+          aria-expanded={showTree}
+          className="flex w-full items-center gap-2 text-left text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text)]"
+        >
+          <ChevronRight
+            className={cn('h-3.5 w-3.5 transition-transform', showTree && 'rotate-90')}
+          />
+          Fine-tune individual permissions
+          {directCount > 0 && (
+            <span className="bg-primary-light text-primary rounded px-1.5 py-0.5 text-[10px] font-semibold">
+              {directCount} selected
+            </span>
+          )}
+        </button>
+
+        {showTree && (
+          <div className="mt-3">
+            {registry ? (
+              <PermissionTree
+                tree={registry.tree}
+                selection={selection}
+                onChange={onSelectionChange}
+              />
+            ) : (
+              <Skeleton />
+            )}
+          </div>
+        )}
+      </div>
+
+      {nothingGranted && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          No access selected. The account will be created and can sign in, but the admin console
+          will be empty until you grant something.
+        </p>
+      )}
+    </div>
   );
 }

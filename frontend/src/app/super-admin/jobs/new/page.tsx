@@ -82,7 +82,10 @@ export default function SuperAdminNewJobPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="jobs.authoring.create"
+    >
       <div className="space-y-6">
         <Link
           href={ROUTES.SUPER_ADMIN.JOBS}

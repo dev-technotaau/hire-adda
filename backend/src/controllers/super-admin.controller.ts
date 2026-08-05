@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { superAdminService } from '../services/super-admin.service';
+import { permissionService } from '../services/permission.service';
 import { generateMfaSecret, enableMfa } from '../services/mfa.service';
 import { generateBackupCodes, hashToken } from '../utils/crypto';
 import { AuditService } from '../services/audit.service';
@@ -13,7 +14,33 @@ import { Role } from '@prisma/client';
  */
 export const createAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { email, password, firstName, lastName, mobileNumber } = req.body;
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { email, password, firstName, lastName, mobileNumber, roleIds, permissions } =
+      req.body as {
+        email: string;
+        password: string;
+        firstName: string;
+        lastName: string;
+        mobileNumber?: string;
+        roleIds?: string[];
+        permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
+      };
+
+    // ── Validate access BEFORE creating the account ──
+    // `assertGrantable` rejects unknown keys and the super-admin-only
+    // subtrees. Running it first means a bad payload 400s with nothing
+    // written, instead of leaving behind an admin account that exists but
+    // never got the access the operator was in the middle of granting.
+    for (const p of permissions ?? []) {
+      permissionService.assertGrantable(p.permissionKey);
+    }
+    if (roleIds?.length) {
+      const found = await prisma.adminRole.count({ where: { id: { in: roleIds } } });
+      if (found !== new Set(roleIds).size) {
+        throw new AppError('One or more roles no longer exist', 400, 'UNKNOWN_ROLE');
+      }
+    }
+
     const admin = await superAdminService.createAdmin({
       email,
       password,
@@ -21,6 +48,22 @@ export const createAdmin = async (req: Request, res: Response, next: NextFunctio
       lastName,
       mobileNumber,
     });
+
+    // Apply the initial access. Keys and roles are already known-good, so
+    // the only remaining failure here is a DB fault — and if that happens
+    // the account is still recoverable from its Permissions tab rather than
+    // being half-created.
+    if (permissions?.length) {
+      await permissionService.setDirectGrants(
+        admin.id,
+        permissions.map((p) => ({ permissionKey: p.permissionKey, effect: p.effect })),
+        req.user.id
+      );
+    }
+    if (roleIds?.length) {
+      await permissionService.setRoles(admin.id, roleIds, req.user.id);
+    }
+
     res.status(201).json({ status: 'success', data: admin });
   } catch (error) {
     next(error);
@@ -85,11 +128,53 @@ export const updateSystemConfig = async (req: Request, res: Response, next: Next
 export const createUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const { email, password, firstName, lastName, role, mobileNumber } = req.body;
+    const { email, password, firstName, lastName, role, mobileNumber, roleIds, permissions } =
+      req.body as {
+        email: string;
+        password: string;
+        firstName: string;
+        lastName: string;
+        role: Role;
+        mobileNumber?: string;
+        roleIds?: string[];
+        permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
+      };
+    // Same pre-write validation as `createAdmin`: bad keys 400 before any
+    // account exists. Only meaningful for an ADMIN target — grants on a
+    // candidate or employer would have nothing to attach to.
+    const wantsAdminAccess = role === Role.ADMIN;
+    if (wantsAdminAccess) {
+      for (const p of permissions ?? []) {
+        permissionService.assertGrantable(p.permissionKey);
+      }
+      if (roleIds?.length) {
+        const found = await prisma.adminRole.count({ where: { id: { in: roleIds } } });
+        if (found !== new Set(roleIds).size) {
+          throw new AppError('One or more roles no longer exist', 400, 'UNKNOWN_ROLE');
+        }
+      }
+    }
+
     const user = await superAdminService.createUser(
       { email, password, firstName, lastName, role, mobileNumber },
-      req.user.id
+      req.user.id,
+      // The caller's role decides whether `role: 'ADMIN'` is permitted.
+      req.user.role
     );
+
+    if (wantsAdminAccess) {
+      if (permissions?.length) {
+        await permissionService.setDirectGrants(
+          user.id,
+          permissions.map((p) => ({ permissionKey: p.permissionKey, effect: p.effect })),
+          req.user.id
+        );
+      }
+      if (roleIds?.length) {
+        await permissionService.setRoles(user.id, roleIds, req.user.id);
+      }
+    }
+
     res.status(201).json({ status: 'success', data: user });
   } catch (error) {
     next(error);
@@ -102,6 +187,10 @@ export const updateUserProfile = async (req: Request, res: Response, next: NextF
     const updated = await superAdminService.updateUserProfile(
       req.params.id as string,
       req.body,
+      req.user.id,
+      // Caller identity: the service uses it to require the credentials.*
+      // permission before letting a profile.edit grant rotate email/mobile.
+      req.user.role,
       req.user.id
     );
     res.status(200).json({ status: 'success', data: updated });

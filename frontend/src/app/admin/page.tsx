@@ -27,6 +27,8 @@ import {
   Zap,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import PieChart from '@/components/charts/PieChart';
@@ -96,29 +98,46 @@ function formatTimestamp(ts: string): string {
 
 export default function AdminDashboard() {
   const { user } = useAuth();
+  const { can, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
+
+  /**
+   * Every panel below asks for its own permission before fetching.
+   *
+   * The dashboard is the one page every admin lands on, and each of these
+   * endpoints carries its own gate on the server. Firing them unconditionally
+   * meant a narrowly-scoped admin generated six 403s on every visit — two of
+   * them on a `refetchInterval`, so the noise repeated every 15-30 seconds
+   * forever. The panels themselves already hide behind the same `can()`
+   * checks; this just stops the requests that back them.
+   */
+  const canOverview = can(PERM.ANALYTICS_OVERVIEW);
 
   // ── Core Stats (comprehensive) ──
   const { data, isLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.COMPREHENSIVE_STATS,
     queryFn: () => adminService.getComprehensiveStats(),
+    enabled: canOverview,
   });
 
   // ── Application Stats ──
   const { data: appStatsData } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.APPLICATION_STATS,
     queryFn: () => adminService.getApplicationStats(),
+    enabled: can(PERM.JOBS_APPLICATIONS_STATS),
   });
 
   // ── Daily Active Users (14 days for sparklines) ──
   const { data: dauData } = useQuery({
     queryKey: [...QUERY_KEYS.ADMIN.DAILY_ACTIVE_USERS, 14],
     queryFn: () => adminService.getDailyActiveUsers(14),
+    enabled: can(PERM.ANALYTICS_USERS),
   });
 
   // ── Recent Activity (UNUSED API - now used!) ──
   const { data: activityData } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.ACTIVITY,
     queryFn: () => adminService.getActivity(),
+    enabled: canOverview,
   });
 
   // ── Live Counters (Firestore) ──
@@ -128,16 +147,20 @@ export default function AdminDashboard() {
       const res = await api.get(API.ADMIN.LIVE_COUNTERS);
       return res.data as { status: string; data: Record<string, number> };
     },
+    enabled: can(PERM.ANALYTICS_LIVE),
     refetchInterval: 30000,
   });
 
   // ── Recent Kafka Events ──
+  // `platform.kafka` is superAdminOnly in the registry — never grantable, so
+  // this is a role check rather than a `can()`.
   const { data: kafkaEventsData } = useQuery({
     queryKey: ['admin', 'kafka-events'],
     queryFn: async () => {
       const res = await api.get(API.ADMIN.KAFKA_EVENTS, { params: { limit: 10 } });
       return res.data as { status: string; data: KafkaEvent[] };
     },
+    enabled: isSuperAdmin,
     refetchInterval: 15000,
   });
 
@@ -352,8 +375,11 @@ export default function AdminDashboard() {
     icon: typeof FileBarChart;
     href: string;
     color: string;
-    /** Hidden from ADMIN; only SUPER_ADMIN can open the destination. */
-    superAdminOnly?: boolean;
+    /**
+     * Permission the destination page requires. The card is hidden unless
+     * the admin holds it, so a Quick Action never leads to a wall.
+     */
+    permission: string;
   }[] = [
     {
       label: 'Manage Users',
@@ -361,6 +387,7 @@ export default function AdminDashboard() {
       icon: Users,
       href: ROUTES.ADMIN.USERS,
       color: 'text-primary bg-primary-light',
+      permission: PERM.USERS_CANDIDATES_VIEW,
     },
     {
       label: 'Moderate Jobs',
@@ -368,6 +395,7 @@ export default function AdminDashboard() {
       icon: Briefcase,
       href: ROUTES.ADMIN.JOBS,
       color: 'text-secondary bg-secondary-light',
+      permission: PERM.JOBS_VIEW,
     },
     {
       label: 'View Analytics',
@@ -375,6 +403,7 @@ export default function AdminDashboard() {
       icon: BarChart3,
       href: ROUTES.ADMIN.ANALYTICS,
       color: 'text-[var(--success)] bg-[var(--success-light)]',
+      permission: PERM.ANALYTICS_OVERVIEW,
     },
     {
       label: 'Audit Logs',
@@ -382,6 +411,7 @@ export default function AdminDashboard() {
       icon: Shield,
       href: ROUTES.ADMIN.AUDIT_LOGS,
       color: 'text-accent bg-accent-light',
+      permission: PERM.PLATFORM_AUDIT_LOGS_VIEW,
     },
     {
       label: 'Verifications',
@@ -389,6 +419,7 @@ export default function AdminDashboard() {
       icon: ShieldCheck,
       href: ROUTES.ADMIN.VERIFICATIONS,
       color: 'text-[var(--error)] bg-[var(--error-light)]',
+      permission: PERM.VERIFICATIONS_CANDIDATE_VIEW,
     },
     {
       label: 'Applications',
@@ -396,6 +427,7 @@ export default function AdminDashboard() {
       icon: ClipboardList,
       href: ROUTES.ADMIN.APPLICATIONS,
       color: 'text-[var(--text-muted)] bg-[var(--bg-tertiary)]',
+      permission: PERM.JOBS_APPLICATIONS_VIEW,
     },
     {
       label: 'Support Tickets',
@@ -403,17 +435,15 @@ export default function AdminDashboard() {
       icon: MessageSquare,
       href: ROUTES.ADMIN.TICKETS,
       color: 'text-primary bg-primary-light',
+      permission: PERM.SUPPORT_TICKETS_VIEW,
     },
-    // Reports & Exports is SUPER_ADMIN-only — it can export platform-wide data
-    // including contact and payment fields. Filtered out below for ADMIN rather
-    // than shown as a card that leads to a role wall.
     {
       label: 'Reports',
       description: 'Export users, jobs, analytics data',
       icon: FileBarChart,
       href: ROUTES.ADMIN.REPORTS,
       color: 'text-secondary bg-secondary-light',
-      superAdminOnly: true,
+      permission: PERM.REPORTS_VIEW,
     },
     {
       label: 'Email Templates',
@@ -421,6 +451,7 @@ export default function AdminDashboard() {
       icon: Mail,
       href: '/admin/email-templates',
       color: 'text-[var(--success)] bg-[var(--success-light)]',
+      permission: PERM.PLATFORM_EMAIL_TEMPLATES_VIEW,
     },
     {
       label: 'Moderation',
@@ -428,14 +459,22 @@ export default function AdminDashboard() {
       icon: Shield,
       href: ROUTES.ADMIN.MODERATION,
       color: 'text-accent bg-accent-light',
+      permission: PERM.MODERATION_KEYWORDS_VIEW,
     },
   ];
 
-  /* SUPER_ADMIN-only destinations are removed for ADMIN rather than rendered as
-     cards that hit a role wall. `quickLinks` is what the grid renders. */
-  const quickLinks = allQuickLinks.filter((l) => !l.superAdminOnly || user?.role === 'SUPER_ADMIN');
+  /* Cards whose destination the admin cannot open are removed rather than
+     rendered as a link to a permission wall. `can()` fails closed while
+     grants are in flight, so the grid is skeletoned on `permissionsLoading`
+     below — otherwise a freshly-loaded page would flash an empty grid at a
+     fully-privileged admin. */
+  const quickLinks = allQuickLinks.filter((l) => can(l.permission));
 
-  if (isLoading) {
+  // `permissionsLoading` is included deliberately: `can()` fails closed while
+  // grants are in flight, so without this the grid would paint EMPTY for a
+  // fraction of a second even for a fully-privileged admin. The page's own
+  // `isLoading` only covers the stats query.
+  if (isLoading || permissionsLoading) {
     return (
       <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
         <div className="space-y-6">
@@ -943,123 +982,131 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* ── Recent Activity + Kafka Events ── */}
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* Recent Activity (previously unused API) */}
-          <Card
-            header={
-              <div className="flex items-center gap-2">
-                <Activity className="text-primary h-5 w-5" />
-                <h2 className="text-lg font-semibold text-[var(--text)]">Recent Activity</h2>
-              </div>
-            }
-          >
-            <div className="space-y-3">
-              {activity?.users?.map((u, i) => (
-                <div key={`u-${u.id}`} className="flex items-center gap-3">
-                  <div className="bg-primary-light relative flex h-8 w-8 items-center justify-center rounded-full">
-                    <UserPlus className="text-primary h-4 w-4" />
+        {/* ── Recent Activity + Kafka Events ──
+            Each card is tied to the permission behind its query: without it
+            the panel rendered an eternal "Loading…" that never resolved. */}
+        {(canOverview || isSuperAdmin) && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            {canOverview && (
+              /* Recent Activity (previously unused API) */
+              <Card
+                header={
+                  <div className="flex items-center gap-2">
+                    <Activity className="text-primary h-5 w-5" />
+                    <h2 className="text-lg font-semibold text-[var(--text)]">Recent Activity</h2>
                   </div>
-                  {i < activity.users.length - 1 && (
-                    <div className="absolute top-10 left-[15px] h-6 w-px bg-[var(--border)]" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-[var(--text)]">
-                      {u.firstName || u.email}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      New {u.role.toLowerCase()} registered
-                    </p>
-                  </div>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {formatTimestamp(u.createdAt)}
-                  </span>
-                </div>
-              ))}
-              {activity?.jobs?.map((j) => (
-                <div key={`j-${j.id}`} className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--warning-light)]">
-                    <Briefcase className="h-4 w-4 text-[var(--warning)]" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-[var(--text)]">{j.title}</p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      New job by {j.company?.companyName || 'Unknown'}
-                    </p>
-                  </div>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {formatTimestamp(j.createdAt)}
-                  </span>
-                </div>
-              ))}
-              {activity?.applications?.map((a) => (
-                <div key={`a-${a.id}`} className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--info-light)]">
-                    <FileText className="h-4 w-4 text-[var(--info)]" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-[var(--text)]">
-                      {a.job?.title || 'Job Application'}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {a.candidate?.user?.email || 'Candidate'}
-                      <span
-                        className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${getStatusColor(a.status)}`}
-                      >
-                        {a.status}
+                }
+              >
+                <div className="space-y-3">
+                  {activity?.users?.map((u, i) => (
+                    <div key={`u-${u.id}`} className="flex items-center gap-3">
+                      <div className="bg-primary-light relative flex h-8 w-8 items-center justify-center rounded-full">
+                        <UserPlus className="text-primary h-4 w-4" />
+                      </div>
+                      {i < activity.users.length - 1 && (
+                        <div className="absolute top-10 left-[15px] h-6 w-px bg-[var(--border)]" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--text)]">
+                          {u.firstName || u.email}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          New {u.role.toLowerCase()} registered
+                        </p>
+                      </div>
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {formatTimestamp(u.createdAt)}
                       </span>
-                    </p>
-                  </div>
-                </div>
-              ))}
-              {!activity && (
-                <div className="flex h-40 items-center justify-center text-sm text-[var(--text-muted)]">
-                  Loading activity...
-                </div>
-              )}
-            </div>
-          </Card>
-
-          {/* Kafka Events */}
-          <Card
-            header={
-              <div className="flex items-center gap-2">
-                <Server className="h-5 w-5 text-[var(--text-muted)]" />
-                <h2 className="text-lg font-semibold text-[var(--text)]">System Events</h2>
-                <span className="ml-auto text-xs text-[var(--text-muted)]">
-                  Last 10 Kafka events
-                </span>
-              </div>
-            }
-          >
-            {kafkaEvents.length > 0 ? (
-              <div className="space-y-2">
-                {kafkaEvents.map((event, i) => (
-                  <div
-                    key={`${event.timestamp}-${i}`}
-                    className="flex items-center justify-between rounded-lg bg-[var(--bg-secondary)] px-3 py-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-xs font-medium ${getEventColor(event.eventType)}`}
-                      >
-                        {event.eventType}
-                      </span>
-                      <span className="text-xs text-[var(--text-muted)]">{event.topic}</span>
                     </div>
-                    <span className="text-xs text-[var(--text-muted)]">
-                      {formatTimestamp(event.timestamp)}
+                  ))}
+                  {activity?.jobs?.map((j) => (
+                    <div key={`j-${j.id}`} className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--warning-light)]">
+                        <Briefcase className="h-4 w-4 text-[var(--warning)]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--text)]">{j.title}</p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          New job by {j.company?.companyName || 'Unknown'}
+                        </p>
+                      </div>
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {formatTimestamp(j.createdAt)}
+                      </span>
+                    </div>
+                  ))}
+                  {activity?.applications?.map((a) => (
+                    <div key={`a-${a.id}`} className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--info-light)]">
+                        <FileText className="h-4 w-4 text-[var(--info)]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--text)]">
+                          {a.job?.title || 'Job Application'}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {a.candidate?.user?.email || 'Candidate'}
+                          <span
+                            className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${getStatusColor(a.status)}`}
+                          >
+                            {a.status}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                  {!activity && (
+                    <div className="flex h-40 items-center justify-center text-sm text-[var(--text-muted)]">
+                      Loading activity...
+                    </div>
+                  )}
+                </div>
+              </Card>
+            )}
+
+            {isSuperAdmin && (
+              /* Kafka Events — superAdminOnly, never grantable */
+              <Card
+                header={
+                  <div className="flex items-center gap-2">
+                    <Server className="h-5 w-5 text-[var(--text-muted)]" />
+                    <h2 className="text-lg font-semibold text-[var(--text)]">System Events</h2>
+                    <span className="ml-auto text-xs text-[var(--text-muted)]">
+                      Last 10 Kafka events
                     </span>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex h-40 items-center justify-center text-sm text-[var(--text-muted)]">
-                No recent events
-              </div>
+                }
+              >
+                {kafkaEvents.length > 0 ? (
+                  <div className="space-y-2">
+                    {kafkaEvents.map((event, i) => (
+                      <div
+                        key={`${event.timestamp}-${i}`}
+                        className="flex items-center justify-between rounded-lg bg-[var(--bg-secondary)] px-3 py-2"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-xs font-medium ${getEventColor(event.eventType)}`}
+                          >
+                            {event.eventType}
+                          </span>
+                          <span className="text-xs text-[var(--text-muted)]">{event.topic}</span>
+                        </div>
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {formatTimestamp(event.timestamp)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex h-40 items-center justify-center text-sm text-[var(--text-muted)]">
+                    No recent events
+                  </div>
+                )}
+              </Card>
             )}
-          </Card>
-        </div>
+          </div>
+        )}
 
         {/* ── System Health ── */}
         <Card

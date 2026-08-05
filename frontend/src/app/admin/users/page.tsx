@@ -16,6 +16,8 @@ import {
   Power,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -39,9 +41,16 @@ import type { ApiError } from '@/types/api';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
+/**
+ * Subject filter. Only CANDIDATE/EMPLOYER — admin accounts are never listed
+ * on this screen (they live in Manage Admins), and since the subject split
+ * landed the API returns 403 for any other value rather than an empty list.
+ */
 const roleOptions = [
   { value: '', label: 'All Roles' },
-  ...Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label })),
+  ...Object.entries(ROLE_LABELS)
+    .filter(([value]) => value === 'CANDIDATE' || value === 'EMPLOYER')
+    .map(([value, label]) => ({ value, label })),
 ];
 
 const statusOptions = [
@@ -54,6 +63,7 @@ const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
+  const { can, isSuperAdmin } = usePermissions();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [searchInput, setSearchInput] = useState('');
@@ -169,38 +179,76 @@ export default function UsersPage() {
     roleChangeMutation.mutate({ id: roleChangeTarget.id, role: newRole as Role });
   };
 
-  const getUserActions = (user: UserListItem) => [
-    {
-      label: 'View Details',
-      icon: Eye,
-      onClick: () => {
-        window.location.href = ROUTES.ADMIN.USER_DETAIL(user.id);
+  /**
+   * Row actions, filtered by what the caller can actually do TO THIS USER.
+   *
+   * The subject matters: a candidates-only admin may suspend a candidate but
+   * not an employer, so the key is resolved from the row's own role — the
+   * same rule `requireSubjectPermission` applies server-side.
+   *
+   * Without this a Read Only Auditor saw a full Suspend / Delete / Change
+   * Role toolbar on the busiest admin screen, every click ending in a red
+   * toast. The API refused correctly, so this is honesty rather than
+   * security — but a console that offers actions it will refuse trains
+   * people to ignore its affordances.
+   */
+  const getUserActions = (user: UserListItem) => {
+    const subject = user.role === 'EMPLOYER' ? 'users.employers' : 'users.candidates';
+    const canSuspend = can(`${subject}.account.suspend`);
+    const canActivate = can(`${subject}.account.activate`);
+    const canDelete = can(`${subject}.account.delete`);
+
+    return [
+      {
+        label: 'View Details',
+        icon: Eye,
+        onClick: () => {
+          window.location.href = ROUTES.ADMIN.USER_DETAIL(user.id);
+        },
       },
-    },
-    ...(user.isSuspended
-      ? [{ label: 'Unsuspend', icon: CheckCircle, onClick: () => activateMutation.mutate(user.id) }]
-      : user.isActive
-        ? [{ label: 'Suspend', icon: Ban, onClick: () => setSuspendTarget(user) }]
+      ...(user.isSuspended
+        ? canActivate
+          ? [
+              {
+                label: 'Unsuspend',
+                icon: CheckCircle,
+                onClick: () => activateMutation.mutate(user.id),
+              },
+            ]
+          : []
+        : user.isActive && canSuspend
+          ? [{ label: 'Suspend', icon: Ban, onClick: () => setSuspendTarget(user) }]
+          : []),
+      ...(!user.isActive && canActivate
+        ? [{ label: 'Reactivate', icon: Power, onClick: () => activateMutation.mutate(user.id) }]
         : []),
-    ...(!user.isActive
-      ? [{ label: 'Reactivate', icon: Power, onClick: () => activateMutation.mutate(user.id) }]
-      : []),
-    {
-      label: 'Change Role',
-      icon: UserCog,
-      onClick: () => {
-        setRoleChangeTarget(user);
-        setNewRole(user.role);
-      },
-    },
-    { label: '', onClick: () => {}, separator: true },
-    {
-      label: 'Delete',
-      icon: Trash2,
-      onClick: () => setDeleteTarget(user),
-      destructive: true,
-    },
-  ];
+      // Role changes are superAdminOnly on the route, so this is dead for
+      // 100% of ADMINs — showing it only ever produced a 403.
+      ...(isSuperAdmin
+        ? [
+            {
+              label: 'Change Role',
+              icon: UserCog,
+              onClick: () => {
+                setRoleChangeTarget(user);
+                setNewRole(user.role);
+              },
+            },
+          ]
+        : []),
+      ...(canDelete
+        ? [
+            { label: '', onClick: () => {}, separator: true },
+            {
+              label: 'Delete',
+              icon: Trash2,
+              onClick: () => setDeleteTarget(user),
+              destructive: true,
+            },
+          ]
+        : []),
+    ];
+  };
 
   const getRoleBadgeVariant = (role: string): BadgeVariant => {
     switch (role) {
@@ -218,7 +266,10 @@ export default function UsersPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW]}
+    >
       <div className="space-y-6">
         {/* Header */}
         <div>

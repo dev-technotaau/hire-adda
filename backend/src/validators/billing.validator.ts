@@ -71,7 +71,18 @@ export const createPlanSchema = z.object({
   metadata: z.unknown().optional(),
 });
 
-export const updatePlanSchema = createPlanSchema.partial();
+/**
+ * Optimistic-concurrency token: the `updatedAt` the editor loaded.
+ *
+ * MUST be declared on the schema. Zod strips unknown keys on parse, and
+ * `validate()` reassigns `req.body` to the parsed result — so an
+ * undeclared `expectedUpdatedAt` was silently removed before the
+ * controller saw it, and `assertUnmodified` read it as "caller opted
+ * out". The whole stale-write check was inert.
+ */
+const expectedUpdatedAt = z.string().datetime({ offset: true }).optional();
+
+export const updatePlanSchema = createPlanSchema.partial().extend({ expectedUpdatedAt });
 
 export const planCatalogQuerySchema = z.object({
   category: z.enum(PlanCategory).optional(),

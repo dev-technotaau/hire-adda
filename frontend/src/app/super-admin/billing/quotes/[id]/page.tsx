@@ -18,7 +18,10 @@ import { promptDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.quotes.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 export default function QuoteDetailPage() {
   const params = useParams();
@@ -100,7 +103,7 @@ export default function QuoteDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={ROLE}>
+      <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
         <div className="flex min-h-[40vh] items-center justify-center">
           <Spinner size="lg" />
         </div>
@@ -110,7 +113,7 @@ export default function QuoteDetailPage() {
 
   if (!quote) {
     return (
-      <DashboardLayout requiredRole={ROLE}>
+      <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
         <div className="px-6 py-8">
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Quote not found.'}</p>
@@ -121,7 +124,7 @@ export default function QuoteDetailPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="mx-auto max-w-4xl px-6 py-8">
         <BillingNav active="quotes" />
         <Link

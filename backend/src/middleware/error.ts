@@ -95,6 +95,17 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   // Include request ID for tracing
   const requestId = req.id;
 
+  /**
+   * Structured payload some operational errors attach for the client to act
+   * on — e.g. a 409 stale-write carries the expected vs actual version so
+   * the UI can offer "reload / overwrite", and a 409 resource-lock carries
+   * the holder so it can name them.
+   *
+   * Only forwarded for OPERATIONAL errors (errors we constructed
+   * deliberately), so an unexpected exception can never leak internals here.
+   */
+  const details = (err as AppError & { details?: unknown }).details;
+
   if (process.env.NODE_ENV === 'development') {
     logger.error(`[${requestId}] Error: ${err.message}`, err);
     res.status(err.statusCode).json({
@@ -104,6 +115,7 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
         code: err.code,
         status: err.status,
         stack: err.stack,
+        ...(details !== undefined ? { details } : {}),
         requestId,
       },
     });
@@ -115,6 +127,7 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
         error: {
           message: err.message,
           code: err.code,
+          ...(details !== undefined ? { details } : {}),
           requestId,
         },
       });

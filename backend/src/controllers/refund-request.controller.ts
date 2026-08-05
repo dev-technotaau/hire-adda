@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as RefundRequestService from '../services/refund-request.service';
 import { success, created } from '../utils/response';
+import { assertPermission } from '../middleware/require-permission';
 import type {
   CreateRefundRequestBody,
   ReviewRefundRequestBody,
@@ -141,6 +142,13 @@ export const reviewRefundRequest = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    // ── Per-action permission ──
+    // The route maps to `billing.refunds.approve`, which was covering
+    // rejection too — leaving `billing.refunds.reject` a registry node that
+    // enforced nothing, and letting an approver-only admin close a customer's
+    // refund request against them. Same separation the review UI implies.
+    if (req.body.action === 'REJECT') await assertPermission(req, 'billing.refunds.reject');
+
     const result = await RefundRequestService.reviewRefundRequest({
       id: req.params.id,
       action: req.body.action,

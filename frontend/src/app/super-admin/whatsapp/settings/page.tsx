@@ -117,7 +117,10 @@ export default function SuperAdminWhatsappSettingsPage() {
   });
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.settings.view"
+    >
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div>

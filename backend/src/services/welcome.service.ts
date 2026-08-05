@@ -90,21 +90,6 @@ export async function sendWelcomeWhatsapp(userId: string): Promise<void> {
   }
 }
 
-/** Send the welcome SMS once the user's mobile is verified (respects the transactional-SMS flag). */
-export async function sendWelcomeSms(userId: string): Promise<void> {
-  try {
-    const { env } = await import('../config/env');
-    if (env.ENABLE_TRANSACTIONAL_SMS !== 'true') return;
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { firstName: true, isMobileVerified: true, mobileNumber: true },
-    });
-    if (!user?.isMobileVerified || !user.mobileNumber) return;
-    const { welcomeSms } = await import('../templates/sms');
-    const { smsQueue } = await import('../jobs/sms.queue');
-    const tmpl = welcomeSms(user.firstName || 'there');
-    await smsQueue.add('send-sms', { to: user.mobileNumber, body: tmpl.text });
-  } catch (err) {
-    logger.error('Failed to send welcome SMS', err);
-  }
-}
+// No welcome SMS. SMS is reserved for OTP / mobile verification only — the
+// welcome message already goes out over email, WhatsApp and in-app, none of
+// which cost per message.

@@ -14,8 +14,11 @@ import {
   Mail,
   AlertTriangle,
   CalendarClock,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -77,6 +80,11 @@ const typeFilterOptions = [
 ];
 
 export default function AdminVerificationsPage() {
+  const { can } = usePermissions();
+  // Either subject's approve key enables the decision UI; the server then
+  // resolves the exact subject from the request being reviewed.
+  const canDecide =
+    can(PERM.VERIFICATIONS_CANDIDATE_APPROVE) || can(PERM.VERIFICATIONS_EMPLOYER_APPROVE);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
@@ -242,7 +250,10 @@ export default function AdminVerificationsPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.VERIFICATIONS_CANDIDATE_VIEW, PERM.VERIFICATIONS_EMPLOYER_VIEW]}
+    >
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Verification Management</h1>
@@ -443,13 +454,23 @@ export default function AdminVerificationsPage() {
                               View <ExternalLink className="h-3 w-3" />
                             </a>
                           </Tooltip>
+                        ) : v.documentRedacted ? (
+                          <Tooltip content="A document was submitted, but viewing identity evidence requires the Documents permission.">
+                            <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+                              <Lock className="h-3 w-3" /> Restricted
+                            </span>
+                          </Tooltip>
                         ) : (
                           <span className="text-[var(--text-muted)]">None</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          {v.status === 'PENDING' && (
+                          {/* A Read Only Auditor holds verifications.*.view but
+                              neither approve key — without this they were
+                              offered a decision control on identity documents
+                              that could only ever 403. */}
+                          {v.status === 'PENDING' && canDecide && (
                             <>
                               <Button
                                 size="sm"

@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as CouponService from '../services/coupon.service';
 import { success, created, noContent } from '../utils/response';
+import prisma from '../config/prisma';
+import { assertUnmodified } from '../utils/optimistic-lock';
 
 interface ValidateBody {
   code: string;
@@ -136,15 +138,25 @@ export const createCoupon = async (
 };
 
 export const updateCoupon = async (
-  req: Request<{ id: string }, unknown, Partial<CreateBody>>,
+  req: Request<{ id: string }, unknown, Partial<CreateBody> & { expectedUpdatedAt?: string }>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
+    const { expectedUpdatedAt, ...body } = req.body;
+
+    // Whole-form replace, same as plans — a concurrent edit would silently
+    // revert someone's discount or validity window.
+    const current = await prisma.coupon.findUnique({
+      where: { id: req.params.id },
+      select: { updatedAt: true },
+    });
+    assertUnmodified(current, expectedUpdatedAt, 'Coupon');
+
     const coupon = await CouponService.updateCoupon(req.params.id, {
-      ...req.body,
-      startsAt: req.body.startsAt ? new Date(req.body.startsAt) : undefined,
-      endsAt: req.body.endsAt ? new Date(req.body.endsAt) : undefined,
+      ...body,
+      startsAt: body.startsAt ? new Date(body.startsAt) : undefined,
+      endsAt: body.endsAt ? new Date(body.endsAt) : undefined,
     });
     success(res, coupon, 'Coupon updated');
   } catch (err) {

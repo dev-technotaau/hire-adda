@@ -8,18 +8,42 @@ import Sidebar from './Sidebar';
 import EmployerPlanGuard from '@/components/billing/EmployerPlanGuard';
 import { useAuth } from '@/hooks/use-auth';
 import { useSessionTimeout } from '@/hooks/use-session-timeout';
+import { usePermissions } from '@/hooks/use-permissions';
 import Spinner from '@/components/ui/Spinner';
 import AdminMfaRequired from '@/components/auth/AdminMfaRequired';
 import SuperAdminMfaSetup from '@/components/auth/SuperAdminMfaSetup';
+import PermissionDenied from '@/components/admin/PermissionDenied';
 import { ROUTES } from '@/constants/routes';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
   requiredRole?: string[];
+  /**
+   * Admin PBAC key required to open this page. Super-admins always pass;
+   * an ADMIN without the permission gets an explanatory screen rather than
+   * a silent redirect (a bounce to `/` reads as a broken link).
+   *
+   * Pair this with `requiredRole={['ADMIN', 'SUPER_ADMIN']}` on pages that
+   * used to be super-admin-only — that combination is what lets a granted
+   * admin open the very page a super-admin uses, instead of maintaining a
+   * duplicate under `/admin`.
+   *
+   * Client-side only. The API re-checks every request, so this controls
+   * what is RENDERED, never what is reachable.
+   */
+  requiredPermission?: string;
+  /** Pass when any ONE of several permissions is sufficient. */
+  requiredAnyPermission?: string[];
 }
 
-export default function DashboardLayout({ children, requiredRole }: DashboardLayoutProps) {
+export default function DashboardLayout({
+  children,
+  requiredRole,
+  requiredPermission,
+  requiredAnyPermission,
+}: DashboardLayoutProps) {
   const { user, isAuthenticated, isLoading } = useAuth();
+  const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -67,6 +91,25 @@ export default function DashboardLayout({ children, requiredRole }: DashboardLay
   if (isAdminRoute && !user.mfaEnabled) {
     if (user.role === 'ADMIN') return <AdminMfaRequired />;
     if (user.role === 'SUPER_ADMIN') return <SuperAdminMfaSetup />;
+  }
+
+  // ── Permission gate ──
+  // Evaluated after MFA (an admin without MFA should be told to set it up,
+  // not told they lack permission) and only for non-super-admins.
+  if ((requiredPermission || requiredAnyPermission?.length) && !isSuperAdmin) {
+    if (permissionsLoading) {
+      return (
+        <div className="flex h-screen items-center justify-center">
+          <Spinner size="lg" />
+        </div>
+      );
+    }
+    const allowed =
+      (!requiredPermission || can(requiredPermission)) &&
+      (!requiredAnyPermission?.length || canAny(...requiredAnyPermission));
+    if (!allowed) {
+      return <PermissionDenied permissionKey={requiredPermission ?? requiredAnyPermission?.[0]} />;
+    }
   }
 
   // Per payment.md: "employer shouldn't get access to dashboard or any

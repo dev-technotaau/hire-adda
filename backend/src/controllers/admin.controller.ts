@@ -1,8 +1,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import { adminService } from '../services/admin.service';
 import { moderationService } from '../services/moderation.service';
-import type { Role } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { AppError } from '../middleware/error';
+import { assertPermission, hasPermission } from '../middleware/require-permission';
 import { schedulerQueue } from '../jobs/scheduler.queue';
 import prisma from '../config/prisma';
 import { getOnlineCount } from '../utils/online-users';
@@ -92,11 +93,41 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
       filters.hiringType = req.query.hiringType as 'DIRECT' | 'CONSULTANCY';
     }
 
+    // ── Subject narrowing ──
+    // The route admits either subject's view permission; here we resolve
+    // which ones the caller actually holds and hand the service an explicit
+    // allow-list. This is what makes "grant candidates but not employers"
+    // real in the list view rather than only in the registry.
+    // Super-admins pass both checks, so they see everything.
+    const canCandidates = await hasPermission(req, 'users.candidates.account.view');
+    const canEmployers = await hasPermission(req, 'users.employers.account.view');
+
+    if (!canCandidates && !canEmployers) {
+      throw new AppError('You do not have permission to view users.', 403, 'PERMISSION_DENIED');
+    }
+
+    const allowedRoles: Role[] = [
+      ...(canCandidates ? [Role.CANDIDATE] : []),
+      ...(canEmployers ? [Role.EMPLOYER] : []),
+    ];
+
+    // Asking for a subject you cannot see is an explicit 403 rather than a
+    // silently-empty list, so a mis-scoped UI surfaces as an error instead
+    // of looking like "no users exist".
+    if (role && !allowedRoles.includes(role)) {
+      throw new AppError(
+        'You do not have permission to view users of that type.',
+        403,
+        'PERMISSION_DENIED'
+      );
+    }
+
     const result = await adminService.getUsers(
       role,
       page,
       limit,
-      Object.keys(filters).length > 0 ? filters : undefined
+      Object.keys(filters).length > 0 ? filters : undefined,
+      allowedRoles
     );
 
     res.status(200).json({
@@ -131,8 +162,16 @@ export const deleteUser = async (req: Request, res: Response, next: NextFunction
 export const moderateJob = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { status } = req.body;
-    // const job = await adminService.updateJobStatus(req.params.id, status);
-    // Using Type Assertion for status if needed, but simple passing is fine locally
+
+    // Per-action permission. The route gate is `jobs.moderation.approve`;
+    // without this branch it also covered rejection, leaving
+    // `jobs.moderation.reject` as a registry node that enforced nothing.
+    // Approving a post and killing one are different trust decisions, which
+    // is why the registry separates them.
+    if (status === 'REJECTED' || status === 'CLOSED') {
+      await assertPermission(req, 'jobs.moderation.reject');
+    }
+
     const job = await adminService.updateJobStatus(req.params.id as string, status);
 
     res.status(200).json({
@@ -191,7 +230,33 @@ export const updateUserRole = async (req: Request, res: Response, next: NextFunc
  */
 export const getUserDetails = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const user = await adminService.getUserDetails(req.params.id as string);
+    // The attached profiles are separate registry keys from the account
+    // record — `account.view` says "you may look this person up", not "you
+    // may read their CV" or "you may read the company's private contact
+    // line". Resolve that scope before the read so only permitted columns
+    // are ever selected. Super-admins pass `undefined` = full payload.
+    const scope =
+      req.user?.role === Role.SUPER_ADMIN
+        ? undefined
+        : {
+            candidateProfile: await hasPermission(req, 'users.candidates.profile.view'),
+            companyProfile: await hasPermission(req, 'users.employers.company.view'),
+            companyContact: await hasPermission(req, 'users.employers.company.contact'),
+          };
+
+    const user = await adminService.getUserDetails(req.params.id as string, scope);
+
+    // `requireSubjectPermission` on the route already resolved the subject
+    // from the target's role, so this is a belt-and-braces re-check for the
+    // callers that reach this handler through a different route (the
+    // super-admin router mounts the same controller).
+    await assertPermission(
+      req,
+      (user as { role?: Role }).role === Role.EMPLOYER
+        ? 'users.employers.account.view'
+        : 'users.candidates.account.view'
+    );
+
     res.status(200).json({ status: 'success', data: user });
   } catch (error) {
     next(error);
@@ -226,6 +291,40 @@ export const getAuditLogs = async (req: Request, res: Response, next: NextFuncti
       endDate: req.query.endDate as string | undefined,
       requesterRole: req.user?.role,
     };
+
+    // ── Two ways in ──
+    // `platform.audit_logs.view` opens the whole trail. The narrower
+    // `users.{candidates,employers}.activity.audit` opens ONE account's
+    // entries — that is the "Activity" tab on a user detail page, which
+    // calls this same endpoint with `performedBy` pinned. Without this the
+    // per-subject keys enforced nothing (nothing named them) and the tab
+    // demanded platform-wide audit access to show a single user's history.
+    if (
+      req.user?.role !== Role.SUPER_ADMIN &&
+      !(await hasPermission(req, 'platform.audit_logs.view'))
+    ) {
+      if (!filters.performedBy) {
+        // Unfiltered read of the whole trail — platform key only.
+        await assertPermission(req, 'platform.audit_logs.view');
+      }
+      const subject = await prisma.user.findUnique({
+        where: { id: filters.performedBy! },
+        select: { role: true },
+      });
+      // An admin's or super-admin's own trail is never delegable — that is
+      // admin oversight, which lives in the super-admin control centre.
+      if (!subject || subject.role === Role.ADMIN || subject.role === Role.SUPER_ADMIN) {
+        await assertPermission(req, 'platform.audit_logs.view');
+      } else {
+        await assertPermission(
+          req,
+          subject.role === Role.EMPLOYER
+            ? 'users.employers.activity.audit'
+            : 'users.candidates.activity.audit'
+        );
+      }
+    }
+
     const result = await adminService.getAuditLogs(filters);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
@@ -556,6 +655,22 @@ export const updateVerificationStatus = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const verificationId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const { status, reason } = req.body;
+
+    // Same per-subject, per-action resolution as
+    // `verificationController.reviewVerification`. This is the SECOND route
+    // that reviews a verification (the super-admin one), and it was still
+    // OR-gated: an admin scoped to candidates could approve a company's GST
+    // request through it, and `verifications.*.reject` enforced nothing.
+    const target = await prisma.verificationRequest.findUnique({
+      where: { id: verificationId as string },
+      select: { user: { select: { role: true } } },
+    });
+    if (target) {
+      const subject = target.user.role === Role.EMPLOYER ? 'employer' : 'candidate';
+      const action = status === 'REJECTED' ? 'reject' : 'approve';
+      await assertPermission(req, `verifications.${subject}.${action}`);
+    }
+
     await adminService.updateVerificationStatus(verificationId, status, req.user.id, reason);
     res.status(200).json({ status: 'success', message: 'Verification updated' });
   } catch (error) {
@@ -610,7 +725,7 @@ export const bulkExportUsers = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { userIds, format } = req.body;
-    const result = await adminService.bulkExportUsers(userIds, req.user.id, format);
+    const result = await adminService.bulkExportUsers(userIds, req.user.id, format, req.user.role);
     res.status(200).json({
       status: 'success',
       data: result,
@@ -632,7 +747,12 @@ export const bulkNotifyUsers = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { userIds, notification } = req.body;
-    const result = await adminService.bulkNotifyUsers(userIds, req.user.id, notification);
+    const result = await adminService.bulkNotifyUsers(
+      userIds,
+      req.user.id,
+      notification,
+      req.user.role
+    );
     res.status(200).json({
       status: 'success',
       data: result,
@@ -654,7 +774,7 @@ export const bulkSuspendUsers = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { userIds, reason } = req.body;
-    const result = await adminService.bulkSuspendUsers(userIds, req.user.id, reason);
+    const result = await adminService.bulkSuspendUsers(userIds, req.user.id, reason, req.user.role);
     res
       .status(200)
       .json({ status: 'success', data: result, message: `${result.count} users suspended` });
@@ -674,7 +794,7 @@ export const bulkActivateUsers = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { userIds } = req.body;
-    const result = await adminService.bulkActivateUsers(userIds, req.user.id);
+    const result = await adminService.bulkActivateUsers(userIds, req.user.id, req.user.role);
     res
       .status(200)
       .json({ status: 'success', data: result, message: `${result.count} users activated` });

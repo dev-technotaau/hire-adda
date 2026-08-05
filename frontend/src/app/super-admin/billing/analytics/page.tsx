@@ -61,7 +61,10 @@ export default function SuperAdminBillingAnalyticsPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.dashboard"
+      >
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -70,7 +73,10 @@ export default function SuperAdminBillingAnalyticsPage() {
   }
   if (error || !data) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.dashboard"
+      >
         <div className="mx-auto max-w-5xl px-4 py-8">
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Failed to load analytics.'}</p>
@@ -89,7 +95,7 @@ export default function SuperAdminBillingAnalyticsPage() {
       : 0;
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.dashboard">
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="analytics" />
 

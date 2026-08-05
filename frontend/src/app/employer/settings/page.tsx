@@ -14,6 +14,7 @@ import Modal from '@/components/ui/Modal';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
+import DigestPreferences, { type DigestPrefsValue } from '@/components/settings/DigestPreferences';
 import Tooltip from '@/components/ui/Tooltip';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
@@ -2631,21 +2632,31 @@ function NotificationsTab() {
   });
   const [isSaving, setIsSaving] = useState(false);
 
+  /* Cadence / quiet hours share the notificationPreferences document with the
+     channel toggles; held separately here, merged into one request on save. */
+  const [digestPrefs, setDigestPrefs] = useState<DigestPrefsValue>({});
+
   useEffect(() => {
     const p = (companyData?.data as unknown as Record<string, unknown>)?.notificationPreferences as
-      | Record<string, boolean>
+      | Record<string, unknown>
       | undefined;
     if (p) {
+      setDigestPrefs({
+        digests: (p.digests as DigestPrefsValue['digests']) ?? undefined,
+        quietHours: (p.quietHours as DigestPrefsValue['quietHours']) ?? undefined,
+        timezone: (p.timezone as string) ?? undefined,
+      });
+      const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
       setPreferences((prev) => ({
-        emailApplications: p.emailApplications ?? prev.emailApplications,
-        emailMessages: p.emailMessages ?? prev.emailMessages,
-        emailMarketing: p.emailMarketing ?? prev.emailMarketing,
-        smsAlerts: p.smsAlerts ?? prev.smsAlerts,
-        whatsappNotifications: p.whatsappNotifications ?? prev.whatsappNotifications,
-        inAppNotifications: p.inAppNotifications ?? prev.inAppNotifications,
-        fcmNotifications: p.fcmNotifications ?? prev.fcmNotifications,
-        webPushNotifications: p.webPushNotifications ?? prev.webPushNotifications,
-        weeklyDigest: p.weeklyDigest ?? prev.weeklyDigest,
+        emailApplications: bool(p.emailApplications, prev.emailApplications),
+        emailMessages: bool(p.emailMessages, prev.emailMessages),
+        emailMarketing: bool(p.emailMarketing, prev.emailMarketing),
+        smsAlerts: bool(p.smsAlerts, prev.smsAlerts),
+        whatsappNotifications: bool(p.whatsappNotifications, prev.whatsappNotifications),
+        inAppNotifications: bool(p.inAppNotifications, prev.inAppNotifications),
+        fcmNotifications: bool(p.fcmNotifications, prev.fcmNotifications),
+        webPushNotifications: bool(p.webPushNotifications, prev.webPushNotifications),
+        weeklyDigest: bool(p.weeklyDigest, prev.weeklyDigest),
       }));
     }
   }, [companyData]);
@@ -2660,7 +2671,9 @@ function NotificationsTab() {
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await employerService.updateCompany({ notificationPreferences: preferences });
+      await employerService.updateCompany({
+        notificationPreferences: { ...preferences, ...digestPrefs },
+      });
       showToast.success('Notification preferences saved');
     } catch (err) {
       const error = err as ApiError;
@@ -2769,7 +2782,11 @@ function NotificationsTab() {
           ))}
         </div>
 
-        <div className="mt-4 flex justify-end">
+        <div className="mt-8 border-t border-[var(--border)] pt-8">
+          <DigestPreferences role="employer" value={digestPrefs} onChange={setDigestPrefs} />
+        </div>
+
+        <div className="mt-6 flex justify-end">
           <Button
             variant="primary"
             isLoading={isSaving}

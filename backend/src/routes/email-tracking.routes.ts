@@ -16,4 +16,9 @@ router.get('/u/:token', ctrl.unsubscribeLanding); // human landing
 router.get('/confirm/:token', ctrl.confirm); // double opt-in confirmation
 router.get('/preferences/:token', ctrl.preferences); // preference center (manage/resubscribe)
 
+// Notification DIGEST opt-out — separate from the campaign unsubscribe above:
+// this flips a per-category preference, not an EmailContact subscribe status.
+router.post('/n/u/:token', ctrl.notificationUnsubscribeOneClick); // RFC 8058 one-click
+router.get('/n/u/:token', ctrl.notificationUnsubscribeLanding); // human landing
+
 export default router;

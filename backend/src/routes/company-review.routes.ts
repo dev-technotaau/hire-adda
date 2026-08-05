@@ -30,6 +30,8 @@ import { Router } from 'express';
 import { Role } from '@prisma/client';
 import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { requirePermission } from '../middleware/require-permission';
 import {
   publicLimiter,
   reviewSubmitLimiter,
@@ -39,6 +41,11 @@ import {
 import * as ctrl from '../controllers/company-review.controller';
 
 const router = Router();
+
+// Records admin mutations for the control centre's activity feed. The
+// middleware resolves the caller's role at RESPONSE time, so it is safe
+// here even though this router applies `protect` per-route.
+router.use(trackAdminActivity);
 
 // ── Public ────────────────────────────────────────────────────────────
 router.get(
@@ -82,23 +89,29 @@ router.post(
   ctrl.employerReportReview
 );
 
-// ── Super-admin ──────────────────────────────────────────────────────
+// ── Admin moderation ─────────────────────────────────────────────────
+// Path prefix kept as `/super-admin/*` for backward compatibility with the
+// existing frontend service; the ROLE gate is now ADMIN + SUPER_ADMIN with
+// the `reviews.*` permission deciding actual access.
 router.get(
   '/super-admin/reviews',
   protect,
-  restrictTo(Role.SUPER_ADMIN),
+  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('reviews.view'),
   ctrl.listSuperAdminReviews
 );
 router.post(
   '/super-admin/reviews/:id/moderate',
   protect,
-  restrictTo(Role.SUPER_ADMIN),
+  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('reviews.approve'),
   ctrl.moderateReview
 );
 router.get(
   '/super-admin/companies/:companyId/reviews',
   protect,
-  restrictTo(Role.SUPER_ADMIN),
+  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('reviews.view'),
   ctrl.listReviewsForCompanyByAdmin
 );
 

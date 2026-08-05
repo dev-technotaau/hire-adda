@@ -61,7 +61,7 @@ export default function SuperAdminEmailSetsPage() {
   const [selectedSet, setSelectedSet] = useState<EmailContactSet | null>(null);
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="email.sets.view">
       {selectedSet ? (
         <SetMembersView set={selectedSet} onBack={() => setSelectedSet(null)} />
       ) : (

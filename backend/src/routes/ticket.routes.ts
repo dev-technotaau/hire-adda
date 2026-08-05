@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { requireAnyPermission, requirePermission } from '../middleware/require-permission';
 import { validate } from '../validators/validate';
 import {
   createTicketSchema,
@@ -17,6 +19,11 @@ import { audit } from '../middleware/audit';
 
 const router = Router();
 
+// Records admin mutations for the control centre's activity feed. The
+// middleware resolves the caller's role at RESPONSE time, so it is safe
+// here even though this router applies `protect` per-route.
+router.use(trackAdminActivity);
+
 // ── Public (guest) ──
 router.post(
   '/guest',
@@ -30,13 +37,18 @@ router.get(
   '/stats',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('support.analytics'),
   ticketController.getTicketStats
 );
 
+// Was `restrictTo(Role.SUPER_ADMIN)` stacked ON TOP of the permission check,
+// which made `support.analytics` dead code for admins — restrictTo rejected
+// them first, so granting the permission did nothing. Matches `/stats` above.
 router.get(
   '/analytics',
   protect,
-  restrictTo(Role.SUPER_ADMIN),
+  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('support.analytics'),
   ticketController.getTicketAnalytics
 );
 
@@ -48,11 +60,27 @@ router.get('/my-tickets', protect, ticketController.listMyTickets);
 router.get('/by-number/:ticketNumber', protect, ticketController.getTicketByNumber);
 
 // ── Admin: list all tickets ──
+// `support.tickets.view` (own assignments) OR `view_all` (whole queue) both
+// open the queue endpoint; `listAllTickets` then forces the self-scope when
+// the caller lacks `view_all`. Gating on `view_all` alone made the narrower
+// `.view` grant unusable — its registry description promises "tickets
+// assigned to you", which had no endpoint to deliver it.
 router.get(
   '/all',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('support.tickets.view_all', 'support.tickets.view'),
   ticketController.listAllTickets
+);
+
+// Assignee picker source. MUST be declared before `/:id`, or Express matches
+// "agents" as a ticket id.
+router.get(
+  '/agents',
+  protect,
+  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('support.tickets.assign'),
+  ticketController.listAssignableAgents
 );
 
 // ── Ticket detail & actions (param routes last) ──
@@ -64,6 +92,7 @@ router.patch(
   '/:id/assign',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('support.tickets.assign'),
   validate(assignTicketSchema),
   audit('TICKET_ASSIGN', 'SupportTicket'),
   ticketController.assignTicket
@@ -73,6 +102,7 @@ router.patch(
   '/:id/status',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requirePermission('support.tickets.status'),
   validate(updateStatusSchema),
   audit('TICKET_STATUS_CHANGE', 'SupportTicket'),
   ticketController.updateStatus

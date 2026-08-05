@@ -3,6 +3,8 @@ import { z } from 'zod';
 import * as QuoteController from '../controllers/quote.controller';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requirePermission } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role, QuoteRequestStatus } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
@@ -78,11 +80,23 @@ userRouter.post(
 
 // Super-admin
 const superAdminRouter = Router();
-superAdminRouter.use(protect, restrictTo(Role.SUPER_ADMIN));
-superAdminRouter.get('/', validate({ query: listQuerySchema }), QuoteController.listQuotesAdmin);
-superAdminRouter.get('/:id', validate({ params: idParamsSchema }), QuoteController.getQuoteAdmin);
+superAdminRouter.use(protect, restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+superAdminRouter.use(trackAdminActivity);
+superAdminRouter.get(
+  '/',
+  requirePermission('billing.quotes.view'),
+  validate({ query: listQuerySchema }),
+  QuoteController.listQuotesAdmin
+);
+superAdminRouter.get(
+  '/:id',
+  requirePermission('billing.quotes.view'),
+  validate({ params: idParamsSchema }),
+  QuoteController.getQuoteAdmin
+);
 superAdminRouter.post(
   '/:id/assign',
+  requirePermission('billing.quotes.respond'),
   validate({
     params: idParamsSchema,
     body: z.object({ assignedToId: z.string().uuid() }),
@@ -92,6 +106,7 @@ superAdminRouter.post(
 );
 superAdminRouter.post(
   '/:id/contacted',
+  requirePermission('billing.quotes.respond'),
   validate({
     params: idParamsSchema,
     body: z.object({ notes: z.string().max(2000).optional() }),
@@ -101,6 +116,7 @@ superAdminRouter.post(
 );
 superAdminRouter.post(
   '/:id/reject',
+  requirePermission('billing.quotes.respond'),
   validate({
     params: idParamsSchema,
     body: z.object({ reason: z.string().max(2000).optional() }),
@@ -110,6 +126,7 @@ superAdminRouter.post(
 );
 superAdminRouter.post(
   '/:id/offers',
+  requirePermission('billing.quotes.convert'),
   validate({ params: idParamsSchema, body: createOfferSchema }),
   audit('CREATE_CUSTOM_PLAN_OFFER', 'CustomPlanOffer'),
   QuoteController.createOffer

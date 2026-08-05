@@ -31,7 +31,10 @@ import {
 } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.dashboard'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 export default function SuperAdminBillingDashboard() {
   const [data, setData] = useState<FinancialDashboard | null>(null);
@@ -58,7 +61,7 @@ export default function SuperAdminBillingDashboard() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={ROLE}>
+      <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
         <div className="flex min-h-[40vh] items-center justify-center">
           <Spinner size="lg" />
         </div>
@@ -68,7 +71,7 @@ export default function SuperAdminBillingDashboard() {
 
   if (!data) {
     return (
-      <DashboardLayout requiredRole={ROLE}>
+      <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
         <div className="px-6 py-8">
           <Card padding="lg">
             <p className="text-[var(--error)]">{error ?? 'Could not load dashboard.'}</p>
@@ -86,7 +89,7 @@ export default function SuperAdminBillingDashboard() {
     : null;
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="dashboard" />
 

@@ -721,7 +721,10 @@ export default function SuperAdminWebmailPage() {
     );
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.mailbox.view"
+    >
       <div className="flex h-[calc(100vh-8rem)] min-h-[520px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {noAccounts ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">

@@ -113,6 +113,7 @@ model User {
   formDrafts        FormDraft[]
   pushSubscriptions PushSubscription[]
   deviceTokens      DeviceToken[]
+  smsMessages       SmsMessage[]
 
   // Saved Candidates & Searches
   savedCandidates      SavedCandidate[]      @relation("EmployerSavedCandidates")
@@ -206,6 +207,14 @@ model User {
   emailAssignedThreads EmailThread[]   @relation("EmailAssignee")
   emailCampaigns       EmailCampaign[] @relation("EmailCampaignCreator")
   emailAccounts        EmailAccount[]  @relation("EmailAccountOwner")
+
+  // Admin PBAC (only populated for Role.ADMIN — SUPER_ADMIN is authorised by
+  // role and deliberately holds no grant rows)
+  adminPermissionGrants AdminPermissionGrant[] @relation("AdminPermissionGrants")
+  permissionGrantsMade  AdminPermissionGrant[] @relation("AdminPermissionGrantedBy")
+  adminRoleAssignments  AdminRoleAssignment[]  @relation("AdminRoleAssignments")
+  adminActivityLogs     AdminActivityLog[]     @relation("AdminActivityLogs")
+  resourceLocks         ResourceLock[]         @relation("ResourceLocks")
 
   @@index([email])
   @@index([role])
@@ -5062,5 +5071,273 @@ model OffPlatformResume {
   createdAt    DateTime             @default(now())
 
   @@index([candidateId])
+  @@index([createdAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Admin PBAC — Permission-Based Access Control
+// ═══════════════════════════════════════════════════════════════════════
+//
+// SUPER_ADMIN is unconditional and holds no rows here: it is authorised by
+// role, never by grant, so the permission system can never lock the owner
+// out of the platform. Everything below scopes what a plain ADMIN can do.
+//
+// Effective permissions for an admin =
+//     direct grants (AdminPermissionGrant)
+//   ∪ grants inherited from every assigned role (AdminRole → …Permission)
+//
+// resolved by LONGEST-PREFIX-WINS with DENY breaking ties at equal
+// specificity, and with direct grants outranking role grants at equal
+// specificity. See permission.service.ts#resolveEffective.
+//
+// Keys are validated against backend/src/config/permissions.ts on write, so
+// a row can never hold a string the registry doesn't define.
+
+enum PermissionEffect {
+  ALLOW
+  DENY
+}
+
+/// A permission granted directly to one admin. `permissionKey` may name a
+/// BRANCH (`email`) or a LEAF (`email.campaigns.send`) — a branch implies
+/// every descendant at check time via prefix matching, so no expansion is
+/// stored and newly-shipped sub-permissions fall under existing grants
+/// automatically.
+model AdminPermissionGrant {
+  id            String           @id @default(uuid())
+  adminId       String
+  admin         User             @relation("AdminPermissionGrants", fields: [adminId], references: [id], onDelete: Cascade)
+  permissionKey String
+  effect        PermissionEffect @default(ALLOW)
+
+  /// Optional time-boxed elevation. A grant past its expiry is ignored by
+  /// resolution and swept by the hourly expiry job — temporary access
+  /// therefore fails closed even if the sweep is behind.
+  expiresAt DateTime?
+
+  /// Why this was granted. Surfaced in the control-centre matrix and the
+  /// admin's own "why can I do this?" view.
+  reason String?
+
+  grantedBy     String
+  grantedByUser User     @relation("AdminPermissionGrantedBy", fields: [grantedBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([adminId, permissionKey])
+  @@index([adminId])
+  @@index([permissionKey])
+  @@index([expiresAt])
+}
+
+/// A reusable named bundle of permissions ("Support Agent", "Billing Ops").
+/// Roles are LIVE-LINKED, not copied: editing a role instantly changes every
+/// admin holding it. That is the point — it is what makes a 40-admin estate
+/// maintainable — and it is why role edits are audited and diffed in the UI.
+model AdminRole {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  /// Tailwind-friendly accent token for the role chip in the UI.
+  color       String? @default("blue")
+
+  /// System roles ship with the product and cannot be deleted (they may be
+  /// cloned). Prevents an estate from losing its baseline roles by accident.
+  isSystem Boolean @default(false)
+
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  permissions AdminRolePermission[]
+  assignments AdminRoleAssignment[]
+
+  @@index([slug])
+}
+
+model AdminRolePermission {
+  id            String           @id @default(uuid())
+  roleId        String
+  role          AdminRole        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionKey String
+  effect        PermissionEffect @default(ALLOW)
+
+  @@unique([roleId, permissionKey])
+  @@index([roleId])
+}
+
+model AdminRoleAssignment {
+  id      String    @id @default(uuid())
+  roleId  String
+  role    AdminRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  adminId String
+  admin   User      @relation("AdminRoleAssignments", fields: [adminId], references: [id], onDelete: Cascade)
+
+  /// Time-boxed role assignment — same fail-closed semantics as a grant.
+  expiresAt DateTime?
+
+  assignedBy String
+  createdAt  DateTime @default(now())
+
+  @@unique([roleId, adminId])
+  @@index([adminId])
+  @@index([roleId])
+  @@index([expiresAt])
+}
+
+/// Every admin action, captured automatically by the activity middleware.
+///
+/// Deliberately SEPARATE from AuditLog: AuditLog is a curated, per-route
+/// compliance record with redacted bodies, whereas this is a high-volume
+/// behavioural feed ("who is doing what right now") that powers the control
+/// centre's live activity view and the conflict-detection heuristics. It
+/// stores no request bodies at all, only the shape of the call.
+model AdminActivityLog {
+  id      String @id @default(uuid())
+  adminId String
+  admin   User   @relation("AdminActivityLogs", fields: [adminId], references: [id], onDelete: Cascade)
+
+  /// Registry key the route required, when it was permission-gated.
+  permissionKey String?
+  /// Coarse bucket derived from the permission key's first segment
+  /// (`email`, `billing`, …). Indexed for the per-domain activity filter.
+  domain        String?
+
+  method     String
+  /// Route PATTERN (`/api/v1/super-admin/users/:id`), never the raw URL —
+  /// keeps ids out of the feed's group-by and makes counts meaningful.
+  route      String
+  entity     String?
+  entityId   String?
+  statusCode Int
+  durationMs Int
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([createdAt])
+  @@index([domain, createdAt])
+  @@index([entity, entityId])
+}
+
+enum ResourceLockMode {
+  /// Soft presence — many admins may hold VIEWING on the same resource.
+  VIEWING
+  /// Exclusive intent — at most one live EDITING row per resource.
+  EDITING
+}
+
+/// UI-level soft locks and presence for concurrently-edited admin surfaces.
+///
+/// This is ADVISORY. It stops two admins from unknowingly typing over each
+/// other, but it is not the correctness boundary — that is optimistic
+/// locking on `updatedAt` (see utils/optimistic-lock.ts), which catches the
+/// stale write even when the lock expired, the browser crashed, or the edit
+/// arrived from a script. Locks make the UI civilised; version checks make
+/// it correct.
+///
+/// Rows are heartbeated (`expiresAt` pushed forward) and treated as dead
+/// once expired, so a closed laptop releases its lock without cleanup.
+model ResourceLock {
+  id           String           @id @default(uuid())
+  resourceType String
+  resourceId   String
+  adminId      String
+  admin        User             @relation("ResourceLocks", fields: [adminId], references: [id], onDelete: Cascade)
+  mode         ResourceLockMode @default(VIEWING)
+
+  acquiredAt  DateTime @default(now())
+  heartbeatAt DateTime @default(now())
+  /// Dead once passed. Refreshed by the client heartbeat.
+  expiresAt   DateTime
+
+  @@unique([resourceType, resourceId, adminId])
+  @@index([resourceType, resourceId, expiresAt])
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// SMS delivery tracking
+//
+// `sendSMS` previously returned true the moment Twilio ACCEPTED a message,
+// which says nothing about delivery — a carrier-filtered SMS looked identical
+// to a delivered one in the logs. That mattered most for India, where
+// unregistered A2P traffic is silently filtered by carriers.
+//
+// One row per outbound message, updated in place by Twilio's status callback
+// (queued → sent → delivered / undelivered / failed) so "did the OTP arrive?"
+// is answerable. Mirrors what the WhatsApp side already tracks.
+// ─────────────────────────────────────────────────────────────────────
+
+enum SmsStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  UNDELIVERED
+  FAILED
+  // Never handed to Twilio — rejected locally (unresolvable number, opted out).
+  REJECTED
+}
+
+model SmsMessage {
+  id String @id @default(uuid())
+
+  /// Twilio Message SID (`SM…`). Null when the send was rejected before dispatch.
+  providerSid String? @unique
+
+  to     String
+  /// Body is NOT stored: these are OTPs. Length is enough for cost/debugging.
+  bodyLength Int
+  /// What produced it — `otp.password_reset`, `otp.mobile_verify`, etc.
+  purpose String?
+
+  status SmsStatus @default(QUEUED)
+
+  /// Twilio numeric error code (21211 invalid To, 21610 opted out, 30007 filtered…).
+  errorCode    Int?
+  errorMessage String?
+
+  /// Segments + price, populated from the status callback when Twilio reports them.
+  segments   Int?
+  pricePaise Int?
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deliveredAt DateTime?
+
+  @@index([status])
+  @@index([to])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([errorCode])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// SMS opt-out
+//
+// Twilio auto-honours STOP and then returns error 21610 on every subsequent
+// send to that number. Without a record the failure is invisible and the
+// platform keeps paying to retry an OTP that can never be delivered.
+// ─────────────────────────────────────────────────────────────────────
+
+model SmsOptOut {
+  id    String @id @default(uuid())
+  /// E.164.
+  phone String @unique
+
+  /// `twilio_21610` (inferred from a send failure) or `inbound_stop`.
+  source String  @default("twilio_21610")
+  reason String?
+
+  createdAt DateTime @default(now())
+
   @@index([createdAt])
 }

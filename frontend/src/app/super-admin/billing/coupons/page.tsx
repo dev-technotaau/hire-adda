@@ -20,7 +20,10 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.coupons.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const TONE: Record<CouponStatus, string> = {
   ACTIVE: 'bg-green-100 text-green-900',
@@ -82,7 +85,7 @@ export default function SuperAdminCoupons() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="coupons" />
         <div className="mt-6 mb-4 flex items-center justify-between">

@@ -95,7 +95,10 @@ export default function SuperAdminEmailUnsubscribesPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.unsubscribes.view"
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">

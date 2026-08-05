@@ -15,12 +15,15 @@ import { z } from 'zod';
 import { CuratedType, Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requirePermission } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import * as Ctrl from '../controllers/super-admin-curated.controller';
 
 const router = Router();
-router.use(protect, restrictTo(Role.SUPER_ADMIN));
+router.use(protect, restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+router.use(trackAdminActivity);
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -61,12 +64,18 @@ const reorderBody = z.object({
     .max(500),
 });
 
-router.get('/', Ctrl.list);
+router.get('/', requirePermission('curated_listings.view'), Ctrl.list);
 
-router.get('/:id', validate({ params: idParams }), Ctrl.getById);
+router.get(
+  '/:id',
+  requirePermission('curated_listings.view'),
+  validate({ params: idParams }),
+  Ctrl.getById
+);
 
 router.post(
   '/',
+  requirePermission('curated_listings.create'),
   validate({ body: createBody }),
   audit('CREATE_CURATED_LISTING', 'CuratedListing'),
   Ctrl.create
@@ -74,6 +83,7 @@ router.post(
 
 router.patch(
   '/:id',
+  requirePermission('curated_listings.edit'),
   validate({ params: idParams, body: updateBody }),
   audit('UPDATE_CURATED_LISTING', 'CuratedListing'),
   Ctrl.update
@@ -81,6 +91,7 @@ router.patch(
 
 router.delete(
   '/:id',
+  requirePermission('curated_listings.delete'),
   validate({ params: idParams }),
   audit('DELETE_CURATED_LISTING', 'CuratedListing'),
   Ctrl.remove
@@ -88,6 +99,7 @@ router.delete(
 
 router.post(
   '/reorder',
+  requirePermission('curated_listings.reorder'),
   validate({ body: reorderBody }),
   audit('REORDER_CURATED_LISTINGS', 'CuratedListing'),
   Ctrl.reorder

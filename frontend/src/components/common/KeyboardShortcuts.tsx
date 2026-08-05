@@ -12,11 +12,12 @@ import { Search, CornerDownLeft } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { usePermissions } from '@/hooks/use-permissions';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
 import {
   getNavStructure,
   filterStructureByFeature,
-  type NavItem,
+  buildNavFilter,
 } from '@/components/layout/Sidebar';
 import type { LucideIcon } from 'lucide-react';
 
@@ -66,12 +67,34 @@ export default function KeyboardShortcuts() {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
   const { hasFeature, isLoading: entLoading } = useEntitlements();
+  const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const { pins } = useSidebarPrefs(user?.role);
 
+  /**
+   * The palette indexes the SAME nav tree as the sidebar, so it must apply
+   * the SAME filter. It previously evaluated only `requiresFeature`, which
+   * meant Ctrl+K listed every super-admin destination — "Manage Admins",
+   * "Admin Control Centre" and ~70 others — to any admin, regardless of
+   * grants. Reusing `buildNavFilter` guarantees the two can never diverge
+   * again.
+   *
+   * The permission inputs must stay in the dep array: `can`/`canAny` are
+   * `useCallback`s whose identity changes exactly when grants arrive, and
+   * the filter is pessimistic while loading — omitting them would freeze an
+   * empty list.
+   */
   const allItems = useMemo<PaletteItem[]>(() => {
-    const keep = (it: NavItem) =>
-      !it.requiresFeature || entLoading || hasFeature(it.requiresFeature);
-    const structure = filterStructureByFeature(getNavStructure(user?.role), keep);
+    const structure = filterStructureByFeature(
+      getNavStructure(user?.role),
+      buildNavFilter({
+        hasFeature,
+        entitlementsLoading: entLoading,
+        can,
+        canAny,
+        isSuperAdmin,
+        permissionsLoading,
+      }),
+    );
     const items: PaletteItem[] = [];
     structure.top.forEach((i) =>
       items.push({ label: i.label, href: i.href, icon: i.icon, group: '' }),
@@ -82,7 +105,7 @@ export default function KeyboardShortcuts() {
       ),
     );
     return items;
-  }, [user?.role, hasFeature, entLoading]);
+  }, [user?.role, hasFeature, entLoading, can, canAny, isSuperAdmin, permissionsLoading]);
 
   const byHref = useMemo(() => new Map(allItems.map((i) => [i.href, i])), [allItems]);
 

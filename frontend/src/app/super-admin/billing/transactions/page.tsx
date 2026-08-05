@@ -16,7 +16,10 @@ import {
 } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.transactions.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const STATUS_TONE: Record<PaymentStatus, string> = {
   CREATED: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -87,7 +90,7 @@ export default function SuperAdminTransactions() {
   }, [page, limit, status, method, search]);
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.transactions.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="transactions" />
         <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">Transactions</h1>

@@ -13,7 +13,10 @@ import {
 } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.disputes.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const TONE: Record<AdminDispute['status'], string> = {
   OPEN: 'bg-red-100 text-red-900',
@@ -53,7 +56,7 @@ export default function SuperAdminDisputes() {
   const totalPages = Math.ceil(total / limit);
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.disputes.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="disputes" />
         <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">Disputes</h1>

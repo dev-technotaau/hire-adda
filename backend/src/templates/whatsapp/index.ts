@@ -6,6 +6,21 @@ import type { WhatsappTemplate } from '../../types/notification-templates';
  * app URLs, so strip the origin (and leading slash) down to the suffix Meta
  * expects (falls back to a best-effort strip for non-absolute inputs).
  */
+/**
+ * Make a value safe to pass as a WhatsApp template parameter.
+ *
+ * Meta rejects the whole send if a parameter contains a newline, a tab, or
+ * four or more consecutive spaces — job titles pasted from a JD routinely
+ * carry all three, so any variable built from user content must go through
+ * this or the message silently fails to deliver.
+ */
+function oneLine(value: string): string {
+  return value
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function urlPath(url: string): string {
   try {
     const u = new URL(url);
@@ -182,6 +197,51 @@ export const jobMatchWhatsapp = (
   ],
   text: `New job match: ${jobTitle} at ${companyName} — ${matchPercentage} match. View details on Hire Adda.`,
 });
+
+/**
+ * Batched job-match digest — ONE message covering every new match.
+ *
+ * Replaces the per-job `job_match` send on the candidate-side matcher. A
+ * candidate whose profile matched 100 open roles received 100 separate
+ * WhatsApp messages (and 100 emails) in a single burst, which is both a
+ * terrible experience and a fast route to being blocked by Meta for
+ * unsolicited volume.
+ *
+ * ── Why the list is one comma-separated variable ──
+ * WhatsApp rejects parameter values containing newlines, tabs, or 4+
+ * consecutive spaces, so a multi-line bulleted list is impossible inside a
+ * template variable. The top picks are therefore flattened onto one line by
+ * `oneLine()`, and the full list lives behind the URL button.
+ */
+export const jobMatchDigestWhatsapp = (
+  name: string,
+  totalCount: number,
+  topJobs: Array<{ title: string; company: string }>,
+  link: string
+): WhatsappTemplate => {
+  const list = oneLine(topJobs.map((j) => `${j.title} at ${j.company}`).join('; '));
+  return {
+    templateName: 'job_match_digest',
+    languageCode: 'en',
+    components: [
+      {
+        type: 'body',
+        parameters: [
+          { type: 'text', text: oneLine(name) },
+          { type: 'text', text: String(totalCount) },
+          { type: 'text', text: list },
+        ],
+      },
+      {
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: urlPath(link) }],
+      },
+    ],
+    text: `Hi ${name}, we found ${totalCount} new job(s) matching your profile. Top picks: ${list}. See all: ${link}`,
+  };
+};
 
 // ===============================
 // Support

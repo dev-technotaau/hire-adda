@@ -19,7 +19,14 @@ export default function ResumeWatermarkPage() {
   const [configOpen, setConfigOpen] = useState(false);
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[
+        'resume_watermark.on_platform.view',
+        'resume_watermark.off_platform.view',
+        'resume_watermark.config.view',
+      ]}
+    >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">

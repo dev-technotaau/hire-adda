@@ -17,7 +17,10 @@ import {
 } from '@/services/super-admin-billing.service';
 import type { AdminPlan } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.coupons.create'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const ROLE_OPTIONS = [
   { value: 'CANDIDATE', label: 'Candidate' },
@@ -133,7 +136,7 @@ export default function NewCouponPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.create">
       <div className="mx-auto max-w-3xl px-6 py-8">
         <BillingNav active="coupons" />
         <Link

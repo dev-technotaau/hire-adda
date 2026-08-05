@@ -54,8 +54,12 @@ import {
   Lightbulb,
   Edit,
   Save,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import LockBanner from '@/components/admin/LockBanner';
+import { useResourceLock } from '@/hooks/use-resource-lock';
+import { PERM } from '@/constants/permissions';
 import BrandIcon from '@/components/common/BrandIcon';
 import { SiWhatsapp } from 'react-icons/si';
 import Card from '@/components/ui/Card';
@@ -75,6 +79,11 @@ import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import {
+  ManagedEmailSection,
+  ManagedMobileSection,
+  ManagedWhatsappSection,
+} from '@/components/super-admin/ManagedContactSections';
 import { QUERY_KEYS } from '@/constants/config';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
@@ -273,6 +282,18 @@ export default function SuperAdminUserDetailPage() {
   const passwordRules = usePasswordRules();
   const userId = params.id as string;
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * Presence + edit lock. Same `resourceType` as `/admin/users/[id]`, so the
+   * two screens see each other — an admin on one and a super-admin on the
+   * other are editing the same record and now know it.
+   *
+   * This page became editable by any admin holding
+   * `users.candidates.profile.edit` when the super-admin router was widened,
+   * while its lower-privilege twin already had presence. That inversion is
+   * what this closes.
+   */
+  const lock = useResourceLock('User', userId);
 
   // Tab state
   type TabKey = 'account' | 'profile' | 'applications' | 'jobs' | 'activity' | 'verification';
@@ -2325,6 +2346,18 @@ export default function SuperAdminUserDetailPage() {
         )}
 
         {/* Contact Information */}
+        {profile.contactRedacted && (
+          <Card>
+            <h3 className="mb-2 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
+              <Lock className="h-5 w-5" />
+              Contact Information
+            </h3>
+            <p className="text-sm text-[var(--text-muted)]">
+              The employer&apos;s private contact email and phone are hidden. Revealing them needs
+              the company contact-fields permission.
+            </p>
+          </Card>
+        )}
         {(profile.contactEmail || profile.contactPhone || profile.contactPersonName) && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
@@ -2488,8 +2521,18 @@ export default function SuperAdminUserDetailPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW]}
+    >
       <div className="space-y-6">
+        {/* Presence for a record two admins can now reach at once. Field
+            edits here are discrete per-field saves rather than one big form,
+            so collisions are same-field only — a banner is the proportionate
+            signal, and the destructive actions below it are the real reason
+            to know a colleague is present. */}
+        <LockBanner lock={lock} entityLabel="user" />
+
         {/* Breadcrumb */}
         <Breadcrumb
           items={[
@@ -2853,20 +2896,24 @@ export default function SuperAdminUserDetailPage() {
                     )}
                   </Card>
 
-                  {/* Admin Contact Management (OTP-verified) */}
-                  {user.role === 'ADMIN' && (
+                  {/* Managed contact details (OTP-verified).
+                      Available for EVERY role: the backend gates these on
+                      users.{candidates,employers}.credentials.*, so restricting
+                      them to ADMIN left candidates and employers with no way to
+                      have a number verified except the no-OTP override checkbox. */}
+                  {user.role !== 'SUPER_ADMIN' && (
                     <>
-                      <AdminEmailSection
+                      <ManagedEmailSection
                         userId={userId}
                         user={user}
                         invalidateUser={invalidateUser}
                       />
-                      <AdminMobileSection
+                      <ManagedMobileSection
                         userId={userId}
                         user={user}
                         invalidateUser={invalidateUser}
                       />
-                      <AdminWhatsappSection
+                      <ManagedWhatsappSection
                         userId={userId}
                         user={user}
                         invalidateUser={invalidateUser}
@@ -3049,9 +3096,25 @@ export default function SuperAdminUserDetailPage() {
                   {user.role === 'EMPLOYER' && user.companyProfile && (
                     <EmployerProfileViewer profile={user.companyProfile} />
                   )}
+                  {(user.candidateProfileRedacted || user.companyProfileRedacted) && (
+                    <Card>
+                      <div className="py-12 text-center">
+                        <Lock className="mx-auto h-12 w-12 text-[var(--text-muted)]" />
+                        <p className="mt-4 font-medium text-[var(--text)]">Profile restricted</p>
+                        <p className="mt-1 text-sm text-[var(--text-muted)]">
+                          This account has a profile, but reading it needs the{' '}
+                          {user.candidateProfileRedacted ? 'candidate profile' : 'company profile'}{' '}
+                          permission. Ask a super-admin to grant it.
+                        </p>
+                      </div>
+                    </Card>
+                  )}
                   {(user.role === 'ADMIN' ||
                     user.role === 'SUPER_ADMIN' ||
-                    (!user.candidateProfile && !user.companyProfile)) && (
+                    (!user.candidateProfile &&
+                      !user.companyProfile &&
+                      !user.candidateProfileRedacted &&
+                      !user.companyProfileRedacted)) && (
                     <Card>
                       <div className="py-12 text-center">
                         <User className="mx-auto h-12 w-12 text-[var(--text-muted)]" />
@@ -3793,755 +3856,5 @@ function InfoItem({
         <p className="text-sm font-medium text-[var(--text)]">{value}</p>
       </div>
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Admin Email Section (OTP-verified)
-// ---------------------------------------------------------------------------
-
-type AdminSectionProps = {
-  userId: string;
-  user: {
-    email: string;
-    mobileNumber: string | null;
-    isMobileVerified: boolean;
-    whatsappNumber: string | null;
-    isWhatsappVerified: boolean;
-  };
-  invalidateUser: () => void;
-};
-
-function AdminEmailSection({ userId, user, invalidateUser }: AdminSectionProps) {
-  const otpConfig = useOtpConfig();
-  const [step, setStep] = useState<'idle' | 'form' | 'otp'>('idle');
-  const [newEmail, setNewEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [resendTimer, setResendTimer] = useState(0);
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const t = setInterval(() => setResendTimer((p) => p - 1), 1000);
-    return () => clearInterval(t);
-  }, [resendTimer]);
-
-  const reset = () => {
-    setStep('idle');
-    setNewEmail('');
-    setPassword('');
-    setOtp('');
-  };
-
-  const handleInitiate = async () => {
-    setLoading(true);
-    try {
-      await adminService.initiateAdminEmailChange(userId, { newEmail, password });
-      showToast.success('Verification code sent to new email');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to initiate email change');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirm = async () => {
-    setLoading(true);
-    try {
-      await adminService.confirmAdminEmailChange(userId, { otp });
-      showToast.success('Admin email updated successfully');
-      invalidateUser();
-      reset();
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Invalid verification code');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResend = async () => {
-    try {
-      await adminService.resendAdminEmailOtp(userId);
-      showToast.success('Code resent');
-      setOtp('');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to resend');
-    }
-  };
-
-  return (
-    <Card header={<h2 className="text-lg font-semibold text-[var(--text)]">Email Management</h2>}>
-      {step === 'idle' && (
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Mail className="h-5 w-5 text-[var(--text-muted)]" />
-            <div>
-              <p className="text-sm font-medium text-[var(--text)]">{user.email}</p>
-              <Badge variant="success" size="sm">
-                Verified
-              </Badge>
-            </div>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setStep('form')}
-            tooltip="Change admin email address"
-          >
-            Change Email
-          </Button>
-        </div>
-      )}
-
-      {step === 'form' && (
-        <div className="space-y-4">
-          <Input
-            label="New Email"
-            type="email"
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            placeholder="new@example.com"
-          />
-          <Input
-            label="Your Password (Super Admin)"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter your password to confirm"
-          />
-          <div className="flex gap-3">
-            <Button
-              onClick={handleInitiate}
-              isLoading={loading}
-              disabled={!newEmail || !password}
-              tooltip="Send verification code to new email"
-            >
-              Send Verification Code
-            </Button>
-            <Button variant="outline" onClick={reset} tooltip="Cancel email change">
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {step === 'otp' && (
-        <div className="space-y-4">
-          <div className="rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
-            <p className="text-sm text-[var(--text-secondary)]">
-              Enter the 6-digit code sent to <span className="font-medium">{newEmail}</span>
-            </p>
-          </div>
-          <OtpInput value={otp} onChange={setOtp} length={otpConfig.LENGTH} />
-          <div className="text-center">
-            <p className="text-sm text-[var(--text-muted)]">
-              {resendTimer > 0 ? (
-                <span>Resend in {resendTimer}s</span>
-              ) : (
-                <Tooltip content="Resend verification code">
-                  <button
-                    type="button"
-                    onClick={handleResend}
-                    className="text-primary cursor-pointer font-medium hover:underline"
-                  >
-                    Resend Code
-                  </button>
-                </Tooltip>
-              )}
-            </p>
-          </div>
-          <div className="flex gap-3">
-            <Button
-              onClick={handleConfirm}
-              isLoading={loading}
-              disabled={otp.length !== otpConfig.LENGTH}
-              tooltip="Confirm email change"
-            >
-              Confirm Email Change
-            </Button>
-            <Button variant="outline" onClick={reset} tooltip="Cancel email change">
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Admin Mobile Section (OTP-verified)
-// ---------------------------------------------------------------------------
-
-function AdminMobileSection({ userId, user, invalidateUser }: AdminSectionProps) {
-  const otpConfig = useOtpConfig();
-  const [step, setStep] = useState<'idle' | 'form' | 'otp'>('idle');
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [resendTimer, setResendTimer] = useState(0);
-  const [showRemoveModal, setShowRemoveModal] = useState(false);
-  const [removing, setRemoving] = useState(false);
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const t = setInterval(() => setResendTimer((p) => p - 1), 1000);
-    return () => clearInterval(t);
-  }, [resendTimer]);
-
-  const reset = () => {
-    setStep('idle');
-    setMobileNumber('');
-    setPassword('');
-    setOtp('');
-  };
-
-  const handleInitiate = async () => {
-    setLoading(true);
-    try {
-      const payload: { mobileNumber: string; password?: string } = { mobileNumber };
-      if (user.mobileNumber) payload.password = password; // Password required only for "change"
-      await adminService.initiateAdminMobileChange(userId, payload);
-      showToast.success('Verification code sent via SMS');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to send SMS OTP');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirm = async () => {
-    setLoading(true);
-    try {
-      await adminService.confirmAdminMobileChange(userId, { otp });
-      showToast.success('Admin mobile number updated');
-      invalidateUser();
-      reset();
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Invalid verification code');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResend = async () => {
-    try {
-      await adminService.resendAdminMobileOtp(userId);
-      showToast.success('Code resent');
-      setOtp('');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to resend');
-    }
-  };
-
-  const handleRemove = async () => {
-    setRemoving(true);
-    try {
-      await adminService.removeAdminMobile(userId);
-      showToast.success('Mobile number removed');
-      invalidateUser();
-      setShowRemoveModal(false);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to remove');
-    } finally {
-      setRemoving(false);
-    }
-  };
-
-  return (
-    <>
-      <Card
-        header={
-          <h2 className="text-lg font-semibold text-[var(--text)]">Mobile Number Management</h2>
-        }
-      >
-        {step === 'idle' && (
-          <>
-            {user.mobileNumber ? (
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Phone className="h-5 w-5 text-[var(--text-muted)]" />
-                  <div>
-                    <p className="text-sm font-medium text-[var(--text)]">{user.mobileNumber}</p>
-                    <Badge variant={user.isMobileVerified ? 'success' : 'warning'} size="sm">
-                      {user.isMobileVerified ? 'Verified' : 'Unverified'}
-                    </Badge>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setStep('form')}
-                    tooltip="Change mobile number"
-                  >
-                    Change
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-[var(--error)]"
-                    onClick={() => setShowRemoveModal(true)}
-                    tooltip="Remove mobile number"
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-[var(--text-muted)]">No mobile number set</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStep('form')}
-                  tooltip="Add a mobile number"
-                >
-                  Add Mobile
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-
-        {step === 'form' && (
-          <div className="space-y-4">
-            <PhoneInput
-              label="Mobile Number"
-              placeholder="9876xxxxxx"
-              value={mobileNumber}
-              onValueChange={setMobileNumber}
-            />
-            {user.mobileNumber && (
-              <Input
-                label="Your Password (Super Admin)"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Required for changing existing number"
-              />
-            )}
-            {!user.whatsappNumber && user.isWhatsappVerified && user.mobileNumber && (
-              <div className="flex items-start gap-2 rounded-lg bg-[var(--warning-light)] px-3 py-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warning)]" />
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Changing mobile will reset WhatsApp verification since no separate WhatsApp number
-                  is set.
-                </p>
-              </div>
-            )}
-            <div className="flex gap-3">
-              <Button
-                onClick={handleInitiate}
-                isLoading={loading}
-                disabled={!mobileNumber || (!!user.mobileNumber && !password)}
-                tooltip="Send SMS verification code"
-              >
-                Send SMS Code
-              </Button>
-              <Button variant="outline" onClick={reset} tooltip="Cancel mobile change">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {step === 'otp' && (
-          <div className="space-y-4">
-            <div className="rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
-              <p className="text-sm text-[var(--text-secondary)]">
-                Enter the code sent to <span className="font-medium">{mobileNumber}</span>
-              </p>
-            </div>
-            <OtpInput value={otp} onChange={setOtp} length={otpConfig.LENGTH} />
-            <div className="text-center">
-              <p className="text-sm text-[var(--text-muted)]">
-                {resendTimer > 0 ? (
-                  <span>Resend in {resendTimer}s</span>
-                ) : (
-                  <Tooltip content="Resend verification code">
-                    <button
-                      type="button"
-                      onClick={handleResend}
-                      className="text-primary cursor-pointer font-medium hover:underline"
-                    >
-                      Resend Code
-                    </button>
-                  </Tooltip>
-                )}
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <Button
-                onClick={handleConfirm}
-                isLoading={loading}
-                disabled={otp.length !== otpConfig.LENGTH}
-                tooltip="Confirm mobile number change"
-              >
-                Confirm
-              </Button>
-              <Button variant="outline" onClick={reset} tooltip="Cancel mobile change">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      <Modal
-        isOpen={showRemoveModal}
-        onClose={() => setShowRemoveModal(false)}
-        title="Remove Mobile Number"
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-3">
-            <Button
-              variant="outline"
-              onClick={() => setShowRemoveModal(false)}
-              tooltip="Cancel removal"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleRemove}
-              isLoading={removing}
-              tooltip="Confirm removing mobile number"
-            >
-              Remove
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-sm text-[var(--text-secondary)]">
-          This will remove the admin&apos;s mobile number and reset mobile verification.
-          {!user.whatsappNumber &&
-            user.isWhatsappVerified &&
-            ' WhatsApp verification will also be reset.'}
-        </p>
-      </Modal>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Admin WhatsApp Section (OTP-verified)
-// ---------------------------------------------------------------------------
-
-function AdminWhatsappSection({ userId, user, invalidateUser }: AdminSectionProps) {
-  const otpConfig = useOtpConfig();
-  const [step, setStep] = useState<'idle' | 'verify' | 'add-separate' | 'change' | 'otp'>('idle');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [resendTimer, setResendTimer] = useState(0);
-  const [removing, setRemoving] = useState(false);
-  const [showRemoveModal, setShowRemoveModal] = useState(false);
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const t = setInterval(() => setResendTimer((p) => p - 1), 1000);
-    return () => clearInterval(t);
-  }, [resendTimer]);
-
-  const reset = () => {
-    setStep('idle');
-    setWhatsappNumber('');
-    setPassword('');
-    setOtp('');
-  };
-
-  const hasMobile = !!user.mobileNumber;
-  const effectiveWhatsapp = user.whatsappNumber || user.mobileNumber;
-
-  const handleVerifyMobile = async () => {
-    if (!user.mobileNumber) return;
-    setLoading(true);
-    try {
-      await adminService.initiateAdminWhatsappVerify(userId, { mobileNumber: user.mobileNumber });
-      showToast.success('WhatsApp OTP sent');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to send WhatsApp OTP');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddSeparate = async () => {
-    setLoading(true);
-    try {
-      await adminService.initiateAdminWhatsappVerify(userId, {
-        mobileNumber: user.mobileNumber || whatsappNumber,
-        whatsappNumber,
-      });
-      showToast.success('WhatsApp OTP sent');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to send WhatsApp OTP');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleChange = async () => {
-    setLoading(true);
-    try {
-      await adminService.initiateAdminWhatsappChange(userId, {
-        newWhatsappNumber: whatsappNumber,
-        password,
-      });
-      showToast.success('WhatsApp OTP sent to new number');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to change WhatsApp number');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirm = async () => {
-    setLoading(true);
-    try {
-      await adminService.confirmAdminWhatsappOtp(userId, { otp });
-      showToast.success('WhatsApp verified');
-      invalidateUser();
-      reset();
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Invalid code');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRemove = async () => {
-    setRemoving(true);
-    try {
-      await adminService.removeAdminWhatsappNumber(userId);
-      showToast.success('WhatsApp number removed');
-      invalidateUser();
-      setShowRemoveModal(false);
-    } catch (err) {
-      showToast.error((err as unknown as ApiError).message || 'Failed to remove');
-    } finally {
-      setRemoving(false);
-    }
-  };
-
-  return (
-    <>
-      <Card
-        header={<h2 className="text-lg font-semibold text-[var(--text)]">WhatsApp Management</h2>}
-      >
-        {step === 'idle' && (
-          <>
-            {!hasMobile && !user.isMobileVerified ? (
-              <div className="flex items-center gap-3 text-sm text-[var(--text-muted)]">
-                <BrandIcon name="whatsapp" className="h-5 w-5" />
-                <p>Add and verify a mobile number first to enable WhatsApp.</p>
-              </div>
-            ) : user.isWhatsappVerified ? (
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <BrandIcon name="whatsapp" className="h-5 w-5 text-[var(--text-muted)]" />
-                  <div>
-                    <p className="text-sm font-medium text-[var(--text)]">{effectiveWhatsapp}</p>
-                    <Badge variant="success" size="sm">
-                      Verified
-                    </Badge>
-                    {user.whatsappNumber && (
-                      <span className="ml-2 text-xs text-[var(--text-muted)]">
-                        (separate number)
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setStep('change')}
-                    tooltip="Change WhatsApp number"
-                  >
-                    Change
-                  </Button>
-                  {user.whatsappNumber && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-[var(--error)]"
-                      onClick={() => setShowRemoveModal(true)}
-                      tooltip="Remove WhatsApp number"
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <BrandIcon name="whatsapp" className="h-5 w-5 text-[var(--text-muted)]" />
-                  <p className="text-sm text-[var(--text-muted)]">WhatsApp not verified</p>
-                </div>
-                <div className="flex gap-2">
-                  {hasMobile && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleVerifyMobile}
-                      isLoading={loading}
-                      tooltip="Verify mobile number for WhatsApp"
-                    >
-                      Verify Mobile for WhatsApp
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setStep('add-separate')}
-                    tooltip="Add a separate WhatsApp number"
-                  >
-                    Add Separate Number
-                  </Button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {step === 'add-separate' && (
-          <div className="space-y-4">
-            <PhoneInput
-              label="WhatsApp Number"
-              placeholder="9876xxxxxx"
-              value={whatsappNumber}
-              onValueChange={setWhatsappNumber}
-            />
-            <div className="flex gap-3">
-              <Button
-                onClick={handleAddSeparate}
-                isLoading={loading}
-                disabled={!whatsappNumber}
-                tooltip="Send OTP via WhatsApp"
-              >
-                Send WhatsApp OTP
-              </Button>
-              <Button variant="outline" onClick={reset} tooltip="Cancel adding WhatsApp number">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {step === 'change' && (
-          <div className="space-y-4">
-            <PhoneInput
-              label="New WhatsApp Number"
-              placeholder="9876xxxxxx"
-              value={whatsappNumber}
-              onValueChange={setWhatsappNumber}
-            />
-            <Input
-              label="Your Password (Super Admin)"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password to confirm"
-            />
-            <div className="flex gap-3">
-              <Button
-                onClick={handleChange}
-                isLoading={loading}
-                disabled={!whatsappNumber || !password}
-                tooltip="Send OTP to new WhatsApp number"
-              >
-                Send WhatsApp OTP
-              </Button>
-              <Button variant="outline" onClick={reset} tooltip="Cancel WhatsApp change">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {step === 'otp' && (
-          <div className="space-y-4">
-            <div className="rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
-              <p className="text-sm text-[var(--text-secondary)]">
-                Enter the OTP received on WhatsApp
-              </p>
-            </div>
-            <OtpInput value={otp} onChange={setOtp} length={otpConfig.LENGTH} />
-            <div className="text-center">
-              <p className="text-sm text-[var(--text-muted)]">
-                {resendTimer > 0 ? (
-                  <span>Resend in {resendTimer}s</span>
-                ) : (
-                  <span className="text-[var(--text-muted)]">
-                    Use the buttons above to request a new code
-                  </span>
-                )}
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <Button
-                onClick={handleConfirm}
-                isLoading={loading}
-                disabled={otp.length !== otpConfig.LENGTH}
-                tooltip="Confirm WhatsApp verification"
-              >
-                Confirm
-              </Button>
-              <Button variant="outline" onClick={reset} tooltip="Cancel WhatsApp verification">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      <Modal
-        isOpen={showRemoveModal}
-        onClose={() => setShowRemoveModal(false)}
-        title="Remove WhatsApp Number"
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-3">
-            <Button
-              variant="outline"
-              onClick={() => setShowRemoveModal(false)}
-              tooltip="Cancel removal"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleRemove}
-              isLoading={removing}
-              tooltip="Confirm removing WhatsApp number"
-            >
-              Remove
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-sm text-[var(--text-secondary)]">
-          This will remove the separate WhatsApp number. WhatsApp verification will be reset.
-        </p>
-      </Modal>
-    </>
   );
 }

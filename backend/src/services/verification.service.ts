@@ -80,12 +80,20 @@ export class VerificationService {
   /**
    * Get all pending verifications (Admin)
    */
-  async getPendingVerifications(page = 1, limit = 10) {
+  /**
+   * @param subjects Roles the CALLER may review, derived from their
+   *   verifications.candidate.view / .employer.view grants. Omitted for
+   *   super-admins. Without it a candidate-scoped reviewer was served every
+   *   company GST submission — including the uploaded evidence — which is
+   *   the split the registry advertises but nothing enforced.
+   */
+  async getPendingVerifications(page = 1, limit = 10, subjects?: Role[]) {
     const skip = (page - 1) * limit;
+    const subjectWhere = subjects ? { user: { role: { in: subjects } } } : {};
 
     const [items, total] = await prisma.$transaction([
       prisma.verificationRequest.findMany({
-        where: { status: VerificationStatus.PENDING },
+        where: { status: VerificationStatus.PENDING, ...subjectWhere },
         include: {
           user: {
             select: {
@@ -103,7 +111,9 @@ export class VerificationService {
         take: limit,
         orderBy: { createdAt: 'asc' },
       }),
-      prisma.verificationRequest.count({ where: { status: VerificationStatus.PENDING } }),
+      prisma.verificationRequest.count({
+        where: { status: VerificationStatus.PENDING, ...subjectWhere },
+      }),
     ]);
 
     const totalPages = Math.ceil(total / limit) || 1;
@@ -132,15 +142,62 @@ export class VerificationService {
       throw new AppError('Verification request not found', 404);
     }
 
-    // Update Request
-    const updatedRequest = await prisma.verificationRequest.update({
-      where: { id: requestId },
+    // ── Pre-flight the approval side effect ──
+    // Approving a company verification writes `companyProfile.isVerified`.
+    // If that row is missing, the write below threw P2025 → 404 AFTER the
+    // claim had already flipped the request to APPROVED, leaving it stuck:
+    // status says approved, no badge was granted, and the atomic claim now
+    // refuses every retry with 409. Checking first keeps the request PENDING
+    // and gives the reviewer an actionable error.
+    if (
+      status === VerificationStatus.APPROVED &&
+      request.user.role === Role.EMPLOYER &&
+      (request.type === VerificationType.GST || request.type === VerificationType.IDENTITY)
+    ) {
+      const profile = await prisma.companyProfile.findUnique({
+        where: { userId: request.userId },
+        select: { userId: true },
+      });
+      if (!profile) {
+        throw new AppError(
+          'This employer has no company profile yet, so the verified badge cannot be granted. Ask them to complete their company profile first.',
+          400,
+          'NO_COMPANY_PROFILE'
+        );
+      }
+    }
+
+    // ── Claim the review atomically ──
+    // The verification queue is shared, so two admins can open the same
+    // request and both decide. Without the `status: PENDING` predicate the
+    // second decision silently overwrites the first — and worse, an
+    // approve-then-reject sequence left `companyProfile.isVerified: true`
+    // on a request whose final status reads REJECTED, because the profile
+    // side-effects below are keyed off `status` rather than off whether
+    // this call actually won.
+    //
+    // `updateMany` + a zero-row check is the whole fix: only one of the two
+    // concurrent calls can match, and the loser is told why.
+    const claimed = await prisma.verificationRequest.updateMany({
+      where: { id: requestId, status: VerificationStatus.PENDING },
       data: {
         status,
         reviewedBy: adminId,
         reviewedAt: new Date(),
         adminComments: comments,
       },
+    });
+
+    if (claimed.count === 0) {
+      throw new AppError(
+        'This verification request has already been reviewed by someone else.',
+        409,
+        'ALREADY_REVIEWED'
+      );
+    }
+
+    const updatedRequest = await prisma.verificationRequest.findUniqueOrThrow({
+      where: { id: requestId },
     });
 
     // If Approved, update related profile flags
@@ -205,13 +262,17 @@ export class VerificationService {
   /**
    * Get all verifications with filters (Admin)
    */
-  async getAllVerifications(filters: {
-    type?: string;
-    status?: string;
-    priority?: string;
-    page?: number;
-    limit?: number;
-  }) {
+  /** @param subjects see `getPendingVerifications`. */
+  async getAllVerifications(
+    filters: {
+      type?: string;
+      status?: string;
+      priority?: string;
+      page?: number;
+      limit?: number;
+    },
+    subjects?: Role[]
+  ) {
     const page = filters.page || 1;
     const limit = filters.limit || 20;
     const skip = (page - 1) * limit;
@@ -220,6 +281,9 @@ export class VerificationService {
     if (filters.type) where.type = filters.type;
     if (filters.status) where.status = filters.status;
     if (filters.priority) where.priority = filters.priority;
+    // Same subject narrowing as the pending queue — this endpoint returns the
+    // identical company payload, just unfiltered by status.
+    if (subjects) where.user = { role: { in: subjects } };
 
     const [requests, total] = await prisma.$transaction([
       prisma.verificationRequest.findMany({

@@ -8,6 +8,13 @@ export interface VerificationRequest {
   type: VerificationType;
   status: VerificationStatus;
   documentUrl: string | null;
+  /**
+   * Set by the server when a document EXISTS but this reviewer lacks
+   * `verifications.documents.view`. Distinguishes "no attachment" from
+   * "attachment withheld" — without it a redacted row was indistinguishable
+   * from a submission with nothing attached.
+   */
+  documentRedacted?: boolean;
   data: Record<string, unknown> | null;
   reviewedBy: string | null;
   adminComments: string | null;

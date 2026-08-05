@@ -3,6 +3,8 @@ import { z } from 'zod';
 import * as CouponController from '../controllers/coupon.controller';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requirePermission } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role, CouponType, CouponStatus, CouponScope } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
@@ -39,7 +41,21 @@ const createCouponSchema = z.object({
   internalNotes: z.string().max(2000).nullable().optional(),
 });
 
-const updateCouponSchema = createCouponSchema.partial().omit({ code: true });
+/**
+ * Optimistic-concurrency token: the `updatedAt` the editor loaded.
+ *
+ * MUST be declared on the schema. Zod strips unknown keys on parse, and
+ * `validate()` reassigns `req.body` to the parsed result — so an
+ * undeclared `expectedUpdatedAt` was silently removed before the
+ * controller saw it, and `assertUnmodified` read it as "caller opted
+ * out". The whole stale-write check was inert.
+ */
+const expectedUpdatedAt = z.string().datetime({ offset: true }).optional();
+
+const updateCouponSchema = createCouponSchema
+  .partial()
+  .omit({ code: true })
+  .extend({ expectedUpdatedAt });
 
 const listQuerySchema = z.object({
   status: z.enum(CouponStatus).optional(),
@@ -72,23 +88,37 @@ publicRouter.post(
 
 // Super-admin CRUD
 const superAdminRouter = Router();
-superAdminRouter.use(protect, restrictTo(Role.SUPER_ADMIN));
-superAdminRouter.get('/', validate({ query: listQuerySchema }), CouponController.listCouponsAdmin);
-superAdminRouter.get('/:id', validate({ params: idParamsSchema }), CouponController.getCouponAdmin);
+superAdminRouter.use(protect, restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+superAdminRouter.use(trackAdminActivity);
+superAdminRouter.get(
+  '/',
+  requirePermission('billing.coupons.view'),
+  validate({ query: listQuerySchema }),
+  CouponController.listCouponsAdmin
+);
+superAdminRouter.get(
+  '/:id',
+  requirePermission('billing.coupons.view'),
+  validate({ params: idParamsSchema }),
+  CouponController.getCouponAdmin
+);
 superAdminRouter.post(
   '/',
+  requirePermission('billing.coupons.create'),
   validate({ body: createCouponSchema }),
   audit('CREATE_COUPON', 'Coupon'),
   CouponController.createCoupon
 );
 superAdminRouter.patch(
   '/:id',
+  requirePermission('billing.coupons.edit'),
   validate({ params: idParamsSchema, body: updateCouponSchema }),
   audit('UPDATE_COUPON', 'Coupon'),
   CouponController.updateCoupon
 );
 superAdminRouter.post(
   '/:id/archive',
+  requirePermission('billing.coupons.delete'),
   validate({ params: idParamsSchema }),
   audit('ARCHIVE_COUPON', 'Coupon'),
   CouponController.archiveCoupon

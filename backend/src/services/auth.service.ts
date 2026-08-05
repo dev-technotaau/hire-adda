@@ -43,7 +43,7 @@ import { sessionService } from './session.service';
 import { checkImpossibleTravel } from '../utils/impossible-travel';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
-import { sendWelcomeEmail, sendWelcomeWhatsapp, sendWelcomeSms } from './welcome.service';
+import { sendWelcomeEmail, sendWelcomeWhatsapp } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
@@ -775,10 +775,12 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
       logger.info(`DEV: Password Reset OTP for ${mobileNumber}: ${otp}`);
     }
     try {
-      const { smsQueue } = await import('../jobs/sms.queue');
-      await smsQueue.add('send-sms', {
+      const { addSMSJob } = await import('../jobs/sms.queue');
+      await addSMSJob({
         to: mobileNumber,
         body: `Your password reset OTP is: ${otp}. Valid for 15 minutes.`,
+        purpose: 'otp.password_reset',
+        userId: user.id,
       });
     } catch (error) {
       logger.error('Failed to send SMS OTP', error);
@@ -1139,7 +1141,6 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
   reindexCandidateIfExists(user.id).catch(() => {});
 
   // Fire the welcome SMS on first mobile verification (respects the SMS flag).
-  if (!user.isMobileVerified) sendWelcomeSms(user.id).catch(() => {});
 };
 
 // ===============================
@@ -1176,10 +1177,11 @@ export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
   }
 
   try {
-    const { smsQueue } = await import('../jobs/sms.queue');
-    await smsQueue.add('send-sms', {
+    const { addSMSJob } = await import('../jobs/sms.queue');
+    await addSMSJob({
       to: mobileNumber,
       body: `Your verification OTP is: ${otp}. Valid for 10 minutes.`,
+      purpose: 'otp.mobile_verify_resend',
     });
   } catch (error) {
     logger.error('Failed to send SMS OTP', error);
@@ -1638,10 +1640,12 @@ export const initiateChangeMobile = async (
   }
 
   try {
-    const { smsQueue } = await import('../jobs/sms.queue');
-    await smsQueue.add('send-sms', {
+    const { addSMSJob } = await import('../jobs/sms.queue');
+    await addSMSJob({
       to: data.newMobileNumber,
       body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
+      purpose: 'otp.mobile_change',
+      userId,
     });
   } catch (error) {
     logger.error('Failed to send SMS OTP for mobile change', error);
@@ -1727,10 +1731,12 @@ export const resendChangeMobileOtp = async (userId: string): Promise<void> => {
   }
 
   try {
-    const { smsQueue } = await import('../jobs/sms.queue');
-    await smsQueue.add('send-sms', {
+    const { addSMSJob } = await import('../jobs/sms.queue');
+    await addSMSJob({
       to: user.pendingMobileNumber,
       body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
+      purpose: 'otp.mobile_change_resend',
+      userId: user.id,
     });
   } catch (error) {
     logger.error('Failed to resend SMS OTP for mobile change', error);

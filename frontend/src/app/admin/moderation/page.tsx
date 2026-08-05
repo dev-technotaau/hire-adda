@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Shield, Plus, X, AlertTriangle } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import Can from '@/components/common/Can';
+import { PERM } from '@/constants/permissions';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
@@ -54,7 +56,10 @@ export default function ModerationPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="moderation.keywords.view"
+    >
       <div className="space-y-6">
         {/* Header */}
         <div>
@@ -81,30 +86,33 @@ export default function ModerationPage() {
           </div>
         </Card>
 
-        {/* Add keyword */}
-        <Card>
-          <div className="p-6">
-            <h2 className="text-lg font-semibold text-[var(--text)]">Add Keyword</h2>
-            <div className="mt-4 flex gap-3">
-              <Input
-                placeholder="Enter keyword or phrase..."
-                value={newKeyword}
-                onChange={(e) => setNewKeyword(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-                className="max-w-md"
-              />
-              <Button
-                tooltip="Add keyword to block list"
-                onClick={handleAdd}
-                disabled={!newKeyword.trim() || addMutation.isPending}
-                isLoading={addMutation.isPending}
-              >
-                <Plus className="mr-1.5 h-4 w-4" />
-                Add
-              </Button>
+        {/* Add keyword — hidden entirely without `moderation.keywords.add`,
+            which the read-only auditor role deliberately lacks. */}
+        <Can permission={PERM.MODERATION_KEYWORDS_ADD}>
+          <Card>
+            <div className="p-6">
+              <h2 className="text-lg font-semibold text-[var(--text)]">Add Keyword</h2>
+              <div className="mt-4 flex gap-3">
+                <Input
+                  placeholder="Enter keyword or phrase..."
+                  value={newKeyword}
+                  onChange={(e) => setNewKeyword(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+                  className="max-w-md"
+                />
+                <Button
+                  tooltip="Add keyword to block list"
+                  onClick={handleAdd}
+                  disabled={!newKeyword.trim() || addMutation.isPending}
+                  isLoading={addMutation.isPending}
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add
+                </Button>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </Can>
 
         {/* Keyword list */}
         <Card>
@@ -135,16 +143,18 @@ export default function ModerationPage() {
                     className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-secondary)] px-3 py-1.5 text-sm font-medium text-[var(--text)]"
                   >
                     {keyword}
-                    <Tooltip content={`Remove "${keyword}"`}>
-                      <button
-                        onClick={() => removeMutation.mutate(keyword)}
-                        disabled={removeMutation.isPending}
-                        className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-[var(--error-light)] hover:text-[var(--error-dark)]"
-                        aria-label={`Remove "${keyword}"`}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </Tooltip>
+                    <Can permission={PERM.MODERATION_KEYWORDS_REMOVE}>
+                      <Tooltip content={`Remove "${keyword}"`}>
+                        <button
+                          onClick={() => removeMutation.mutate(keyword)}
+                          disabled={removeMutation.isPending}
+                          className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-[var(--error-light)] hover:text-[var(--error-dark)]"
+                          aria-label={`Remove "${keyword}"`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </Tooltip>
+                    </Can>
                   </span>
                 ))}
               </div>

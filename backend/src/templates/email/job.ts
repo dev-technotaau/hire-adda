@@ -383,6 +383,95 @@ export const jobAlert = (
   };
 };
 
+/**
+ * Batched job-match digest — ONE email covering every new match.
+ *
+ * The per-job `jobMatchFound` template is still used where a single job is
+ * genuinely the subject (an employer posting one role). This one exists
+ * because the candidate-side matcher produces N matches at once: a candidate
+ * matching 100 open roles used to receive 100 copies of `jobMatchFound` in a
+ * burst. Shows the top few with their match scores and sends the rest behind
+ * a single "view all" link.
+ */
+export const jobMatchDigest = (
+  candidateName: string,
+  jobs: Array<{ title: string; company: string; location?: string; link: string; score: number }>,
+  totalCount: number
+): EmailTemplate => {
+  const viewAllUrl = `${BRAND.url}/candidate/recommendations`;
+  const remaining = Math.max(0, totalCount - jobs.length);
+
+  const jobCards = jobs
+    .map(
+      (job) => `
+        <tr>
+          <td style="padding:16px 20px;border-bottom:1px solid ${BRAND.border};">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td>
+                  <a href="${job.link}" style="text-decoration:none;">
+                    <span style="display:block;font-size:16px;font-weight:600;color:${BRAND.text};margin-bottom:4px;">${job.title}</span>
+                    <span style="font-size:14px;color:${BRAND.textSecondary};">${job.company}${job.location ? ` &middot; ${job.location}` : ''}</span>
+                  </a>
+                </td>
+                <td width="120" align="right" valign="middle">
+                  <span style="display:inline-block;padding:4px 10px;background-color:#ecfdf5;color:#047857;font-size:12px;font-weight:700;border-radius:999px;margin-bottom:6px;">${Math.round(job.score * 100)}% match</span><br/>
+                  <a href="${job.link}" style="display:inline-block;padding:6px 14px;background-color:#eef2ff;color:${BRAND.primary};font-size:13px;font-weight:600;text-decoration:none;border-radius:6px;">View</a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>`
+    )
+    .join('');
+
+  const jobsText = jobs
+    .map(
+      (job) =>
+        `- ${job.title} at ${job.company}${job.location ? ` (${job.location})` : ''} — ${Math.round(job.score * 100)}% match: ${job.link}`
+    )
+    .join('\n');
+
+  const headline =
+    totalCount === 1
+      ? '1 new job matches your profile'
+      : `${totalCount} new jobs match your profile`;
+
+  return {
+    subject:
+      totalCount === 1
+        ? `New job match: ${jobs[0]?.title ?? ''}`
+        : `${totalCount} new jobs match your profile`,
+    html: emailLayout(
+      `
+            ${iconCircle('&#127919;', '#eef2ff')}
+            ${heading('Your New Job Matches')}
+            ${subtitle(headline)}
+            ${greeting(candidateName)}
+            ${paragraph(
+              `Based on your skills, experience and preferences, here ${jobs.length === 1 ? 'is your top match' : `are your top ${jobs.length} matches`}:`
+            )}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 24px 0;border:1px solid ${BRAND.border};border-radius:10px;overflow:hidden;">
+              ${jobCards}
+            </table>
+            ${
+              remaining > 0
+                ? paragraph(
+                    `<strong>+ ${remaining} more ${remaining === 1 ? 'match' : 'matches'}</strong> waiting for you.`
+                  )
+                : ''
+            }
+            ${button(remaining > 0 ? `View all ${totalCount} matches` : 'View all matches', viewAllUrl)}
+            ${divider()}
+            ${smallText('You\'re receiving this because your profile matches these jobs. <a href="' + BRAND.url + '/candidate/settings" style="color:' + BRAND.textSecondary + ';text-decoration:underline;">Manage notifications</a>')}
+            ${signature()}
+        `,
+      headline
+    ),
+    text: `Hi ${candidateName}, ${headline}:\n${jobsText}\n${remaining > 0 ? `\n+ ${remaining} more.` : ''}\n\nView all: ${viewAllUrl}`,
+  };
+};
+
 export const matchingCandidatesFound = (
   employerName: string,
   jobTitle: string,

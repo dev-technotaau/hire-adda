@@ -57,6 +57,8 @@ export async function handleWebhookRetrySweep(
         {
           // Unique jobId so BullMQ dedup doesn't reject the re-enqueue
           // (the original jobId === row.id was used by the first run).
+          // EXACTLY two colons — see the note in review-aggregate.queue.ts.
+          // Adding a segment here would throw at enqueue time; use safeJobId().
           jobId: `sweep:${row.id}:r${row.retryCount + 1}`,
         }
       );

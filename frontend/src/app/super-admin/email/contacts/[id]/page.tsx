@@ -174,7 +174,10 @@ export default function SuperAdminEmailContactDetailPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.contacts.view"
+    >
       <div className="space-y-4">
         <Link
           href={ROUTES.SUPER_ADMIN.EMAIL_CONTACTS}

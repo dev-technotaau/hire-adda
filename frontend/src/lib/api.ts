@@ -156,6 +156,11 @@ function transformError(error: AxiosError<ApiError>): ApiError {
       message,
       statusCode: error.response.status,
       errors: data.errors || data.error?.details,
+      // Also surfaced under its own key. `errors` is the field-validation
+      // channel and callers destructure it as such; the admin concurrency
+      // layer needs the structured conflict payload (holder / expected
+      // version) without having to guess which of the two it landed in.
+      ...(data.error?.details !== undefined && { details: data.error.details }),
       ...(code && { code }),
       ...(requestId && { requestId }),
     };

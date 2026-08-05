@@ -2,7 +2,6 @@ import { prisma } from '../config/prisma';
 import { NotificationType } from '@prisma/client';
 import logger from '../config/logger';
 import { emailQueue } from '../jobs/email.queue';
-import { smsQueue } from '../jobs/sms.queue';
 import { whatsappQueue } from '../jobs/whatsapp.queue';
 import { normalizeWaPhone } from './whatsapp-contact.service';
 import {
@@ -19,12 +18,13 @@ import {
   interviewWhatsapp,
   jobOfferWhatsapp,
   jobMatchWhatsapp,
+  jobMatchDigestWhatsapp,
 } from '../templates/whatsapp';
 import { fcmQueue } from '../jobs/fcm.queue';
 import { webPushQueue } from '../jobs/web-push.queue';
 // In-app notifications are emitted directly via Socket.IO in dispatchInApp()
 import { trace, SpanStatusCode } from '@opentelemetry/api';
-import { env } from '../config/env';
+import { DIGEST_CATEGORIES } from './digest-policy.service';
 import {
   applicationStatusUpdate as appStatusEmailTemplate,
   newApplicationForEmployer as newAppEmailTemplate,
@@ -32,6 +32,7 @@ import {
   jobPostedConfirmation as jobPostedEmailTemplate,
   jobClosedNotification as jobClosedEmailTemplate,
   jobMatchFound as jobMatchEmailTemplate,
+  jobMatchDigest as jobMatchDigestEmailTemplate,
   matchingCandidatesFound as matchingCandidatesFoundEmailTemplate,
 } from '../templates/email/job';
 import {
@@ -62,7 +63,19 @@ function settingsLinkForRole(role: string): string {
   }
 }
 
-export type NotificationChannel = 'email' | 'sms' | 'whatsapp' | 'fcm' | 'web_push' | 'in_app';
+/**
+ * Channels a NOTIFICATION may use.
+ *
+ * `sms` is deliberately absent. SMS is reserved for one-time passwords and
+ * mobile verification, which send straight to `smsQueue` from auth.service /
+ * super-admin.service — they are identity flows, not notifications, and must
+ * not be subject to notification preferences or channel filtering.
+ *
+ * Removing it from this union is the enforcement: a notification physically
+ * cannot opt into SMS any more, so the per-message cost cannot creep back in
+ * one `channels.push('sms')` at a time.
+ */
+export type NotificationChannel = 'email' | 'whatsapp' | 'fcm' | 'web_push' | 'in_app';
 
 interface SendNotificationParams {
   userId: string;
@@ -79,21 +92,28 @@ interface SendNotificationParams {
     html: string;
     text?: string;
   };
-  smsOptions?: {
-    to: string;
-    body: string;
-  };
+
   whatsappOptions?: {
     to: string;
     templateName: string;
     languageCode?: string;
     components?: any[];
   };
-  /** If true, ALL channels bypass user preferences (security/account critical). If false, channels respect user preferences and ENABLE_TRANSACTIONAL_SMS */
+  /** If true, ALL channels bypass user preferences (security/account critical). */
   isEssential?: boolean;
 }
 
 class NotificationService {
+  /**
+   * Categories that are MARKETING-class and must go out as bulk mail.
+   *
+   * Derived from the digest registry itself rather than hand-copied, so
+   * adding a digest category automatically makes its mail bulk-class — a new
+   * sender cannot forget the compliance headers. (`digest-policy` imports
+   * only prisma + logger, so there is no import cycle.)
+   */
+  static readonly BULK_CATEGORIES: ReadonlySet<string> = new Set(Object.keys(DIGEST_CATEGORIES));
+
   /**
    * Send a notification via specified channels
    */
@@ -147,12 +167,25 @@ class NotificationService {
         switch (channel) {
           case 'email':
             if (params.emailOptions) {
-              dispatches.push(this.dispatchEmail(params.emailOptions, priority));
-            }
-            break;
-          case 'sms':
-            if (params.smsOptions) {
-              dispatches.push(this.dispatchSms(params.smsOptions, params.isEssential, priority));
+              // ── Delivery class is decided HERE, from the category ──
+              // Recurring digests are marketing-class mail and must carry the
+              // compliance headers + pass the suppression gate; everything
+              // else stays transactional and is never suppressed. Deriving it
+              // from the category means a new digest cannot forget to opt in.
+              const isDigest = !!category && NotificationService.BULK_CATEGORIES.has(category);
+              dispatches.push(
+                this.dispatchEmail(
+                  isDigest
+                    ? {
+                        ...params.emailOptions,
+                        deliveryClass: 'bulk',
+                        userId,
+                        digestCategory: category,
+                      }
+                    : params.emailOptions,
+                  priority
+                )
+              );
             }
             break;
           case 'whatsapp':
@@ -252,14 +285,6 @@ class NotificationService {
 
     if (whatsappOptions) channels.push('whatsapp');
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `New job match: ${jobTitle} at ${companyName} (${Math.round(matchScore * 100)}% match). View on Hire Adda.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId: candidateUserId,
       title: 'New Job Match',
@@ -271,7 +296,134 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
+    });
+  }
+
+  /**
+   * ONE notification covering every new job match for a candidate.
+   * ═════════════════════════════════════════════════════════════════════
+   *
+   * The candidate-side matcher (`match-jobs`) resolves N matches in a single
+   * pass. It used to call `notifyJobMatch` in a loop, so a candidate whose
+   * profile matched 100 open roles received 100 emails, 100 WhatsApp
+   * templates and 100 SMS in one burst — expensive, unreadable, and the
+   * fastest way to get the WhatsApp sender blocked for unsolicited volume.
+   *
+   * `matches` must already be sorted best-first and already de-duplicated
+   * against what the candidate was told before — the caller owns that, using
+   * the `JobCandidateMatch` ledger, because it also has to mark the rows sent.
+   *
+   * `topN` bounds what is enumerated inline; everything else lives behind the
+   * "view all" link.
+   */
+  async notifyJobMatchDigest(
+    candidateUserId: string,
+    matches: Array<{
+      jobId: string;
+      title: string;
+      companyName: string;
+      location?: string | null;
+      score: number;
+    }>,
+    topN = 5,
+    /**
+     * Notification category. Defaults to the event-driven `job_match`; the
+     * recurring "Jobs for you" cron passes `job_recommendations` so the
+     * shared digest budget and the per-category cadence see it as its own
+     * class rather than as an event notification.
+     */
+    category: 'job_match' | 'job_recommendations' = 'job_match'
+  ): Promise<void> {
+    if (!matches.length) return;
+
+    // ── A digest of one is just a job match ──
+    // Delegate rather than render "we found 1 new job(s)". WhatsApp template
+    // bodies are fixed at approval time, so `job_match_digest` cannot phrase
+    // the singular case naturally — but `job_match` already exists, is
+    // already approved, and says exactly the right thing. Email and in-app
+    // get their single-job wording and a direct job link for free.
+    if (matches.length === 1 && category === 'job_match') {
+      const only = matches[0]!;
+      await this.notifyJobMatch(
+        candidateUserId,
+        only.title,
+        only.companyName,
+        only.jobId,
+        only.score
+      );
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: candidateUserId },
+      select: {
+        firstName: true,
+        email: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isWhatsappVerified: true,
+        isEmailVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const name = user.firstName || 'Candidate';
+    const total = matches.length;
+    const top = matches.slice(0, topN);
+    const frontendUrl = process.env.FRONTEND_URL || 'https://hireadda.in';
+    const viewAllUrl = `${frontendUrl}/candidate/recommendations`;
+
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+
+    const tmpl = jobMatchDigestEmailTemplate(
+      name,
+      top.map((m) => ({
+        title: m.title,
+        company: m.companyName,
+        location: m.location ?? undefined,
+        link: `${frontendUrl}/candidate/jobs/${m.jobId}`,
+        score: m.score,
+      })),
+      total
+    );
+    const emailOptions = user.isEmailVerified
+      ? { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text }
+      : undefined;
+    if (emailOptions) channels.push('email');
+
+    const whatsappTarget = this.getWhatsappTarget(user, candidateUserId, 'notifyJobMatchDigest');
+    let whatsappOptions;
+    if (whatsappTarget) {
+      const waTmpl = jobMatchDigestWhatsapp(
+        name,
+        total,
+        top.map((m) => ({ title: m.title, company: m.companyName })),
+        viewAllUrl
+      );
+      whatsappOptions = {
+        to: whatsappTarget,
+        templateName: waTmpl.templateName,
+        components: waTmpl.components,
+      };
+      channels.push('whatsapp');
+    }
+
+    await this.send({
+      userId: candidateUserId,
+      title: total === 1 ? 'New Job Match' : `${total} New Job Matches`,
+      message:
+        total === 1
+          ? `${top[0]!.title} at ${top[0]!.companyName} matches your profile (${Math.round(top[0]!.score * 100)}% match)`
+          : `${total} new jobs match your profile, including ${top[0]!.title} at ${top[0]!.companyName}.`,
+      type: NotificationType.SUCCESS,
+      category,
+      link: total === 1 ? `/candidate/jobs/${top[0]!.jobId}` : '/candidate/recommendations',
+      // Every jobId is recorded so the in-app entry can deep-link, and so the
+      // digest is self-describing in the notification history.
+      metadata: { jobIds: matches.map((m) => m.jobId), total, digest: true },
+      channels,
+      emailOptions,
+      whatsappOptions,
     });
   }
 
@@ -326,14 +478,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `New application: ${candidateName} applied for ${jobTitle}. Review on Hire Adda.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId: employerUserId,
       title: 'New Application',
@@ -345,7 +489,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
     });
   }
 
@@ -433,14 +576,6 @@ class NotificationService {
       }
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `${statusMessage} for ${jobTitle} at ${companyName}. Check Hire Adda for details.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId: candidateUserId,
       title: 'Application Update',
@@ -452,7 +587,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
     });
   }
 
@@ -503,14 +637,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `Application submitted for ${jobTitle} at ${companyName}. Track it on Hire Adda.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId: candidateUserId,
       title: 'Application Submitted',
@@ -522,7 +648,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
     });
   }
 
@@ -565,14 +690,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `Your Hire Adda password was changed on ${time}. If this wasn't you, reset it immediately.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId,
       title: 'Password Changed',
@@ -583,7 +700,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
       isEssential: true, // Security alert - always send
     });
   }
@@ -628,14 +744,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `Your Hire Adda account has been suspended.${reason ? ` Reason: ${reason}` : ''} Contact support for help.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId,
       title: 'Account Suspended',
@@ -645,7 +753,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
       isEssential: true, // Account status - always send
     });
   }
@@ -690,14 +797,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: 'Your Hire Adda account has been reactivated. You can now sign in and use all features.',
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId,
       title: 'Account Reactivated',
@@ -707,7 +806,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
       isEssential: true, // Account status - always send
     });
   }
@@ -815,14 +913,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `Your ${verificationType} verification has been ${status}.${comments ? ` Note: ${comments}` : ''} Check Hire Adda.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId,
       title: `Verification ${isApproved ? 'Approved' : 'Rejected'}`,
@@ -833,7 +923,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
     });
   }
 
@@ -890,7 +979,6 @@ class NotificationService {
       const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
       let emailOptions;
       let whatsappOptions;
-      let smsOptions;
 
       // Email notification
       if (admin.isEmailVerified) {
@@ -923,15 +1011,6 @@ class NotificationService {
         };
       }
 
-      // SMS notification (will be filtered by admin preferences)
-      if (admin.mobileNumber) {
-        smsOptions = {
-          to: admin.mobileNumber,
-          body: `New ${verificationType} verification request from ${userName}${companyInfo}. Review at Hire Adda admin panel.`,
-        };
-        channels.push('sms');
-      }
-
       await this.send({
         userId: admin.id,
         title: 'New Verification Request',
@@ -943,7 +1022,6 @@ class NotificationService {
         channels,
         emailOptions,
         whatsappOptions,
-        smsOptions,
       });
     }
   }
@@ -1270,14 +1348,6 @@ class NotificationService {
       };
     }
 
-    const smsOptions = user.mobileNumber
-      ? {
-          to: user.mobileNumber,
-          body: `${candidateName} withdrew their application for ${jobTitle}. Check Hire Adda for updates.`,
-        }
-      : undefined;
-    if (smsOptions) channels.push('sms');
-
     await this.send({
       userId: employerUserId,
       title: 'Application Withdrawn',
@@ -1289,7 +1359,6 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
-      smsOptions,
     });
   }
 
@@ -1397,7 +1466,6 @@ class NotificationService {
     { candidate: string; employer: string }
   > = {
     email: { candidate: 'emailNotifications', employer: 'emailApplications' },
-    sms: { candidate: 'smsNotifications', employer: 'smsAlerts' },
     whatsapp: { candidate: 'whatsappNotifications', employer: 'whatsappNotifications' },
     in_app: { candidate: 'inAppNotifications', employer: 'inAppNotifications' },
     fcm: { candidate: 'fcmNotifications', employer: 'fcmNotifications' },
@@ -1489,6 +1557,9 @@ class NotificationService {
       subject: string;
       html: string;
       text?: string;
+      deliveryClass?: 'transactional' | 'bulk';
+      userId?: string;
+      digestCategory?: string;
     },
     priority?: number
   ): Promise<void> {
@@ -1496,27 +1567,6 @@ class NotificationService {
       await emailQueue.add('send-email', options, priority ? { priority } : {});
     } catch (error) {
       logger.error('Failed to enqueue email notification:', error);
-    }
-  }
-
-  private async dispatchSms(
-    options: { to: string; body: string },
-    isEssential = false,
-    priority?: number
-  ): Promise<void> {
-    // Essential SMS (security/account alerts) always sent
-    // Transactional SMS (job matches, application updates) only sent if enabled
-    const shouldSend = isEssential || env.ENABLE_TRANSACTIONAL_SMS === 'true';
-
-    if (!shouldSend) {
-      logger.debug('Transactional SMS disabled, skipping SMS send');
-      return;
-    }
-
-    try {
-      await smsQueue.add('send-sms', options, priority ? { priority } : {});
-    } catch (error) {
-      logger.error('Failed to enqueue SMS notification:', error);
     }
   }
 
@@ -1687,15 +1737,6 @@ class NotificationService {
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push', 'email'];
     const emailOptions = { to: email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
 
-    let smsOptions;
-    if (user?.mobileNumber) {
-      channels.push('sms');
-      smsOptions = {
-        to: user.mobileNumber,
-        body: `Security alert: New login from ${deviceName} at ${location}. If this wasn't you, change your password immediately.`,
-      };
-    }
-
     let whatsappOptions;
     const whatsappTarget = user ? this.getWhatsappTarget(user, userId, 'sendNewDeviceAlert') : null;
     if (whatsappTarget) {
@@ -1717,7 +1758,6 @@ class NotificationService {
       link: user ? settingsLinkForRole(user.role) : '/candidate/settings',
       channels,
       emailOptions,
-      smsOptions,
       whatsappOptions,
       isEssential: true, // Security alert - always send
     });

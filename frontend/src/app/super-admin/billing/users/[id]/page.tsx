@@ -114,7 +114,10 @@ export default function SuperAdminUserBillingPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.orders.view"
+      >
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -123,7 +126,10 @@ export default function SuperAdminUserBillingPage() {
   }
   if (error || !data) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.orders.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="users" />
           <Card padding="lg">
@@ -149,7 +155,10 @@ export default function SuperAdminUserBillingPage() {
     .reduce((s, l) => s + l.amountPaise, 0);
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.orders.view"
+    >
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="users" />
 

@@ -14,7 +14,10 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise, type AdminPlan } from '@/types/billing';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.plans.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 const STATUS_TONE: Record<string, string> = {
   DRAFT: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -82,7 +85,7 @@ export default function SuperAdminPlans() {
   }
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="plans" />
         <div className="mt-6 mb-4 flex items-center justify-between">

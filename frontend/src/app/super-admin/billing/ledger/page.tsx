@@ -126,7 +126,10 @@ export default function SuperAdminLedgerPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.ledger.view"
+    >
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="ledger" />
 

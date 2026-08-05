@@ -46,7 +46,16 @@ export const superAdminJobService = {
     return { ...body, data: body.data?.job ?? body.data };
   },
 
-  async updateJob(id: string, data: UpdateJobRequest): Promise<ApiResponse<Job>> {
+  /**
+   * `expectedUpdatedAt` is the optimistic-concurrency token: the
+   * `updatedAt` the editor loaded. The server refuses the write with 409
+   * `STALE_WRITE` if the row has moved since, so a second admin's save
+   * cannot silently destroy the first's. Omit it to force an overwrite.
+   */
+  async updateJob(
+    id: string,
+    data: UpdateJobRequest & { expectedUpdatedAt?: string },
+  ): Promise<ApiResponse<Job>> {
     const res = await api.put(API.SUPER_ADMIN.JOB_UPDATE(id), data);
     const body = res.data;
     return { ...body, data: body.data?.job ?? body.data };

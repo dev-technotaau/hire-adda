@@ -2,6 +2,7 @@ import { Queue } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { injectTraceContext } from '../utils/trace-propagation';
+import { safeJobId } from './job-id';
 
 export const ES_REINDEX_QUEUE_NAME = 'es-reindex-queue';
 
@@ -35,8 +36,11 @@ export async function addReindexJob(data: ReindexJobData) {
     'reindex',
     { ...data, _traceContext: injectTraceContext() },
     {
-      // Deduplicate: if same doc is queued multiple times, only process once
-      jobId: `reindex:${data.indexType}:${data.documentId}:${data.action}`,
+      // Deduplicate: if same doc is queued multiple times, only process once.
+      // Built via safeJobId — the previous colon-delimited form was rejected
+      // by BullMQ at enqueue time, so NO job update/close/expiry ever
+      // reindexed and the Kafka consumer dead-lettered every ha.jobs event.
+      jobId: safeJobId('reindex', data.indexType, data.documentId, data.action),
     }
   );
 }

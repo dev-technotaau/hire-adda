@@ -167,7 +167,10 @@ export default function SuperAdminOrderDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.orders.view"
+      >
         <div className="mx-auto flex max-w-5xl justify-center px-4 py-16">
           <Spinner />
         </div>
@@ -177,7 +180,10 @@ export default function SuperAdminOrderDetailPage() {
 
   if (error || !order) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.orders.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="orders" />
           <Card padding="lg">
@@ -202,7 +208,10 @@ export default function SuperAdminOrderDetailPage() {
     order.status === 'CREATED' || order.status === 'ATTEMPTED' || order.status === 'FAILED';
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.orders.view"
+    >
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="orders" />
 

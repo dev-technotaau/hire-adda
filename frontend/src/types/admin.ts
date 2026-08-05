@@ -75,6 +75,14 @@ export interface UserDetail extends UserListItem {
   lastActiveAt: string | null;
   candidateProfile?: CandidateProfile; // Full candidate profile data
   companyProfile?: CompanyProfile; // Full employer profile data
+  /**
+   * Set when the profile EXISTS but the caller lacks
+   * `users.candidates.profile.view` / `users.employers.company.view`.
+   * Without these, a withheld profile looked identical to an account that
+   * simply has none — the difference an operator needs to know.
+   */
+  candidateProfileRedacted?: boolean;
+  companyProfileRedacted?: boolean;
 }
 
 export interface AuditLog {
@@ -140,6 +148,14 @@ export interface CreateUserRequest {
   role: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN';
   /** E.164, optional — matches what /auth/register accepts. */
   mobileNumber?: string;
+  /**
+   * Initial admin access, honoured by the server only when
+   * `role === 'ADMIN'`. Same contract as `adminService.createAdmin` — keys
+   * are validated against the permission registry before the account row is
+   * written, so a bad payload fails with nothing created.
+   */
+  roleIds?: string[];
+  permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
 }
 
 export interface UpdateUserProfileRequest {

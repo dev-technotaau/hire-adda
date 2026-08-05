@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
@@ -22,6 +22,8 @@ import {
   Filter,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -49,9 +51,16 @@ import type { ApiError } from '@/types/api';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
+/**
+ * Subject filter. Only CANDIDATE/EMPLOYER — admin accounts are never listed
+ * on this screen (they live in Manage Admins), and since the subject split
+ * landed the API returns 403 for any other value rather than an empty list.
+ */
 const roleOptions = [
   { value: '', label: 'All Roles' },
-  ...Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label })),
+  ...Object.entries(ROLE_LABELS)
+    .filter(([value]) => value === 'CANDIDATE' || value === 'EMPLOYER')
+    .map(([value, label]) => ({ value, label })),
 ];
 
 const statusOptions = [
@@ -63,16 +72,31 @@ const statusOptions = [
 
 const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 
-const createRoleOptions = [
-  { value: 'CANDIDATE', label: 'Candidate' },
-  { value: 'EMPLOYER', label: 'Employer' },
-  { value: 'ADMIN', label: 'Admin' },
-];
+/**
+ * Roles this screen may create.
+ *
+ * `ADMIN` is offered ONLY to a super-admin. This screen is reachable by any
+ * admin holding `users.create` — a perfectly ordinary help-desk grant whose
+ * registry description reads "Provision a new candidate or employer
+ * account" — and offering Admin here let such an admin mint a peer,
+ * bypassing the super-admin-only lock on Manage Admins. The server refuses
+ * it too (`denyAdminRoleBody` + the service guard); this just stops the UI
+ * advertising an action that will 403.
+ */
+function buildCreateRoleOptions(isSuperAdmin: boolean) {
+  return [
+    { value: 'CANDIDATE', label: 'Candidate' },
+    { value: 'EMPLOYER', label: 'Employer' },
+    ...(isSuperAdmin ? [{ value: 'ADMIN', label: 'Admin' }] : []),
+  ];
+}
 
 export default function SuperAdminUsersPage() {
   const queryClient = useQueryClient();
   const otpConfig = useOtpConfig();
   const passwordRules = usePasswordRules();
+  const { can, isSuperAdmin } = usePermissions();
+  const createRoleOptions = useMemo(() => buildCreateRoleOptions(isSuperAdmin), [isSuperAdmin]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [searchInput, setSearchInput] = useState('');
@@ -408,7 +432,10 @@ export default function SuperAdminUsersPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW]}
+    >
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -418,13 +445,15 @@ export default function SuperAdminUsersPage() {
               Full control over all platform users — create, edit, suspend, deactivate.
             </p>
           </div>
-          <Button
-            leftIcon={<UserPlus className="h-4 w-4" />}
-            onClick={() => setShowCreateModal(true)}
-            tooltip="Create a new user account"
-          >
-            Create User
-          </Button>
+          {can(PERM.USERS_CREATE) && (
+            <Button
+              leftIcon={<UserPlus className="h-4 w-4" />}
+              onClick={() => setShowCreateModal(true)}
+              tooltip="Create a new user account"
+            >
+              Create User
+            </Button>
+          )}
         </div>
 
         {/* Filters */}

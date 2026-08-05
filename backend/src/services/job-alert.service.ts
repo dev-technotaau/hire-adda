@@ -157,7 +157,6 @@ export const jobAlertService = {
           const alertMessage = `Your job alert "${alert.name}" found ${matchCount} new matching job${matchCount > 1 ? 's' : ''}.`;
           const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
           let emailOptions;
-          let smsOptions;
           let whatsappOptions;
 
           const frontendUrl = process.env.FRONTEND_URL || 'https://hireadda.in';
@@ -177,14 +176,6 @@ export const jobAlertService = {
               subject: tmpl.subject,
               html: tmpl.html,
               text: tmpl.text,
-            };
-          }
-
-          if (alert.user.mobileNumber) {
-            channels.push('sms');
-            smsOptions = {
-              to: alert.user.mobileNumber,
-              body: `${alertTitle}. Check them at ${frontendUrl}/candidate/job-alerts`,
             };
           }
 
@@ -219,7 +210,6 @@ export const jobAlertService = {
               link: '/candidate/job-alerts',
               channels,
               emailOptions,
-              smsOptions,
               whatsappOptions,
             })
             .catch(() => {

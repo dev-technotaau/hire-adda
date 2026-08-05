@@ -3,6 +3,9 @@ import { z } from 'zod';
 import * as SuperAdminBilling from '../controllers/super-admin-billing.controller';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { enforcePermissionMap } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { BILLING_FALLBACK, BILLING_PERMISSION_RULES } from '../config/permission-maps';
 import {
   Role,
   RefundReason,
@@ -22,7 +25,15 @@ import {
 } from '../validators/refund-request.validator';
 
 const router = Router();
-router.use(protect, restrictTo(Role.SUPER_ADMIN));
+
+// Role gate admits ADMIN; BILLING_PERMISSION_RULES (config/permission-maps.ts)
+// decides which admins reach which routes. Note the two routes mapped to
+// `billing.entitlements.grant` rather than their apparent domain —
+// `orders/:id/mark-paid` and `users/:id/grant-plan` both mint entitlements
+// without money moving, so they are gated as credit grants.
+router.use(protect, restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+router.use(trackAdminActivity);
+router.use(enforcePermissionMap(BILLING_PERMISSION_RULES, BILLING_FALLBACK));
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const userIdParamsSchema = z.object({ userId: z.string().uuid() });

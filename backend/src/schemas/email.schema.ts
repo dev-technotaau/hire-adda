@@ -268,6 +268,10 @@ export const emailSettingsSchema = {
     trackClicks: z.boolean().optional(),
     warmupSchedule: z.any().optional(),
     seedAddresses: z.array(emailAddr).optional(),
+    // MUST be declared here: `validate()` runs `.parse()`, which STRIPS
+    // undeclared keys — an omitted field would be silently removed before the
+    // controller ever saw it, leaving the optimistic check permanently inert.
+    expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   }),
 };
 

@@ -29,7 +29,6 @@ import {
   RefundRequestStatus,
   RefundStatus,
   ReviewStatus,
-  Role,
   SubscriptionStatus,
   TicketCategory,
   TicketPriority,
@@ -44,6 +43,7 @@ import {
   list,
   num,
   rupees,
+  EXPORTABLE_USER_ROLES,
   type ReportDatasetDef,
 } from './report-dataset-kit';
 import { EXTRA_REPORT_DATASETS } from './report-datasets-extra';
@@ -52,18 +52,41 @@ import { EXTRA_REPORT_DATASETS } from './report-datasets-extra';
 /* Group: People                                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Force the staff exclusion onto a caller-built `where`.
+ *
+ * Applied inside the dataset's own count/page rather than left to the filter
+ * map, so it holds regardless of what the request asked for.
+ */
+function staffExcluded(where: Record<string, unknown>): Prisma.UserWhereInput {
+  const requested = where.role;
+  const role =
+    typeof requested === 'string' && (EXPORTABLE_USER_ROLES as string[]).includes(requested)
+      ? requested
+      : { in: EXPORTABLE_USER_ROLES };
+  return { ...where, role } as Prisma.UserWhereInput;
+}
+
 const usersDataset: ReportDatasetDef = {
   key: 'users',
   label: 'Users',
   group: 'People',
-  description: 'Every account on the platform, with verification and activity state.',
+  description:
+    'Candidate and employer accounts, with verification and activity state. Staff accounts are excluded — see EXPORTABLE_USER_ROLES.',
   dateFields: [
     { key: 'createdAt', label: 'Registered' },
     { key: 'lastLoginAt', label: 'Last login' },
     { key: 'updatedAt', label: 'Last updated' },
   ],
   filters: [
-    { key: 'role', label: 'Role', kind: 'enum', options: enumOptions(Role) },
+    // Only the roles this dataset can actually return — offering ADMIN in the
+    // picker would advertise a filter that always yields zero rows.
+    {
+      key: 'role',
+      label: 'Role',
+      kind: 'enum',
+      options: EXPORTABLE_USER_ROLES as string[],
+    },
     { key: 'isActive', label: 'Active', kind: 'boolean' },
     { key: 'isSuspended', label: 'Suspended', kind: 'boolean' },
     { key: 'isEmailVerified', label: 'Email verified', kind: 'boolean' },
@@ -82,10 +105,13 @@ const usersDataset: ReportDatasetDef = {
     { key: 'createdAt', label: 'Registered', default: true },
     { key: 'lastLoginAt', label: 'Last login', default: true },
   ],
-  count: ({ where }) => prisma.user.count({ where: where as Prisma.UserWhereInput }),
+  // The role clause is re-applied on BOTH paths rather than trusted from the
+  // caller's filter map: this is the enforcement point, so a hand-built request
+  // cannot widen it back to the staff roster.
+  count: ({ where }) => prisma.user.count({ where: staffExcluded(where) }),
   page: async ({ where, skip, take }) => {
     const rows = await prisma.user.findMany({
-      where: where as Prisma.UserWhereInput,
+      where: staffExcluded(where),
       select: {
         id: true,
         email: true,

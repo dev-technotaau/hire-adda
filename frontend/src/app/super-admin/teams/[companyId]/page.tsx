@@ -52,7 +52,7 @@ export default function SuperAdminTeamDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="teams.view">
         <div className="flex min-h-[40vh] items-center justify-center">
           <Spinner size="lg" />
         </div>
@@ -62,7 +62,7 @@ export default function SuperAdminTeamDetailPage() {
 
   if (!data) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="teams.view">
         <Card padding="lg">
           <p className="text-sm text-[var(--text-muted)]">Team not found.</p>
           <Link
@@ -79,7 +79,7 @@ export default function SuperAdminTeamDetailPage() {
   const { company, members, audit } = data;
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="teams.view">
       <div className="space-y-6">
         <Link
           href="/super-admin/teams"

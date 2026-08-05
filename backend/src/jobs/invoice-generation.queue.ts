@@ -2,6 +2,7 @@ import { Queue } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { registerInvoicePdfEnqueuer } from '../services/invoice.service';
+import { safeJobId } from './job-id';
 
 export const INVOICE_GENERATION_QUEUE_NAME = 'invoice-generation';
 
@@ -29,7 +30,11 @@ invoiceGenerationQueue.on('error', (err) => {
 // Register the enqueue function with the service so it can dispatch async
 // after issuing the invoice row.
 registerInvoicePdfEnqueuer((invoiceId) =>
-  invoiceGenerationQueue.add('generate-pdf', { invoiceId }, { jobId: `invoice:${invoiceId}` })
+  invoiceGenerationQueue.add(
+    'generate-pdf',
+    { invoiceId },
+    { jobId: safeJobId('invoice', invoiceId) }
+  )
 );
 
 logger.info(`Invoice generation queue initialized: ${INVOICE_GENERATION_QUEUE_NAME}`);

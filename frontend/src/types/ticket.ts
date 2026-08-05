@@ -131,3 +131,17 @@ export const TICKET_PRIORITY_COLORS: Record<TicketPriority, string> = {
   HIGH: 'text-[var(--warning)] bg-[var(--warning-light)]',
   URGENT: 'text-[var(--error)] bg-[var(--error-light)]',
 };
+
+/**
+ * An admin a ticket can be assigned to.
+ *
+ * Deliberately minimal — the assignee picker needs a name and an id, and the
+ * endpoint behind it exists specifically so the admin roster is NOT
+ * enumerable through the general user-listing API.
+ */
+export interface TicketAgent {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+}

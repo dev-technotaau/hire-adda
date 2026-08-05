@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Search, Ticket, Clock, ThumbsUp, CalendarPlus, MessageSquare } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
@@ -60,6 +62,7 @@ function getRoleBadgeVariant(role: string): BadgeVariant {
 
 export default function AdminTicketsPage() {
   const router = useRouter();
+  const { can } = usePermissions();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
   const [searchInput, setSearchInput] = useState('');
@@ -78,9 +81,16 @@ export default function AdminTicketsPage() {
   );
 
   // ── Stats ──
+  // `/tickets/stats` is gated on `support.analytics`, which a plain ticket
+  // handler does not hold. Firing it unconditionally spent a 403 on every
+  // page load and left four permanently-empty stat cards on screen — so ask
+  // only when the permission is there, and drop the row entirely when it is
+  // not.
+  const canViewStats = can(PERM.SUPPORT_ANALYTICS);
   const { data: statsData, isLoading: statsLoading } = useQuery({
     queryKey: QUERY_KEYS.TICKETS.STATS,
     queryFn: () => ticketService.getStats(),
+    enabled: canViewStats,
   });
   const stats = statsData?.data;
 
@@ -121,7 +131,10 @@ export default function AdminTicketsPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL]}
+    >
       <div className="space-y-6">
         {/* Header */}
         <div>
@@ -132,70 +145,74 @@ export default function AdminTicketsPage() {
         </div>
 
         {/* Stat Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {statsLoading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i}>
-                <Skeleton variant="rect" height={80} />
-              </Card>
-            ))
-          ) : (
-            <>
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--info-light)]">
-                    <Ticket className="h-6 w-6 text-[var(--info)]" />
+        {canViewStats && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {statsLoading ? (
+              Array.from({ length: 4 }).map((_, i) => (
+                <Card key={i}>
+                  <Skeleton variant="rect" height={80} />
+                </Card>
+              ))
+            ) : (
+              <>
+                <Card>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--info-light)]">
+                      <Ticket className="h-6 w-6 text-[var(--info)]" />
+                    </div>
+                    <div>
+                      <p className="text-sm text-[var(--text-muted)]">Open Tickets</p>
+                      <p className="text-2xl font-bold text-[var(--text)]">{stats?.open ?? 0}</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-sm text-[var(--text-muted)]">Open Tickets</p>
-                    <p className="text-2xl font-bold text-[var(--text)]">{stats?.open ?? 0}</p>
+                </Card>
+                <Card>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--warning-light)]">
+                      <Clock className="h-6 w-6 text-[var(--warning)]" />
+                    </div>
+                    <div>
+                      <p className="text-sm text-[var(--text-muted)]">Avg Response Time</p>
+                      <p className="text-2xl font-bold text-[var(--text)]">
+                        {stats?.avgResponseTimeHours != null
+                          ? `${stats.avgResponseTimeHours.toFixed(1)}h`
+                          : '--'}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </Card>
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                    <Clock className="h-6 w-6 text-[var(--warning)]" />
+                </Card>
+                <Card>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
+                      <ThumbsUp className="h-6 w-6 text-[var(--success)]" />
+                    </div>
+                    <div>
+                      <p className="text-sm text-[var(--text-muted)]">Satisfaction Rate</p>
+                      <p className="text-2xl font-bold text-[var(--text)]">
+                        {stats?.satisfactionRate != null
+                          ? `${stats.satisfactionRate.toFixed(0)}%`
+                          : '--'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-sm text-[var(--text-muted)]">Avg Response Time</p>
-                    <p className="text-2xl font-bold text-[var(--text)]">
-                      {stats?.avgResponseTimeHours != null
-                        ? `${stats.avgResponseTimeHours.toFixed(1)}h`
-                        : '--'}
-                    </p>
+                </Card>
+                <Card>
+                  <div className="flex items-center gap-4">
+                    <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
+                      <CalendarPlus className="text-primary h-6 w-6" />
+                    </div>
+                    <div>
+                      <p className="text-sm text-[var(--text-muted)]">Today&apos;s New</p>
+                      <p className="text-2xl font-bold text-[var(--text)]">
+                        {stats?.todayNew ?? 0}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </Card>
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <ThumbsUp className="h-6 w-6 text-[var(--success)]" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-[var(--text-muted)]">Satisfaction Rate</p>
-                    <p className="text-2xl font-bold text-[var(--text)]">
-                      {stats?.satisfactionRate != null
-                        ? `${stats.satisfactionRate.toFixed(0)}%`
-                        : '--'}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
-                    <CalendarPlus className="text-primary h-6 w-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-[var(--text-muted)]">Today&apos;s New</p>
-                    <p className="text-2xl font-bold text-[var(--text)]">{stats?.todayNew ?? 0}</p>
-                  </div>
-                </div>
-              </Card>
-            </>
-          )}
-        </div>
+                </Card>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Filter Bar */}
         <Card>

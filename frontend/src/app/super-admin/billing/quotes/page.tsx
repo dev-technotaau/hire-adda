@@ -14,7 +14,10 @@ import {
   type AdminQuoteRow,
 } from '@/services/super-admin-billing.service';
 
-const ROLE = ['SUPER_ADMIN'];
+// Admins reach this page when granted 'billing.quotes.view'. The role gate must admit
+// ADMIN or DashboardLayout redirects them to '/' before the permission
+// gate ever runs.
+const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 type Status = AdminQuoteRow['status'];
 
 const TONE: Record<Status, string> = {
@@ -61,7 +64,7 @@ export default function SuperAdminQuotes() {
   }, [status, page, limit]);
 
   return (
-    <DashboardLayout requiredRole={ROLE}>
+    <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="quotes" />
         <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">CV Enterprise quotes</h1>

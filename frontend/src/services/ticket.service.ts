@@ -4,6 +4,7 @@ import { buildQueryString } from '@/lib/utils';
 import type { ApiResponse, PaginatedResponse } from '@/types/api';
 import type {
   SupportTicket,
+  TicketAgent,
   TicketMessage,
   CreateTicketRequest,
   CreateGuestTicketRequest,
@@ -95,6 +96,17 @@ export const ticketService = {
     return res.data;
   },
 
+  /**
+   * Admins a ticket can be assigned to.
+   *
+   * Purpose-built endpoint rather than /admin/users?role=ADMIN — that route
+   * deliberately refuses to enumerate admin accounts, which left the assignee
+   * picker permanently empty.
+   */
+  async listAgents(): Promise<ApiResponse<TicketAgent[]>> {
+    const res = await api.get(API.TICKETS.AGENTS);
+    return res.data;
+  },
   async assignTicket(ticketId: string, assignedToId: string): Promise<ApiResponse<SupportTicket>> {
     const res = await api.patch(API.TICKETS.ASSIGN(ticketId), { assignedToId });
     return res.data;

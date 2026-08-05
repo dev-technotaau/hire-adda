@@ -3,6 +3,8 @@ import { z } from 'zod';
 import * as InvoiceController from '../controllers/invoice.controller';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requirePermission } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role, InvoiceStatus } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
@@ -30,14 +32,17 @@ userRouter.get(
 
 // Super-admin
 const superAdminRouter = Router();
-superAdminRouter.use(protect, restrictTo(Role.SUPER_ADMIN));
+superAdminRouter.use(protect, restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+superAdminRouter.use(trackAdminActivity);
 superAdminRouter.get(
   '/',
+  requirePermission('billing.invoices.view'),
   validate({ query: adminListQuerySchema }),
   InvoiceController.listAllInvoicesAdmin
 );
 superAdminRouter.post(
   '/:id/void',
+  requirePermission('billing.invoices.regenerate'),
   validate({
     params: idParamsSchema,
     body: z.object({ reason: z.string().min(2).max(500) }),
@@ -47,6 +52,7 @@ superAdminRouter.post(
 );
 superAdminRouter.post(
   '/:id/regenerate',
+  requirePermission('billing.invoices.regenerate'),
   validate({ params: idParamsSchema }),
   audit('REGENERATE_INVOICE_PDF', 'Invoice'),
   InvoiceController.regenerateInvoicePdf

@@ -195,6 +195,16 @@ export const adminService = {
     password: string;
     /** E.164, optional — same shape /auth/register accepts. */
     mobileNumber?: string;
+    /**
+     * Initial access, applied by the server in the same request. Both are
+     * optional — an admin created with neither simply sees an empty console
+     * until a super-admin grants something from their Permissions tab.
+     *
+     * The server validates every key against the registry BEFORE writing the
+     * account, so a bad payload fails with nothing created.
+     */
+    roleIds?: string[];
+    permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
   }): Promise<ApiResponse<null>> {
     const res = await api.post(API.SUPER_ADMIN.CREATE_ADMIN, data);
     return res.data;

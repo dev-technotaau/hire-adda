@@ -285,11 +285,28 @@ const guestOnlyPaths = ['/auth/login', '/auth/register', '/auth/forgot-password'
 // Auth paths accessible regardless of auth state (needed post-login)
 const authPaths = [...guestOnlyPaths, '/auth/reset-password', '/auth/verify-email'];
 
+/**
+ * `/super-admin` admits ADMIN as well.
+ *
+ * The admin console is ONE set of pages shared by both roles, unlocked
+ * per-item by PBAC grants (see `Sidebar.tsx#adminConsoleStructure`). An
+ * admin granted `whatsapp.inbox.view` opens the real
+ * `/super-admin/whatsapp` page rather than a duplicate maintained under
+ * `/admin`. The path prefix is a legacy URL, not an authorisation claim.
+ *
+ * Actual authorisation happens in two places that this middleware cannot
+ * and should not replicate:
+ *   • `DashboardLayout`'s `requiredPermission` gates the render.
+ *   • Every API endpoint re-checks via `requirePermission`.
+ *
+ * This map only answers "does this path need a login at all", which is why
+ * the comment below about client-side enforcement still holds.
+ */
 const rolePrefixMap: Record<string, string[]> = {
   '/candidate': ['CANDIDATE'],
   '/employer': ['EMPLOYER'],
   '/admin': ['ADMIN', 'SUPER_ADMIN'],
-  '/super-admin': ['SUPER_ADMIN'],
+  '/super-admin': ['ADMIN', 'SUPER_ADMIN'],
 };
 
 const roleDashboards: Record<string, string> = {

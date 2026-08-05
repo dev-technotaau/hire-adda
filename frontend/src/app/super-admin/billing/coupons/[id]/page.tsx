@@ -51,7 +51,10 @@ export default function SuperAdminCouponDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.coupons.view"
+      >
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -60,7 +63,10 @@ export default function SuperAdminCouponDetailPage() {
   }
   if (error || !coupon) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.coupons.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="coupons" />
           <Card padding="lg">
@@ -93,7 +99,10 @@ export default function SuperAdminCouponDetailPage() {
   })();
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.coupons.view"
+    >
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="coupons" />
 

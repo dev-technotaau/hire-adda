@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { e164Phone, e164PhoneOptional } from './phone.schema';
 import { Role } from '@prisma/client';
 
 // ===============================
@@ -15,10 +16,7 @@ export const registerSchema = z.object({
       firstName: z.string().min(1, 'First name is required').max(50),
       lastName: z.string().min(1, 'Last name is required').max(50),
       role: z.enum([Role.CANDIDATE, Role.EMPLOYER]).default(Role.CANDIDATE),
-      mobileNumber: z
-        .string()
-        .regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number')
-        .optional(),
+      mobileNumber: e164PhoneOptional,
       companyName: z.string().min(1).max(200).optional(),
       agreedToTerms: z
         .boolean()
@@ -67,10 +65,7 @@ export const forgotPasswordSchema = z.object({
   body: z
     .object({
       email: z.string().email('Invalid email address').optional(),
-      mobileNumber: z
-        .string()
-        .regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number')
-        .optional(),
+      mobileNumber: e164PhoneOptional,
     })
     .refine((data) => data.email || data.mobileNumber, {
       message: 'Either email or mobile number is required',
@@ -206,7 +201,7 @@ export type MfaRecoveryVerifyInput = z.infer<typeof mfaRecoveryVerifySchema>['bo
 // ===============================
 export const verifyMobileSchema = z.object({
   body: z.object({
-    mobileNumber: z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number'),
+    mobileNumber: e164Phone,
     otp: z.string().length(6, 'OTP must be 6 digits'),
   }),
 });
@@ -215,7 +210,7 @@ export type VerifyMobileInput = z.infer<typeof verifyMobileSchema>['body'];
 
 export const resendMobileOtpSchema = z.object({
   body: z.object({
-    mobileNumber: z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number'),
+    mobileNumber: e164Phone,
   }),
 });
 
@@ -226,7 +221,7 @@ export type ResendMobileOtpInput = z.infer<typeof resendMobileOtpSchema>['body']
 // ===============================
 export const verifyWhatsappSchema = z.object({
   body: z.object({
-    mobileNumber: z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number'),
+    mobileNumber: e164Phone,
     whatsappNumber: z
       .string()
       .regex(/^\+?[1-9]\d{1,14}$/, 'Invalid WhatsApp number')
@@ -253,7 +248,7 @@ export type ChangeWhatsappNumberInput = z.infer<typeof changeWhatsappNumberSchem
 // ===============================
 export const verifyWhatsappOtpSchema = z.object({
   body: z.object({
-    mobileNumber: z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number'),
+    mobileNumber: e164Phone,
     otp: z.string().length(6, 'OTP must be 6 digits'),
   }),
 });
@@ -285,7 +280,7 @@ export type ConfirmChangeEmailInput = z.infer<typeof confirmChangeEmailSchema>['
 // ===============================
 export const initiateChangeMobileSchema = z.object({
   body: z.object({
-    newMobileNumber: z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid mobile number'),
+    newMobileNumber: e164Phone,
     password: z.string().min(1, 'Password is required'),
   }),
 });

@@ -61,6 +61,23 @@ export const initializeServices = async (): Promise<void> => {
     registerService('PostgreSQL (Prisma)', 'error', (error as Error).message?.slice(0, 50));
   }
 
+  // Admin PBAC — seed the baseline system roles so a fresh install can grant
+  // a coherent job description instead of hand-picking from 400 keys.
+  // Idempotent and non-overwriting; a failure here must not stop boot, since
+  // permissions still resolve correctly with zero roles present.
+  try {
+    const { permissionService } = await import('../services/permission.service');
+    const { GRANTABLE_PERMISSION_KEYS } = await import('./permissions');
+    await permissionService.ensureSystemRoles();
+    registerService(
+      'Admin PBAC',
+      'ready',
+      `${GRANTABLE_PERMISSION_KEYS.length} grantable permissions`
+    );
+  } catch (error) {
+    registerService('Admin PBAC', 'error', (error as Error).message?.slice(0, 50));
+  }
+
   // ═══════════════════════════════════════════════════════════════
   // CACHE & QUEUE
   // ═══════════════════════════════════════════════════════════════

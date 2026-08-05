@@ -2,6 +2,7 @@ import { Queue } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { injectTraceContext } from '../utils/trace-propagation';
+import { safeJobId } from './job-id';
 
 export const ONBOARDING_DRIP_QUEUE_NAME = 'onboarding-drip-queue';
 
@@ -45,7 +46,7 @@ export async function scheduleOnboardingDrip(userId: string, role: string): Prom
         // Role is part of the key so a capability-activation drip (e.g.
         // VENDOR_CONNECT) doesn't collide with the role-signup drip the
         // same user already received as an EMPLOYER.
-        jobId: `drip:${userId}:${role}:${step}`, // Prevent duplicates
+        jobId: safeJobId('drip', userId, role, step), // Prevent duplicates
         delay,
       }
     );

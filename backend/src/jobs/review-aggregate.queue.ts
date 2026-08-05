@@ -48,6 +48,10 @@ export async function enqueueReviewAggregateRefresh(
     await reviewAggregateQueue.add(
       'refresh',
       { companyId, reason },
+      // EXACTLY two colons — BullMQ grandfathers a 3-part id and rejects
+      // every other colon count (see jobs/job-id.ts). Left as-is because it
+      // works and changing it would reset in-flight dedup keys; if you ever
+      // add a segment here, switch to safeJobId() rather than a third colon.
       { jobId: `agg:${companyId}:${window}` }
     );
   } catch (err) {

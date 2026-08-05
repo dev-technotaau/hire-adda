@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as svc from '../services/super-admin-team-vendor.service';
 import { AppError, BadRequestError } from '../exceptions';
+import { hasPermission } from '../middleware/require-permission';
+import { Role } from '@prisma/client';
 
 const parseBool = (v: unknown): boolean | undefined => {
   if (v === undefined) return undefined;
@@ -28,7 +30,34 @@ export const list = async (req: Request, res: Response, next: NextFunction): Pro
 export const detail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const result = await svc.getVendorDetail(String(req.params.id));
-    res.status(200).json({ status: 'success', data: result });
+
+    // ── Field-level scoping ──
+    // The route is gated on `vendors.view`, which means "read this vendor's
+    // profile". The payload carried three things that are NOT that:
+    //   • `leads` — 50 rows naming the EMPLOYER (id, email, name) who sent
+    //     each hiring requirement, plus the job they were hiring for
+    //   • `contactReveals` / `revealCount` — the VENDOR_LEAD reveal ledger
+    //   • `reviews` — 100 rows naming the REVIEWER (id, email, name)
+    // All three are third-party PII belonging to people who are not the
+    // vendor. Same shape as the verification documents and the employer
+    // contact fields: the sensitive part rides inside a payload gated by the
+    // list key, so the narrow key never gets a chance to mean anything.
+    const isSuper = req.user?.role === Role.SUPER_ADMIN;
+    const canLeads = isSuper || (await hasPermission(req, 'vendors.leads'));
+    const canReviews = isSuper || (await hasPermission(req, 'vendors.reviews.view'));
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        ...result,
+        leads: canLeads ? result.leads : [],
+        contactReveals: canLeads ? result.contactReveals : [],
+        revealCount: canLeads ? result.revealCount : 0,
+        leadsRedacted: !canLeads && result.leads.length > 0,
+        reviews: canReviews ? result.reviews : [],
+        reviewsRedacted: !canReviews && result.reviews.length > 0,
+      },
+    });
   } catch (err) {
     next(err);
   }

@@ -6,6 +6,9 @@ import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requireMfaEnabled } from '../middleware/require-mfa';
+import { enforcePermissionMap } from '../middleware/require-permission';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { WHATSAPP_FALLBACK, WHATSAPP_PERMISSION_RULES } from '../config/permission-maps';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { redis } from '../config/redis';
@@ -84,10 +87,18 @@ const waSendLimiter = rateLimit({
   },
 });
 
-// All routes: authenticated SUPER_ADMIN with MFA enabled.
+// All routes: an authenticated admin with MFA, holding the WhatsApp
+// permission the specific route requires.
+//
+// The role gate admits ADMIN as well as SUPER_ADMIN; the permission map in
+// config/permission-maps.ts then decides which admins reach which routes.
+// That map is the readable statement of this domain's access model — read
+// it, not this line, to know who can send a campaign.
 router.use(protect);
-router.use(restrictTo(Role.SUPER_ADMIN));
+router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
 router.use(requireMfaEnabled);
+router.use(trackAdminActivity);
+router.use(enforcePermissionMap(WHATSAPP_PERMISSION_RULES, WHATSAPP_FALLBACK));
 
 router.get('/channels', ctrl.getChannels);
 router.get('/agents', ctrl.getAgents);

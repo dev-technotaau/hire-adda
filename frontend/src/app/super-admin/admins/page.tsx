@@ -29,6 +29,10 @@ import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import { adminPermissionService } from '@/services/admin-permission.service';
+import { roleColorClass } from '@/constants/permissions';
+import { cn } from '@/lib/utils';
+import type { MatrixRow } from '@/types/permissions';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { formatRelativeDate } from '@/lib/utils';
 import { ROUTES } from '@/constants/routes';
@@ -44,6 +48,13 @@ export default function ManageAdminsPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin', 'admins'],
     queryFn: () => adminService.listAdmins(),
+  });
+
+  // One matrix fetch for the whole list — each row reads its own slice
+  // rather than issuing a request per admin.
+  const { data: matrix } = useQuery({
+    queryKey: ['admin-control', 'matrix'],
+    queryFn: () => adminPermissionService.getMatrix(),
   });
 
   const admins: UserListItem[] = data?.data?.items || [];
@@ -196,6 +207,9 @@ export default function ManageAdminsPage() {
                         <Mail className="h-3 w-3" />
                         <span>{admin.email}</span>
                       </div>
+                      {/* Access summary — the question a super-admin is
+                          actually scanning this list for. */}
+                      <AdminAccessSummary adminId={admin.id} matrix={matrix} />
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -205,6 +219,17 @@ export default function ManageAdminsPage() {
                     <span className="text-xs text-[var(--text-muted)]">
                       Joined {formatRelativeDate(admin.createdAt)}
                     </span>
+                    <Tooltip content="Manage this admin's permissions">
+                      <Link href={`${ROUTES.SUPER_ADMIN.ADMIN_DETAIL(admin.id)}?tab=permissions`}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<KeyRound className="h-3.5 w-3.5" />}
+                        >
+                          Permissions
+                        </Button>
+                      </Link>
+                    </Tooltip>
                     <Tooltip content="View admin details">
                       <Link href={ROUTES.SUPER_ADMIN.ADMIN_DETAIL(admin.id)}>
                         <Button
@@ -411,5 +436,55 @@ export default function ManageAdminsPage() {
         </Modal>
       </div>
     </DashboardLayout>
+  );
+}
+
+/**
+ * Compact access summary for a row in the admins list.
+ *
+ * Shows the roles an admin holds plus a total permission count, so the list
+ * answers "who has what" at a glance instead of requiring a click into each
+ * admin. Renders nothing until the matrix loads, and shows an explicit
+ * "no access" state — an admin with zero permissions is a real and
+ * important state (a freshly-created account), not a loading artefact.
+ */
+function AdminAccessSummary({
+  adminId,
+  matrix,
+}: {
+  adminId: string;
+  matrix: MatrixRow[] | undefined;
+}) {
+  if (!matrix) return null;
+  const row = matrix.find((r) => r.admin.id === adminId);
+  // Super-admins never appear in the matrix (they hold no grant rows).
+  if (!row) return null;
+
+  if (row.roles.length === 0 && row.allowed.length === 0) {
+    return (
+      <p className="mt-1 text-xs text-amber-600">
+        No permissions granted yet — this admin sees an empty console.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      {row.roles.map((r) => (
+        <span
+          key={r.id}
+          className={cn(
+            'rounded px-1.5 py-0.5 text-[10px] font-medium ring-1',
+            roleColorClass(r.color),
+          )}
+        >
+          {r.name}
+        </span>
+      ))}
+      <span className="text-[11px] text-[var(--text-muted)]">
+        {row.allowed.length} permission{row.allowed.length === 1 ? '' : 's'}
+        {row.denyCount > 0 && ` · ${row.denyCount} denied`}
+      </span>
+    </div>
   );
 }

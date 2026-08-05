@@ -145,14 +145,34 @@ export class AdminService {
       verified?: ('email' | 'mobile' | 'whatsapp')[];
       accountType?: 'COMPANY' | 'INDIVIDUAL';
       hiringType?: 'DIRECT' | 'CONSULTANCY';
-    }
+    },
+    /**
+     * The subjects the CALLER is permitted to see, derived from their
+     * `users.candidates.account.view` / `users.employers.account.view`
+     * grants. This is what makes "grant candidates but not employers"
+     * actually mean something in the list — without it, a candidates-only
+     * admin sees every employer row.
+     *
+     * Omitted for super-admins, who see both.
+     */
+    allowedRoles?: Role[]
   ) {
     const skip = (page - 1) * limit;
-    const where: any = {
-      role: { notIn: [Role.ADMIN, Role.SUPER_ADMIN] },
-    };
 
-    if (role) where.role = role;
+    // Admin and super-admin accounts are never listed here — they are
+    // managed exclusively from Manage Admins.
+    const visibleRoles: Role[] = (allowedRoles ?? [Role.CANDIDATE, Role.EMPLOYER]).filter(
+      (r) => r !== Role.ADMIN && r !== Role.SUPER_ADMIN
+    );
+
+    const where: any = { role: { in: visibleRoles } };
+
+    // A `role` query param may only NARROW the permitted set. Previously
+    // this assigned `where.role = role` unconditionally, which OVERWROTE
+    // the exclusion above — so `?role=ADMIN` enumerated every admin account.
+    if (role && visibleRoles.includes(role)) {
+      where.role = role;
+    }
 
     // Search by name or email
     if (filters?.search) {
@@ -341,6 +361,10 @@ export class AdminService {
   async activateUser(userId: string, adminId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new AppError('User not found', 404);
+    // Matches the guard its `deleteUser` and `suspendUser` siblings already
+    // carry. Without it, un-suspending a super-admin was reachable here
+    // even though suspending one is refused.
+    if (user.role === Role.SUPER_ADMIN) throw new AppError('Cannot modify a super admin', 403);
 
     await prisma.$transaction([
       prisma.user.update({
@@ -397,8 +421,21 @@ export class AdminService {
 
   /**
    * Get User Details
+   *
+   * `scope` narrows the attached profile to what the caller may actually
+   * see. `/users/:id` is gated on `account.view` — "the account record" —
+   * but returned the full candidate profile (CV, salary history, notice
+   * period) and the full company record (private contact email and phone)
+   * alongside it. Those are separate registry keys precisely because a
+   * help-desk admin resolving a sign-in problem has no business reading
+   * either; passing `scope` is what finally makes them mean something.
+   *
+   * Omitted `scope` (the super-admin path) keeps the full payload.
    */
-  async getUserDetails(userId: string) {
+  async getUserDetails(
+    userId: string,
+    scope?: { candidateProfile: boolean; companyProfile: boolean; companyContact: boolean }
+  ) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -429,7 +466,30 @@ export class AdminService {
       },
     });
     if (!user) throw new AppError('User not found', 404);
-    return user;
+    if (!scope) return user;
+
+    // Drop rather than blank the whole profile so the client can tell
+    // "no profile on this account" (null) from "you may not read it"
+    // (absent + the redaction flags below).
+    const { candidateProfile, companyProfile, ...rest } = user;
+    return {
+      ...rest,
+      candidateProfile: scope.candidateProfile ? candidateProfile : undefined,
+      candidateProfileRedacted: !scope.candidateProfile && candidateProfile != null,
+      companyProfile: scope.companyProfile
+        ? scope.companyContact
+          ? companyProfile
+          : companyProfile && {
+              ...companyProfile,
+              contactEmail: null,
+              contactPhone: null,
+              contactPersonName: null,
+              contactPersonDesignation: null,
+              contactRedacted: true,
+            }
+        : undefined,
+      companyProfileRedacted: !scope.companyProfile && companyProfile != null,
+    };
   }
 
   /**
@@ -1188,10 +1248,33 @@ export class AdminService {
   /**
    * Bulk export users (queues data export job)
    */
-  async bulkExportUsers(userIds: string[], adminId: string, format: 'csv' | 'xlsx' = 'csv') {
+  /**
+   * Target restriction shared by every bulk operation.
+   *
+   * `denyAdminTargets` guards the per-record routes by inspecting `:id`, but
+   * bulk endpoints carry their targets in the BODY, so that middleware never
+   * fires. Without this, an admin holding `users.bulk.suspend` could post a
+   * peer admin's id and lock them out of the console — the same privilege
+   * attack, just through a different door. `bulkExportUsers` was worse: it
+   * would export the admin roster itself.
+   *
+   * Super-admins are unrestricted; everyone else sees candidates and
+   * employers only.
+   */
+  private bulkTargetScope(actorRole?: Role) {
+    if (actorRole === Role.SUPER_ADMIN) return { role: { not: Role.SUPER_ADMIN } };
+    return { role: { in: [Role.CANDIDATE, Role.EMPLOYER] } };
+  }
+
+  async bulkExportUsers(
+    userIds: string[],
+    adminId: string,
+    format: 'csv' | 'xlsx' = 'csv',
+    actorRole?: Role
+  ) {
     // Validate user IDs
     const users = await prisma.user.findMany({
-      where: { id: { in: userIds } },
+      where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole) },
       select: { id: true, email: true, role: true },
     });
 
@@ -1219,10 +1302,11 @@ export class AdminService {
   async bulkNotifyUsers(
     userIds: string[],
     adminId: string,
-    notification: { title: string; message: string; type?: string }
+    notification: { title: string; message: string; type?: string },
+    actorRole?: Role
   ) {
     const users = await prisma.user.findMany({
-      where: { id: { in: userIds } },
+      where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole) },
       select: { id: true },
     });
 
@@ -1264,12 +1348,13 @@ export class AdminService {
   /**
    * Bulk suspend users
    */
-  async bulkSuspendUsers(userIds: string[], adminId: string, reason?: string) {
-    // Validate users (cannot suspend self or super admins)
+  async bulkSuspendUsers(userIds: string[], adminId: string, reason?: string, actorRole?: Role) {
+    // Cannot suspend yourself, a super-admin, or — unless you ARE a
+    // super-admin — a peer admin.
     const users = await prisma.user.findMany({
       where: {
         id: { in: userIds },
-        role: { not: Role.SUPER_ADMIN },
+        ...this.bulkTargetScope(actorRole),
         NOT: { id: adminId },
       },
       select: { id: true, email: true },
@@ -1308,9 +1393,9 @@ export class AdminService {
   /**
    * Bulk activate users
    */
-  async bulkActivateUsers(userIds: string[], adminId: string) {
+  async bulkActivateUsers(userIds: string[], adminId: string, actorRole?: Role) {
     const users = await prisma.user.findMany({
-      where: { id: { in: userIds }, isSuspended: true },
+      where: { id: { in: userIds }, isSuspended: true, ...this.bulkTargetScope(actorRole) },
       select: { id: true, email: true },
     });
 

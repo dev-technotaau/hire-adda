@@ -323,7 +323,14 @@ export const superAdminCreateJobSchema = z.object({
 });
 
 export const superAdminUpdateJobSchema = z.object({
-  body: updateJobSchema.shape.body,
+  // `expectedUpdatedAt` carries the `updatedAt` the client loaded, so a
+  // concurrent edit by another admin is caught at write time and refused
+  // with 409 instead of silently overwriting their work. Optional because
+  // scripted/backfill callers legitimately opt out; when present it MUST
+  // match. See utils/optimistic-lock.ts.
+  body: updateJobSchema.shape.body.and(
+    z.object({ expectedUpdatedAt: z.string().datetime({ offset: true }).optional() })
+  ),
   params: z.object({ id: z.string().uuid('Invalid job id') }),
 });
 

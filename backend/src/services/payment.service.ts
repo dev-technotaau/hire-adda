@@ -346,7 +346,8 @@ export async function recordPayment(
 
 async function enqueueFraudScan(paymentId: string): Promise<void> {
   const { fraudScanQueue } = await import('../jobs/fraud-scan.queue');
-  await fraudScanQueue.add('fraud-scan', { paymentId }, { jobId: `fraud:${paymentId}` });
+  const { safeJobId } = await import('../jobs/job-id');
+  await fraudScanQueue.add('fraud-scan', { paymentId }, { jobId: safeJobId('fraud', paymentId) });
 }
 
 async function notifyPaymentCaptured(orderId: string): Promise<void> {

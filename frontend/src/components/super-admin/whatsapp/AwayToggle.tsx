@@ -5,7 +5,8 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
 import BrandIcon from '@/components/common/BrandIcon';
-import { useAuthStore } from '@/store/auth.store';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { ApiError } from '@/types/api';
 
@@ -19,12 +20,17 @@ import type { ApiError } from '@/types/api';
  */
 export default function AwayToggle() {
   const qc = useQueryClient();
-  const { user } = useAuthStore();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  // Permission-gated, not role-gated: this control is mounted globally in
+  // DashboardHeader and self-gates, so a role check meant a granted admin
+  // running the WhatsApp inbox could not see or change the away status even
+  // though the endpoints behind it accept them.
+  const { can } = usePermissions();
+  const canView = can(PERM.WA_SETTINGS_VIEW);
+  const canEdit = can(PERM.WA_SETTINGS_EDIT);
   const { data } = useQuery({
     queryKey: ['wa-settings'],
     queryFn: () => svc.getSettings(),
-    enabled: isSuperAdmin,
+    enabled: canView,
   });
   const settings = data?.data ?? null;
   const away = settings?.awayMode ?? false;
@@ -39,7 +45,7 @@ export default function AwayToggle() {
       showToast.error((e as unknown as ApiError).message || 'Failed to update status'),
   });
 
-  if (!isSuperAdmin || !settings) return null;
+  if (!canView || !settings) return null;
 
   return (
     <button
@@ -47,7 +53,7 @@ export default function AwayToggle() {
       role="switch"
       aria-checked={!away}
       onClick={() => mut.mutate(!away)}
-      disabled={mut.isPending}
+      disabled={mut.isPending || !canEdit}
       aria-label={
         away
           ? 'WhatsApp status: Away — tap to go Online'

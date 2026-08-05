@@ -21,6 +21,10 @@ import {
   Minus,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
+import LockBanner from '@/components/admin/LockBanner';
+import { useResourceLock } from '@/hooks/use-resource-lock';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -70,6 +74,11 @@ function getRoleBadgeVariant(role: string): BadgeVariant {
 export default function AdminTicketDetailPage() {
   const params = useParams();
   const id = params.id as string;
+
+  // Presence for the shared help-desk queue — see the LockBanner comment in
+  // the render for why this never escalates to an edit lock.
+  const presence = useResourceLock('SupportTicket', id);
+  const { can } = usePermissions();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -87,17 +96,30 @@ export default function AdminTicketDetailPage() {
   });
   const ticket = ticketData?.data;
 
-  // ── Fetch admin users for assignment dropdown ──
-  const { data: adminUsersData } = useQuery({
-    queryKey: QUERY_KEYS.ADMIN.USERS({ role: 'ADMIN', limit: 100 }),
-    queryFn: () => adminService.getUsers({ role: 'ADMIN', limit: 100 }),
+  /**
+   * Assignee options.
+   *
+   * Sourced from the purpose-built `/tickets/agents` endpoint, NOT from
+   * `/admin/users?role=ADMIN` — that route deliberately refuses to enumerate
+   * admin accounts, which left this dropdown containing only "Unassigned"
+   * and made `support.tickets.assign` unusable for every role.
+   *
+   * Only fetched when the caller can actually assign; otherwise the query
+   * would 403 on every ticket open for agents who merely read the queue.
+   */
+  const canAssign = can(PERM.SUPPORT_TICKETS_ASSIGN);
+  const { data: agentsData } = useQuery({
+    queryKey: ['tickets', 'agents'],
+    queryFn: () => ticketService.listAgents(),
+    enabled: canAssign,
+    staleTime: 5 * 60 * 1000,
   });
-  const adminUsers = adminUsersData?.data?.items || [];
+  const agents = agentsData?.data ?? [];
   const assigneeOptions = [
     { value: '', label: 'Unassigned' },
-    ...adminUsers.map((u) => ({
-      value: u.id,
-      label: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+    ...agents.map((a) => ({
+      value: a.id,
+      label: `${a.firstName || ''} ${a.lastName || ''}`.trim() || a.email,
     })),
   ];
 
@@ -294,7 +316,10 @@ export default function AdminTicketDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredAnyPermission={[PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL]}
+      >
         <div className="flex items-center justify-center py-20">
           <Spinner size="lg" />
         </div>
@@ -304,7 +329,10 @@ export default function AdminTicketDetailPage() {
 
   if (!ticket) {
     return (
-      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredAnyPermission={[PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL]}
+      >
         <div className="py-20 text-center">
           <p className="text-[var(--text-muted)]">Ticket not found.</p>
           <Tooltip content="Return to tickets list">
@@ -323,8 +351,18 @@ export default function AdminTicketDetailPage() {
   const messages = ticket.messages || [];
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredAnyPermission={[PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL]}
+    >
       <div className="space-y-6">
+        {/* The classic help-desk collision: two agents open the same ticket
+            and both reply. Presence makes that visible before either starts
+            typing. Deliberately presence-only — replies are append-only, so
+            there is no overwrite to prevent and an edit lock would just
+            stop a legitimate second responder. */}
+        <LockBanner lock={presence} entityLabel="ticket" />
+
         {/* Header */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -495,17 +533,22 @@ export default function AdminTicketDetailPage() {
               )}
             </Card>
 
-            {/* Assigned Admin */}
-            <Card>
-              <h3 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">Assigned To</h3>
-              <Select
-                options={assigneeOptions}
-                value={assigneeId}
-                onChange={handleAssigneeChange}
-                placeholder="Select admin..."
-                disabled={assignMutation.isPending}
-              />
-            </Card>
+            {/* Assigned Admin — hidden without `support.tickets.assign`,
+                which is also what enables the agent list query above. */}
+            {canAssign && (
+              <Card>
+                <h3 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">
+                  Assigned To
+                </h3>
+                <Select
+                  options={assigneeOptions}
+                  value={assigneeId}
+                  onChange={handleAssigneeChange}
+                  placeholder="Select admin..."
+                  disabled={assignMutation.isPending}
+                />
+              </Card>
+            )}
 
             {/* Status */}
             <Card>

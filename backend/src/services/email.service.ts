@@ -9,6 +9,26 @@ interface EmailOptions {
   html: string;
   text?: string;
   replyTo?: string;
+  /**
+   * Delivery class.
+   *
+   * `transactional` (default) is unchanged behaviour: password resets, OTPs,
+   * application updates. These must ALWAYS attempt delivery — never
+   * suppressed, never carrying an unsubscribe header, because a user cannot
+   * opt out of account security.
+   *
+   * `bulk` is the marketing-class mail the recurring digests send. It goes
+   * through the same compliance gate the campaign system uses:
+   * suppression-list check, List-Unsubscribe + RFC 8058 one-click,
+   * `Precedence: bulk`, and a VERP return-path so bounces are attributable.
+   * Gmail and Yahoo require the one-click header on bulk mail; without it
+   * this class gets throttled or spam-foldered.
+   */
+  deliveryClass?: 'transactional' | 'bulk';
+  /** Bulk only: the user this is going to — drives the VERP id and unsub token. */
+  userId?: string;
+  /** Bulk only: digest category, so unsubscribing turns off only that one. */
+  digestCategory?: string;
 }
 
 // Create reusable transporter object using the default SMTP transport
@@ -44,6 +64,49 @@ export const sendEmail = async (options: EmailOptions): Promise<any> => {
       return { messageId: 'test-id' };
     }
 
+    const isBulk = options.deliveryClass === 'bulk';
+    let headers: Record<string, string> | undefined;
+    let envelopeFrom: string | undefined;
+
+    if (isBulk) {
+      // ── Suppression gate ──
+      // Reuses the campaign system's suppression list, which the IMAP
+      // bounce/complaint pipeline feeds. Applied to BULK ONLY: suppressing a
+      // password reset because a mailbox once bounced would lock people out
+      // of their own accounts.
+      const { isSuppressed } = await import('./email-suppression.service');
+      if (await isSuppressed(options.to)) {
+        logger.info(`Bulk email skipped — suppressed: ${options.to}`);
+        return { messageId: 'suppressed', skipped: true };
+      }
+
+      const { notificationUnsubscribeUrl } = await import('../utils/email-token');
+      const replyTo = options.replyTo || env.EMAIL_REPLY_TO || env.EMAIL_FROM;
+      headers = { Precedence: 'bulk', 'Auto-Submitted': 'auto-generated' };
+
+      if (options.userId) {
+        const unsubUrl = notificationUnsubscribeUrl({
+          u: options.userId,
+          ...(options.digestCategory ? { k: options.digestCategory } : {}),
+        });
+        const mailto = `mailto:${replyTo}?subject=unsubscribe`;
+        headers['List-Unsubscribe'] = `<${unsubUrl}>, <${mailto}>`;
+        headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+
+        // VERP return-path so the bounce is attributable.
+        //
+        // `n-` prefix, NOT `n.` — the inbound parser matches
+        // `bounce+([A-Za-z0-9_-]+)@`, which excludes dots, so a dotted local
+        // part would be silently unparseable. The prefix distinguishes a
+        // notification bounce from a campaign recipient id; the campaign
+        // recipient lookup simply misses and the handler falls back to the
+        // DSN's failed-recipient address, which is what drives suppression.
+        if (env.EMAIL_BOUNCE_DOMAIN) {
+          envelopeFrom = `bounce+n-${options.userId}@${env.EMAIL_BOUNCE_DOMAIN}`;
+        }
+      }
+    }
+
     const info = await transporter.sendMail({
       from: `"${env.SMTP_FROM_NAME}" <${env.EMAIL_FROM}>`, // sender address
       to: options.to, // list of receivers
@@ -51,6 +114,8 @@ export const sendEmail = async (options: EmailOptions): Promise<any> => {
       subject: options.subject, // Subject line
       text: options.text, // plain text body
       html: options.html, // html body
+      ...(headers ? { headers } : {}),
+      ...(envelopeFrom ? { envelope: { from: envelopeFrom, to: options.to } } : {}),
     });
 
     logger.info(`Email sent: ${info.messageId}`);

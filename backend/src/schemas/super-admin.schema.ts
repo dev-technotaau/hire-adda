@@ -22,6 +22,25 @@ export const createAdminSchema = z.object({
     firstName: z.string().min(1).max(50),
     lastName: z.string().min(1).max(50),
     mobileNumber: e164Phone.optional(),
+
+    /**
+     * Initial access, applied atomically-ish with the account.
+     *
+     * Both optional: creating an admin with no access at all is legitimate
+     * (they see an empty console until granted). Keys are validated against
+     * the registry BEFORE the account row is written, so a typo produces a
+     * 400 with nothing created rather than an orphaned ungranted admin.
+     */
+    roleIds: z.array(z.string().uuid()).max(50).optional(),
+    permissions: z
+      .array(
+        z.object({
+          permissionKey: z.string().min(1).max(120),
+          effect: z.enum(['ALLOW', 'DENY']).optional(),
+        })
+      )
+      .max(500)
+      .optional(),
   }),
 });
 
@@ -39,8 +58,25 @@ export const createUserSchema = z.object({
     password: z.string().min(8).max(128),
     firstName: z.string().min(1).max(50),
     lastName: z.string().min(1).max(50),
+    // `ADMIN` is accepted by the schema but refused at the service unless the
+    // CALLER is a super-admin (see `denyAdminRoleBody` + createUser's actor
+    // check) — `users.create` alone must never mint a peer admin.
     role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']),
     mobileNumber: e164Phone.optional(),
+
+    // Initial access, honoured only when `role === 'ADMIN'`. Same shape and
+    // same pre-write validation as `createAdminSchema`, so the two paths
+    // that can produce an admin account behave identically.
+    roleIds: z.array(z.string().uuid()).max(50).optional(),
+    permissions: z
+      .array(
+        z.object({
+          permissionKey: z.string().min(1).max(120),
+          effect: z.enum(['ALLOW', 'DENY']).optional(),
+        })
+      )
+      .max(500)
+      .optional(),
   }),
 });
 

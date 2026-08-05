@@ -22,12 +22,18 @@ import { Users, Briefcase, BarChart3 } from 'lucide-react';
 import ReportBuilder from '@/components/admin/ReportBuilder';
 import QuickExportCard from '@/components/admin/QuickExportCard';
 
-/** Segment options for the users export — mirrors the Role enum. */
+/**
+ * Segment options for the users export.
+ *
+ * Candidates and employers only — a users export is about the PLATFORM's users.
+ * Staff were offered here and included in the "All" dump, which meant anyone
+ * holding `reports.exports.users` could download the full admin roster (name,
+ * email, mobile, last login) as a spreadsheet. The server now excludes them
+ * unconditionally, so listing them would just be a filter that returns nothing.
+ */
 const ROLE_OPTIONS = [
   { value: 'CANDIDATE', label: 'Candidates' },
   { value: 'EMPLOYER', label: 'Employers' },
-  { value: 'ADMIN', label: 'Admins' },
-  { value: 'SUPER_ADMIN', label: 'Super admins' },
 ];
 
 /** Segment options for the jobs export — mirrors the JobStatus enum. */
@@ -40,7 +46,7 @@ const JOB_STATUS_OPTIONS = [
 
 export default function ReportsPage() {
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="reports.view">
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Reports &amp; Exports</h1>

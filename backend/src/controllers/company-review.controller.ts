@@ -20,6 +20,7 @@ import {
   clientUserAgent,
 } from '../utils/fingerprint';
 import { AppError, BadRequestError, NotFoundError } from '../exceptions';
+import { assertPermission } from '../middleware/require-permission';
 
 function looksLikeUuid(v: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -484,6 +485,13 @@ export const listSuperAdminReviews = async (req: Request, res: Response, next: N
       'REJECTED',
       'DELETED',
     ] as const);
+    // The `reports` tab surfaces reader-filed abuse reports — reporter
+    // identity, free-text allegations — which is a different disclosure from
+    // "list the reviews". `reviews.reports.view` exists precisely for it, and
+    // the bare route gate (`reviews.view`) was letting anyone who could read
+    // reviews switch tabs into it.
+    if (tab === 'reports') await assertPermission(req, 'reviews.reports.view');
+
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const result = await svc.listSuperAdminReviews({
       ...filters,
@@ -509,6 +517,17 @@ export const moderateReview = async (req: Request, res: Response, next: NextFunc
       'DELETE',
     ] as const);
     if (!action) throw new BadRequestError('Invalid moderation action');
+
+    // ── Per-action permission ──
+    // The route gate is `reviews.approve`, which is right for APPROVE/FLAG
+    // but was also letting it cover REJECT and DELETE — so `reviews.reject`
+    // and `reviews.delete` were registry nodes that enforced nothing, and an
+    // admin granted approve-only could delete a review through the API even
+    // though the UI hides the button. Separation of duty between "publish
+    // it" and "destroy it" is the whole reason those keys exist.
+    if (action === 'REJECT') await assertPermission(req, 'reviews.reject');
+    if (action === 'DELETE') await assertPermission(req, 'reviews.delete');
+
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
     const data = await svc.moderateReview(reviewId, action, adminUserId, reason);
     res.status(200).json({ status: 'success', data });

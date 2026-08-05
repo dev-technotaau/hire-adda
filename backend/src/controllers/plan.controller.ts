@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as PlanService from '../services/plan.service';
 import { success, created, noContent } from '../utils/response';
+import prisma from '../config/prisma';
+import { assertUnmodified } from '../utils/optimistic-lock';
 import { NotFoundError } from '../exceptions';
 import type { CreatePlanInput, UpdatePlanInput } from '../types/billing.types';
 import type {
@@ -112,12 +114,27 @@ export const createPlan = async (
 };
 
 export const updatePlan = async (
-  req: Request<{ id: string }, unknown, UpdatePlanInput>,
+  req: Request<{ id: string }, unknown, UpdatePlanInput & { expectedUpdatedAt?: string }>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
-    const plan = await PlanService.updatePlan(req.params.id, req.body, req.user?.id);
+    const { expectedUpdatedAt, ...payload } = req.body;
+
+    // The plan editor posts the WHOLE form, so a concurrent edit is a silent
+    // revert of someone else's pricing change — the highest-blast-radius
+    // collision in the admin console. Refuse rather than overwrite.
+    const current = await prisma.plan.findUnique({
+      where: { id: req.params.id },
+      select: { updatedAt: true },
+    });
+    assertUnmodified(current, expectedUpdatedAt, 'Plan');
+
+    const plan = await PlanService.updatePlan(
+      req.params.id,
+      payload as UpdatePlanInput,
+      req.user?.id
+    );
     success(res, plan, 'Plan updated');
   } catch (err) {
     next(err);

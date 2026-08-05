@@ -243,7 +243,10 @@ export default function NewCampaignPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.campaigns.create"
+    >
       <div className="space-y-6">
         <Link
           href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS}

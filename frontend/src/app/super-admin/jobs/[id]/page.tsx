@@ -191,7 +191,10 @@ export default function SuperAdminJobDetailPage() {
 
   if (jobLoading) {
     return (
-      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="jobs.listing.view"
+      >
         <div className="space-y-6">
           <Skeleton variant="line" width="200px" height="32px" />
           <Skeleton variant="rect" height="200px" />
@@ -203,7 +206,10 @@ export default function SuperAdminJobDetailPage() {
 
   if (!job) {
     return (
-      <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="jobs.listing.view"
+      >
         <div className="flex flex-col items-center justify-center py-20">
           <Briefcase className="h-12 w-12 text-[var(--text-muted)]" />
           <h2 className="mt-4 text-lg font-semibold text-[var(--text)]">Job not found</h2>
@@ -226,7 +232,7 @@ export default function SuperAdminJobDetailPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="jobs.listing.view">
       <div className="space-y-6">
         {/* Breadcrumb */}
         <Breadcrumb

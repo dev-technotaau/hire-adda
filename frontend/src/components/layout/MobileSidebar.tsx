@@ -16,7 +16,13 @@ import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
-import { getNavStructure, filterStructureByFeature, SidebarNavTree, type NavItem } from './Sidebar';
+import { usePermissions } from '@/hooks/use-permissions';
+import {
+  getNavStructure,
+  filterStructureByFeature,
+  buildNavFilter,
+  SidebarNavTree,
+} from './Sidebar';
 import type { Role } from '@/types/auth';
 
 const ROLE_BADGE_VARIANT: Record<string, 'info' | 'success' | 'warning' | 'error'> = {
@@ -47,9 +53,20 @@ export default function MobileSidebar() {
 
   const dashboardPath = user?.role ? ROLE_DASHBOARDS[user.role as Role] : '/';
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
-  const keep = (it: NavItem) =>
-    !it.requiresFeature || entitlementsLoading || hasFeature(it.requiresFeature);
-  const structure = filterStructureByFeature(getNavStructure(user?.role), keep);
+  const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
+  // Same predicate as the desktop sidebar so the two can never disagree
+  // about what a given admin is allowed to see.
+  const structure = filterStructureByFeature(
+    getNavStructure(user?.role),
+    buildNavFilter({
+      hasFeature,
+      entitlementsLoading,
+      can,
+      canAny,
+      isSuperAdmin,
+      permissionsLoading,
+    }),
+  );
 
   // Close on route change
   useEffect(() => {

@@ -159,3 +159,60 @@ function page(title: string, message: string): string {
 h1{font-size:22px;color:#111827;margin:0 0 12px}p{font-size:15px;color:#4b5563;line-height:1.6;margin:0}</style></head>
 <body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`;
 }
+
+/* ══════════ Notification digest opt-out (separate from campaigns) ══════════ */
+
+/**
+ * RFC 8058 one-click: POST /n/u/:token
+ *
+ * Providers (Gmail, Yahoo) POST this with no user interaction, so it must be
+ * fast, side-effect-idempotent, and must NOT require auth or a confirmation
+ * step. A 200 is required even when we cannot act, or the provider marks the
+ * unsubscribe as failing and may downgrade sender reputation.
+ */
+export const notificationUnsubscribeOneClick = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const payload = verifyToken<{ u: string; k?: string }>(String(req.params.token || ''));
+  if (!payload?.u) {
+    res.status(400).send('Invalid unsubscribe link');
+    return;
+  }
+  const { optOutOfDigest } = await import('../services/notification-optout.service');
+  void optOutOfDigest(payload.u, payload.k).catch(() => {});
+  res.status(200).send('You have been unsubscribed.');
+};
+
+/** Human landing: GET /n/u/:token — acts, then explains exactly what stopped. */
+export const notificationUnsubscribeLanding = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const payload = verifyToken<{ u: string; k?: string }>(String(req.params.token || ''));
+  if (!payload?.u) {
+    res.status(400).send(page('Invalid link', 'This unsubscribe link is invalid or has expired.'));
+    return;
+  }
+  const { optOutOfDigest } = await import('../services/notification-optout.service');
+  const result = await optOutOfDigest(payload.u, payload.k);
+  if (!result.ok) {
+    res
+      .status(200)
+      .send(
+        page(
+          'Something went wrong',
+          'We could not update your preferences. Please try from your account settings.'
+        )
+      );
+    return;
+  }
+  res
+    .status(200)
+    .send(
+      page(
+        'Unsubscribed',
+        `You will no longer receive <strong>${result.what}</strong>. Account, security and application updates are unaffected — you can change this any time in your notification settings.`
+      )
+    );
+};

@@ -118,7 +118,10 @@ export default function SuperAdminSubscriptionDetailPage() {
 
   if (loading) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.subscriptions.view"
+      >
         <div className="mx-auto flex max-w-5xl justify-center px-4 py-16">
           <Spinner />
         </div>
@@ -127,7 +130,10 @@ export default function SuperAdminSubscriptionDetailPage() {
   }
   if (error || !sub) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="billing.subscriptions.view"
+      >
         <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
           <BillingNav active="subscriptions" />
           <Card padding="lg">
@@ -156,7 +162,10 @@ export default function SuperAdminSubscriptionDetailPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="billing.subscriptions.view"
+    >
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <BillingNav active="subscriptions" />
 

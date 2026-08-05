@@ -105,6 +105,14 @@ export interface SaVendorDetail {
   contactReveals: SaVendorContactReveal[];
   revealCount: number;
   savedCount: number;
+  /**
+   * Set when leads/reviews EXIST but were withheld because the caller lacks
+   * `vendors.leads` / `vendors.reviews.view`. Both arrays arrive empty in
+   * that case, so without these an over-scoped page would read "No leads
+   * received" — a factual claim about the business that happens to be false.
+   */
+  leadsRedacted?: boolean;
+  reviewsRedacted?: boolean;
 }
 
 export interface SaVendorContactReveal {

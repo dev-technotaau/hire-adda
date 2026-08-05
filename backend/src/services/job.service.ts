@@ -1057,6 +1057,26 @@ export class JobService {
           jobId
         )
         .catch(() => {});
+
+      // "More roles like this" — DELAYED, and keyed on the candidate so a
+      // burst of applications in one session collapses into a single
+      // follow-up. Sending it instantly would land on top of the submission
+      // confirmation, which reads as spam rather than help.
+      void (async () => {
+        try {
+          const [{ matchingQueue }, { safeJobId }] = await Promise.all([
+            import('../jobs/matching.queue'),
+            import('../jobs/job-id'),
+          ]);
+          await matchingQueue.add(
+            'notify-similar-jobs',
+            { userId, jobId, reason: 'applied' },
+            { jobId: safeJobId('similar-jobs', userId), delay: 24 * 60 * 60 * 1000 }
+          );
+        } catch {
+          /* best effort — a missed nudge must never fail the application */
+        }
+      })();
     }
 
     return application;
@@ -1314,6 +1334,37 @@ export class JobService {
             );
           })
           .catch((err: any) => logger.error('Failed to send status notification', err));
+      }
+
+      // ── Rejection: point them at other live roles ──
+      // A rejection is the moment a candidate is most likely to disengage
+      // entirely, and it is where Naukri/LinkedIn surface alternatives. Same
+      // delayed, candidate-keyed, policy-gated nudge as the apply path — so a
+      // recruiter clearing ten applications at once still produces at most one
+      // message, and never on top of the rejection itself.
+      if (status === 'REJECTED' && appWithCandidate) {
+        void (async () => {
+          try {
+            const [{ matchingQueue }, { safeJobId }] = await Promise.all([
+              import('../jobs/matching.queue'),
+              import('../jobs/job-id'),
+            ]);
+            await matchingQueue.add(
+              'notify-similar-jobs',
+              {
+                userId: appWithCandidate.candidate.userId,
+                jobId: appWithCandidate.job.id,
+                reason: 'rejected',
+              },
+              {
+                jobId: safeJobId('similar-jobs', appWithCandidate.candidate.userId),
+                delay: 24 * 60 * 60 * 1000,
+              }
+            );
+          } catch {
+            /* best effort — never fail a status change over a nudge */
+          }
+        })();
       }
 
       // Check if all openings are now filled and notify employer

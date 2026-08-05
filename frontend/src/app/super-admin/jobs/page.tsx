@@ -263,7 +263,7 @@ export default function SuperAdminJobsPage() {
   };
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="jobs.listing.view">
       <div className="space-y-6">
         {/* Header */}
         <div>

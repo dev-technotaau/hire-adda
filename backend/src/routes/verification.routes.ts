@@ -2,6 +2,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { trackAdminActivity } from '../middleware/admin-activity';
+import { requireAnyPermission } from '../middleware/require-permission';
 import * as verificationController from '../controllers/verification.controller';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
@@ -14,6 +16,11 @@ import {
 import { audit } from '../middleware/audit';
 
 const router = Router();
+
+// Records admin mutations for the control centre's activity feed. The
+// middleware resolves the caller's role at RESPONSE time, so it is safe
+// here even though this router applies `protect` per-route.
+router.use(trackAdminActivity);
 
 // Configure Multer
 const storage = multer.memoryStorage();
@@ -53,6 +60,7 @@ router.post(
 router.get(
   '/pending',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
   verificationController.getPendingVerifications
 );
 
@@ -60,6 +68,7 @@ router.get(
 router.post(
   '/:id/review',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   validate(reviewVerificationSchema),
   verificationController.reviewVerification
 );
@@ -71,6 +80,7 @@ router.get('/mine', verificationController.getMyVerifications);
 router.get(
   '/all',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
   validate(listVerificationsSchema),
   verificationController.getAllVerifications
 );
@@ -79,6 +89,7 @@ router.get(
 router.get(
   '/stats',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
   verificationController.getVerificationStats
 );
 
@@ -86,6 +97,7 @@ router.get(
 router.post(
   '/:id/escalate',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   validate(escalateVerificationSchema),
   audit('VERIFICATION_ESCALATE', 'Verification'),
   verificationController.escalateVerification
@@ -95,6 +107,7 @@ router.post(
 router.post(
   '/:id/employment-contact',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   audit('EMPLOYMENT_VERIFICATION_CONTACT', 'Verification'),
   verificationController.sendEmploymentContact
 );
@@ -103,16 +116,19 @@ router.post(
 router.patch(
   '/:id/sla',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   verificationController.setSlaDeadline
 );
 router.post(
   '/:id/approval-chain',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   verificationController.setApprovalChain
 );
 router.post(
   '/:id/approve-level',
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
   audit('VERIFICATION_LEVEL_APPROVE', 'Verification'),
   verificationController.approveAtLevel
 );

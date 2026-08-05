@@ -274,7 +274,10 @@ export default function SuperAdminEmailCampaignDetailPage() {
 
   if (!c) {
     return (
-      <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="email.campaigns.view"
+      >
         <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading…</p>
       </DashboardLayout>
     );
@@ -284,7 +287,10 @@ export default function SuperAdminEmailCampaignDetailPage() {
   const total = c.totalRecipients || 1;
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.campaigns.view"
+    >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

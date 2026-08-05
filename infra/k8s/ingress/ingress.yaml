@@ -203,12 +203,27 @@ spec:
                 name: frontend
                 port:
                   number: 3000
-    # MTA-STS policy host — serves /.well-known/mta-sts.txt
+    # ── MTA-STS policy host ──
+    # Serves EXACTLY ONE url: /.well-known/mta-sts.txt (RFC 8461 §3.3). Every
+    # other path falls through to the ingress default backend and 404s.
+    #
+    # This was `path: / pathType: Prefix` until 2026-08-05, which routed the
+    # WHOLE Next.js app to this hostname. The app is host-blind — robots.txt is
+    # `force-static` (frontend/src/app/robots.txt/route.ts:522) and
+    # `X-Robots-Tag: index, follow` is bound to `source: '/(.*)'`
+    # (frontend/next.config.ts:115-118), neither of which can see the Host — so
+    # the whole site was crawlable and indexable under mta-sts.hireadda.in.
+    #
+    # DO NOT widen this back to `/`, and DO NOT 301 this path to the apex:
+    # RFC 8461 §3.3 forbids senders from following 3xx when fetching the
+    # policy, so a redirect silently disables MTA-STS once cached policies hit
+    # max_age (7d). The policy is `mode: enforce` — that is live downgrade
+    # protection for mail.
     - host: mta-sts.hireadda.in
       http:
         paths:
-          - path: /
-            pathType: Prefix
+          - path: /.well-known/mta-sts.txt
+            pathType: Exact
             backend:
               service:
                 name: frontend

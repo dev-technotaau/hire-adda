@@ -268,7 +268,10 @@ export default function SuperAdminWhatsappTemplatesPage() {
   });
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="whatsapp.templates.view"
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>

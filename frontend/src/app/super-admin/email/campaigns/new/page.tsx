@@ -161,7 +161,10 @@ export default function SuperAdminEmailCampaignNewPage() {
   }
 
   return (
-    <DashboardLayout requiredRole={['SUPER_ADMIN']}>
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.campaigns.create"
+    >
       <div className="mx-auto max-w-3xl space-y-5">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
           <Send className="h-6 w-6 text-blue-600" /> New Email Campaign
