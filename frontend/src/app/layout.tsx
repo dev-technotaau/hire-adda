@@ -572,6 +572,17 @@ export default async function RootLayout({
                 duplicate-landmark a11y violation). The skip link
                 targets the id, not the element type, so accessibility
                 of "Skip to main content" is preserved. */}
+            {/* ⚠️ DO NOT add an `app/loading.tsx` next to this file.
+                A ROOT loading UI makes Next wrap this `{children}` slot in
+                <Suspense>. Public pages suspend during SSR, so React streams
+                the fallback inline and parks the real page in
+                `<div hidden id="S:0">`, revealed only by an inline $RC()
+                script. Googlebot runs that script; Bing does not — it indexed
+                nothing for months while every URL served ~38 words of
+                "Loading...". Removed 2026-08-06.
+                Route-transition feedback is <TopLoadingBar /> above; the five
+                private trees (admin/auth/candidate/employer/super-admin) keep
+                their own loading.tsx, which is fine — they are noindex. */}
             <div id="main-content" className="flex flex-1 flex-col">
               {children}
             </div>

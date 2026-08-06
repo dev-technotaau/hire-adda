@@ -5,4 +5,7 @@
 // Trigger CI/CD rebuild — alertmanager webhook 403 fix (mount route before CSRF)
 // Trigger CI/CD rebuild — re-run full pipeline after SiLinkedin → FaLinkedinIn fix
 // Trigger CI/CD rebuild — full pipeline (backend + frontend) with command-palette SSR fix
+// Trigger CI/CD rebuild — CD for 6365b7e (root loading.tsx removal) was cancelled by
+// concurrency cancel-in-progress when 27e1f97 pushed moments later, so no frontend
+// image was ever built from it. Rebuilding both images from current main.
 import './server';
