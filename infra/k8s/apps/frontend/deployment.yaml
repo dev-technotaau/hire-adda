@@ -80,6 +80,18 @@ spec:
                 secretKeyRef:
                   name: backend-secrets
                   key: BFF_SECRET
+            # Bearer token gating /api/indexnow-ping. BOTH ends need it: CD sends
+            # it (cd.yml:302, from secrets.INDEXNOW_PING_TOKEN) and this pod
+            # validates it (app/api/indexnow-ping/route.ts:21). Without it here
+            # the route 503s before reading the header, so every post-deploy ping
+            # to Bing/Yandex was silently dropped — and cd.yml's ping step runs
+            # with `continue-on-error`, so nothing ever surfaced the failure.
+            # Already sealed in backend-secrets:131; this only wires it in.
+            - name: INDEXNOW_PING_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: INDEXNOW_PING_TOKEN
             # BFF auth cookie settings (matches Docker Compose)
             - name: COOKIE_ACCESS_MAX_AGE_DAYS
               value: '7'
