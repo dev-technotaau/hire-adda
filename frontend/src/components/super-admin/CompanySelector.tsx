@@ -103,7 +103,10 @@ export default function CompanySelector({
       {error && !value && <p className="mt-1 text-xs text-[var(--error)]">{error}</p>}
 
       {open && !value && (
-        <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-[var(--border)] bg-white shadow-lg">
+        <div
+          data-lenis-prevent
+          className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-[var(--border)] bg-white shadow-lg"
+        >
           {isFetching && <p className="px-3 py-2.5 text-xs text-[var(--text-muted)]">Searching…</p>}
           {!isFetching && items.length === 0 && (
             <p className="px-3 py-2.5 text-xs text-[var(--text-muted)]">No companies found.</p>

@@ -358,7 +358,10 @@ export default function NewCouponPage() {
             </Field>
 
             <Field label="Allowed plans (empty = all plans)">
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-[var(--border)] bg-white p-2">
+              <div
+                data-lenis-prevent
+                className="max-h-44 overflow-y-auto rounded-lg border border-[var(--border)] bg-white p-2"
+              >
                 {plans.length === 0 ? (
                   <p className="px-2 py-1 text-xs text-[var(--text-muted)]">Loading plans…</p>
                 ) : (
@@ -381,7 +384,10 @@ export default function NewCouponPage() {
             </Field>
 
             <Field label="Excluded plans (cannot redeem on these)">
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-[var(--border)] bg-white p-2">
+              <div
+                data-lenis-prevent
+                className="max-h-44 overflow-y-auto rounded-lg border border-[var(--border)] bg-white p-2"
+              >
                 {plans.length === 0 ? (
                   <p className="px-2 py-1 text-xs text-[var(--text-muted)]">Loading plans…</p>
                 ) : (

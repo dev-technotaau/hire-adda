@@ -702,6 +702,7 @@ export default function PublicJobListingShell({
           onClick={() => setAdvancedOpen(false)}
         >
           <div
+            data-lenis-prevent
             className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4"
             onClick={(e) => e.stopPropagation()}
           >

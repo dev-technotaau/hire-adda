@@ -370,7 +370,10 @@ function SearchHistoryOverflow({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
+      <div
+        data-lenis-prevent
+        className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl"
+      >
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-base font-semibold text-[var(--text)]">Recent searches</h3>
           <button

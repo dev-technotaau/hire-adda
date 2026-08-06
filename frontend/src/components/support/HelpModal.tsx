@@ -147,7 +147,7 @@ export default function HelpModal({
       </p>
 
       {/* Results */}
-      <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+      <div data-lenis-prevent className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
         {visible.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-6 text-center">
             <p className="text-sm text-[var(--text-muted)]">

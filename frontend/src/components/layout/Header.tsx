@@ -664,6 +664,7 @@ export default function Header() {
           project has, so use it rather than inventing a variant name. */}
       {mobileMenuOpen && (
         <div
+          data-lenis-prevent
           id="mobile-nav"
           className="animate-slide-down scrollbar-hide max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white md:hidden"
           role="navigation"

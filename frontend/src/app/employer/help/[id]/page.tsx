@@ -390,7 +390,7 @@ export default function EmployerTicketDetailPage() {
             </div>
           </div>
 
-          <div className="max-h-[600px] space-y-4 overflow-y-auto pr-1">
+          <div data-lenis-prevent className="max-h-[600px] space-y-4 overflow-y-auto pr-1">
             {messages.map((message) => {
               const isUserMessage = message.senderType === 'USER' && message.senderId === user?.id;
               const isSystem = message.senderType === 'SYSTEM';

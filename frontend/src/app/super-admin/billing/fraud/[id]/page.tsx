@@ -256,7 +256,10 @@ export default function SuperAdminFraudFlagDetailPage() {
               No evidence attached to this flag.
             </p>
           ) : (
-            <pre className="mt-4 max-h-96 overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]">
+            <pre
+              data-lenis-prevent
+              className="mt-4 max-h-96 overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]"
+            >
               {JSON.stringify(evidenceObj, null, 2)}
             </pre>
           )}

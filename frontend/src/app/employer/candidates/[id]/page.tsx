@@ -1798,7 +1798,7 @@ export default function EmployerCandidateDetailPage() {
                     className="focus:border-primary w-full rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] py-2 pr-3 pl-10 text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none"
                   />
                 </div>
-                <div className="max-h-72 space-y-1 overflow-y-auto">
+                <div data-lenis-prevent className="max-h-72 space-y-1 overflow-y-auto">
                   {(myJobsData?.data?.items || [])
                     .filter(
                       (job: { title: string; status: string }) =>

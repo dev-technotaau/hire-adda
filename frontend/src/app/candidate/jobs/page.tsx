@@ -1348,7 +1348,10 @@ export default function JobSearchPage() {
               <div className="space-y-3">
                 {/* Desktop: side list + map */}
                 <div className="hidden h-[calc(100vh-320px)] min-h-[400px] gap-4 lg:flex">
-                  <div className="w-[340px] shrink-0 space-y-2 overflow-y-auto pr-1">
+                  <div
+                    data-lenis-prevent
+                    className="w-[340px] shrink-0 space-y-2 overflow-y-auto pr-1"
+                  >
                     {jobs.map((job) => (
                       <div
                         key={job.id}
@@ -1417,7 +1420,10 @@ export default function JobSearchPage() {
                     userLat={userLat}
                     userLng={userLng}
                   />
-                  <div className="absolute right-0 bottom-0 left-0 max-h-[40vh] space-y-2 overflow-y-auto rounded-t-2xl bg-white p-3 shadow-xl">
+                  <div
+                    data-lenis-prevent
+                    className="absolute right-0 bottom-0 left-0 max-h-[40vh] space-y-2 overflow-y-auto rounded-t-2xl bg-white p-3 shadow-xl"
+                  >
                     {jobs.slice(0, 5).map((job) => (
                       <div
                         key={job.id}
@@ -1604,7 +1610,10 @@ export default function JobSearchPage() {
             aria-hidden="true"
           />
           {/* Drawer */}
-          <div className="absolute inset-y-0 left-0 w-[320px] max-w-[85vw] overflow-y-auto bg-white shadow-xl">
+          <div
+            data-lenis-prevent
+            className="absolute inset-y-0 left-0 w-[320px] max-w-[85vw] overflow-y-auto bg-white shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
               <h3 className="text-sm font-semibold text-[var(--text)]">Filters</h3>
               <Tooltip content="Close filters">

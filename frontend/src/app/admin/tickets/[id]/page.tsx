@@ -413,7 +413,7 @@ export default function AdminTicketDetailPage() {
                   Conversation ({messages.length})
                 </h3>
               </div>
-              <div className="max-h-[500px] space-y-1 overflow-y-auto pr-1">
+              <div data-lenis-prevent className="max-h-[500px] space-y-1 overflow-y-auto pr-1">
                 {messages.length === 0 ? (
                   <p className="py-8 text-center text-sm text-[var(--text-muted)]">
                     No messages yet. Send the first reply below.

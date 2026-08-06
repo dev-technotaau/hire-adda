@@ -267,7 +267,11 @@ export default function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
             </div>
 
             {/* Scrollable content */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+            <div
+              data-lenis-prevent
+              ref={scrollRef}
+              className="flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+            >
               <p className="leading-relaxed text-[var(--text-secondary)]">{intro}</p>
 
               <div className="mt-8 space-y-8">

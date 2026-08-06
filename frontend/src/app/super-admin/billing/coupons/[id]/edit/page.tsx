@@ -435,7 +435,10 @@ export default function EditCouponPage() {
                 </Field>
 
                 <Field label="Allowed plans">
-                  <div className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-2">
+                  <div
+                    data-lenis-prevent
+                    className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+                  >
                     {plans.length === 0 ? (
                       <p className="px-2 py-1 text-xs text-[var(--text-muted)]">Loading plans…</p>
                     ) : (
@@ -467,7 +470,10 @@ export default function EditCouponPage() {
                 </Field>
 
                 <Field label="Excluded plans">
-                  <div className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-2">
+                  <div
+                    data-lenis-prevent
+                    className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+                  >
                     {plans.length === 0 ? (
                       <p className="px-2 py-1 text-xs text-[var(--text-muted)]">Loading plans…</p>
                     ) : (

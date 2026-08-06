@@ -238,7 +238,10 @@ export default function SuperAdminRefundDetailPage() {
           <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text)]">
             <ExternalLink size={16} /> Razorpay raw payload
           </h2>
-          <pre className="mt-4 max-h-96 overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]">
+          <pre
+            data-lenis-prevent
+            className="mt-4 max-h-96 overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]"
+          >
             {JSON.stringify(refund.raw ?? {}, null, 2)}
           </pre>
         </Card>

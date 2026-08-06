@@ -218,7 +218,7 @@ export default function KeyboardShortcuts() {
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div data-lenis-prevent className="max-h-80 overflow-y-auto p-2">
           {!q && results.length > 0 && (
             <p className="px-3 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
               Quick access

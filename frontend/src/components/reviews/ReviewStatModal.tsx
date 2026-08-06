@@ -30,6 +30,7 @@ export default function ReviewStatModal({ stats, cardKey, onClose }: Props) {
       onClick={onClose}
     >
       <div
+        data-lenis-prevent
         onClick={(e) => e.stopPropagation()}
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-2xl sm:p-6"
       >

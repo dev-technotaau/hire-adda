@@ -249,7 +249,18 @@ export default function PermissionTree({
         </div>
       )}
 
-      <div className="max-h-[560px] overflow-y-auto rounded-xl border border-[var(--border)] bg-white">
+      {/* `data-lenis-prevent` is load-bearing, not decoration. SmoothScroll
+          (app/layout.tsx:565) mounts Lenis over the whole app, and Lenis
+          swallows the wheel event to animate the window scroll itself — so a
+          nested overflow container receives nothing and only responds to the
+          scrollbar being dragged. Lenis skips any wheel whose target sits inside
+          a marked subtree, restoring native scrolling here while the page keeps
+          its smooth scroll. Same reason /super-admin/email/layout.tsx marks its
+          entire subtree. */}
+      <div
+        data-lenis-prevent
+        className="max-h-[560px] overflow-y-auto rounded-xl border border-[var(--border)] bg-white"
+      >
         {visible.length === 0 ? (
           <p className="p-6 text-center text-sm text-[var(--text-muted)]">
             No permissions match &ldquo;{filter}&rdquo;.

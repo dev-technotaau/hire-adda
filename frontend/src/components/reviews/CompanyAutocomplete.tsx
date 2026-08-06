@@ -193,6 +193,7 @@ export default function CompanyAutocomplete({
 
       {!value && open && (results.length > 0 || (!loading && query.trim())) && (
         <ul
+          data-lenis-prevent
           role="listbox"
           className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] shadow-lg"
         >

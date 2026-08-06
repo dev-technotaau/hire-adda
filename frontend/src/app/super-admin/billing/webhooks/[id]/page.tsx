@@ -182,7 +182,10 @@ export default function SuperAdminWebhookDetailPage() {
 
         <Card padding="lg">
           <h2 className="text-base font-semibold text-[var(--text)]">Raw payload</h2>
-          <pre className="mt-4 max-h-[600px] overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]">
+          <pre
+            data-lenis-prevent
+            className="mt-4 max-h-[600px] overflow-auto rounded-lg bg-[var(--bg)] p-4 font-mono text-xs text-[var(--text)]"
+          >
             {JSON.stringify(data.payload ?? {}, null, 2)}
           </pre>
         </Card>

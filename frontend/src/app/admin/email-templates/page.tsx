@@ -131,7 +131,10 @@ export default function EmailTemplatesPage() {
                 <p className="mb-2 text-xs text-[var(--text-muted)]">
                   {matchCount} of {templates.length} templates
                 </p>
-                <div className="max-h-[calc(100vh-20rem)] space-y-3 overflow-y-auto">
+                <div
+                  data-lenis-prevent
+                  className="max-h-[calc(100vh-20rem)] space-y-3 overflow-y-auto"
+                >
                   {grouped.length === 0 && (
                     <p className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">
                       No template matches “{filter}”.
