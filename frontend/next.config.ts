@@ -1,6 +1,23 @@
 import { withSentryConfig } from '@sentry/nextjs';
 import type { NextConfig } from 'next';
 
+/**
+ * Cache policy for `public/` assets (icons, images).
+ *
+ * NOT `immutable`: unlike `/_next/static/*`, these filenames carry no content
+ * hash, so a replaced logo would otherwise be pinned in caches for the full
+ * max-age with no way to bust it. `stale-while-revalidate` gives the speed of a
+ * long TTL while still letting an update propagate — caches serve the old file
+ * for up to a week after it goes stale, but fetch the new one in the background
+ * on the first request.
+ *
+ * HTML deliberately keeps Next's `no-store`. Every page carries a per-request
+ * CSP nonce (proxy.ts), and a cached document would hand the same nonce to
+ * every visitor sharing that cache entry — which is exactly what a nonce exists
+ * to prevent.
+ */
+const STATIC_ASSET_CACHE = 'public, max-age=86400, stale-while-revalidate=604800';
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
   output: 'standalone',
@@ -69,10 +86,18 @@ const nextConfig: NextConfig = {
           },
           // Reporting endpoint signal — browsers send CSP / NEL reports
           // to this group. `default` is the standard group name.
+          //
+          // Targets the API origin, matching CSP's own report-uri and the
+          // runtime override in proxy.ts. These previously pointed at the app
+          // origin while CSP pointed at the API origin — both endpoints exist
+          // and return 204, so nothing was lost, but the split made reports
+          // land in two different places. For NEL specifically the API origin
+          // is also the better target: a network error reaching hireadda.in is
+          // likelier to be reportable via a different host.
           {
             key: 'Reporting-Endpoints',
             value:
-              'default="https://hireadda.in/api/csp-report", csp-endpoint="https://hireadda.in/api/csp-report", nel-endpoint="https://hireadda.in/api/csp-report"',
+              'default="https://api.hireadda.in/api/csp-report", csp-endpoint="https://api.hireadda.in/api/csp-report", nel-endpoint="https://api.hireadda.in/api/csp-report"',
           },
           // Report-To — older Reporting v0 header. Older Chromium /
           // Safari only consume Report-To; both ship together for
@@ -80,7 +105,7 @@ const nextConfig: NextConfig = {
           {
             key: 'Report-To',
             value:
-              '{"group":"default","max_age":10886400,"endpoints":[{"url":"https://hireadda.in/api/csp-report"}],"include_subdomains":true}',
+              '{"group":"default","max_age":10886400,"endpoints":[{"url":"https://api.hireadda.in/api/csp-report"}],"include_subdomains":true}',
           },
           // Network Error Logging — when a request fails (DNS, TCP, TLS,
           // 5xx), browsers send a structured report to the reporting
@@ -239,7 +264,19 @@ const nextConfig: NextConfig = {
       // costs nothing. Everything else keeps `same-site`.
       {
         source: '/icons/:path*',
-        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+        headers: [
+          { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+          // Cache-Control is added to THIS rule rather than a second
+          // `/icons/:path*` entry — duplicate sources emit the header twice.
+          { key: 'Cache-Control', value: STATIC_ASSET_CACHE },
+        ],
+      },
+      {
+        // Same treatment for public/images. Both directories were falling back
+        // to Cloudflare's 4h default (`max-age=14400`, cf-cache-status
+        // REVALIDATED), because nothing in the app set Cache-Control for them.
+        source: '/images/:path*',
+        headers: [{ key: 'Cache-Control', value: STATIC_ASSET_CACHE }],
       },
       {
         // `(?!icons(?:/|$))` — excludes the bare /icons path too, so no path

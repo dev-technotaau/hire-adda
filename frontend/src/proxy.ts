@@ -257,8 +257,23 @@ function nextWithCsp(): NextResponse {
 
   // Set response headers (sent to client)
   response.headers.set('Content-Security-Policy', csp);
-  // Reporting API v1 endpoint header (modern browsers use this instead of report-uri)
-  response.headers.set('Reporting-Endpoints', `csp-endpoint="${reportUri}"`);
+  // Reporting API v1 endpoint header (modern browsers use this instead of report-uri).
+  //
+  // All THREE groups are emitted, not just csp-endpoint. next.config.ts:73
+  // declares `default`, `csp-endpoint` and `nel-endpoint`, but this runtime
+  // `set()` replaces that header wholesale — so emitting only csp-endpoint
+  // deleted the `default` group that the NEL header points at
+  // (`{"report_to":"default"}`, next.config.ts:90). Network Error Logging then
+  // had no v1 group to resolve and survived only via the legacy Report-To
+  // header; browsers that have dropped Report-To lost NEL reports entirely.
+  //
+  // `reportUri` is the API origin (line 31), which is where CSP's own
+  // `report-uri`/`report-to` already point — so this also removes the
+  // origin mismatch with next.config.ts, which used the app origin.
+  response.headers.set(
+    'Reporting-Endpoints',
+    `default="${reportUri}", csp-endpoint="${reportUri}", nel-endpoint="${reportUri}"`,
+  );
 
   return response;
 }
