@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -167,6 +168,44 @@ export default async function JobsListingPage({
         heroSubtitle="Browse 12,000+ openings across India — verified employers, fast hiring, no scams"
         seoIntro="Hire Adda lists jobs across every Indian city and state, from freshers to senior roles. Search by job title, skills, or company; filter by location, experience, salary, work mode, shift, and more. Apply with one click, save jobs for later, and set alerts so the right roles find you."
       />
+
+      {/* ── Server-rendered job links ──
+          `topJobs` was already fetched above but reached ONLY the JSON-LD, so
+          the crawlable HTML for this page contained zero links to any job —
+          the entire job link graph existed only in the sitemap. This renders
+          the same data as real anchors.
+
+          Deliberately NOT wrapped in <Suspense>: a boundary here would stream
+          this into `<div hidden>` and hide it from non-JS crawlers again,
+          which is the bug this change exists to remove. `topJobs` is awaited
+          at page level, so React blocks and emits it inline.
+
+          Guarded on length so a failed fetch (the catch returns `items: []`)
+          renders nothing rather than an empty, indexable section. */}
+      {topJobs.length > 0 && (
+        <nav aria-label="Latest jobs" className="border-t border-[var(--border)] bg-white">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+            <h2 className="text-lg font-semibold text-[var(--text)]">Latest jobs</h2>
+            <ul className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {topJobs
+                .filter((j) => j.slug)
+                .map((j) => (
+                  <li key={j.id} className="text-sm">
+                    <Link
+                      href={`/jobs/${j.slug}`}
+                      className="text-primary hover:underline focus-visible:underline"
+                    >
+                      {j.title}
+                    </Link>
+                    {j.company?.companyName ? (
+                      <span className="text-[var(--text-muted)]"> — {j.company.companyName}</span>
+                    ) : null}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </nav>
+      )}
 
       {/* Breadcrumbs — bottom placement. Schema is already in the
           page's combined `breadcrumbSchema()` JSON-LD above. */}

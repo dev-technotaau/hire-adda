@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicCompanyListingShell from '@/components/company-search/PublicCompanyListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -165,6 +166,37 @@ export default async function CompaniesListingPage({
         heroSubtitle="5,000+ verified employers across India — view jobs, culture, benefits"
         seoIntro="Hire Adda lists verified companies across IT, sales, marketing, fintech, healthcare, manufacturing, and more. Search by name, industry, or location; filter by company size, type, and verification status. Each company has a public profile with open jobs, culture, benefits, and tech stack."
       />
+
+      {/* ── Server-rendered company links ──
+          Same fix as /jobs: `topCompanies` was fetched above but reached ONLY
+          the JSON-LD, so this page shipped zero crawlable links to any company
+          profile. Rendered as real anchors here.
+
+          Deliberately NOT wrapped in <Suspense> — a boundary would stream this
+          into `<div hidden>` and re-hide it from non-JS crawlers. Guarded on
+          length so a failed fetch renders nothing rather than an empty
+          indexable section. */}
+      {topCompanies.length > 0 && (
+        <nav aria-label="Featured companies" className="border-t border-[var(--border)] bg-white">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+            <h2 className="text-lg font-semibold text-[var(--text)]">Featured companies</h2>
+            <ul className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {topCompanies
+                .filter((c) => c.slug)
+                .map((c) => (
+                  <li key={c.id} className="text-sm">
+                    <Link
+                      href={`/companies/${c.slug}`}
+                      className="text-primary hover:underline focus-visible:underline"
+                    >
+                      {c.companyName}
+                    </Link>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </nav>
+      )}
 
       {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}
       <div className="border-t border-[var(--border)] bg-white">
