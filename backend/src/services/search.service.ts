@@ -1930,12 +1930,25 @@ class SearchService {
     if (filters.isRemote !== undefined) filter.push({ term: { isRemote: filters.isRemote } });
     if (filters.workMode) filter.push({ term: { workMode: filters.workMode } });
     if (filters.shiftType) filter.push({ term: { shiftType: filters.shiftType } });
+    // `prefix`, NOT `match_phrase_prefix`. Both fields are mapped `keyword`
+    // (see the JOBS mapping above: `industry: { type: 'keyword' }`,
+    // `department: { type: 'keyword' }`), and match_phrase_prefix is valid only
+    // on `text` fields — OpenSearch rejects it with
+    //   "Can only use phrase prefix queries on text fields"
+    // which surfaced as HTTP 500 on the PUBLIC job search for any request
+    // carrying ?industry= or ?department=. Every other match_phrase_prefix in
+    // this file targets a genuine text field (e.g. `location`); these two were
+    // the only mismatch.
+    //
+    // Caveat worth knowing: `prefix` on a keyword anchors to the START of the
+    // whole term and is case-sensitive, so ?industry=Technology will NOT match
+    // "Healthcare Technology". That is a data-tagging problem, not a query bug.
     if (filters.industry) {
       filter.push({
         bool: {
           should: [
             { term: { industry: filters.industry } },
-            { match_phrase_prefix: { industry: filters.industry } },
+            { prefix: { industry: filters.industry } },
           ],
           minimum_should_match: 1,
         },
@@ -1946,7 +1959,7 @@ class SearchService {
         bool: {
           should: [
             { term: { department: filters.department } },
-            { match_phrase_prefix: { department: filters.department } },
+            { prefix: { department: filters.department } },
           ],
           minimum_should_match: 1,
         },
@@ -2114,7 +2127,13 @@ class SearchService {
         weight: 5,
       });
     }
-    if (filters.skills?.length > 0) {
+    // Array.isArray, NOT `.length > 0`. On the public route `filters.skills`
+    // arrives as a bare STRING when it carries no operator characters
+    // (public-jobs.service.ts routes operator-bearing input to `skillsBool`
+    // instead). `"React".length > 0` passes a truthiness check, and
+    // `terms: { skills: "React" }` is invalid — `terms` requires an array — so
+    // OpenSearch rejected the whole query and /public/jobs?skills=React 500'd.
+    if (Array.isArray(filters.skills) && filters.skills.length > 0) {
       functions.push({ filter: { terms: { skills: filters.skills } }, weight: 8 });
     }
     if (filters.latitude && filters.longitude) {
@@ -2444,12 +2463,16 @@ class SearchService {
       filter.push({
         bool: {
           should: [
+            // `currentLocation` is mapped `text`, so match_phrase_prefix is
+            // valid there. `preferredLocations` and `city` are `keyword`
+            // (mapping lines 559 and 605) and must use `prefix` — same defect
+            // that made the public job search 500 on ?industry=/?department=.
             { term: { 'currentLocation.keyword': filters.location } },
             { match_phrase_prefix: { currentLocation: filters.location } },
             { term: { preferredLocations: filters.location } },
-            { match_phrase_prefix: { preferredLocations: filters.location } },
+            { prefix: { preferredLocations: filters.location } },
             { term: { city: filters.location } },
-            { match_phrase_prefix: { city: filters.location } },
+            { prefix: { city: filters.location } },
           ],
           minimum_should_match: 1,
         },
@@ -2465,7 +2488,8 @@ class SearchService {
               { term: { 'currentLocation.keyword': loc } },
               { match_phrase_prefix: { currentLocation: loc } },
               { term: { city: loc } },
-              { match_phrase_prefix: { city: loc } },
+              // `city` is keyword — see the note in the location filter above.
+              { prefix: { city: loc } },
             ],
           },
         });

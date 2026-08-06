@@ -184,6 +184,20 @@ export default function PublicJobListingShell({
   }));
   const [page, setPage] = useState<number>(() => Number(searchParams?.get('page') ?? '1') || 1);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  /**
+   * Which Date-Posted chip is highlighted.
+   *
+   * Tracked separately from `filters.postedAfter` because the two are no
+   * longer the same value: the chips carry a day count ('7') while the filter
+   * carries the ISO timestamp the backend's date range actually needs. Reading
+   * the chip state off `postedAfter` would leave no chip ever highlighted.
+   *
+   * Deliberately not derived from the ISO value at render time — that would
+   * need `Date.now()` during render and risk an SSR/client hydration
+   * mismatch. The cost is that deep-linking `?postedAfter=<iso>` does not
+   * pre-highlight a chip; the filter itself still applies.
+   */
+  const [postedDays, setPostedDays] = useState('');
   const [locationQuery, setLocationQuery] = useState<string>(filters.location ?? '');
 
   // Sync filters → URL (replaceState — no history pollution).
@@ -342,10 +356,22 @@ export default function PublicJobListingShell({
   }
 
   function handleDatePosted(value: string) {
+    setPostedDays(value);
     setFilters((prev) => {
       const next = { ...prev };
-      if (value) next.postedAfter = value;
-      else delete next.postedAfter;
+      if (value) {
+        // DATE_POSTED_OPTIONS carry a DAY COUNT ('7'), but `postedAfter` goes
+        // into an Elasticsearch range on `createdAt`. Sending the raw count
+        // made ES read it as epoch milliseconds — '7' meant 7ms after 1 Jan
+        // 1970 — so the filter matched every job and silently did nothing.
+        // Convert to a real ISO timestamp.
+        const days = Number(value);
+        next.postedAfter = Number.isFinite(days)
+          ? new Date(Date.now() - days * 86_400_000).toISOString()
+          : value;
+      } else {
+        delete next.postedAfter;
+      }
       return next;
     });
     setPage(1);
@@ -408,7 +434,6 @@ export default function PublicJobListingShell({
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
-  const postedDays = filters.postedAfter ?? '';
   // Guests can only page through up to `cap` results before the soft-wall;
   // bound the numbered pages so we never offer pages past the guest cap.
   const pageSize = 20;

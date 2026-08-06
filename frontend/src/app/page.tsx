@@ -304,15 +304,74 @@ const employerBenefits = [
   { icon: Code, text: 'Webhook integrations with your existing ATS and tools' },
 ];
 
+/**
+ * Homepage industry cards.
+ *
+ * `query` is the URL search-string each card links to. It used to be built as
+ * `?q=${title.split('&')[0]}` — i.e. the card NAME dropped into free-text
+ * search. That could never work: the backend's `q` searches title,
+ * description, requirements, companyName, skills and tags only, so
+ * `?q=Technology` never reaches a job whose *industry* is "Information
+ * Technology". Every card led to an empty result page.
+ *
+ * These now use `department`, a real indexed field, matched with a `term` OR
+ * `prefix` clause on the backend.
+ *
+ * Honest caveat: `department` is free-text entered by employers and is
+ * currently null or empty on most job records, so several of these will show
+ * no results until job data is tagged consistently. That is a data problem,
+ * not a link problem — but the link is now at least pointed at the right
+ * field, so these pages start working the moment tagging improves.
+ */
 const jobCategories = [
-  { icon: Code, title: 'Technology & IT', image: '/images/home/cat-technology.webp' },
-  { icon: BarChart3, title: 'Finance & Accounting', image: '/images/home/cat-finance.webp' },
-  { icon: PenTool, title: 'Design & Creative', image: '/images/home/cat-design.webp' },
-  { icon: Megaphone, title: 'Marketing & Sales', image: '/images/home/cat-marketing.webp' },
-  { icon: Headphones, title: 'Customer Support', image: '/images/home/cat-support.webp' },
-  { icon: GraduationCap, title: 'Education & Training', image: '/images/home/cat-education.webp' },
-  { icon: Stethoscope, title: 'Healthcare & Pharma', image: '/images/home/cat-healthcare.webp' },
-  { icon: Truck, title: 'Operations & Logistics', image: '/images/home/cat-operations.webp' },
+  {
+    icon: Code,
+    title: 'Technology & IT',
+    image: '/images/home/cat-technology.webp',
+    query: 'department=Engineering',
+  },
+  {
+    icon: BarChart3,
+    title: 'Finance & Accounting',
+    image: '/images/home/cat-finance.webp',
+    query: 'department=Finance',
+  },
+  {
+    icon: PenTool,
+    title: 'Design & Creative',
+    image: '/images/home/cat-design.webp',
+    query: 'department=Design',
+  },
+  {
+    icon: Megaphone,
+    title: 'Marketing & Sales',
+    image: '/images/home/cat-marketing.webp',
+    query: 'department=Marketing',
+  },
+  {
+    icon: Headphones,
+    title: 'Customer Support',
+    image: '/images/home/cat-support.webp',
+    query: 'department=Customer Support',
+  },
+  {
+    icon: GraduationCap,
+    title: 'Education & Training',
+    image: '/images/home/cat-education.webp',
+    query: 'department=Education',
+  },
+  {
+    icon: Stethoscope,
+    title: 'Healthcare & Pharma',
+    image: '/images/home/cat-healthcare.webp',
+    query: 'industry=Healthcare',
+  },
+  {
+    icon: Truck,
+    title: 'Operations & Logistics',
+    image: '/images/home/cat-operations.webp',
+    query: 'department=Operations',
+  },
 ];
 
 // securityPoints is temporarily hidden — restore together with the icon list
@@ -818,7 +877,7 @@ export default async function Home() {
               return (
                 <Link
                   key={cat.title}
-                  href={`/jobs?q=${encodeURIComponent(cat.title.split('&')[0].trim())}`}
+                  href={`/jobs?${cat.query.replace(/=(.*)$/, (_, v) => `=${encodeURIComponent(v)}`)}`}
                   aria-label={`Browse ${cat.title} jobs`}
                   className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-[var(--border)] shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
                 >

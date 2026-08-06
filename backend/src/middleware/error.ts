@@ -89,8 +89,19 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
     err = prismaError;
   }
 
-  err.statusCode = err.statusCode || 500;
-  err.status = err.status || 'error';
+  // NEVER assign onto the caught error. Some library errors expose these as
+  // getter-only accessors — notably the OpenSearch client's ResponseError,
+  // which defines `get statusCode()` with no setter
+  // (@opensearch-project/opensearch/lib/errors.js:124-129). Under strict mode
+  // (which TS emits) the assignment throws TypeError INSIDE this handler, so
+  // Express falls back to its default handler: the original error is never
+  // logged, never reaches Sentry, and the client gets a raw HTML error page
+  // instead of the {success,error:{…}} envelope.
+  //
+  // That silently swallowed every OpenSearch failure across the entire API.
+  // Read into locals instead.
+  const statusCode: number = Number(err?.statusCode) || 500;
+  const status: string = err?.status || 'error';
 
   // Include request ID for tracing
   const requestId = req.id;
@@ -108,12 +119,12 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
 
   if (process.env.NODE_ENV === 'development') {
     logger.error(`[${requestId}] Error: ${err.message}`, err);
-    res.status(err.statusCode).json({
+    res.status(statusCode).json({
       success: false,
       error: {
         message: err.message,
         code: err.code,
-        status: err.status,
+        status,
         stack: err.stack,
         ...(details !== undefined ? { details } : {}),
         requestId,
@@ -122,7 +133,7 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   } else {
     // Production
     if (err.isOperational) {
-      res.status(err.statusCode).json({
+      res.status(statusCode).json({
         success: false,
         error: {
           message: err.message,

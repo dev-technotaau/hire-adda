@@ -25,6 +25,25 @@ function toInt(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/**
+ * Normalise a caller-supplied date to ISO, or drop it.
+ *
+ * This value goes straight into an Elasticsearch `range` on `createdAt`. It
+ * used to be forwarded with only a `typeof === 'string'` check, so anything
+ * unparseable reached the query builder and made a PUBLIC endpoint 500.
+ *
+ * A bare day-count (the frontend's Date Posted filter sends `'7'`) is also
+ * wrong here — ES reads a bare number as epoch millis, i.e. 1970, so the filter
+ * silently matched everything. Rejecting it is better than pretending: the
+ * caller gets unfiltered results rather than a crash, and the frontend fix
+ * sends a real ISO date.
+ */
+function toIsoDate(v: unknown): string | undefined {
+  if (typeof v !== 'string' || v === '') return undefined;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+}
+
 export const searchJobs = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const q = req.query;
@@ -45,7 +64,7 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       shiftType: typeof q.shiftType === 'string' ? q.shiftType : undefined,
       salaryMin: toInt(q.salaryMin),
       salaryMax: toInt(q.salaryMax),
-      postedAfter: typeof q.postedAfter === 'string' ? q.postedAfter : undefined,
+      postedAfter: toIsoDate(q.postedAfter),
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
       page: toInt(q.page),
       limit: toInt(q.limit),
