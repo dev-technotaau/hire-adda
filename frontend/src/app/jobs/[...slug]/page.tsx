@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
@@ -312,6 +313,45 @@ export default async function JobsCatchAllPage({
         heroSubtitle={hero.subtitle}
         seoIntro={seoIntro}
       />
+
+      {/* ── Server-rendered job links ──
+          Same fix as /jobs. `topJobs` was already fetched above but reached
+          ONLY the ItemList JSON-LD, so all ~648 programmatic listing pages
+          shipped zero crawlable links to any job.
+
+          These are PRESET-FILTERED (`fetchTopJobsForPreset(preset, 10)`), so
+          each role/city page gets its own set. That also gives these pages
+          genuine differentiation — they were otherwise near-identical to one
+          another, which is its own indexing problem.
+
+          Deliberately NOT wrapped in <Suspense>: a boundary would stream this
+          into `<div hidden>` and hide it from non-JS crawlers again, which is
+          the bug this change exists to remove. Guarded on length so a failed
+          fetch renders nothing rather than an empty indexable section. */}
+      {topJobs.length > 0 && (
+        <nav aria-label={`Latest ${hero.h1}`} className="border-t border-[var(--border)] bg-white">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+            <h2 className="text-lg font-semibold text-[var(--text)]">Latest {hero.h1}</h2>
+            <ul className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {topJobs
+                .filter((j) => j.slug)
+                .map((j) => (
+                  <li key={j.id} className="text-sm">
+                    <Link
+                      href={`/jobs/${j.slug}`}
+                      className="text-primary hover:underline focus-visible:underline"
+                    >
+                      {j.title}
+                    </Link>
+                    {j.company?.companyName ? (
+                      <span className="text-[var(--text-muted)]"> — {j.company.companyName}</span>
+                    ) : null}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </nav>
+      )}
     </PublicLayout>
   );
 }
