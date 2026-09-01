@@ -63,18 +63,23 @@ const ROLE_TAGLINES: Partial<Record<Role, string>> = {
 };
 
 /**
- * Fixed congratulatory greeting, replacing the previous time-of-day one
- * ("Good morning" / "Good afternoon" / "Good evening" / "Welcome").
+ * Fixed greeting — deliberately NOT the time-of-day one this replaced
+ * ("Good morning" / "Good afternoon" / "Good evening"). This screen only ever
+ * fires on a milestone — finishing registration, completing onboarding, or
+ * landing on the dashboard for the first time — so what hour it happens to be
+ * is irrelevant to the moment.
  *
- * This screen only ever fires on a milestone — finishing registration,
- * completing onboarding, or landing on the dashboard for the first time — and
- * it already opens with a confetti burst. "Congratulations" matches that
- * moment; what hour it happens to be does not.
+ * "Welcome" rather than "Congratulations": the user is ARRIVING, not being
+ * decorated for an achievement. Finishing a signup form is not something to be
+ * congratulated on, and the word oversells it; "Welcome" is what you say to
+ * someone who has just walked in, which is exactly what has happened. The
+ * confetti already supplies the celebration — the words do not need to compete
+ * with it.
  *
  * Rendered as `{GREETING},` above the user's name, so it reads
- * "Congratulations, <name>!".
+ * "Welcome, <name>!".
  */
-const GREETING = 'Congratulations';
+const GREETING = 'Welcome';
 
 function getDisplayName(firstName: string | null, lastName: string | null, email: string): string {
   if (firstName && firstName.trim()) return firstName.trim();
@@ -434,8 +439,10 @@ export default function WelcomeScreen() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.4 }}
           /* Deep navy base rather than the flat primary gradient — it gives the
-             aurora blobs and the gold crest something to sit against. */
-          className="fixed inset-0 z-[200] overflow-hidden bg-[#071b3d]"
+             aurora blobs and the gold crest something to sit against. Deepened
+             from #071b3d: the old value sat only a shade below the wash's own
+             mid-navy, so the whole field collapsed to one flat blue. */
+          className="fixed inset-0 z-[200] overflow-hidden bg-[#04122c]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="welcome-greeting"
@@ -443,12 +450,27 @@ export default function WelcomeScreen() {
         >
           {/* ── Backdrop stack ── */}
           <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            {/* Brand wash */}
-            <div className="absolute inset-0 bg-gradient-to-br from-[var(--primary-dark)] via-[var(--primary)] to-[#0a2f66] opacity-95" />
-            {/* Drifting aurora blobs */}
-            <div className="animate-aurora absolute top-1/4 left-1/4 h-[30rem] w-[30rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent)]/30 blur-3xl motion-reduce:animate-none" />
-            <div className="animate-aurora-slow absolute right-1/4 bottom-1/4 h-[32rem] w-[32rem] translate-x-1/2 translate-y-1/2 rounded-full bg-[var(--secondary)]/25 blur-3xl motion-reduce:animate-none" />
-            <div className="absolute top-1/2 left-1/2 h-[22rem] w-[22rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/10 blur-3xl" />
+            {/* Brand wash. All three stops used to be mid-navy (#133d7a →
+                #1e5caf → #0a2f66) which is why eight layers still read as one
+                flat blue: there was no tonal range to see. The end stop now
+                drops to #061634 so the frame has a genuine light-to-dark fall,
+                and the 95% opacity is gone — it only muddied it against the
+                base. */}
+            <div className="absolute inset-0 bg-gradient-to-br from-[var(--primary-dark)] via-[var(--primary)] to-[#061634]" />
+            {/* Drifting brand glows — the site's own pair, cool #0EA5E9 against
+                warm #F5880A, and nothing else. No third or fourth hue: this is a
+                two-colour brand, and extra hues read as carnival rather than
+                celebration.
+
+                `mix-blend-screen` is the load-bearing part. Amber painted
+                NORMALLY over navy is two complementary colours averaging toward
+                grey, which is exactly why the warm corner used to look like
+                dust rather than light — it was there all along at 25%, just
+                muddy and then finished off by the vignette. Screen ADDS light
+                instead of covering, so the same amber becomes a clean glow. */}
+            <div className="animate-aurora absolute top-1/4 left-1/4 h-[30rem] w-[30rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent)]/30 mix-blend-screen blur-3xl motion-reduce:animate-none" />
+            <div className="animate-aurora-slow absolute right-1/4 bottom-1/4 h-[32rem] w-[32rem] translate-x-1/2 translate-y-1/2 rounded-full bg-[var(--secondary)]/30 mix-blend-screen blur-3xl motion-reduce:animate-none" />
+            <div className="absolute top-1/2 left-1/2 h-[22rem] w-[22rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/12 mix-blend-screen blur-3xl" />
             {/* Fine dot lattice — adds texture so the gradient doesn't band */}
             <div
               className="absolute inset-0 opacity-[0.16]"
@@ -459,8 +481,11 @@ export default function WelcomeScreen() {
             />
             {/* Overhead light shaft */}
             <div className="absolute inset-x-0 top-0 h-1/2 bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.22),transparent_65%)]" />
-            {/* Vignette — pulls focus to the centre column */}
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(3,12,30,0.55)_100%)]" />
+            {/* Vignette — pulls focus to the centre column. Starts at 50%, not
+                35%: the glows sit at the 25%/75% marks, so the old ramp began
+                darkening exactly where they live and wiped out the colour the
+                layers above were trying to add. Also eased 0.55 → 0.45. */}
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_50%,rgba(2,8,22,0.45)_100%)]" />
           </div>
 
           {/* Confetti canvas — above the backdrop, below the content. */}

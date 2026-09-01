@@ -84,9 +84,17 @@ export default function TrustMarquee() {
     // rhythm matches. Keep these two in sync if either changes.
     <section className="bg-[var(--bg-secondary)] py-16 sm:py-24">
       <div className="mb-8 text-center">
-        <p className="text-sm font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+        {/* An h2 at section scale, not a small uppercase eyebrow.
+            Every other band on this page titles itself the same way — the
+            sliders next to it (FeaturedCompanies, PopularRoles,
+            TopCompanyCategories) all use exactly these classes — so a
+            `text-sm` muted paragraph read as a caption for the strip below it
+            rather than as the section's own title. It was also the one section
+            heading absent from the document outline, since a <p> is not a
+            heading to a screen reader or to Google. */}
+        <h2 className="text-2xl font-bold tracking-tight text-[var(--text)] sm:text-3xl">
           Why professionals choose Hire Adda
-        </p>
+        </h2>
       </div>
       {/* `-my-4 py-4` is a self-cancelling pair. `overflow-hidden` is required
           for the loop, but it clips vertically too, which would cut off each

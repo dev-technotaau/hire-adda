@@ -44,7 +44,15 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
       <EmployerAuthHeader mode={mode} />
 
       {/* ── Hero — video background (not full-viewport height) + black overlay ── */}
-      <section className="relative overflow-hidden">
+      {/* `-mt-20 pt-20` is the auth-side equivalent of PublicLayout's `-mt-20`
+          plus `under-public-header`: the section starts 80px higher so its
+          background (image/video + black overlay, both `absolute inset-0`)
+          paints the strip behind the transparent header, and the matching
+          padding puts the content back exactly where it was. Net height
+          unchanged. A single `pt-20` works here — unlike the public pages,
+          which needed a `::before` spacer — because this section carries no
+          padding of its own; its padding lives on the inner grid. */}
+      <section className="relative -mt-20 overflow-hidden pt-20">
         {/* Crossfaded loop — hides the clip's non-seamless loop point. */}
         <EmployerHeroVideo />
         {/* Black legibility overlay */}

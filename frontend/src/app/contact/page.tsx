@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from 'react';
 import Image from 'next/image';
 import { Mail, MapPin, Clock, Phone, Send } from 'lucide-react';
-import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
+import ContactMethodCard, { type ContactMethod } from '@/components/contact/ContactMethodCard';
 import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
 import Button from '@/components/ui/Button';
@@ -17,22 +17,21 @@ import { ticketService } from '@/services/ticket.service';
 import type { ApiError } from '@/types/api';
 import type { TicketCategory } from '@/types/ticket';
 
-interface ContactCard {
-  icon?: typeof Mail;
-  /** Brand-icon slug (e.g. 'whatsapp') — takes precedence over `icon`. */
-  brand?: BrandIconName;
-  title: string;
-  detail: string;
-  description: string;
-  href?: string;
-}
-
-const contactInfo: ContactCard[] = [
+/*
+ * Every card that CAN act now has an `href`, so the whole card is a real target
+ * — previously only Call Us did, while all four styled their detail line in the
+ * link colour. `copyValue` adds a copy control beside the value; `live` opts the
+ * Office Hours card into its open/closed badge. See ContactMethodCard.
+ */
+const contactInfo: ContactMethod[] = [
   {
     icon: Mail,
     title: 'Email Us',
     detail: 'support@hireadda.in',
     description: 'We typically respond within 24 hours',
+    href: 'mailto:support@hireadda.in',
+    copyValue: 'support@hireadda.in',
+    actionLabel: 'Email support@hireadda.in',
   },
   {
     // WhatsApp moved out of this list to the sitewide floating button
@@ -43,18 +42,30 @@ const contactInfo: ContactCard[] = [
     detail: '+91 1762 469136',
     description: 'Mon - Fri, 9:00 AM - 6:00 PM IST',
     href: 'tel:+911762469136',
+    copyValue: '+911762469136',
+    actionLabel: 'Call +91 1762 469136',
   },
   {
     icon: MapPin,
     title: 'Visit Us',
     detail: 'Chandigarh, India',
     description: 'Tricity Plaza, Peer Muchalla, Chandigarh, India 160104',
+    // A plain maps SEARCH url — no API key, no embed, and it resolves the same
+    // way whether the visitor lands on Google Maps in a browser or gets handed
+    // off to the native app.
+    href: 'https://www.google.com/maps/search/?api=1&query=Tricity+Plaza%2C+Peer+Muchalla%2C+Chandigarh%2C+India+160104',
+    copyValue: 'Tricity Plaza, Peer Muchalla, Chandigarh, India 160104',
+    actionLabel: 'Get directions to Tricity Plaza, Peer Muchalla, Chandigarh',
   },
   {
     icon: Clock,
     title: 'Office Hours',
     detail: 'Mon - Fri, 9:00 AM - 6:00 PM IST',
     description: 'Closed on weekends and public holidays',
+    // The only card with nothing to activate, so it earns its place by being
+    // the only LIVE one. The badge is computed in Asia/Kolkata, and the
+    // description above it carries the public-holiday caveat the clock cannot.
+    live: true,
   },
 ];
 
@@ -267,42 +278,7 @@ export default function ContactPage() {
             <div className="lg:col-span-2">
               <div className="space-y-6">
                 {contactInfo.map((info) => (
-                  <div
-                    key={info.title}
-                    className="rounded-xl border border-[var(--border)] bg-white p-6"
-                  >
-                    <div className="flex items-start gap-4">
-                      <div className="bg-primary-light flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
-                        {info.brand ? (
-                          <BrandIcon
-                            name={info.brand}
-                            className="text-primary h-5 w-5"
-                            title={info.title}
-                          />
-                        ) : (
-                          info.icon && <info.icon className="text-primary h-5 w-5" />
-                        )}
-                      </div>
-                      <div>
-                        <h3 className="font-semibold text-[var(--text)]">{info.title}</h3>
-                        {info.href ? (
-                          <a
-                            href={info.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary mt-1 inline-block font-medium hover:underline"
-                          >
-                            {info.detail}
-                          </a>
-                        ) : (
-                          <p className="text-primary mt-1 font-medium">{info.detail}</p>
-                        )}
-                        <p className="mt-0.5 text-sm text-[var(--text-muted)]">
-                          {info.description}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <ContactMethodCard key={info.title} {...info} />
                 ))}
               </div>
             </div>

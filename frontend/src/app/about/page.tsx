@@ -20,7 +20,7 @@ import {
 // BrandIcon is only used by the temporarily-hidden team section — restore together.
 // import BrandIcon from '@/components/common/BrandIcon';
 import MissionVisual from '@/components/about/MissionVisual';
-import ValuesCompass from '@/components/about/ValuesCompass';
+import ValuesCompass, { ValueGlyph } from '@/components/about/ValuesCompass';
 import {
   EncryptionArt,
   InvoiceArt,
@@ -38,13 +38,16 @@ export const metadata: Metadata = buildMetadata({
   url: '/about',
 });
 
-// `tone`/`rule` are the numeral colour and hairline for the Our Values list,
-// and they intentionally match the four badge colours in <ValuesCompass /> so
-// the illustration and the list read as one system. Keep them in sync.
+// `rule` is the hairline for the Our Values list and `glyph` names the cardinal
+// point each value occupies in <ValuesCompass />, so the list renders that
+// illustration's OWN artwork rather than a lookalike. `tone` is no longer the
+// numeral colour — the glyphs carry the compass's baked tones — but it still
+// drives the hover tint on the title. Keep `glyph` in sync with POINTS there.
 const values = [
   {
     tone: 'text-secondary',
     rule: 'bg-secondary',
+    glyph: 'innovation' as const,
     title: 'Innovation',
     description:
       'We continuously push the boundaries of recruitment technology, leveraging AI-powered matching and smart search to create better outcomes for candidates and employers alike.',
@@ -52,6 +55,7 @@ const values = [
   {
     tone: 'text-primary',
     rule: 'bg-primary',
+    glyph: 'trust' as const,
     title: 'Trust',
     description:
       'Every company on our platform is verified, and every interaction is secured. We believe trust is the foundation of meaningful professional connections.',
@@ -59,6 +63,7 @@ const values = [
   {
     tone: 'text-accent',
     rule: 'bg-accent',
+    glyph: 'inclusion' as const,
     title: 'Inclusion',
     description:
       'We are committed to building a platform where everyone has equal access to opportunities, regardless of background, gender, location, or experience level.',
@@ -66,6 +71,7 @@ const values = [
   {
     tone: 'text-emerald-500',
     rule: 'bg-emerald-500',
+    glyph: 'excellence' as const,
     title: 'Excellence',
     description:
       'From the quality of our job listings to the responsiveness of our support team, we strive for excellence in every aspect of the Hire Adda experience.',
@@ -331,13 +337,17 @@ export default function AboutPage() {
 
             {/* Hairline-separated list — no borders, no boxes. */}
             <ol className="divide-y divide-[var(--border)]">
-              {values.map((value, i) => (
+              {values.map((value) => (
                 <li key={value.title} className="group flex gap-5 py-6 first:pt-0 last:pb-0">
+                  {/* The compass's own glyph for this value, not a stand-in —
+                      see ValueGlyph. Same `w-8` column and same 45%→100%
+                      hover reveal the 01–04 numerals had, so the list's
+                      rhythm and its hairline rule are unchanged. */}
                   <span
-                    className={`w-8 shrink-0 text-2xl font-bold tabular-nums transition-opacity ${value.tone} opacity-45 group-hover:opacity-100`}
+                    className="w-8 shrink-0 pt-0.5 opacity-45 transition-opacity group-hover:opacity-100"
                     aria-hidden="true"
                   >
-                    {`0${i + 1}`}
+                    <ValueGlyph name={value.glyph} className="h-8 w-8" />
                   </span>
                   <span
                     className={`w-px shrink-0 self-stretch ${value.rule} opacity-30 transition-opacity group-hover:opacity-100`}

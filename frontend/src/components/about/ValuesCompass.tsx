@@ -97,6 +97,37 @@ function Glyph({ point }: { point: (typeof POINTS)[number] }) {
   return <path d={starPath(x, y, 11.5, 4.8)} fill={tone} />;
 }
 
+/** The four glyph names, in the list's 01–04 order. */
+export type ValueGlyphName = (typeof POINTS)[number]['key'];
+
+/**
+ * One compass glyph, standalone — for the Our Values list beside this
+ * illustration, which used to carry 01–04 numerals.
+ *
+ * It renders the SAME `<Glyph>` the compass does, windowed by a viewBox
+ * centred on that cardinal point, rather than redrawing the artwork at new
+ * coordinates. That is the whole point: the list and the compass cannot drift
+ * apart, because there is only one copy of each path and one `tone` per value.
+ *
+ * ±20 covers every glyph's extent — the widest is Inclusion's three figures at
+ * x±15, the tallest Innovation's bulb at y-17..y+11.7. `fill="none"` mirrors
+ * the compass root, without which the stroke-only paths would fill black.
+ */
+export function ValueGlyph({ name, className }: { name: ValueGlyphName; className?: string }) {
+  const point = POINTS.find((p) => p.key === name) ?? POINTS[0];
+  return (
+    <svg
+      viewBox={`${point.x - 20} ${point.y - 20} 40 40`}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <Glyph point={point} />
+    </svg>
+  );
+}
+
 export default function ValuesCompass() {
   return (
     <svg

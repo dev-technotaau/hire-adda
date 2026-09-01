@@ -192,7 +192,14 @@ export default function WhatsAppChannelCta() {
          indicator, where a plain `bottom-0` element sits underneath it and
          reads as "pushed too far down". Resolves to 0px everywhere else, so
          desktop is unchanged and the widget stays flush. */
-      className="fixed bottom-0 left-6 z-40 w-[19.5rem] max-w-[calc(100vw-3rem)] pb-[env(safe-area-inset-bottom)] print:hidden"
+      /* `hidden md:block` — phones only. At 19.5rem wide, clamped to
+         `calc(100vw - 3rem)`, this drawer reaches x=366 on a 390px screen and
+         collides with BackToTop at x=322..366; the up-arrow lands on top of it.
+         Below md the drawer is therefore replaced by `WhatsAppMobileFab`, which
+         folds the same channel invite into the bottom-RIGHT floating button as
+         a menu plus a slide-out teaser pill. Tablet and desktop keep this
+         drawer and every behaviour documented above, unchanged. */
+      className="fixed bottom-0 left-6 z-40 hidden w-[19.5rem] max-w-[calc(100vw-3rem)] pb-[env(safe-area-inset-bottom)] md:block print:hidden"
       onMouseEnter={() => {
         hoveringRef.current = true;
         setExpanded(true);

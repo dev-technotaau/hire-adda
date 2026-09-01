@@ -61,7 +61,7 @@ import ValueBanner from '@/components/home/ValueBanner';
 import LatestJobsSection from '@/components/home/LatestJobsSection';
 import HireSolutionsSection from '@/components/home/HireSolutionsSection';
 import TrustMarquee from '@/components/home/TrustMarquee';
-import BrowserMock from '@/components/home/BrowserMock';
+import HiringJourneyArt from '@/components/home/HiringJourneyArt';
 import FaqAccordion from '@/components/home/FaqAccordion';
 import SectionBackdrop from '@/components/home/SectionBackdrop';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
@@ -680,8 +680,11 @@ export default async function Home() {
               })}
             </div>
 
-            {/* Right — pure-CSS product device mock (replaces a screenshot) */}
-            <BrowserMock />
+            {/* Right — a conceptual illustration, NOT a second product mockup.
+                The hero already carries one; see the note at the top of
+                HiringJourneyArt for why the two visuals sit in different
+                registers and what that rules out here. */}
+            <HiringJourneyArt />
           </div>
         </div>
       </section>

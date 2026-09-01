@@ -290,7 +290,20 @@ export default function Header() {
   return (
     <header
       className={cn(
-        'sticky top-0 z-50 w-full transition-all duration-300',
+        // `pt-[env(safe-area-inset-top)]` is load-bearing, not decoration.
+        // `viewport-fit: cover` (layout.tsx) deliberately draws the page under
+        // the status bar / notch, so a bar pinned at `top-0` has its first
+        // ~45px hidden beneath the system UI and the logo is sliced in half.
+        // The inset pads the bar back into the visible area. It resolves to
+        // 0px on any device without an inset, so desktop and un-notched phones
+        // render exactly as before.
+        //
+        // The offset arithmetic still balances: this makes the header
+        // `inset + 80px` tall, PublicLayout's `-mt-20` pulls the body up by the
+        // 80px bar only, and `under-public-header` adds 80px back inside the
+        // first section — so content still lands precisely on the header's
+        // bottom edge. Do NOT also grow `--public-header-h`; that double-counts.
+        'sticky top-0 z-50 w-full pt-[env(safe-area-inset-top)] transition-all duration-300',
         // The scroll-elevated state previously layered a 1px
         // border-b on top of the soft `shadow-sm`. The two visual
         // separators competed — the border read as a hard line
@@ -315,8 +328,24 @@ export default function Header() {
         {/* Logo */}
         <Logo />
 
-        {/* Desktop Nav */}
-        <nav className="hidden items-center gap-1 md:flex">
+        {/* Desktop Nav.
+
+            `lg:`, NOT `md:` — and this is load-bearing, so do not "restore" it.
+            The nav is rigid at ~589px (its five triggers are min-content) and
+            the right-hand cluster is rigid at ~333px, so the assembled row
+            demands ~922px plus 48px of `sm:px-6`. Switching the nav on at md
+            (768px) put that 970px row into a 768px viewport: the document grew
+            to 946px on EVERY public page, and because the row is
+            `justify-between` with no gap, the logo — the only shrinkable child,
+            because Tooltip's wrapper carries `min-w-0` — was crushed to 0px and
+            the brand simply vanished from 768 to 1023.
+
+            The hamburger at :645 and its panel at :669 are the other half of
+            this switch and must stay on the SAME breakpoint: exactly one of the
+            two navigation affordances has to exist at every width. Nothing is
+            lost below lg — the panel renders every destination this nav does
+            (and up to 12 items per mega-menu column against this one's 6). */}
+        <nav className="hidden items-center gap-1 lg:flex">
           {publicNavItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -642,7 +671,7 @@ export default function Header() {
           <Tooltip content={mobileMenuOpen ? 'Close menu' : 'Open menu'}>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] md:hidden"
+              className="rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] lg:hidden"
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileMenuOpen}
               aria-controls={mobileMenuOpen ? 'mobile-nav' : undefined}
@@ -666,7 +695,7 @@ export default function Header() {
         <div
           data-lenis-prevent
           id="mobile-nav"
-          className="animate-slide-down scrollbar-hide max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white md:hidden"
+          className="animate-slide-down scrollbar-hide max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white lg:hidden"
           role="navigation"
           aria-label="Mobile navigation"
         >

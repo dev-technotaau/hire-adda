@@ -154,13 +154,37 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
   //   mode === 'login' ? ROUTES.AUTH.LOGIN_CANDIDATE : ROUTES.AUTH.REGISTER_CANDIDATE;
   // const candidateLabel = mode === 'login' ? 'Sign in as Candidate' : 'Register as Candidate';
 
+  /* Overlay treatment, matching the public site Header exactly: at scroll-top
+     the bar is TRANSPARENT and the hero artwork runs up behind it; the moment
+     the page moves it returns to the elevated white/blur treatment it has
+     always had. The shell pulls its hero up under this header (`-mt-20 pt-20`)
+     and the header keeps its place in normal flow, so sticky behaviour,
+     z-index and mobile-panel containment are all unchanged.
+
+     THE ONE WAY THIS DIFFERS FROM THE PUBLIC HEADER. That one overlays a LIGHT
+     hero (`bg-primary-50`), so its dark slate controls stayed legible in both
+     states and nothing but the background had to change. These auth heroes are
+     dark — a black overlay over a photo/video — so the bar CONTENTS have to
+     invert too, or slate-on-black text disappears. Hence `solid` driving both.
+
+     `mobileOpen` forces the solid treatment: the mobile panel below is a child
+     of this element and carries its own `bg-white`, so a transparent bar
+     floating above an opaque panel would read as a rendering bug. */
+  const solid = scrolled || mobileOpen;
+
+  /* Bar-level control colours ONLY. Items inside the offerings dropdown and the
+     mobile panel are deliberately excluded — those sit on their own white
+     surfaces at every scroll position and must never invert. */
+  const barItem = solid
+    ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]'
+    : 'text-white/90 hover:bg-white/15 hover:text-white';
+  const activeBarItem = solid ? 'bg-primary-light text-primary' : 'bg-white/20 text-white';
+
   return (
     <header
       className={cn(
         'sticky top-0 z-50 w-full transition-all duration-300',
-        scrolled
-          ? 'bg-white/80 shadow-sm backdrop-blur-lg'
-          : 'border-b border-[var(--border)] bg-white',
+        solid ? 'bg-white/80 shadow-sm backdrop-blur-lg' : 'bg-transparent',
       )}
     >
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -189,9 +213,7 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
               aria-haspopup="menu"
               className={cn(
                 'flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                offeringsOpen
-                  ? 'bg-primary-light text-primary'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+                offeringsOpen ? activeBarItem : barItem,
               )}
             >
               <Briefcase className="h-4 w-4" />
@@ -274,9 +296,12 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
             title={`Employer helpline · ${AUTH_HELPLINE_HOURS}${
               AUTH_HELPLINE.tollFree ? ' · Toll-free' : ''
             }`}
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+            className={cn(
+              'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+              barItem,
+            )}
           >
-            <Phone className="text-primary h-4 w-4" />
+            <Phone className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')} />
             <span className="hidden xl:inline">{AUTH_HELPLINE.display}</span>
             <span className="xl:hidden">Helpline</span>
           </a>
@@ -317,7 +342,10 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+            className={cn(
+              'flex h-10 w-10 items-center justify-center rounded-lg transition-colors',
+              barItem,
+            )}
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>

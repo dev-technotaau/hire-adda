@@ -4,14 +4,15 @@
  * TestimonialCarousel — reusable, auto-advancing testimonial slider.
  *
  * Used on the enhanced candidate & employer auth pages (between the CTA banner
- * and the FAQ) and on the homepage. Shows TWO cards per page from `lg` up and
- * one below, with a directional slide transition, prev/next arrows and
+ * and the FAQ) and on the homepage. Shows THREE cards per page from `lg` up
+ * and one below, with a directional slide transition, prev/next arrows and
  * clickable dots.
  *
  * PAGING, NOT CARD-STEPPING. Everything — arrows, autoplay, dots, aria — works
- * in pages of `perView`, so with 6 testimonials at 2-up there are 3 dots, not
- * 6. A trailing odd card (5 testimonials at 2-up) gets a page of its own and
- * is centred rather than left hanging in the first column.
+ * in pages of `perView`, so with 6 testimonials at 3-up there are 2 dots, not
+ * 6. A final page that does not fill the row (5 testimonials at 3-up leaves 2)
+ * narrows to its own card count and is centred, rather than sitting against the
+ * left edge with a hole beside it.
  *
  *   • variant="employer" — emphasises the company via a logo tile (real logo
  *     image if provided, else a brand monogram fallback).
@@ -55,9 +56,9 @@ interface TestimonialCarouselProps {
 
 const AUTOPLAY_MS = 6500;
 
-/** Two cards per page from `lg` up, one below. */
+/** Three cards per page from `lg` up, one below. */
 const DESKTOP_QUERY = '(min-width: 1024px)';
-const DESKTOP_PER_VIEW = 2;
+const DESKTOP_PER_VIEW = 3;
 
 /**
  * Cards visible per page, tracked live so a resize re-pages immediately.
@@ -146,15 +147,29 @@ export default function TestimonialCarousel({
   if (count === 0) return null;
 
   const visible = testimonials.slice(safePage * perView, safePage * perView + perView);
-  // A trailing odd card would otherwise sit alone in the left column.
-  const loneTrailer = visible.length === 1 && perView > 1;
+
+  /* A page that does not fill the row gets a narrower track and is centred by
+     the grid's own `mx-auto`. Two leftovers land at max-w-3xl so each card keeps
+     roughly the width it has on a full page; a single leftover keeps the wider
+     max-w-2xl it has always had, so it does not read as an orphan. Written as
+     whole class strings because Tailwind cannot see a class assembled at
+     runtime. */
+  const pageGrid =
+    visible.length >= perView
+      ? 'lg:max-w-none lg:grid-cols-3'
+      : visible.length === 2
+        ? 'lg:max-w-3xl lg:grid-cols-2'
+        : 'lg:max-w-2xl lg:grid-cols-1';
 
   return (
     <section className={`${className} px-4 py-14 sm:py-20`} aria-label={heading}>
-      {/* Widens at lg so two cards sit side by side without cramping: at 1280px
-          each column is ~564px, leaving ~484px of text width inside the card's
-          existing p-10. Below lg the max-w-4xl behaviour is unchanged. */}
-      <div className="mx-auto max-w-4xl lg:max-w-6xl">
+      {/* Widens with the viewport so three cards sit side by side without
+          cramping. At xl this matches the max-w-7xl the homepage and both auth
+          shells already use for their own sections, so the band lines up with
+          its neighbours instead of sitting narrower; each column is then ~410px,
+          leaving ~354px of text width inside the card's lg padding. Below lg the
+          max-w-4xl, one-card behaviour is unchanged. */}
+      <div className="mx-auto max-w-4xl lg:max-w-6xl xl:max-w-7xl">
         <div className="mb-10 text-center">
           <h2 className="text-3xl font-bold text-[var(--text)] sm:text-4xl">{heading}</h2>
           {subheading && (
@@ -182,8 +197,8 @@ export default function TestimonialCarousel({
         >
           <div className="overflow-hidden">
             <AnimatePresence mode="wait" custom={dir} initial={false}>
-              {/* The whole PAGE animates as one unit, so both cards enter and
-                  leave together instead of racing each other. */}
+              {/* The whole PAGE animates as one unit, so every card on it
+                  enters and leaves together instead of racing the others. */}
               <motion.div
                 key={safePage}
                 custom={dir}
@@ -192,19 +207,21 @@ export default function TestimonialCarousel({
                 animate="center"
                 exit="exit"
                 transition={{ duration: reducedMotion ? 0 : 0.4, ease: 'easeOut' }}
-                className="mx-auto grid max-w-2xl items-stretch gap-6 lg:max-w-none lg:grid-cols-2"
+                className={`mx-auto grid max-w-2xl items-stretch gap-6 ${pageGrid}`}
               >
                 {visible.map((t) => (
                   <figure
                     key={t.name}
                     // `h-full` + `items-stretch` keeps a short quote and a long
-                    // one the same height side by side. Card styling itself is
-                    // unchanged from the single-card version.
-                    className={`flex h-full min-h-[280px] flex-col rounded-3xl border border-[var(--border)] bg-white p-7 shadow-sm sm:min-h-[260px] sm:p-10 ${
-                      loneTrailer ? 'lg:col-span-2 lg:mx-auto lg:max-w-2xl' : ''
-                    }`}
+                    // one the same height side by side. The `lg:` overrides step
+                    // padding and type back down where three cards share the row
+                    // — one-up sizing below lg is untouched.
+                    className="flex h-full min-h-[280px] flex-col rounded-3xl border border-[var(--border)] bg-white p-7 shadow-sm sm:min-h-[260px] sm:p-10 lg:p-7"
                   >
-                    <Quote className="text-primary/25 h-9 w-9 flex-none" aria-hidden />
+                    <Quote
+                      className="text-primary/25 h-9 w-9 flex-none lg:h-8 lg:w-8"
+                      aria-hidden
+                    />
 
                     <div
                       className="mt-3 flex gap-0.5"
@@ -214,25 +231,25 @@ export default function TestimonialCarousel({
                       {Array.from({ length: t.rating }).map((_, i) => (
                         <Star
                           key={i}
-                          className="h-4 w-4 fill-[var(--warning)] text-[var(--warning)]"
+                          className="h-4 w-4 fill-[var(--warning)] text-[var(--warning)] lg:h-3.5 lg:w-3.5"
                           aria-hidden
                         />
                       ))}
                     </div>
 
-                    <blockquote className="mt-4 flex-1 text-lg leading-relaxed text-[var(--text-secondary)] sm:text-xl">
+                    <blockquote className="mt-4 flex-1 text-lg leading-relaxed text-[var(--text-secondary)] sm:text-xl lg:text-base">
                       &ldquo;{t.quote}&rdquo;
                     </blockquote>
 
-                    <figcaption className="mt-6 flex items-center gap-4">
+                    <figcaption className="mt-6 flex items-center gap-4 lg:mt-5 lg:gap-3">
                       {variant === 'employer' ? (
                         <LogoTile name={t.company} logo={t.logo} />
                       ) : (
                         <Avatar name={t.name} avatar={t.avatar} />
                       )}
                       <div>
-                        <p className="font-semibold text-[var(--text)]">{t.name}</p>
-                        <p className="text-sm text-[var(--text-muted)]">
+                        <p className="font-semibold text-[var(--text)] lg:text-sm">{t.name}</p>
+                        <p className="text-sm text-[var(--text-muted)] lg:text-xs">
                           {t.title} &middot; {t.company}
                         </p>
                       </div>
@@ -265,8 +282,8 @@ export default function TestimonialCarousel({
                 <ChevronLeft className="h-5 w-5" />
               </button>
 
-              {/* One dot per PAGE, not per card — so 6 testimonials at 2-up
-                  give 3 dots. Keyed by page index because a page has no single
+              {/* One dot per PAGE, not per card — so 6 testimonials at 3-up
+                  give 2 dots. Keyed by page index because a page has no single
                   stable item name once it holds more than one card. */}
               <div className="flex items-center gap-2">
                 {Array.from({ length: pageCount }, (_, i) => (
@@ -307,7 +324,7 @@ function LogoTile({ name, logo }: { name: string; logo?: string }) {
   const showImage = Boolean(logo) && !failed;
 
   return (
-    <div className="flex h-12 w-12 flex-none items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-sm">
+    <div className="flex h-12 w-12 flex-none items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-sm lg:h-11 lg:w-11">
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -331,7 +348,7 @@ function Avatar({ name, avatar }: { name: string; avatar?: string }) {
 
   if (avatar && !failed) {
     return (
-      <div className="h-12 w-12 flex-none overflow-hidden rounded-full ring-2 ring-[var(--border)]">
+      <div className="h-12 w-12 flex-none overflow-hidden rounded-full ring-2 ring-[var(--border)] lg:h-11 lg:w-11">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={avatar}
@@ -345,7 +362,7 @@ function Avatar({ name, avatar }: { name: string; avatar?: string }) {
   }
 
   return (
-    <div className="bg-primary-light flex h-12 w-12 flex-none items-center justify-center rounded-full">
+    <div className="bg-primary-light flex h-12 w-12 flex-none items-center justify-center rounded-full lg:h-11 lg:w-11">
       <span className="text-primary text-sm font-bold">{monogram(name)}</span>
     </div>
   );

@@ -46,7 +46,15 @@ export default function CandidateAuthShell({ mode, children }: CandidateAuthShel
       {/* ── Hero — image background (not full-viewport height) + black overlay ── */}
       {/* Dark brand gradient is the fallback so the hero looks intentional even
           before the background image is added (or if it fails to load). */}
-      <section className="from-primary-dark relative overflow-hidden bg-gradient-to-br to-slate-900">
+      {/* `-mt-20 pt-20` is the auth-side equivalent of PublicLayout's `-mt-20`
+          plus `under-public-header`: the section starts 80px higher so its
+          background (image/video + black overlay, both `absolute inset-0`)
+          paints the strip behind the transparent header, and the matching
+          padding puts the content back exactly where it was. Net height
+          unchanged. A single `pt-20` works here — unlike the public pages,
+          which needed a `::before` spacer — because this section carries no
+          padding of its own; its padding lives on the inner grid. */}
+      <section className="from-primary-dark relative -mt-20 overflow-hidden bg-gradient-to-br to-slate-900 pt-20">
         <CandidateHeroImage />
         {/* Black legibility overlay */}
         <div className="absolute inset-0 bg-black/55" />
