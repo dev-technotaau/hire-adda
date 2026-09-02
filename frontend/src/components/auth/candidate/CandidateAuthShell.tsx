@@ -4,6 +4,7 @@ import CandidateAuthHeader from './CandidateAuthHeader';
 import CandidateHeroImage from './CandidateHeroImage';
 import CandidateOfferings from './CandidateOfferings';
 import CandidateJobSeekers from './CandidateJobSeekers';
+import CandidateWhatsAppChannel from './CandidateWhatsAppChannel';
 import CandidateAuthCta from './CandidateAuthCta';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { CANDIDATE_TESTIMONIALS } from '@/data/testimonials';
@@ -93,6 +94,9 @@ export default function CandidateAuthShell({ mode, children }: CandidateAuthShel
 
       {/* ── What Hire Adda offers (candidate features) ── */}
       <CandidateOfferings />
+
+      {/* ── Join the WhatsApp channel ── */}
+      <CandidateWhatsAppChannel />
 
       {/* ── Built for every job seeker ── */}
       <CandidateJobSeekers />
