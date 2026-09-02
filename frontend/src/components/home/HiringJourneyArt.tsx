@@ -48,16 +48,51 @@
  * `on` = locked to this candidate: filled, connected, and drawn last so it sits
  * above the ring. The unlocked ones are what make a match look like a CHOICE.
  */
-const ORBIT = [
-  { x: 168, y: 250, on: false, r: 20 },
-  { x: 286, y: 168, on: false, r: 18 },
-  { x: 400, y: 268, on: true, r: 23 },
-  { x: 214, y: 372, on: true, r: 23 },
-  { x: 352, y: 388, on: false, r: 19 },
-] as const;
+const CX = 284;
+const CY = 284;
+/** The inner ring. Tiles are threaded ONTO it rather than floating near it. */
+const RING = 126;
 
-/** Rays fanning out of the core — drawn as angles so they read as convergence. */
-const RAYS = [12, 58, 104, 150, 196, 242, 288, 334] as const;
+/**
+ * ONE RADIAL GRID, in screen degrees (0 = right, increasing clockwise).
+ *
+ * Everything here was hand-placed before and it showed. The five tiles sat at
+ * radii of 112.4, 116.0, 117.1, 120.9 and 124.3 from the core while the ring
+ * they were meant to orbit is at 126 — close enough to look intended, wrong
+ * enough to look sloppy. They are now computed from an angle, so they land on
+ * the ring exactly.
+ *
+ * Angles are multiples of 45 so the tiles share the ray grid below. The two
+ * multiples deliberately left EMPTY are 135 and 315 — the directions the path
+ * enters and leaves the core — so the journey passes through gaps in the orbit
+ * instead of colliding with a tile.
+ */
+const ORBIT = [
+  { a: 180, r: 20, on: false },
+  { a: 225, r: 18, on: false },
+  { a: 270, r: 23, on: true },
+  { a: 0, r: 23, on: true },
+  { a: 45, r: 19, on: false },
+].map((o) => {
+  const rad = (o.a * Math.PI) / 180;
+  return {
+    ...o,
+    x: Math.round((CX + RING * Math.cos(rad)) * 10) / 10,
+    y: Math.round((CY + RING * Math.sin(rad)) * 10) / 10,
+  };
+});
+
+/**
+ * Eight rays at exactly 45 degrees.
+ *
+ * The old list — 12, 58, 104, 150, 196, 242, 288, 334 — ran seven gaps of 46
+ * and one of 38, which is visible as a lopsided fan. They were also drawn from
+ * the core's centre out to r=68 while the core disc is r=56, so only 12px of
+ * each escaped and they read as stubs. They now run 70 to 98, clear of the disc.
+ */
+const RAYS = Array.from({ length: 8 }, (_, i) => i * 45);
+const RAY_INNER = 70;
+const RAY_OUTER = 98;
 
 export default function HiringJourneyArt() {
   return (
@@ -77,8 +112,17 @@ export default function HiringJourneyArt() {
               gradient stops do not inherit CSS custom properties reliably
               across browsers, and this art is brand-fixed either way. */}
           <linearGradient id="hj-path" x1="0" y1="1" x2="1" y2="0">
+            {/* Five stops, not three. Interpolating #0ea5e9 straight to
+                #f5880a runs the midpoint through olive — blue and amber are
+                near-complementary, so a direct blend lands on desaturated
+                khaki, and that dirty green-tan was visible along the whole
+                upper-right of the stroke. Routing through a light sky and a
+                pale cream keeps the transition in the TINTS, where a
+                low-saturation midpoint reads as highlight instead of mud. */}
             <stop offset="0%" stopColor="#1e5caf" />
-            <stop offset="52%" stopColor="#0ea5e9" />
+            <stop offset="40%" stopColor="#0ea5e9" />
+            <stop offset="70%" stopColor="#7dd3fc" />
+            <stop offset="86%" stopColor="#ffd9a0" />
             <stop offset="100%" stopColor="#f5880a" />
           </linearGradient>
           <linearGradient id="hj-blue" x1="0" y1="0" x2="1" y2="1">
@@ -148,15 +192,6 @@ export default function HiringJourneyArt() {
           strokeWidth="2.5"
           strokeLinecap="round"
         />
-        <path
-          d="M452 108 C 476 88 492 72 510 52"
-          stroke="#f5880a"
-          strokeOpacity="0.4"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray="2 10"
-        />
-
         {/* ── 02 · The match ───────────────────────────────────────────────
             Behind the two end nodes so the path reads as passing THROUGH it.
             Opportunities sit on the ring; two have locked on, which is what
@@ -169,36 +204,43 @@ export default function HiringJourneyArt() {
             {RAYS.map((deg) => (
               <line
                 key={deg}
-                x1="284"
-                y1="284"
-                x2="284"
-                y2="216"
+                x1={CX}
+                y1={CY - RAY_INNER}
+                x2={CX}
+                y2={CY - RAY_OUTER}
                 stroke="#0ea5e9"
                 strokeOpacity="0.22"
                 strokeWidth="1.5"
                 strokeLinecap="round"
-                transform={`rotate(${deg} 284 284)`}
+                transform={`rotate(${deg} ${CX} ${CY})`}
               />
             ))}
           </g>
 
           {/* Connectors first, so the tiles sit on top of their own lines. */}
-          {ORBIT.filter((o) => o.on).map((o) => (
-            <line
-              key={`c-${o.x}`}
-              x1="284"
-              y1="284"
-              x2={o.x}
-              y2={o.y}
-              stroke="#0ea5e9"
-              strokeOpacity="0.55"
-              strokeWidth="2"
-            />
-          ))}
+          {/* Radial, and clear of the disc at both ends. Running these from the
+              core's CENTRE meant each one emerged from under the disc at an
+              arbitrary-looking angle; on the shared grid they read as two of
+              the eight spokes carrying weight. */}
+          {ORBIT.filter((o) => o.on).map((o) => {
+            const rad = (o.a * Math.PI) / 180;
+            return (
+              <line
+                key={`c-${o.a}`}
+                x1={CX + RAY_INNER * Math.cos(rad)}
+                y1={CY + RAY_INNER * Math.sin(rad)}
+                x2={CX + (RING - o.r) * Math.cos(rad)}
+                y2={CY + (RING - o.r) * Math.sin(rad)}
+                stroke="#0ea5e9"
+                strokeOpacity="0.55"
+                strokeWidth="2"
+              />
+            );
+          })}
 
           {ORBIT.map((o, i) => (
             <g
-              key={o.x}
+              key={o.a}
               className="transition-transform duration-500 ease-out group-hover:scale-105 motion-reduce:transform-none"
               style={{ transformOrigin: `${o.x}px ${o.y}px`, transitionDelay: `${i * 70}ms` }}
             >

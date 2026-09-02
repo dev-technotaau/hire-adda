@@ -1,199 +1,161 @@
 /**
- * MissionVisual — "Level Ground", the About page's Our Mission illustration.
+ * MissionVisual — "Threshold", the About page's Our Mission illustration.
  *
- * WHAT IT DRAWS. Nine plinths of unequal height (where people start) each
- * carrying a brand-coloured riser sized to reach one shared shelf, with an
- * identical person mark standing on every column. Because each riser is exactly
- * the inverse of its plinth, the coloured area IS the gap being closed — the
- * only saturated thing on the canvas is the part the platform adds.
+ * A lit doorway with a figure stepping through it, light spilling forward onto
+ * the floor. It is the section's own first sentence made literal — "the right
+ * job can change a life" — and the last one too, "take the next step".
  *
- * WHY THIS, AND NOT THE PREVIOUS DRAWING. What was here before was two cards
- * joined by a chain-link glyph. Three problems, all fatal:
- *   1. Its cards were rounded rects filled with grey pill rows — the universal
- *      LOADING SKELETON pattern, which is what the homepage's old BrowserMock
- *      got wrong too. A skeleton reads as "not loaded yet", never as content.
- *   2. Two cards + a link is the most generic two-sided-marketplace stock
- *      illustration in existence; it described no mission in particular.
- *   3. It contradicted its own copy. The section talks about reaching across
- *      India, about equity, about a career journey — the art showed two static
- *      cards and had to be explained by a caption underneath it.
+ * WHY AN EMBLEM AND NOT A DIAGRAM. Two previous attempts here failed the same
+ * way, and the failure is worth recording so it is not repeated a third time:
  *
- * WHY THIS COMPOSITION IS THE RIGHT ONE. The founder quote preserved in
- * about/page.tsx states the mission outright: "geography, background, and
- * connections no longer determine career outcomes… level the playing field."
- * That is a claim about UNEQUAL STARTING POINTS AND AN EQUAL OUTCOME, which is
- * inherently a vertical-rhythm idea. It also reads as a bar chart right up
- * until you notice every top is level — a small subversion that lands the point
- * faster than a caption can.
+ *   1. Two cards joined by a chain-link glyph. The cards were rounded rects
+ *      full of grey pill rows — the universal LOADING SKELETON pattern — and
+ *      "two cards plus a link" is the most generic marketplace stock image
+ *      there is.
+ *   2. "Level Ground": unequal plinths each topped by a coloured riser reaching
+ *      one shared line. The idea was sound (unequal starts, equal outcome) but
+ *      it RENDERED AS A BAR CHART — analytical, mechanical, monotone, and it
+ *      had to be decoded before it meant anything.
  *
- * WHY VERTICAL RHYTHM SPECIFICALLY. Every other visual register on this site is
- * already claimed: the homepage hero owns the device mock, How-It-Works owns
- * the rising arc (HiringJourneyArt), this page's own Values section owns the
- * radial compass (ValuesCompass), and Trust owns small per-card spot art.
- * Columns against a horizon is the one shape none of them uses.
+ * Both mistakes were the same mistake: drawing DATA. A mission section is the
+ * emotional beat of the page; it should land before the reader thinks about it.
+ * `ValuesCompass`, two sections below, works precisely because it is a single
+ * warm emblem rather than an information graphic — this now matches that
+ * register instead of fighting it.
  *
- * WHY THERE IS NO MAP OF INDIA, despite "across India" appearing twice in the
- * copy. Depicting India's borders is legally and politically sensitive in
- * India, and an approximate silhouette invites entirely justified complaints.
- * Scale is carried by the number of columns instead of by cartography.
+ * THE BRAND PAIR, AND ONLY THE BRAND PAIR. Blue #1E5CAF frame, amber #F5880A
+ * light — the same two colours as the logo. No third hue: earlier experiments
+ * with violet and teal read as carnival rather than warmth.
  *
- * WHY IT IS UNBOXED. The old version sat in a bordered card with a gradient
- * wash and two blurred glow divs. Those glows are the same negative-offset
- * `blur-3xl` pattern that pushed the homepage 16px wide on mobile, and the
- * frame put the page's weakest art in its heaviest container while the far
- * stronger ValuesCompass sits unboxed on white. This now matches Values.
+ * FOUR THINGS THAT LOOK LIKE DETAILS AND ARE NOT:
  *
- * TUNED AGAINST A RENDER, not authored blind. The first pass used a #e4eaf1
- * plinth on white, which disappeared — leaving what looked like blue bars
- * hanging from a ceiling, with the "starting point" (the entire argument)
- * invisible. Hence the much stronger #cbd5e1, narrower columns on a wider
- * pitch for air, and a ground line darker than the plinths so the base reads
- * as ground rather than merging into them.
+ *   · The frame path is OPEN at the base. Closing it put a rail across the
+ *     bottom which, with a dark figure inside the arch, read unmistakably as a
+ *     PADLOCK — shackle and body. A doorway has no bottom rail anyway.
+ *   · The opening uses a RADIAL gradient centred high, so the source reads as
+ *     being beyond the door. A linear top-to-bottom ramp put the brightest warm
+ *     on the floor, which is backwards and looked like spilled paint.
+ *   · The figure is small and off-centre. Filling the arch made it the subject
+ *     and reinforced the padlock silhouette; standing aside makes it a person
+ *     at a threshold.
+ *   · The shadow falls TOWARD the viewer, away from the opening. It is the only
+ *     cue that the figure is backlit, and it costs one path.
  *
- * Static by design — no ambient animation. Server-safe, zero JS, zero image
- * weight, crisp at any size.
+ * Unboxed, matching the Values section. Static, server-safe, zero JS, zero
+ * image weight, crisp at any size.
  */
 
-/** The shared surface every column reaches, and the ground they rise from. */
-const LEVEL_Y = 86;
-const GROUND_Y = 300;
-/** Thickness of the shared shelf, so people stand ON something. */
-const SHELF = 4;
+/** Doorway geometry. Kept as constants so the three paths cannot drift apart. */
+const L = 150;
+const R = 370;
+const BASE = 384;
+const SPRING = 196;
+const RAD = 110;
+/** Figure's centre line — deliberately left of the opening's centre (260). */
+const FX = 238;
 
-/** 9 columns of 28 on a 48 pitch = 412 wide, centred in the 480 viewBox. */
-const COL_W = 28;
-const PITCH = 48;
-const FIRST_X = 34;
-/** Cap radius, on the riser's top corners only. */
-const CAP_R = 5;
-
-/**
- * Starting heights above the ground, deliberately uneven and deliberately NOT
- * ordered — a sorted run would read as a ranking or a growth chart, which is
- * the opposite of the point. Every value leaves a riser of at least 64, so no
- * column's rounded cap ever collapses into its plinth.
- */
-const START_HEIGHTS = [58, 128, 34, 96, 150, 44, 112, 72, 24];
+/** Filled opening. Closed, because a fill needs to be. */
+const FILL = `M${L} ${BASE} L${L} ${SPRING} A${RAD} ${RAD} 0 0 1 ${R} ${SPRING} L${R} ${BASE} Z`;
+/** The frame. OPEN at the base — see the padlock note above. */
+const OPEN = `M${L} ${BASE} L${L} ${SPRING} A${RAD} ${RAD} 0 0 1 ${R} ${SPRING} L${R} ${BASE}`;
+/** Inset line suggesting the wall's thickness. */
+const REVEAL = `M${L + 13} ${BASE} L${L + 13} ${SPRING} A${RAD - 13} ${RAD - 13} 0 0 1 ${R - 13} ${SPRING} L${R - 13} ${BASE}`;
 
 export default function MissionVisual() {
   return (
     <div className="flex justify-center lg:justify-end">
       <div className="w-full max-w-lg">
         <svg
-          viewBox="0 0 480 330"
+          viewBox="0 0 520 470"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           className="h-auto w-full"
           role="img"
-          aria-label="Nine columns of different starting heights, each lifted by a coloured riser so that every person stands at the same level"
+          aria-label="A lit doorway with a figure stepping through it and light spilling forward onto the floor"
         >
           <defs>
-            {/*
-              `userSpaceOnUse` rather than the default objectBoundingBox: it
-              pins the ramp to the CANVAS, from the shelf down to the ground, so
-              every riser is the same colour at the same altitude. With the
-              default, each riser would run the whole ramp over its own height
-              and a short one would look identical to a tall one — destroying
-              the only quantity this picture exists to show.
-            */}
-            <linearGradient
-              id="mv-riser"
-              gradientUnits="userSpaceOnUse"
-              x1="0"
-              y1={LEVEL_Y}
-              x2="0"
-              y2={GROUND_Y}
-            >
-              <stop offset="0" stopColor="#38bdf8" />
-              <stop offset="0.55" stopColor="#2570c8" />
-              <stop offset="1" stopColor="#1e5caf" />
-            </linearGradient>
-
-            <radialGradient id="mv-glow" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0" stopColor="#1e5caf" stopOpacity="0.10" />
-              <stop offset="1" stopColor="#1e5caf" stopOpacity="0" />
+            {/* Radial, centred above the middle: the light is BEYOND the door,
+                not pooled on its floor. */}
+            <radialGradient id="mv-beyond" cx="0.5" cy="0.46" r="0.62">
+              <stop offset="0" stopColor="#ffffff" />
+              <stop offset="0.45" stopColor="#fff1d6" />
+              <stop offset="0.8" stopColor="#fcc879" />
+              <stop offset="1" stopColor="#f5a13a" />
             </radialGradient>
+            <linearGradient id="mv-spill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#f5880a" stopOpacity="0.30" />
+              <stop offset="1" stopColor="#f5880a" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="mv-shadow" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#12305f" stopOpacity="0.20" />
+              <stop offset="1" stopColor="#12305f" stopOpacity="0" />
+            </linearGradient>
+            <radialGradient id="mv-halo" cx="0.5" cy="0.5" r="0.5">
+              <stop offset="0" stopColor="#f5880a" stopOpacity="0.26" />
+              <stop offset="1" stopColor="#f5880a" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="mv-frame" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#1e5caf" />
+              <stop offset="1" stopColor="#12305f" />
+            </linearGradient>
           </defs>
 
-          {/* Light pooling on the shared surface — the only atmosphere here,
-              replacing the two blurred glow divs the old card leaned on. */}
-          <ellipse cx="240" cy={LEVEL_Y + 12} rx="230" ry="74" fill="url(#mv-glow)" />
+          {/* Warm bloom around the whole doorway — the light is strong enough to
+              wash the wall it sits in. */}
+          <ellipse cx="260" cy="262" rx="240" ry="210" fill="url(#mv-halo)" />
 
-          {/* Ground. Darker than the plinths so it stays legible where they
-              meet it; drawn first so the columns sit on top of it. */}
+          {/* Light thrown forward across the floor, toward the reader. */}
+          <path d={`M${L} ${BASE} L${R} ${BASE} L474 460 L46 460 Z`} fill="url(#mv-spill)" />
+
+          <path d={FILL} fill="url(#mv-beyond)" />
+
+          {/* The figure's shadow falls toward the viewer because the light is
+              behind them. Without it the figure reads as pasted on. */}
+          <path
+            d={`M${FX - 17} ${BASE} L${FX + 17} ${BASE} L${FX + 40} 454 L${FX - 46} 454 Z`}
+            fill="url(#mv-shadow)"
+          />
+
+          {/* Seen from behind, mid-stride into the opening. No face, no detail —
+              it has to be anyone. */}
+          <g fill="#12305f">
+            <circle cx={FX} cy="300" r="12" />
+            <path d={`M${FX} 317 c-15 0 -24 10 -24 24 v43 h48 v-43 c0 -14 -9 -24 -24 -24 z`} />
+          </g>
+
+          <path d={REVEAL} stroke="#12305f" strokeWidth="2" strokeOpacity="0.18" />
+          <path
+            d={OPEN}
+            stroke="url(#mv-frame)"
+            strokeWidth="13"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* Floor drawn ONLY outside the opening. A single line straight across
+              would put a bar under the arch and bring the padlock back. */}
           <line
-            x1="18"
-            y1={GROUND_Y}
-            x2="462"
-            y2={GROUND_Y}
-            stroke="#94a3b8"
-            strokeWidth="2"
+            x1="40"
+            y1={BASE}
+            x2={L - 8}
+            y2={BASE}
+            stroke="#cbd5e1"
+            strokeWidth="2.5"
             strokeLinecap="round"
           />
-
-          {START_HEIGHTS.map((h, i) => {
-            const x = FIRST_X + i * PITCH;
-            const top = GROUND_Y - h; // where this column reaches unaided
-
-            return (
-              <g key={x}>
-                {/* Plinth — the starting point. Square-footed: it stands on the
-                    ground, and a rounded foot would read as a floating pill. */}
-                <rect x={x} y={top} width={COL_W} height={GROUND_Y - top} fill="#cbd5e1" />
-
-                {/* Riser — the distance the platform closes. Rounded cap, square
-                    foot, so it meets the plinth on a crisp horizontal seam. */}
-                <path
-                  d={`M${x} ${top} V${LEVEL_Y + CAP_R} A${CAP_R} ${CAP_R} 0 0 1 ${x + CAP_R} ${LEVEL_Y} H${x + COL_W - CAP_R} A${CAP_R} ${CAP_R} 0 0 1 ${x + COL_W} ${LEVEL_Y + CAP_R} V${top} Z`}
-                  fill="url(#mv-riser)"
-                />
-
-                {/* Start tick — overhangs 3px each side so the original height
-                    stays readable against the riser above it. Without it the
-                    seam is only a colour change; with it, it is a measurement. */}
-                <line
-                  x1={x - 3}
-                  y1={top}
-                  x2={x + COL_W + 3}
-                  y2={top}
-                  stroke="#64748b"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </g>
-            );
-          })}
-
-          {/* The shared shelf. Drawn AFTER the columns so every cap terminates
-              on one unbroken edge — that continuity is the whole argument. */}
-          <rect
-            x="18"
-            y={LEVEL_Y - SHELF / 2}
-            width="444"
-            height={SHELF}
-            rx={SHELF / 2}
-            fill="#1e5caf"
-            fillOpacity="0.55"
+          <line
+            x1={R + 8}
+            y1={BASE}
+            x2="480"
+            y2={BASE}
+            stroke="#cbd5e1"
+            strokeWidth="2.5"
+            strokeLinecap="round"
           />
-
-          {/* People. Identical size, colour and altitude — the equality IS the
-              message, so nothing here varies. Slate rather than brand-coloured
-              on purpose: it keeps the risers the only saturated element, so
-              what the platform contributes is the only thing lit up. */}
-          {START_HEIGHTS.map((_, i) => {
-            const cx = FIRST_X + i * PITCH + COL_W / 2;
-            const feet = LEVEL_Y - SHELF / 2;
-            return (
-              <g key={cx} fill="#475569">
-                <circle cx={cx} cy={feet - 21} r="7.5" />
-                <path d={`M${cx - 9} ${feet} v-5 a9 9 0 0 1 18 0 V${feet} Z`} />
-              </g>
-            );
-          })}
         </svg>
 
         <p className="mt-5 text-center text-sm font-medium text-[var(--text-secondary)]">
-          Different starting points. The same opportunity.
+          The right job can change a life.
         </p>
       </div>
     </div>
