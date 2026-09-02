@@ -177,17 +177,29 @@ export default function HiringJourneyArt() {
 
         {/* ── The journey ──────────────────────────────────────────────────
             Drawn twice: a wide soft stroke for presence, the crisp gradient on
-            top. The dashes past the seal say the story continues — the thing
-            the old end-state mockup could not say. */}
+            top.
+
+            STRAIGHT, and through the core's exact centre. It used to be two
+            chained cubic beziers — "M96 470 C … 262 336 C … 452 108" — which
+            bowed visibly and, worse, missed the middle. The old line crossed
+            x=284 at y=296.2 while the core sits at (284, 284): 12.2px low,
+            close enough to look deliberate and wrong enough to look careless.
+
+            The three anchors are now genuinely collinear. Core (284, 284) and
+            seal (452, 108) are fixed, so the profile tile was moved onto their
+            extension rather than the other way round — it is the most
+            peripheral element, and the rings are centred on the core. Both ends
+            terminate INSIDE the tile and the seal, which are painted later and
+            cover them. */}
         <path
-          d="M96 470 C 176 462 198 386 262 336 C 330 282 372 178 452 108"
+          d="M124 451.5 L452 108"
           stroke="url(#hj-path)"
           strokeOpacity="0.13"
           strokeWidth="16"
           strokeLinecap="round"
         />
         <path
-          d="M96 470 C 176 462 198 386 262 336 C 330 282 372 178 452 108"
+          d="M124 451.5 L452 108"
           stroke="url(#hj-path)"
           strokeWidth="2.5"
           strokeLinecap="round"
@@ -318,30 +330,38 @@ export default function HiringJourneyArt() {
             bar. The sheet is tilted so the pair reads as one object rather than
             two stacked icons. */}
         <g className="transition-transform duration-500 ease-out group-hover:-translate-y-1.5 motion-reduce:transform-none">
-          <g transform="rotate(-10 84 452)">
-            <rect
-              x="46"
-              y="404"
-              width="76"
-              height="96"
-              rx="12"
-              fill="#ffffff"
-              stroke="#1e5caf"
-              strokeOpacity="0.22"
-              filter="url(#hj-lift)"
-            />
-            <g stroke="#1e5caf" strokeOpacity="0.32" strokeWidth="3" strokeLinecap="round">
-              <path d="M62 430h30M62 444h44M62 458h36M62 472h24" />
+          {/* Puts the tile's centre on the core→seal line. Its rect is
+              x=98 y=424 w=76 h=76, i.e. centred (136, 462), which sat 12px off
+              the line; this lands it on (124, 451.5), exactly collinear with
+              (284, 284) and (452, 108). Applied as an inner group rather than
+              on the element above, so it cannot fight that group's CSS hover
+              transform. */}
+          <g transform="translate(-12 -10.5)">
+            <g transform="rotate(-10 84 452)">
+              <rect
+                x="46"
+                y="404"
+                width="76"
+                height="96"
+                rx="12"
+                fill="#ffffff"
+                stroke="#1e5caf"
+                strokeOpacity="0.22"
+                filter="url(#hj-lift)"
+              />
+              <g stroke="#1e5caf" strokeOpacity="0.32" strokeWidth="3" strokeLinecap="round">
+                <path d="M62 430h30M62 444h44M62 458h36M62 472h24" />
+              </g>
             </g>
-          </g>
-          <g filter="url(#hj-lift)">
-            <rect x="98" y="424" width="76" height="76" rx="24" fill="url(#hj-blue)" />
-            <circle cx="136" cy="452" r="12.5" fill="#ffffff" fillOpacity="0.96" />
-            <path
-              d="M114 484c0-12.2 9.9-22 22-22s22 9.8 22 22z"
-              fill="#ffffff"
-              fillOpacity="0.96"
-            />
+            <g filter="url(#hj-lift)">
+              <rect x="98" y="424" width="76" height="76" rx="24" fill="url(#hj-blue)" />
+              <circle cx="136" cy="452" r="12.5" fill="#ffffff" fillOpacity="0.96" />
+              <path
+                d="M114 484c0-12.2 9.9-22 22-22s22 9.8 22 22z"
+                fill="#ffffff"
+                fillOpacity="0.96"
+              />
+            </g>
           </g>
         </g>
 
