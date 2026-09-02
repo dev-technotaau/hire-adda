@@ -58,7 +58,7 @@ const ROWS = [
 function Message({ y, i }: { y: number; i: number }) {
   const r = ROWS[i];
   return (
-    <g opacity={i === ROWS.length - 1 ? 0.4 : 1}>
+    <g>
       <rect x="200" y={y} width="126" height="54" rx="13" fill="#ffffff" stroke="#d8efe3" />
       <rect x="210" y={y + 11} width="24" height="24" rx="8" fill="url(#wac-mark)" />
       <g stroke="#ffffff" strokeWidth="1.5" strokeLinejoin="round" fill="none">
@@ -100,7 +100,7 @@ function Message({ y, i }: { y: number; i: number }) {
 function ChannelArt() {
   return (
     <svg
-      viewBox="0 0 460 400"
+      viewBox="0 0 460 432"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className="h-auto w-full max-w-md"
@@ -123,12 +123,19 @@ function ChannelArt() {
         <filter id="wac-lift" x="-30%" y="-30%" width="160%" height="160%">
           <feDropShadow dx="0" dy="10" stdDeviation="14" floodColor="#0b4a3f" floodOpacity="0.14" />
         </filter>
+        {/* Fades the feed into the screen's foot so the channel reads as
+            continuing past the fold. Replaces dimming the last row, which the
+            clip then cut through. */}
+        <linearGradient id="wac-fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f4fbf7" stopOpacity="0" />
+          <stop offset="1" stopColor="#f4fbf7" stopOpacity="1" />
+        </linearGradient>
         <clipPath id="wac-screen">
           <rect x="192" y="48" width="156" height="304" rx="22" />
         </clipPath>
       </defs>
 
-      <ellipse cx="230" cy="200" rx="220" ry="190" fill="url(#wac-glow)" />
+      <ellipse cx="230" cy="212" rx="220" ry="196" fill="url(#wac-glow)" />
 
       {/* Broadcast ripples, concentric on the mark below. */}
       <g stroke="#25D366" strokeLinecap="round" fill="none">
@@ -188,8 +195,9 @@ function ChannelArt() {
         {/* The feed. The last one fades under the screen's clip, so the channel
             reads as continuing past the fold rather than stopping at four. */}
         {ROWS.map((_, i) => (
-          <Message key={i} y={110 + i * 64} i={i} />
+          <Message key={i} y={110 + i * 60} i={i} />
         ))}
+        <rect x="192" y="288" width="156" height="64" fill="url(#wac-fade)" />
       </g>
     </svg>
   );

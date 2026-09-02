@@ -25,7 +25,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion, type PanInfo } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Pause, Play, Quote, Star } from 'lucide-react';
 
 export interface Testimonial {
@@ -55,6 +55,18 @@ interface TestimonialCarouselProps {
 }
 
 const AUTOPLAY_MS = 6500;
+
+/**
+ * Drag-to-advance thresholds.
+ *
+ * EITHER is enough to turn the page: a deliberate 70px pull, or a quick flick
+ * of 450px/s that never travels far. Requiring distance alone makes a fast
+ * flick feel broken; requiring velocity alone makes a slow, careful drag feel
+ * broken. Below both, the page springs back and nothing happens — a drag has
+ * to be abandonable.
+ */
+const DRAG_DISTANCE = 70;
+const DRAG_VELOCITY = 450;
 
 /** Three cards per page from `lg` up, one below. */
 const DESKTOP_QUERY = '(min-width: 1024px)';
@@ -109,6 +121,7 @@ export default function TestimonialCarousel({
   const [isPlaying, setIsPlaying] = useState(true);
   const reducedMotion = useReducedMotion();
   const paused = useRef(false);
+  const dragging = useRef(false);
 
   /* Clamp during render, not in an effect. Widening the window from 1-up to
      2-up halves pageCount, which can strand the stored index on a page that no
@@ -137,7 +150,7 @@ export default function TestimonialCarousel({
   useEffect(() => {
     if (pageCount <= 1 || !isPlaying || reducedMotion) return;
     const id = window.setInterval(() => {
-      if (!paused.current) {
+      if (!paused.current && !dragging.current) {
         setPage(([p]) => [(Math.min(p, pageCount - 1) + 1) % pageCount, 1]);
       }
     }, AUTOPLAY_MS);
@@ -207,7 +220,40 @@ export default function TestimonialCarousel({
                 animate="center"
                 exit="exit"
                 transition={{ duration: reducedMotion ? 0 : 0.4, ease: 'easeOut' }}
-                className={`mx-auto grid max-w-2xl items-stretch gap-6 ${pageGrid}`}
+                /* Drag to advance, mouse and touch alike — Framer's `drag` runs
+                   on pointer events, so one prop covers both. Off entirely when
+                   there is only one page: a carousel that wobbles but cannot go
+                   anywhere is worse than one that plainly does not move.
+
+                   `dragConstraints` pinned to 0/0 with `dragElastic` gives the
+                   rubber-band pull and, on release below threshold, Framer
+                   animates back inside the constraint on its own — so an
+                   abandoned drag needs no handling of ours.
+
+                   `drag="x"` also sets `touch-action: pan-y`, which is what
+                   keeps the page itself scrollable vertically while a finger is
+                   on the carousel. Do not add a touch-action utility here. */
+                drag={pageCount > 1 ? 'x' : false}
+                dragConstraints={{ left: 0, right: 0 }}
+                dragElastic={1}
+                dragMomentum={false}
+                onDragStart={() => {
+                  dragging.current = true;
+                }}
+                onDragEnd={(_e, info: PanInfo) => {
+                  dragging.current = false;
+                  const flick = Math.abs(info.velocity.x) > DRAG_VELOCITY;
+                  const far = Math.abs(info.offset.x) > DRAG_DISTANCE;
+                  if (!flick && !far) return;
+                  // A flick's direction comes from velocity, a pull's from how
+                  // far it went; on a fast flick the offset can still be tiny
+                  // and even point the other way at the moment of release.
+                  const travel = flick ? info.velocity.x : info.offset.x;
+                  paginate(travel < 0 ? 1 : -1);
+                }}
+                className={`mx-auto grid max-w-2xl items-stretch gap-6 ${pageGrid} ${
+                  pageCount > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
               >
                 {visible.map((t) => (
                   <figure
