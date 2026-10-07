@@ -7,7 +7,7 @@ metadata:
   name: hire-adda-infra-alerts
   namespace: monitoring
   labels:
-    release: kube-prometheus
+    release: kube-prometheus-stack
     app.kubernetes.io/part-of: hire-adda
 spec:
   groups:
@@ -26,15 +26,18 @@ spec:
             description: 'Current CPU usage: {{ $value | humanize }}%'
 
         # ── Memory ──
+        # This node normally runs at 88-92%, so a 90% critical held for ~56% of
+        # a week (Oct 2026). 95% means OOM kills are close; the chart's
+        # NodeMemoryHighUtilization warning still flags anything over 90%.
         - alert: HighNodeMemory
           expr: |
-            (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+            (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.95
           for: 5m
           labels:
             severity: critical
             team: infra
           annotations:
-            summary: 'Node memory usage above 90%'
+            summary: 'Node memory usage above 95%'
             description: 'Available memory: {{ $value | humanizePercentage }} used'
 
         # ── Disk ──

@@ -192,7 +192,7 @@
 
     - name: Install kube-prometheus-stack
       ansible.builtin.shell: |
-        helm upgrade --install kube-prometheus prometheus-community/kube-prometheus-stack \
+        helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
           --namespace monitoring \
           --create-namespace \
           -f /root/hire_adda/infra/k8s/monitoring/kube-prometheus-values.yaml \

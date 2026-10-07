@@ -11,6 +11,7 @@ metadata:
   name: slo-rules
   namespace: monitoring
   labels:
+    release: kube-prometheus-stack
     app.kubernetes.io/part-of: hire-adda
 spec:
   groups:

@@ -1,7 +1,11 @@
 # ============================================================
-# OpenSearch 2.18 — StatefulSet (3-node cluster)
+# OpenSearch 2.18 — StatefulSet (2-node cluster)
 # Dual-purpose: application search + log storage
-# Quorum-based HA: 3 cluster_manager-eligible data nodes
+# 2 cluster_manager-eligible data nodes. Until Oct 2026 there were 3; the
+# third was drained (voting exclusion + allocation exclude) and removed to
+# free ~2.1Gi on the single VPS. With 2 nodes the voting configuration holds
+# one of them, so restarting the elected cluster manager pauses the cluster
+# until it is back; the other node can restart without that.
 # ============================================================
 apiVersion: apps/v1
 kind: StatefulSet
@@ -16,7 +20,7 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   serviceName: opensearch
-  replicas: 3
+  replicas: 2
   podManagementPolicy: Parallel
   selector:
     matchLabels:
@@ -130,6 +134,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # These two still name opensearch-2 on purpose: editing them restarts
+            # both nodes. The unresolvable seed host is skipped with a warning,
+            # and initial_cluster_manager_nodes is only read at first bootstrap.
             - name: discovery.seed_hosts
               value: 'opensearch-0.opensearch,opensearch-1.opensearch,opensearch-2.opensearch'
             - name: cluster.initial_cluster_manager_nodes

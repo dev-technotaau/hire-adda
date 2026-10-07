@@ -8,7 +8,7 @@ metadata:
   namespace: monitoring
   labels:
     app: redis
-    release: kube-prometheus
+    release: kube-prometheus-stack
 spec:
   namespaceSelector:
     matchNames:

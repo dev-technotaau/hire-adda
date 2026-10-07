@@ -7,7 +7,7 @@ metadata:
   name: hire-adda-app-alerts
   namespace: monitoring
   labels:
-    release: kube-prometheus
+    release: kube-prometheus-stack
     app.kubernetes.io/part-of: hire-adda
 spec:
   groups:
@@ -41,9 +41,10 @@ spec:
             description: '95th percentile latency is {{ $value }}s.'
 
         # ── Pod Issues ──
+        # 3+ restarts in 15m. `rate(...) > 0` paged critical on any single restart.
         - alert: PodCrashLooping
           expr: |
-            rate(kube_pod_container_status_restarts_total{namespace="hire-adda"}[15m]) > 0
+            increase(kube_pod_container_status_restarts_total{namespace="hire-adda"}[15m]) >= 3
           for: 5m
           labels:
             severity: critical
@@ -52,9 +53,12 @@ spec:
             summary: 'Pod {{ $labels.pod }} is crash-looping'
             description: 'Pod {{ $labels.pod }} in {{ $labels.namespace }} has restarted {{ $value | humanize }} times in the last 15 minutes.'
 
+        # Finished CronJob pods are never Ready, so they're excluded.
         - alert: PodNotReady
           expr: |
-            kube_pod_status_ready{namespace="hire-adda",condition="true"} == 0
+            (kube_pod_status_ready{namespace="hire-adda",condition="true"} == 0)
+            unless on (namespace, pod)
+            (kube_pod_status_phase{namespace="hire-adda",phase=~"Succeeded|Failed"} == 1)
           for: 5m
           labels:
             severity: warning
@@ -108,7 +112,7 @@ spec:
         # ── BullMQ Queues ──
         - alert: BullMQQueueBacklog
           expr: |
-            bullmq_queue_waiting{namespace="hire-adda"} > 1000
+            max by (queue) (bullmq_queue_waiting{namespace="hire-adda"}) > 1000
           for: 10m
           labels:
             severity: warning
@@ -117,10 +121,13 @@ spec:
             summary: 'BullMQ queue {{ $labels.queue }} has {{ $value }} waiting jobs'
 
         # ── Resource Pressure ──
+        # Limits come from kube-state-metrics: the chart drops cAdvisor's
+        # container_spec_* series, so the old divisor never existed.
         - alert: HighMemoryUsage
           expr: |
-            container_memory_working_set_bytes{namespace="hire-adda"}
-            / container_spec_memory_limit_bytes{namespace="hire-adda"} > 0.9
+            max by (namespace, pod, container) (container_memory_working_set_bytes{namespace="hire-adda",container!="",container!="POD"})
+            / on (namespace, pod, container)
+            max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace="hire-adda",resource="memory"}) > 0.9
           for: 5m
           labels:
             severity: warning
@@ -129,9 +136,10 @@ spec:
             summary: 'Container {{ $labels.container }} memory usage above 90%'
 
         # ── Kafka ──
+        # `or vector(0)`: with every broker down, count() returns nothing.
         - alert: KafkaBrokerDown
           expr: |
-            count(kube_pod_container_status_ready{namespace="hire-adda",container="kafka"} == 1) < 2
+            (count(kube_pod_container_status_ready{namespace="hire-adda",container="kafka"} == 1) or vector(0)) < 2
           for: 2m
           labels:
             severity: critical
@@ -140,9 +148,11 @@ spec:
             summary: 'Kafka cluster has fewer than 2 ready brokers'
             description: 'Only {{ $value }} Kafka brokers are ready. KRaft requires both nodes for quorum.'
 
+        # Each broker's kafka_exporter sidecar reports the same cluster-wide
+        # numbers; `max by (topic, partition)` counts each partition once.
         - alert: KafkaConsumerLagHigh
           expr: |
-            sum(kafka_consumergroup_lag{consumergroup="hire-adda-backend-group"}) > 10000
+            sum(max by (topic, partition) (kafka_consumergroup_lag{consumergroup="hire-adda-backend-group"})) > 10000
           for: 10m
           labels:
             severity: warning
@@ -153,7 +163,7 @@ spec:
 
         - alert: KafkaUnderReplicatedPartitions
           expr: |
-            kafka_topic_partition_under_replicated_partition > 0
+            max by (topic, partition) (kafka_topic_partition_under_replicated_partition) > 0
           for: 5m
           labels:
             severity: warning
@@ -173,10 +183,15 @@ spec:
 
     - name: hire-adda.whatsapp
       rules:
-        # ── No accepted (signed) webhook in 30m ──
+        # ── No accepted (signed) webhook in 30m while messages were going out ──
+        # Every send gets status callbacks, so silence only means trouble when
+        # we sent something. On its own it fired permanently: the channel
+        # received 2 webhooks in a week. max(): each backend pod tracks its own.
         - alert: WhatsAppWebhookSilent
           expr: |
-            time() - wa_webhook_last_event_timestamp > 1800
+            (time() - max(wa_webhook_last_event_timestamp) > 1800)
+            and on ()
+            (sum(increase(wa_messages_total{direction="outbound"}[30m])) > 0)
           for: 10m
           labels:
             severity: warning
@@ -200,7 +215,7 @@ spec:
         # ── Channel quality dropped to RED ──
         - alert: WhatsAppQualityRed
           expr: |
-            wa_channel_quality == 3
+            max(wa_channel_quality) == 3
           for: 5m
           labels:
             severity: critical
@@ -212,7 +227,7 @@ spec:
         # ── Campaign queue backlog ──
         - alert: WhatsAppCampaignQueueBacklog
           expr: |
-            bullmq_queue_waiting{queue="whatsapp-campaign-queue"} > 5000
+            max(bullmq_queue_waiting{queue="whatsapp-campaign-queue"}) > 5000
           for: 15m
           labels:
             severity: warning
@@ -224,7 +239,7 @@ spec:
         # ── Inbound queue backlog ──
         - alert: WhatsAppInboundQueueBacklog
           expr: |
-            bullmq_queue_waiting{queue="whatsapp-inbound-queue"} > 2000
+            max(bullmq_queue_waiting{queue="whatsapp-inbound-queue"}) > 2000
           for: 10m
           labels:
             severity: warning

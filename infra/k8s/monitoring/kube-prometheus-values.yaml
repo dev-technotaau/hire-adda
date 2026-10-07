@@ -4,8 +4,12 @@
 # Optimized for 16GB single-node VPS
 # ============================================================
 # Install:
-#   helm install kube-prometheus prometheus-community/kube-prometheus-stack \
-#     --namespace monitoring -f kube-prometheus-values.yaml
+#   helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+#     --namespace monitoring --version 82.13.6 -f kube-prometheus-values.yaml
+# The release name must stay kube-prometheus-stack: Grafana, the Argo Rollouts
+# AnalysisTemplates and the Tempo remote-write all address
+# kube-prometheus-stack-prometheus.monitoring. Any other name installs a second
+# stack, and its operator leaves a duplicate kubelet Service behind in kube-system.
 # ============================================================
 
 # ── Prometheus ──
@@ -17,12 +21,15 @@ prometheus:
     evaluationInterval: 30s
     # Accept remote_write from Tempo metrics generator
     enableRemoteWriteReceiver: true
+    # At a 512Mi limit Prometheus was OOM-killed ~2x/day (365 restarts by Oct
+    # 2026) holding ~150k head series, about half of them duplicate kubelet
+    # scrapes (see kubelet below). 1Gi covers WAL replay and compaction spikes.
     resources:
       requests:
-        memory: '256Mi'
+        memory: '512Mi'
         cpu: '100m'
       limits:
-        memory: '512Mi'
+        memory: '1Gi'
         cpu: '500m'
     storageSpec:
       volumeClaimTemplate:
@@ -229,6 +236,21 @@ kubeStateMetrics:
     limits:
       memory: '64Mi'
       cpu: '100m'
+
+# ── Kubelet ──
+# k3s runs every control-plane component in one process with one metrics
+# registry, so the kubelet's /metrics repeats the apiserver/etcd/workqueue/
+# scheduler series the apiserver job already scrapes (~35k duplicates).
+# This list replaces the chart default, so its storage-bucket drop is kept first.
+kubelet:
+  serviceMonitor:
+    metricRelabelings:
+      - action: drop
+        sourceLabels: [__name__, le]
+        regex: '(csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?'
+      - action: drop
+        sourceLabels: [__name__]
+        regex: '(apiserver|etcd|workqueue|scheduler)_.+'
 
 # ── Prometheus Operator ──
 prometheusOperator:

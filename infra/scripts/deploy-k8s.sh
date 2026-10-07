@@ -204,6 +204,18 @@ grafana_annotate() {
 }
 
 # ── Prisma Migrations ──
+# Migrate pods carry app=backend because the Postgres NetworkPolicy only admits
+# that label, which also puts them under the backend HPA's selector. `kubectl run
+# --rm` skips its cleanup when the attach fails, and a leftover finished pod (no
+# resource requests) stops the HPA computing utilization. Running pods are left alone.
+cleanup_migrate_pods() {
+  local phase
+  for phase in Succeeded Failed; do
+    $KUBECTL delete pod -n "$NAMESPACE" -l app=backend,app.kubernetes.io/component=prisma-migrate \
+      --field-selector="status.phase==$phase" --ignore-not-found >/dev/null 2>&1 || true
+  done
+}
+
 run_migrations() {
   local tag="$1"
   local image="${BACKEND_IMAGE}:${tag}"
@@ -228,6 +240,8 @@ run_migrations() {
     log_warn "PostgreSQL readiness check failed — proceeding with migration anyway"
   fi
 
+  cleanup_migrate_pods
+
   local max_attempts=3
   for attempt in $(seq 1 $max_attempts); do
     local job_name="prisma-migrate-$(date +%s)"
@@ -239,7 +253,7 @@ run_migrations() {
       --rm -i \
       --namespace="$NAMESPACE" \
       --image-pull-policy=Always \
-      --labels="app=backend" \
+      --labels="app=backend,app.kubernetes.io/component=prisma-migrate" \
       --overrides='{
         "spec": {
           "securityContext": {
@@ -271,6 +285,7 @@ run_migrations() {
         log_info "  [migrate] $line"
       done; then
       log_success "Prisma migrations completed"
+      cleanup_migrate_pods
       return 0
     fi
 
@@ -280,6 +295,7 @@ run_migrations() {
     fi
   done
 
+  cleanup_migrate_pods
   log_error "Migration failed after $max_attempts attempts! Aborting deploy."
   exit 1
 }

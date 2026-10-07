@@ -28,13 +28,15 @@ serviceMonitor:
   namespace: monitoring
   interval: 30s
   scrapeTimeout: 10s
-  labels:
+  # The chart puts serviceMonitor.selector (not .labels) on the ServiceMonitor.
+  selector:
     release: kube-prometheus-stack
 
 prometheusRule:
   enabled: true
   namespace: monitoring
-  labels:
+  # The chart reads additionalLabels (not .labels).
+  additionalLabels:
     release: kube-prometheus-stack
   rules:
     - alert: FluentBitNoOutputRecords

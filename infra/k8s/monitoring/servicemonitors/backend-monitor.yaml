@@ -10,16 +10,32 @@ metadata:
   namespace: monitoring
   labels:
     app: backend
-    release: kube-prometheus
+    release: kube-prometheus-stack
 spec:
   namespaceSelector:
     matchNames:
       - hire-adda
+  # Only the stable `backend` Service: backend-canary and backend-preview
+  # (role label) select the same pods outside a rollout, so matching them
+  # scraped every pod three times.
   selector:
     matchLabels:
       app: backend
+    matchExpressions:
+      - key: role
+        operator: DoesNotExist
+  # Puts app="backend" on every series; the SLO rules select on it.
+  targetLabels:
+    - app
   endpoints:
     - port: http
       path: /metrics
       interval: 30s
       scrapeTimeout: 10s
+      metricRelabelings:
+        # Unmatched requests are labelled with their raw path, so bot probes
+        # (/900.php, ...) made `route` unbounded: 404s were ~87% of the series,
+        # spread over ~1,700 paths vs ~200 real route templates (Oct 2026).
+        - sourceLabels: [status]
+          regex: '404'
+          action: drop

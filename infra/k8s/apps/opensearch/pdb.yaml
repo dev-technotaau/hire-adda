@@ -1,6 +1,7 @@
 # ============================================================
 # OpenSearch — PodDisruptionBudget
-# Ensures quorum (2/3 nodes) during voluntary disruptions
+# Keeps one of the two nodes up during voluntary disruptions
+# (minAvailable: 2 would block every eviction, e.g. a node drain)
 # ============================================================
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -13,7 +14,7 @@ metadata:
     app.kubernetes.io/component: search
     app.kubernetes.io/part-of: hire-adda
 spec:
-  minAvailable: 2
+  minAvailable: 1
   selector:
     matchLabels:
       app: opensearch
