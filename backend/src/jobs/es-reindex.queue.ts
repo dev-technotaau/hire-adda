@@ -32,6 +32,16 @@ export interface ReindexJobData {
 }
 
 export async function addReindexJob(data: ReindexJobData) {
+  const jobId = safeJobId('reindex', data.indexType, data.documentId, data.action);
+
+  // Failed jobs are kept under their id (removeOnFail: false), and BullMQ
+  // silently ignores an add() that reuses it, so one failed attempt used to
+  // block every later reindex of that document for good. Clear it first.
+  const previous = await esReindexQueue.getJob(jobId);
+  if (previous && (await previous.isFailed())) {
+    await previous.remove();
+  }
+
   return esReindexQueue.add(
     'reindex',
     { ...data, _traceContext: injectTraceContext() },
@@ -40,7 +50,7 @@ export async function addReindexJob(data: ReindexJobData) {
       // Built via safeJobId — the previous colon-delimited form was rejected
       // by BullMQ at enqueue time, so NO job update/close/expiry ever
       // reindexed and the Kafka consumer dead-lettered every ha.jobs event.
-      jobId: safeJobId('reindex', data.indexType, data.documentId, data.action),
+      jobId,
     }
   );
 }

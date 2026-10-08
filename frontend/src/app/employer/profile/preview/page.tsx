@@ -1022,6 +1022,36 @@ export default function CompanyProfilePreviewPage() {
                         </span>
                       )}
                     </div>
+                    {/* Where candidates actually see this contact — mirrors the
+                        two switches in the profile's Contact section. */}
+                    <div className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-4 text-sm">
+                      <p className="text-[var(--text-secondary)]">
+                        <span className="font-medium text-[var(--text)]">
+                          Hiring team on your job pages:
+                        </span>{' '}
+                        {(company.showHiringTeam ?? true)
+                          ? company.contactPersonName
+                            ? `${company.contactPersonName}${
+                                company.contactPersonDesignation
+                                  ? ` · ${company.contactPersonDesignation}`
+                                  : ''
+                              }`
+                            : 'not shown until a contact person is set'
+                          : 'hidden'}
+                      </p>
+                      <p className="text-[var(--text-secondary)]">
+                        <span className="font-medium text-[var(--text)]">
+                          Shortlisted candidates:
+                        </span>{' '}
+                        {(company.shareContactWithShortlisted ?? true)
+                          ? 'those on Candidate Premium see this contact in their application'
+                          : 'not shared'}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Never on confidential jobs, and never in notifications. Your email and phone
+                        are not on your public company page.
+                      </p>
+                    </div>
                   </Card>
                 )}
 

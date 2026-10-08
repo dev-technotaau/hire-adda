@@ -92,6 +92,7 @@ export const API = {
     OFFLINE_HIRES: (id: string) => `/jobs/${id}/offline-hires`,
     APPLY: (id: string) => `/jobs/${id}/apply`,
     SAVE: (id: string) => `/jobs/${id}/save`,
+    HR_CONTACT: (id: string) => `/jobs/${id}/hr-contact`,
     SAVED: '/jobs/saved',
     APPLIED: '/jobs/applications/me',
     MY_JOBS: '/jobs/employer/my-jobs',

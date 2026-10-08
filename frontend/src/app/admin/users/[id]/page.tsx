@@ -1356,6 +1356,8 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
 
 // Employer Profile Viewer Component (Read-Only)
 function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
+  const mission = profile.missionStatement ?? profile.mission;
+  const vision = profile.visionStatement ?? profile.vision;
   return (
     <div className="space-y-6">
       {/* Company Overview */}
@@ -1449,25 +1451,26 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
         </Card>
       )}
 
-      {/* Mission & Vision */}
-      {(profile.mission || profile.vision) && (
+      {/* Mission & Vision — the columns are missionStatement / visionStatement;
+          `mission` / `vision` are never returned, so reading only those hid them. */}
+      {(mission || vision) && (
         <div className="grid gap-6 md:grid-cols-2">
-          {profile.mission && (
+          {mission && (
             <Card>
               <h3 className="mb-3 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
                 <Target className="h-5 w-5" />
                 Mission
               </h3>
-              <p className="text-sm text-[var(--text-muted)]">{profile.mission}</p>
+              <p className="text-sm text-[var(--text-muted)]">{mission}</p>
             </Card>
           )}
-          {profile.vision && (
+          {vision && (
             <Card>
               <h3 className="mb-3 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
                 <Lightbulb className="h-5 w-5" />
                 Vision
               </h3>
-              <p className="text-sm text-[var(--text-muted)]">{profile.vision}</p>
+              <p className="text-sm text-[var(--text-muted)]">{vision}</p>
             </Card>
           )}
         </div>

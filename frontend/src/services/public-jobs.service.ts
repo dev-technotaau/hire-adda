@@ -5,6 +5,7 @@
  */
 import api from '@/lib/api';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
+import type { HiringTeamMember } from '@/types/job';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -27,6 +28,10 @@ export interface PublicJobDetailResult {
     keyResponsibilities?: string;
     requirements?: string;
     benefits?: string;
+    /** "Hiring team" (name + designation); null when hidden or confidential. */
+    hiringTeam?: HiringTeamMember | null;
+    /** Whether "Call HR / WhatsApp HR" is offered; the number needs a reveal. */
+    directHrContact?: boolean;
     company?: PublicJobCardData['company'] & {
       tagline?: string | null;
       industry?: string | null;

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { jobService } from '../services/job.service';
+import { revealHrContact as revealHrContactForJob } from '../services/recruiter-contact.service';
 import { AppError } from '../middleware/error';
 import type { JobStatus, ApplicationStatus } from '@prisma/client';
 
@@ -40,7 +41,7 @@ export const createJob = async (req: Request, res: Response, next: NextFunction)
  */
 export const getJob = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const job = await jobService.getJob(req.params.id as string);
+    const job = await jobService.getJob(req.params.id as string, req.user);
 
     res.status(200).json({
       status: 'success',
@@ -219,6 +220,29 @@ export const updateOfflineHires = async (req: Request, res: Response, next: Next
       message: 'Offline hires updated',
       data: { job: updated },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/v1/jobs/:id/hr-contact
+ * "Call HR" / "WhatsApp HR": reveals the recruiter's number to a candidate on a
+ * paid plan. Logged and rate-limited — see recruiter-contact.service.
+ */
+export const revealHrContact = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const contact = await revealHrContactForJob({
+      userId: req.user.id,
+      jobId: req.params.id as string,
+      channel: req.body.channel,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    });
+    res.status(200).json({ status: 'success', data: contact });
   } catch (error) {
     next(error);
   }

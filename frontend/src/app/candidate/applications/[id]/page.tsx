@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, notFound } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Briefcase,
@@ -25,8 +26,14 @@ import Spinner from '@/components/ui/Spinner';
 import Modal from '@/components/ui/Modal';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
+import RecruiterContactCard, {
+  RecruiterContactLockedCard,
+} from '@/components/jobs/RecruiterContactCard';
 import { useApplication, useWithdrawApplication } from '@/hooks/use-jobs';
+import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
+import { QUERY_KEYS } from '@/constants/config';
+import { FEATURE_KEYS } from '@/types/entitlement';
 import {
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_COLORS,
@@ -75,6 +82,17 @@ export default function CandidateApplicationDetailPage() {
   const { data, isLoading, error } = useApplication(id);
   const withdrawMutation = useWithdrawApplication();
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const queryClient = useQueryClient();
+  const { hasFeature } = useEntitlements();
+
+  // Upgraded while the prompt was showing: refetch so the contact appears.
+  const contactUnlocked = hasFeature(FEATURE_KEYS.RECRUITER_CONTACT);
+  const contactLocked = data?.data?.recruiterContactLocked === true;
+  useEffect(() => {
+    if (contactUnlocked && contactLocked) {
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.APPLICATION_DETAIL(id) });
+    }
+  }, [contactUnlocked, contactLocked, id, queryClient]);
 
   if (isLoading) {
     return (
@@ -311,6 +329,15 @@ export default function CandidateApplicationDetailPage() {
                 )}
               </div>
             </Card>
+
+            {/* Recruiter contact — present once the employer has shortlisted
+                the candidate or moved them further. Candidate Premium shows
+                it; the free plan gets the upgrade prompt in its place. */}
+            {app.recruiterContact ? (
+              <RecruiterContactCard contact={app.recruiterContact} jobTitle={job?.title} />
+            ) : (
+              app.recruiterContactLocked && <RecruiterContactLockedCard />
+            )}
 
             {/* Timeline Card */}
             <Card>

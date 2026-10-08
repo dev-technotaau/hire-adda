@@ -214,6 +214,9 @@ export async function listFeaturedCompanies(
       createdAt: { gte: since },
       publicSearchable: true,
       status: { in: ['OPEN', 'CLOSED'] }, // recent posting activity counts even if some closed
+      // Confidential postings never count toward a company: doing so would
+      // show the employer they hide is hiring (applies to every count here).
+      isConfidential: false,
     },
     _count: { _all: true },
     orderBy: { _count: { id: 'desc' } },
@@ -248,6 +251,7 @@ export async function listFeaturedCompanies(
         companyId: { in: fallback.map((f) => f.id) },
         status: 'OPEN',
         publicSearchable: true,
+        isConfidential: false,
       },
       _count: { _all: true },
     });
@@ -299,6 +303,7 @@ export async function listFeaturedCompanies(
       companyId: { in: companyIds },
       status: 'OPEN',
       publicSearchable: true,
+      isConfidential: false,
     },
     _count: { _all: true },
   });

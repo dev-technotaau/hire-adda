@@ -40,6 +40,8 @@ import RichTextEditor from '@/components/ui/RichTextEditor';
 import ScreeningQuestionBuilder from '@/components/ui/ScreeningQuestionBuilder';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
+import DirectHrContactField from '@/components/jobs/DirectHrContactField';
+import { directHrBlocker } from '@/lib/hr-contact';
 import DOMPurify from 'isomorphic-dompurify';
 import { jobService } from '@/services/job.service';
 import PlanGate from '@/components/billing/PlanGate';
@@ -250,6 +252,13 @@ export default function PostJobPage() {
       contactPerson: prev.contactPerson?.trim()
         ? prev.contactPerson
         : (company.contactPersonName ?? ''),
+      // The designation belongs to the person: take the profile's only when
+      // the person also came from the profile, so a draft's own contact never
+      // gets someone else's title.
+      contactPersonDesignation:
+        prev.contactPersonDesignation?.trim() || prev.contactPerson?.trim()
+          ? prev.contactPersonDesignation
+          : (company.contactPersonDesignation ?? ''),
       contactEmail: prev.contactEmail?.trim() ? prev.contactEmail : (company.contactEmail ?? ''),
       contactPhone: prev.contactPhone?.trim() ? prev.contactPhone : (company.contactPhone ?? ''),
     }));
@@ -1205,6 +1214,12 @@ export default function PostJobPage() {
                       onChange={(e) => updateField('contactPerson', e.target.value)}
                     />
                     <Input
+                      label="Contact Person Designation"
+                      placeholder="e.g. HR Manager"
+                      value={form.contactPersonDesignation || ''}
+                      onChange={(e) => updateField('contactPersonDesignation', e.target.value)}
+                    />
+                    <Input
                       label="Contact Email"
                       type="email"
                       placeholder="hr@company.com"
@@ -1218,6 +1233,11 @@ export default function PostJobPage() {
                       onValueChange={(val) => updateField('contactPhone', val)}
                     />
                   </div>
+                  <DirectHrContactField
+                    form={form}
+                    checked={form.allowDirectHrContact || false}
+                    onChange={(checked) => updateField('allowDirectHrContact', checked)}
+                  />
                 </div>
                 {/* /Location sub-section */}
               </div>
@@ -1952,6 +1972,9 @@ export default function PostJobPage() {
                         <p>
                           <span className="text-[var(--text-muted)]">Contact: </span>
                           {form.contactPerson}
+                          {form.contactPersonDesignation
+                            ? ` · ${form.contactPersonDesignation}`
+                            : ''}
                         </p>
                       )}
                       {form.contactEmail && (
@@ -1962,6 +1985,14 @@ export default function PostJobPage() {
                       )}
                     </div>
                   )}
+                  <p className="text-sm">
+                    <span className="text-[var(--text-muted)]">Call / WhatsApp HR: </span>
+                    {!form.allowDirectHrContact
+                      ? 'Off'
+                      : directHrBlocker(form)
+                        ? `On, but not showing: ${directHrBlocker(form)}`
+                        : 'On'}
+                  </p>
                 </div>
 
                 {/* Walk-in Details */}

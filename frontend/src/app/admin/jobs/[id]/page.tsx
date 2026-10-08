@@ -33,6 +33,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
+import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import Input from '@/components/ui/Input';
 import Tabs from '@/components/ui/Tabs';
 import Pagination from '@/components/ui/Pagination';
@@ -826,7 +827,14 @@ function OverviewTab({ job }: { job: Job }) {
               <InfoRow label="Deadline" value={formatDate(job.applicationDeadline)} />
             )}
             {job.expiresAt && <InfoRow label="Expires" value={formatDate(job.expiresAt)} />}
-            {job.contactPerson && <InfoRow label="Contact" value={job.contactPerson} />}
+            {job.contactPerson && (
+              <InfoRow
+                label="Contact"
+                value={`${job.contactPerson}${
+                  job.contactPersonDesignation ? ` · ${job.contactPersonDesignation}` : ''
+                }`}
+              />
+            )}
             {job.contactEmail && <InfoRow label="Contact Email" value={job.contactEmail} />}
             {job.externalApplyUrl && (
               <div className="flex justify-between">
@@ -860,6 +868,9 @@ function OverviewTab({ job }: { job: Job }) {
             <InfoRow label="Updated" value={formatDate(job.updatedAt)} />
           </div>
         </Card>
+
+        {/* Hiring team, Call / WhatsApp HR, shortlisted-applicant contact */}
+        <JobContactVisibility job={job} audience="admin" />
 
         {/* Inclusion & Requirements */}
         {(job.diversityTags.length > 0 ||

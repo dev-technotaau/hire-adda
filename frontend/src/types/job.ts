@@ -146,6 +146,14 @@ export interface Job {
   contactPerson: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
+  /** Recruiter's designation, paired with contactPerson. Employer/admin views. */
+  contactPersonDesignation?: string | null;
+  /** The per-job "Call HR / WhatsApp HR" switch. Employer/admin views. */
+  allowDirectHrContact?: boolean;
+  /** "Hiring team" on the job page (name + designation); null when hidden. */
+  hiringTeam?: HiringTeamMember | null;
+  /** Whether "Call HR / WhatsApp HR" is offered; the number needs a reveal. */
+  directHrContact?: boolean;
   views: number;
   expiresAt: string | null;
   createdAt: string;
@@ -216,6 +224,43 @@ export interface JobCompany {
   averageRating?: number;
   /** Optional — present when the backend has a review aggregate row. */
   totalReviews?: number;
+  /** Company contact switches — only on the employer's and admins' views. */
+  showHiringTeam?: boolean;
+  shareContactWithShortlisted?: boolean;
+}
+
+/** A job's "Hiring team" member: name and designation only. */
+export interface HiringTeamMember {
+  name: string;
+  designation: string | null;
+}
+
+/** The recruiter contact a candidate sees once shortlisted or further. */
+export interface RecruiterContact {
+  name: string | null;
+  designation: string | null;
+  email: string | null;
+  /** As the employer entered it, for display. */
+  phone: string | null;
+  /** For tel: links; null when there is no phone or it can't be resolved. */
+  phoneE164: string | null;
+  /** Digits for wa.me links; null when there is no phone or it can't be resolved. */
+  whatsappNumber: string | null;
+}
+
+/** Which "Call HR / WhatsApp HR" button revealed the number. */
+export type HrContactChannel = 'CALL' | 'WHATSAPP';
+
+/** The HR number a "Call HR / WhatsApp HR" press reveals. */
+export interface HrContactReveal {
+  name: string | null;
+  designation: string | null;
+  /** As the employer entered it, for display. */
+  phone: string;
+  /** For tel: links; null when the number can't be resolved. */
+  phoneE164: string | null;
+  /** Digits for wa.me links; null when the number can't be resolved. */
+  whatsappNumber: string | null;
 }
 
 export interface JobApplication {
@@ -247,6 +292,12 @@ export interface JobApplication {
   appliedAt: string;
   updatedAt: string;
   job?: Job;
+  /** Candidate's own application detail: the recruiter, once shortlisted+ (paid plan). */
+  recruiterContact?: RecruiterContact | null;
+  /** Candidate's own application detail: a contact is there, but the plan doesn't include it. */
+  recruiterContactLocked?: boolean;
+  /** Candidate's application list: whether the detail page has the contact. */
+  recruiterContactAvailable?: boolean;
   screeningAnswers?: ScreeningAnswer[];
   candidate?: {
     id: string;
@@ -319,6 +370,8 @@ export interface CreateJobRequest {
   contactPerson?: string;
   contactEmail?: string;
   contactPhone?: string;
+  contactPersonDesignation?: string;
+  allowDirectHrContact?: boolean;
   // Enterprise fields
   functionalArea?: FunctionalArea;
   ugRequired?: EducationLevel;

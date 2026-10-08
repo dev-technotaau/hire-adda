@@ -210,11 +210,14 @@ export async function getPublicCompanyBySlug(
   });
   if (!company) throw new NotFoundError('Company not found');
 
+  // Confidential postings are never listed or counted under their employer:
+  // the company page itself would name the company they hide.
   const jobs = await prisma.jobPost.findMany({
     where: {
       companyId: company.id,
       publicSearchable: true,
       status: 'OPEN',
+      isConfidential: false,
     },
     select: {
       id: true,
@@ -266,7 +269,12 @@ export async function getPublicCompanyBySlug(
     company: sanitiseCompanyForPublic(company),
     jobs: jobs.map((j) => sanitiseJobForPublic(j, { authenticated })),
     openJobsCount: await prisma.jobPost.count({
-      where: { companyId: company.id, publicSearchable: true, status: 'OPEN' },
+      where: {
+        companyId: company.id,
+        publicSearchable: true,
+        status: 'OPEN',
+        isConfidential: false,
+      },
     }),
     followersCount: followStatus.followersCount,
     averageRating: aggregate?.averageOverall ?? 0,
@@ -336,6 +344,7 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
     companyId: company.id,
     publicSearchable: true,
     status: 'OPEN' as const,
+    isConfidential: false, // see getPublicCompanyBySlug
   };
 
   // Filtered where — the actual results query.

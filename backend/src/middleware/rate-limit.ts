@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { env } from '../config/env';
 import { redis } from '../config/redis';
@@ -164,4 +164,21 @@ export const vendorRevealLimiter = rateLimit({
   legacyHeaders: false,
   store: createRedisStore('vendor-reveal'),
   message: { status: 'fail', message: 'Too many contact reveals. Please slow down.' },
+});
+
+/**
+ * "Call HR / WhatsApp HR" number-reveal limiter — a burst guard keyed on the
+ * candidate (the route runs after `protect`), so one shared office or campus
+ * IP does not throttle everyone behind it. The real control is the daily
+ * distinct-job cap in recruiter-contact.service; this blunts rapid
+ * enumeration. 10 reveals per candidate per minute.
+ */
+export const hrContactRevealLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('hr-contact-reveal'),
+  message: { status: 'fail', message: 'Too many HR contact requests. Please slow down.' },
 });

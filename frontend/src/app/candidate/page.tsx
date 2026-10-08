@@ -477,7 +477,8 @@ export default function CandidateDashboard() {
               <p className="font-semibold text-white">Unlock Candidate Premium — ₹199/month</p>
               <p className="mt-0.5 text-sm text-white/90">
                 Verified Badge · AI Resume Premium (5 templates) · 7-day Profile Boost · Top
-                visibility in recruiter searches · Priority WhatsApp support.
+                visibility in recruiter searches · Recruiter contact when shortlisted · Call or
+                WhatsApp HR · Priority WhatsApp support.
               </p>
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber

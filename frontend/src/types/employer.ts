@@ -121,6 +121,10 @@ export interface CompanyProfile {
   contactPhone: string | null;
   contactPersonName: string | null;
   contactPersonDesignation: string | null;
+  /** Show the contact person's name + designation as "Hiring team" on job pages. */
+  showHiringTeam?: boolean;
+  /** Share the full contact with candidates once shortlisted, in their application. */
+  shareContactWithShortlisted?: boolean;
   /**
    * Set by the admin user-detail endpoint when the four fields above were
    * blanked because the caller lacks `users.employers.company.contact` —
@@ -221,6 +225,8 @@ export interface UpdateCompanyRequest {
   contactPhone?: string;
   contactPersonName?: string;
   contactPersonDesignation?: string;
+  showHiringTeam?: boolean;
+  shareContactWithShortlisted?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   city?: string;

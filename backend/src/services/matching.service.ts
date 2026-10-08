@@ -3,6 +3,7 @@ import elasticClient from '../config/elasticsearch';
 import { ELASTIC_INDICES } from '../constants';
 import logger from '../config/logger';
 import { isFeatureEnabled } from '../config/feature-flags';
+import { CONFIDENTIAL_COMPANY_NAME } from './public-sanitiser';
 
 // Education level hierarchy for comparison
 const EDUCATION_RANK: Record<string, number> = {
@@ -469,7 +470,10 @@ class MatchingService {
         jobId: hit._source.id,
         score: maxScore > 0 ? hit._score / maxScore : 0,
         title: hit._source.title || '',
-        companyName: hit._source.companyName || '',
+        // Confidential postings are indexed without their company (see indexJob).
+        companyName: hit._source.isConfidential
+          ? CONFIDENTIAL_COMPANY_NAME
+          : hit._source.companyName || '',
       }));
     } catch (error) {
       logger.error(`Failed to find matching jobs for user ${userId}`, error);

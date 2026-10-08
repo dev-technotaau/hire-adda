@@ -2,6 +2,7 @@ import { Mail, UserCircle, Briefcase } from 'lucide-react';
 import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Checkbox from '@/components/ui/Checkbox';
+import Switch from '@/components/ui/Switch';
 import { useAuthStore } from '@/store/auth.store';
 import { emailsMatch, phonesMatch } from '@/lib/account-contact';
 import type { UpdateCompanyRequest } from '@/types/employer';
@@ -100,6 +101,36 @@ export default function ContactSection({
           />
         </div>
       )}
+
+      {/* Where candidates see this contact. Both default on; the backend
+          enforces them (recruiter-contact.service) and never puts the
+          contact into a notification. */}
+      <div className="space-y-3 rounded-lg border border-[var(--border)] p-4">
+        <p className="text-sm font-medium text-[var(--text)]">Where candidates see this contact</p>
+        <Switch
+          id="show-hiring-team"
+          label="Show the hiring team on your job pages"
+          description={
+            isIndividual
+              ? 'Your name, as proprietor. Never your email or phone, and never on confidential jobs.'
+              : 'The contact person’s name and designation only. Never email or phone, and never on confidential jobs.'
+          }
+          checked={form.showHiringTeam ?? true}
+          onChange={() => updateField('showHiringTeam', !(form.showHiringTeam ?? true))}
+        />
+        <Switch
+          id="share-contact-with-shortlisted"
+          label="Share contact details with shortlisted candidates"
+          description="Name, designation, email and phone, shown only inside the application of a candidate on Candidate Premium whom you shortlist, select, interview or offer. Never on confidential jobs."
+          checked={form.shareContactWithShortlisted ?? true}
+          onChange={() =>
+            updateField('shareContactWithShortlisted', !(form.shareContactWithShortlisted ?? true))
+          }
+        />
+        <p className="text-xs text-[var(--text-muted)]">
+          A contact person set on a job takes the place of these details for that job.
+        </p>
+      </div>
     </div>
   );
 }

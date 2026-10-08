@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CompanyType, FundingStage } from '@prisma/client';
 
 /**
  * E.164 mobile, matching `updateUserProfileSchema` — the sibling endpoint that
@@ -219,6 +220,11 @@ export const updateCandidateProfileSchema = z.object({
     .partial(),
 });
 
+// Field names are the CompanyProfile columns. The short aliases further down
+// (careersPage, blog, companyVideo, mission, vision, technologies,
+// additionalLocations and the *Url social links) are not columns — sent straight
+// to Prisma they failed the whole update — so they are kept only for older
+// callers, and adminService.updateCompanyProfile maps them onto the columns.
 export const updateCompanyProfileSchema = z.object({
   body: z
     .object({
@@ -226,7 +232,7 @@ export const updateCompanyProfileSchema = z.object({
       tagline: z.string().max(200).optional(),
       description: z.string().max(5000).optional(),
       whyWorkForUs: z.string().max(5000).optional(),
-      companyType: z.string().max(100).optional(),
+      companyType: z.nativeEnum(CompanyType, { error: 'Invalid company type' }).optional(),
       industry: z.string().max(100).optional(),
       subIndustry: z.string().max(100).optional(),
       companySize: z.string().max(100).optional(),
@@ -236,11 +242,20 @@ export const updateCompanyProfileSchema = z.object({
       stockTicker: z.string().max(20).optional(),
       numberOfOffices: z.number().int().min(0).optional(),
       website: z.string().url().optional(),
+      careersPageUrl: z.string().url().optional(),
+      blogUrl: z.string().url().optional(),
+      companyVideoUrl: z.string().url().optional(),
+      missionStatement: z.string().max(2000).optional(),
+      visionStatement: z.string().max(2000).optional(),
+      techStack: z.array(z.string()).optional(),
+      locations: z.array(z.string()).optional(),
+      // Aliases of the columns above (mapped in adminService).
       careersPage: z.string().url().optional(),
       blog: z.string().url().optional(),
       companyVideo: z.string().url().optional(),
-      mission: z.string().max(1000).optional(),
-      vision: z.string().max(1000).optional(),
+      mission: z.string().max(2000).optional(),
+      vision: z.string().max(2000).optional(),
+      technologies: z.array(z.string()).optional(),
       companyCulture: z.string().max(5000).optional(),
       coreValues: z.array(z.string()).optional(),
       diversityStatement: z.string().max(2000).optional(),
@@ -248,9 +263,8 @@ export const updateCompanyProfileSchema = z.object({
       csrInitiatives: z.string().max(2000).optional(),
       benefits: z.array(z.string()).optional(),
       productsServices: z.array(z.string()).optional(),
-      technologies: z.array(z.string()).optional(),
       interviewProcess: z.string().max(5000).optional(),
-      fundingStage: z.string().max(100).optional(),
+      fundingStage: z.nativeEnum(FundingStage, { error: 'Invalid funding stage' }).optional(),
       totalFundingRaised: z.string().optional(),
       annualRevenueRange: z.string().max(100).optional(),
       investors: z.array(z.string()).optional(),
@@ -258,12 +272,16 @@ export const updateCompanyProfileSchema = z.object({
       contactPhone: z.string().max(20).optional(),
       contactPersonName: z.string().max(200).optional(),
       contactPersonDesignation: z.string().max(200).optional(),
+      showHiringTeam: z.boolean().optional(),
+      shareContactWithShortlisted: z.boolean().optional(),
       gstNumber: z.string().max(50).optional(),
       cinNumber: z.string().max(50).optional(),
       panNumber: z.string().max(50).optional(),
       llpinNumber: z.string().max(50).optional(),
       tanNumber: z.string().max(50).optional(),
-      verificationStatus: z.string().max(50).optional(),
+      // No `verificationStatus`: it is not a column, so sending it failed the
+      // update. The badge is `isVerified`, set through the verification review.
+      // Aliases of the socialLinks JSON keys (mapped in adminService).
       linkedinUrl: z.string().url().optional(),
       twitterUrl: z.string().url().optional(),
       facebookUrl: z.string().url().optional(),
@@ -272,6 +290,7 @@ export const updateCompanyProfileSchema = z.object({
       glassdoorUrl: z.string().url().optional(),
       specialties: z.array(z.string()).optional(),
       headquarters: z.string().max(500).optional(),
+      // Alias of `locations` (mapped in adminService).
       additionalLocations: z.array(z.string()).optional(),
     })
     .partial(),

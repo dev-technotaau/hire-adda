@@ -45,7 +45,8 @@ const PLANS: CreatePlanInput[] = [
     displayOrder: 10,
     highlight: true,
     badgeText: 'Most Popular',
-    shortDescription: 'AI Resume Premium, Verified Badge, Profile Boost & Priority Support',
+    shortDescription:
+      'AI Resume Premium, Verified Badge, Profile Boost, Priority Support, Recruiter Contact & Call/WhatsApp HR',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -84,6 +85,24 @@ const PLANS: CreatePlanInput[] = [
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 50,
+      },
+      // The two recruiter-contact features. Live databases got these rows
+      // from migration 20261008120000.
+      {
+        // The recruiter's contact in an application once shortlisted.
+        key: 'feature.recruiter_contact',
+        label: 'Recruiter contact when shortlisted',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 60,
+      },
+      {
+        // "Call HR" / "WhatsApp HR" on walk-in, urgent and entry-level jobs.
+        key: 'feature.direct_hr_contact',
+        label: 'Call or WhatsApp HR directly',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 70,
       },
     ],
     resources: [{ unit: ResourceUnit.BOOST_DAYS, quantity: 7, perPeriodReset: false }],

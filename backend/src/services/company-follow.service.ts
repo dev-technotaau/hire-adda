@@ -203,7 +203,8 @@ export async function listFollowedCompanies(input: ListFollowedCompaniesInput) {
     prisma.companyFollow.count({ where }),
   ]);
 
-  // Per-company open-jobs count for the cards.
+  // Per-company open-jobs count for the cards. Confidential postings are left out:
+  // counting them would show their employer is hiring.
   const companyIds = items.map((i) => i.companyId);
   const counts = await prisma.jobPost.groupBy({
     by: ['companyId'],
@@ -211,6 +212,7 @@ export async function listFollowedCompanies(input: ListFollowedCompaniesInput) {
       companyId: { in: companyIds },
       status: 'OPEN',
       publicSearchable: true,
+      isConfidential: false,
     },
     _count: { _all: true },
   });
@@ -564,11 +566,20 @@ export async function notifyFollowersOfNewJob(
     }),
     prisma.jobPost.findUnique({
       where: { id: jobId },
-      select: { title: true, slug: true, location: true, status: true, publicSearchable: true },
+      select: {
+        title: true,
+        slug: true,
+        location: true,
+        status: true,
+        publicSearchable: true,
+        isConfidential: true,
+      },
     }),
   ]);
   if (!company || !job) return { notified: 0 };
   if (job.status !== 'OPEN' || !job.publicSearchable) return { notified: 0 };
+  // "<company> posted a job" would name the employer a confidential posting hides.
+  if (job.isConfidential) return { notified: 0 };
 
   const followers = await prisma.companyFollow.findMany({
     where: { companyId },

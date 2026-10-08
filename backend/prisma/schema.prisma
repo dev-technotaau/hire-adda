@@ -859,10 +859,18 @@ model CompanyProfile {
   socialLinks            Json? // { linkedin, twitter, facebook, instagram, youtube, glassdoor }
 
   // Contact
-  contactEmail             String?
-  contactPhone             String?
-  contactPersonName        String?
-  contactPersonDesignation String?
+  contactEmail                String?
+  contactPhone                String?
+  contactPersonName           String?
+  contactPersonDesignation    String?
+  // Where candidates may see the contact above (see recruiter-contact.service):
+  //  · showHiringTeam — the contact person's name and designation as "Hiring
+  //    team" on job pages. Never on confidential postings.
+  //  · shareContactWithShortlisted — name, designation, email and phone inside
+  //    a candidate's own application once they are shortlisted or further.
+  // Neither ever puts contact details into a notification.
+  showHiringTeam              Boolean @default(true)
+  shareContactWithShortlisted Boolean @default(true)
 
   // Notification Preferences
   notificationPreferences Json? // { emailApplications, emailMessages, emailMarketing, smsAlerts, whatsappNotifications, inAppNotifications, fcmNotifications, webPushNotifications, weeklyDigest }
@@ -1007,16 +1015,23 @@ model JobPost {
   accommodationProvided Boolean  @default(false)
 
   // Application & Interview
-  applicationDeadline DateTime?
-  interviewProcess    String?
-  isWalkIn            Boolean   @default(false)
-  walkInDetails       Json? // { date, time, venue, contactPerson, contactPhone }
-  contactPerson       String?
-  contactEmail        String?
+  applicationDeadline      DateTime?
+  interviewProcess         String?
+  isWalkIn                 Boolean   @default(false)
+  walkInDetails            Json? // { date, time, venue, contactPerson, contactPhone }
+  contactPerson            String?
+  contactEmail             String?
   // Recruiter mobile for this posting. Like contactPerson/contactEmail this is
   // INTERNAL — `sanitiseJobForPublic` already strips `contactPhone`, so it
   // never reaches a public payload.
-  contactPhone        String?
+  contactPhone             String?
+  // Recruiter's designation, shown with contactPerson as the job's hiring team.
+  contactPersonDesignation String?
+  // Per-job "Call HR / WhatsApp HR" switch. Takes effect only on walk-in,
+  // urgent or entry-level (10th/12th/Diploma) postings that are not
+  // confidential. The number is never in a job payload: logged-in candidates
+  // on a paid plan reveal it one logged, rate-limited request at a time.
+  allowDirectHrContact     Boolean   @default(false)
 
   // Walk-in structured fields
   walkInStartDate     DateTime?

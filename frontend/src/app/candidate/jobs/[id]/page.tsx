@@ -41,6 +41,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import ScreeningQuestionForm from '@/components/ui/ScreeningQuestionForm';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobs } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -737,6 +738,14 @@ export default function JobDetailPage() {
             </div>
           </Card>
         )}
+
+        {/* Hiring team + Call / WhatsApp HR (renders nothing when the job offers neither) */}
+        <HiringTeamCard
+          jobId={job.id}
+          jobTitle={job.title}
+          hiringTeam={job.hiringTeam}
+          directHrContact={job.directHrContact}
+        />
 
         {/* Notice Period */}
         {job.noticePeriodPreference.length > 0 && (

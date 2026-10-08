@@ -244,6 +244,34 @@ function filterStaticFuzzy(items: string[], query: string, limit: number): strin
     .slice(0, limit);
 }
 
+// Dates inside the candidate's education/experience/certification arrays are
+// mapped as `date` (dynamically, from the first document indexed), so a single
+// unparseable value such as endDate: '' for an ongoing course rejects the whole
+// document and the candidate silently drops out of search. Valid ISO-style
+// values pass through unchanged; other parseable ones become ISO; the rest null.
+const ES_DATE_PATTERN = /^\d{4}(-\d{2}(-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?)?)?$/;
+
+function toSearchDate(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const ms = Date.parse(trimmed);
+  if (Number.isNaN(ms)) return null;
+  return ES_DATE_PATTERN.test(trimmed) ? trimmed : new Date(ms).toISOString();
+}
+
+function withSearchDates(items: unknown, keys: readonly string[]): unknown {
+  if (!Array.isArray(items)) return items;
+  return items.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const copy: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+    for (const key of keys) {
+      if (key in copy) copy[key] = toSearchDate(copy[key]);
+    }
+    return copy;
+  });
+}
+
 // ─── Advanced Index Settings ────────────────────────────────────────────────
 
 const INDEX_SETTINGS = {
@@ -846,18 +874,21 @@ class SearchService {
   // ─── Document Indexing ──────────────────────────────────────────────
 
   async indexJob(job: any) {
+    // A confidential posting hides its employer, so the company never enters the
+    // index: it can't be matched, highlighted, faceted (topCompanies) or returned.
+    const company = job.isConfidential ? null : job.company;
     const document = {
       id: job.id,
-      companyId: job.companyId,
+      companyId: job.isConfidential ? null : job.companyId,
       title: job.title,
       description: job.description,
       requirements: job.requirements,
       keyResponsibilities: job.keyResponsibilities,
-      clientCompanyName: job.clientCompanyName || null,
-      companyName: job.company?.companyName || '',
-      companyLogo: job.company?.logo || null,
-      companyIndustry: job.company?.industry || null,
-      companyIsVerified: job.company?.isVerified || false,
+      clientCompanyName: job.isConfidential ? null : job.clientCompanyName || null,
+      companyName: company ? company.companyName || '' : null,
+      companyLogo: company?.logo || null,
+      companyIndustry: company?.industry || null,
+      companyIsVerified: company?.isVerified || false,
       location: job.location,
       type: job.type,
       industry: job.industry,
@@ -898,8 +929,8 @@ class SearchService {
       relocationAssistance: job.relocationAssistance,
       jobPerks: job.jobPerks,
       languagesRequired: job.languagesRequired,
-      companyType: job.company?.companyType,
-      companySize: job.company?.companySize,
+      companyType: company?.companyType,
+      companySize: company?.companySize,
       createdAt: job.createdAt,
       status: job.status,
       location_geo:
@@ -977,8 +1008,8 @@ class SearchService {
           : null,
       salaryCurrency: profile.salaryCurrency,
       languages: profile.languages,
-      education: profile.education,
-      experience: profile.experience,
+      education: withSearchDates(profile.education, ['startDate', 'endDate']),
+      experience: withSearchDates(profile.experience, ['startDate', 'endDate']),
       gender: profile.gender,
       noticePeriod: profile.noticePeriod,
       workStatus: profile.workStatus,
@@ -992,7 +1023,7 @@ class SearchService {
       disabilityType: profile.disabilityType,
       city: profile.city,
       state: profile.state,
-      certifications: profile.certifications,
+      certifications: withSearchDates(profile.certifications, ['issueDate', 'expiryDate']),
       skillsWithProficiency: profile.skillsWithProficiency,
       servingNoticePeriod: profile.servingNoticePeriod,
       dob: profile.dob,

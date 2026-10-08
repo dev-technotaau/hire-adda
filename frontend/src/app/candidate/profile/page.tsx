@@ -1593,7 +1593,8 @@ function CandidateProfilePremiumBanner() {
               <h3 className="font-semibold text-white">Stand out with Candidate Premium</h3>
               <p className="mt-0.5 text-xs text-white/90">
                 AI Resume Premium · Verified Badge · 7-day Profile Boost · Priority WhatsApp Support
-                · Top Visibility — just ₹199/month.
+                · Top Visibility · Recruiter contact when shortlisted · Call or WhatsApp HR — just
+                ₹199/month.
               </p>
             </div>
           </div>

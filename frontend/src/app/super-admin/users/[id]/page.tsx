@@ -1878,6 +1878,12 @@ export default function SuperAdminUserDetailPage() {
 
   // Employer Profile Viewer Component
   const EmployerProfileViewer = ({ profile }: { profile: CompanyProfile }) => {
+    // Real columns first; the alias fields are kept only as fallbacks.
+    const otherLocations = profile.locations?.length
+      ? profile.locations
+      : (profile.additionalLocations ?? []);
+    const verificationStatus =
+      profile.verificationStatus ?? (profile.isVerified ? 'VERIFIED' : null);
     return (
       <div className="space-y-6">
         {/* Company Overview */}
@@ -2011,13 +2017,15 @@ export default function SuperAdminUserDetailPage() {
               <Target className="h-5 w-5" />
               Mission
             </h3>
+            {/* The column is missionStatement; `mission` was never returned,
+                so the field always looked empty and the save failed. */}
             <EditableField
-              value={profile.mission}
+              value={profile.missionStatement ?? profile.mission}
               onSave={async (val) => {
-                await updateCompanyProfileMutation.mutateAsync({ mission: val });
+                await updateCompanyProfileMutation.mutateAsync({ missionStatement: val });
               }}
               type="textarea"
-              maxLength={1000}
+              maxLength={2000}
               placeholder="No mission statement"
               className="text-[var(--text-muted)]"
             />
@@ -2028,12 +2036,12 @@ export default function SuperAdminUserDetailPage() {
               Vision
             </h3>
             <EditableField
-              value={profile.vision}
+              value={profile.visionStatement ?? profile.vision}
               onSave={async (val) => {
-                await updateCompanyProfileMutation.mutateAsync({ vision: val });
+                await updateCompanyProfileMutation.mutateAsync({ visionStatement: val });
               }}
               type="textarea"
-              maxLength={1000}
+              maxLength={2000}
               placeholder="No vision statement"
               className="text-[var(--text-muted)]"
             />
@@ -2312,8 +2320,9 @@ export default function SuperAdminUserDetailPage() {
           </Card>
         )}
 
-        {/* Locations */}
-        {(profile.headquarters || (profile.additionalLocations?.length ?? 0) > 0) && (
+        {/* Locations — the column is `locations`; `additionalLocations` is
+            only an alias, so reading it alone never showed any. */}
+        {(profile.headquarters || otherLocations.length > 0) && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
               <MapPin className="h-5 w-5" />
@@ -2330,11 +2339,11 @@ export default function SuperAdminUserDetailPage() {
                 )}
               </div>
             )}
-            {(profile.additionalLocations?.length ?? 0) > 0 && (
+            {otherLocations.length > 0 && (
               <div>
                 <p className="mb-2 text-sm font-medium text-[var(--text)]">Additional Locations</p>
                 <div className="flex flex-wrap gap-2">
-                  {profile.additionalLocations!.map((location, i) => (
+                  {otherLocations.map((location, i) => (
                     <Badge key={i} variant="neutral" size="sm">
                       {location}
                     </Badge>
@@ -2392,6 +2401,44 @@ export default function SuperAdminUserDetailPage() {
           </Card>
         )}
 
+        {/* Candidate contact sharing — the two switches from the employer's
+            own Contact section. Not contact data, so shown even when the
+            contact itself is redacted. */}
+        <Card>
+          <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
+            <Users className="h-5 w-5" />
+            Candidate Contact Sharing
+          </h3>
+          <div className="space-y-3">
+            <Switch
+              id="admin-show-hiring-team"
+              label="Hiring team on job pages"
+              description="Contact person's name and designation on the company's job pages. Never on confidential jobs."
+              checked={profile.showHiringTeam ?? true}
+              disabled={updateCompanyProfileMutation.isPending}
+              onChange={() =>
+                updateCompanyProfileMutation.mutate(
+                  { showHiringTeam: !(profile.showHiringTeam ?? true) },
+                  { onSuccess: () => showToast.success('Hiring team setting updated') },
+                )
+              }
+            />
+            <Switch
+              id="admin-share-contact-with-shortlisted"
+              label="Contact for shortlisted candidates"
+              description="Name, designation, email and phone inside the application of Candidate Premium candidates moved to Shortlisted or further. Never in notifications."
+              checked={profile.shareContactWithShortlisted ?? true}
+              disabled={updateCompanyProfileMutation.isPending}
+              onChange={() =>
+                updateCompanyProfileMutation.mutate(
+                  { shareContactWithShortlisted: !(profile.shareContactWithShortlisted ?? true) },
+                  { onSuccess: () => showToast.success('Contact sharing setting updated') },
+                )
+              }
+            />
+          </div>
+        </Card>
+
         {/* Verification Documents */}
         {(profile.gstNumber ||
           profile.cinNumber ||
@@ -2434,18 +2481,18 @@ export default function SuperAdminUserDetailPage() {
                   <p className="text-[var(--text)]">TAN-XXXX-{profile.tanNumber.slice(-4)}</p>
                 </div>
               )}
-              {profile.verificationStatus && (
+              {verificationStatus && (
                 <div className="mt-3">
                   <Badge
                     variant={
-                      profile.verificationStatus === 'VERIFIED'
+                      verificationStatus === 'VERIFIED'
                         ? 'success'
-                        : profile.verificationStatus === 'PENDING'
+                        : verificationStatus === 'PENDING'
                           ? 'warning'
                           : 'error'
                     }
                   >
-                    {profile.verificationStatus}
+                    {verificationStatus}
                   </Badge>
                 </div>
               )}

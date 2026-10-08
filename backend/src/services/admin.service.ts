@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma';
+import type { Prisma } from '@prisma/client';
 import { Role, JobStatus, VerificationStatus } from '@prisma/client';
 import { AppError } from '../middleware/error';
 import {} from '../kafka/producer';
@@ -38,7 +39,34 @@ const VALID_AUDIT_ACTIONS = new Set([
   'EMPLOYMENT_VERIFICATION_CONTACT',
   'TICKET_ASSIGN',
   'TICKET_STATUS_CHANGE',
+  'UPDATE_COMPANY_PROFILE',
+  // A candidate revealed a job's HR number (Call HR / WhatsApp HR).
+  'JOB_HR_CONTACT_REVEALED',
 ]);
+
+/**
+ * Short names the super-admin company-edit API accepts for CompanyProfile
+ * columns (see updateCompanyProfileSchema). Mapped in updateCompanyProfile.
+ */
+const COMPANY_FIELD_ALIASES: Record<string, string> = {
+  careersPage: 'careersPageUrl',
+  blog: 'blogUrl',
+  companyVideo: 'companyVideoUrl',
+  mission: 'missionStatement',
+  vision: 'visionStatement',
+  technologies: 'techStack',
+  additionalLocations: 'locations',
+};
+
+/** Super-admin company-edit aliases for keys inside the `socialLinks` JSON. */
+const SOCIAL_LINK_ALIASES: Record<string, string> = {
+  linkedinUrl: 'linkedin',
+  twitterUrl: 'twitter',
+  facebookUrl: 'facebook',
+  instagramUrl: 'instagram',
+  youtubeUrl: 'youtube',
+  glassdoorUrl: 'glassdoor',
+};
 
 const VALID_AUDIT_ENTITIES = new Set([
   'User',
@@ -1218,7 +1246,7 @@ export class AdminService {
   async updateCompanyProfile(userId: string, data: any, adminId: string) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true, companyProfile: { select: { id: true } } },
+      select: { role: true, companyProfile: { select: { id: true, socialLinks: true } } },
     });
 
     if (!user) throw new AppError('User not found', 404);
@@ -1226,10 +1254,37 @@ export class AdminService {
       throw new AppError('Company profile not found', 404);
     }
 
-    await prisma.$transaction([
+    // Map the API's short names onto the real columns. Passed through as-is,
+    // Prisma rejected them and the whole edit failed (the user-detail page's
+    // Mission and Vision fields). A column name wins over its alias.
+    const update: Record<string, unknown> = {};
+    const socialLinks: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries((data ?? {}) as Record<string, unknown>)) {
+      if (value === undefined) continue;
+      const socialKey = SOCIAL_LINK_ALIASES[key];
+      if (socialKey) {
+        socialLinks[socialKey] = value;
+        continue;
+      }
+      const column = COMPANY_FIELD_ALIASES[key];
+      if (column) {
+        if (data[column] === undefined) update[column] = value;
+        continue;
+      }
+      update[key] = value;
+    }
+    if (Object.keys(socialLinks).length > 0) {
+      const current = user.companyProfile.socialLinks;
+      update.socialLinks = {
+        ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}),
+        ...socialLinks,
+      };
+    }
+
+    const [profile] = await prisma.$transaction([
       prisma.companyProfile.update({
         where: { userId },
-        data,
+        data: update as Prisma.CompanyProfileUpdateInput,
       }),
       prisma.auditLog.create({
         data: {
@@ -1237,10 +1292,14 @@ export class AdminService {
           entity: 'CompanyProfile',
           entityId: userId,
           performedBy: adminId,
-          details: { fields: Object.keys(data), updates: data },
+          details: { fields: Object.keys(update), updates: update } as Prisma.InputJsonValue,
         },
       }),
     ]);
+
+    // Keep the company search index in step, as the employer's own save does.
+    const { searchService } = await import('./search.service');
+    searchService.indexEmployer(profile).catch(() => {});
 
     return { success: true };
   }

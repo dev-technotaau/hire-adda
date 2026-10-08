@@ -9,6 +9,8 @@ import type {
   UpdateJobRequest,
   JobSearchFilters,
   ScreeningAnswerInput,
+  HrContactChannel,
+  HrContactReveal,
 } from '@/types/job';
 
 export const jobService = {
@@ -60,6 +62,18 @@ export const jobService = {
 
   async toggleSaveJob(id: string): Promise<ApiResponse<{ saved: boolean }>> {
     const res = await api.post(API.JOBS.SAVE(id));
+    return res.data;
+  },
+
+  /**
+   * "Call HR" / "WhatsApp HR": reveal the recruiter's number. Candidates on a
+   * paid plan only (402 otherwise); each reveal is logged and rate-limited.
+   */
+  async revealHrContact(
+    id: string,
+    channel: HrContactChannel,
+  ): Promise<ApiResponse<HrContactReveal>> {
+    const res = await api.post(API.JOBS.HR_CONTACT(id), { channel });
     return res.data;
   },
 

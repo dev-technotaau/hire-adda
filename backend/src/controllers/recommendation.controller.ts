@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { talentMatchingService } from '../services/talent-matching.service';
+import { sanitiseJobForCandidate } from '../services/public-sanitiser';
 import { AppError } from '../middleware/error';
 import prisma from '../config/prisma';
 
@@ -85,10 +86,13 @@ export const getRecommendedJobs = async (
       include: { company: { select: { companyName: true, logo: true } } },
     });
 
-    const jobsWithScores = jobs.map((job) => ({
-      ...job,
-      matchScore: filteredRecs.find((r) => r.jobId === job.id)?.matchScore || 0,
-    }));
+    // Internal contacts stripped; a confidential posting hides its employer.
+    const jobsWithScores = jobs.map((job) =>
+      sanitiseJobForCandidate({
+        ...job,
+        matchScore: filteredRecs.find((r) => r.jobId === job.id)?.matchScore || 0,
+      })
+    );
 
     jobsWithScores.sort((a, b) => b.matchScore - a.matchScore);
 

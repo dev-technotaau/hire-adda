@@ -33,17 +33,11 @@ interface SanitiseOptions {
 export function sanitiseJobForPublic(job: any, opts: SanitiseOptions = {}): any {
   if (!job) return job;
   const {
-    contactEmail: _contactEmail,
-    contactPhone: _contactPhone,
-    walkInContactPerson: _walkInContactPerson,
-    walkInContactPhone: _walkInContactPhone,
-    walkInContactEmail: _walkInContactEmail,
-    contactPerson: _contactPerson,
     referenceCode: _referenceCode, // internal
     closedReason: _closedReason, // internal
     lastExpirationWarning: _lastExpirationWarning, // internal
     ...safe
-  } = job;
+  } = stripJobContacts(job);
 
   // Salary masking: when `salaryDisclosed === false`, replace exact
   // numbers with "Not disclosed". We still keep currency for sorting.
@@ -63,7 +57,113 @@ export function sanitiseJobForPublic(job: any, opts: SanitiseOptions = {}): any 
   // We expose only what's appropriate for any logged-in candidate.
   void opts;
 
+  return maskConfidentialCompany(safe);
+}
+
+/**
+ * Remove every job-level contact field: the recruiter's email, phone, name and
+ * designation, the walk-in coordinator, and the contact half of the legacy
+ * `walkInDetails` JSON. Only the posting employer and admins see these. The
+ * raw Call-HR switch goes too (payloads carry the derived `directHrContact`),
+ * and so do the company's contact fields and switches when a query selected
+ * them to derive the hiring team or recruiter contact.
+ */
+export function stripJobContacts(job: any): any {
+  if (!job) return job;
+  const {
+    contactEmail: _contactEmail,
+    contactPhone: _contactPhone,
+    contactPerson: _contactPerson,
+    contactPersonDesignation: _contactPersonDesignation,
+    allowDirectHrContact: _allowDirectHrContact,
+    walkInContactPerson: _walkInContactPerson,
+    walkInContactPhone: _walkInContactPhone,
+    walkInContactEmail: _walkInContactEmail,
+    ...safe
+  } = job;
+  if (safe.walkInDetails && typeof safe.walkInDetails === 'object') {
+    const {
+      contactPerson: _person,
+      contactPhone: _phone,
+      ...walkInDetails
+    } = safe.walkInDetails as Record<string, unknown>;
+    safe.walkInDetails = walkInDetails;
+  }
+  if (safe.company && typeof safe.company === 'object') {
+    const {
+      contactEmail: _companyEmail,
+      contactPhone: _companyPhone,
+      contactPersonName: _companyPerson,
+      contactPersonDesignation: _companyDesignation,
+      showHiringTeam: _showHiringTeam,
+      shareContactWithShortlisted: _shareContact,
+      ...company
+    } = safe.company as Record<string, unknown>;
+    safe.company = company;
+  }
   return safe;
+}
+
+/**
+ * The contact channels an employer publishes for applicants, which a logged-in
+ * candidate may see: the apply-by-email address on EMAIL-apply jobs and the
+ * walk-in coordinator on walk-in jobs. Spread over a stripped job.
+ */
+export function candidateContactChannels(job: any): Record<string, unknown> {
+  const channels: Record<string, unknown> = {};
+  if (!job) return channels;
+  if (job.applyMethod === 'EMAIL') channels.contactEmail = job.contactEmail;
+  if (job.isWalkIn || job.applyMethod === 'WALK_IN') {
+    channels.walkInContactPerson = job.walkInContactPerson;
+    channels.walkInContactPhone = job.walkInContactPhone;
+    if (job.walkInDetails) channels.walkInDetails = job.walkInDetails;
+  }
+  return channels;
+}
+
+/**
+ * A job in a logged-in candidate's own lists (saved, applied, recommended):
+ * contacts stripped except the published channels, and the employer masked on
+ * confidential postings. Other fields are left as they are.
+ */
+export function sanitiseJobForCandidate(job: any): any {
+  if (!job) return job;
+  return maskConfidentialCompany({ ...stripJobContacts(job), ...candidateContactChannels(job) });
+}
+
+/** What a confidential posting shows in place of its employer. */
+export const CONFIDENTIAL_COMPANY_NAME = 'Confidential Company';
+const CONFIDENTIAL_COMPANY = {
+  companyName: CONFIDENTIAL_COMPANY_NAME,
+  logo: null,
+  isVerified: false,
+};
+
+/**
+ * A confidential posting hides its employer, so drop everything that names or
+ * links to the company: the company record and id, the flattened search-index
+ * fields, the client company, and any search highlight on the company name.
+ * Non-confidential jobs are returned unchanged.
+ */
+export function maskConfidentialCompany(job: any): any {
+  if (!job?.isConfidential) return job;
+  const {
+    companyId: _companyId,
+    companyName: _companyName,
+    companyLogo: _companyLogo,
+    companyIndustry: _companyIndustry,
+    companyIsVerified: _companyIsVerified,
+    companyType: _companyType,
+    companySize: _companySize,
+    clientCompanyName: _clientCompanyName,
+    ...masked
+  } = job;
+  masked.company = { ...CONFIDENTIAL_COMPANY };
+  if (masked._highlight) {
+    const { companyName: _highlighted, ...highlight } = masked._highlight;
+    masked._highlight = highlight;
+  }
+  return masked;
 }
 
 /**

@@ -34,6 +34,7 @@ import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
 import { formatDate, formatRelativeDate } from '@/lib/utils';
+import { RECRUITER_CONTACT_STATUSES } from '@/lib/hr-contact';
 import type { ApplicationStatus } from '@/types/job';
 import type { ApiError } from '@/types/api';
 
@@ -122,6 +123,11 @@ export default function EmployerApplicationDetailPage() {
   const currentStepIndex = STATUS_ORDER[app.status] ?? -1;
   const isTerminal = ['REJECTED', 'WITHDRAWN'].includes(app.status);
   const actions = getAvailableActions(app.status);
+  // From Shortlisted on, the candidate sees the recruiter's contact in their
+  // application, unless the job is confidential or the company turned it off.
+  const contactSharingOn =
+    Boolean(job) && !job?.isConfidential && job?.company?.shareContactWithShortlisted !== false;
+  const contactShared = contactSharingOn && RECRUITER_CONTACT_STATUSES.includes(app.status);
 
   const handleStatusUpdate = (status: string) => {
     if (status === 'REJECTED') {
@@ -405,6 +411,20 @@ export default function EmployerApplicationDetailPage() {
                       </Button>
                     ))}
                   </div>
+                )}
+                {(contactShared || (contactSharingOn && !isTerminal)) && (
+                  <p className="mt-4 text-xs text-[var(--text-muted)]">
+                    {/* Says nothing about this candidate's own plan. */}
+                    {contactShared
+                      ? 'Candidates on Candidate Premium can see your recruiter contact in their application at this stage.'
+                      : 'Once shortlisted, candidates on Candidate Premium see your recruiter contact in their application.'}{' '}
+                    <Link
+                      href={`${ROUTES.EMPLOYER.PROFILE}?section=contact`}
+                      className="text-primary hover:underline"
+                    >
+                      Contact settings
+                    </Link>
+                  </p>
                 )}
               </div>
             </Card>

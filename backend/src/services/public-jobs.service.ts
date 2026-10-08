@@ -11,6 +11,11 @@
 import { prisma } from '../config/prisma';
 import { searchService } from './search.service';
 import { sanitiseJobForPublic, applyGuestResultCap } from './public-sanitiser';
+import {
+  RECRUITER_COMPANY_SELECT,
+  directHrContactAvailable,
+  hiringTeamFor,
+} from './recruiter-contact.service';
 import { NotFoundError } from '../exceptions';
 import logger from '../config/logger';
 
@@ -161,6 +166,8 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
           isVerified: true,
           companyType: true,
           website: true,
+          // Read for the hiring team and Call-HR flag; the sanitiser strips them.
+          ...RECRUITER_COMPANY_SELECT,
         },
       },
       screeningQuestions: {
@@ -211,6 +218,7 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
         title: true,
         location: true,
         workMode: true,
+        isConfidential: true, // lets sanitiseJobForPublic mask the employer
         company: {
           select: { id: true, slug: true, companyName: true, logo: true, isVerified: true },
         },
@@ -222,7 +230,10 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
     logger.warn('public-jobs.related fetch failed', err);
   }
 
-  const sanitisedJob = sanitiseJobForPublic(job, { authenticated });
+  const sanitisedJob = sanitiseJobForPublic(
+    { ...job, hiringTeam: hiringTeamFor(job), directHrContact: directHrContactAvailable(job) },
+    { authenticated }
+  );
   const sanitisedRelated = related.map((r) => sanitiseJobForPublic(r, { authenticated }));
   await attachCompanyRatings([sanitisedJob, ...sanitisedRelated]);
 

@@ -25,6 +25,7 @@ import {
   type EntitlementResource,
   type Plan,
   type PlanFeature,
+  type PlanFeatureKind,
   type PlanResource,
   type Subscription,
 } from '@prisma/client';
@@ -54,6 +55,8 @@ export interface ResolvedResource {
 export interface ResolvedFeature {
   key: string;
   label: string;
+  /** The frontend picks BOOLEAN features for the plan chips and shows values by kind. */
+  kind: PlanFeatureKind;
   included: boolean;
   countableLimit: number | null;
   enumValue: string | null;
@@ -95,9 +98,9 @@ export interface EntitlementSnapshot {
   hasAnyActive: boolean;
 }
 
-/** Internal Prisma include for resolution. */
+/** Internal Prisma include for resolution. Features in plan-card order. */
 const RESOLVE_INCLUDE = {
-  plan: { include: { features: true, resources: true } },
+  plan: { include: { features: { orderBy: { displayOrder: 'asc' } }, resources: true } },
   resources: true,
 } satisfies Prisma.EntitlementInclude;
 
@@ -124,6 +127,7 @@ function mapResolved(ent: EntitlementWithRelations): ResolvedEntitlement {
   const features: ResolvedFeature[] = ent.plan.features.map((f) => ({
     key: f.key,
     label: f.label,
+    kind: f.kind,
     included: f.included,
     countableLimit: f.countableLimit,
     enumValue: f.enumValue,

@@ -23,6 +23,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import RichTextEditor from '@/components/ui/RichTextEditor';
 import ScreeningQuestionBuilder from '@/components/ui/ScreeningQuestionBuilder';
 import { showToast } from '@/components/ui/Toast';
+import DirectHrContactField from '@/components/jobs/DirectHrContactField';
 import { jobService } from '@/services/job.service';
 import { employerService } from '@/services/employer.service';
 import { ROUTES } from '@/constants/routes';
@@ -140,8 +141,10 @@ export default function EditJobPage() {
         travelRequired: job.travelRequired ?? false,
         isWalkIn: job.isWalkIn ?? false,
         contactPerson: job.contactPerson || '',
+        contactPersonDesignation: job.contactPersonDesignation || '',
         contactEmail: job.contactEmail || '',
         contactPhone: job.contactPhone || '',
+        allowDirectHrContact: job.allowDirectHrContact ?? false,
         skillsRequired: job.skillsRequired || [],
         niceToHaveSkills: job.niceToHaveSkills || [],
         certificationsRequired: job.certificationsRequired || [],
@@ -700,6 +703,12 @@ export default function EditJobPage() {
                 onChange={(e) => handleChange('contactPerson', e.target.value)}
               />
               <Input
+                label="Contact Person Designation"
+                placeholder="e.g. HR Manager"
+                value={form.contactPersonDesignation || ''}
+                onChange={(e) => handleChange('contactPersonDesignation', e.target.value)}
+              />
+              <Input
                 label="Contact Email"
                 type="email"
                 placeholder="hr@company.com"
@@ -713,6 +722,11 @@ export default function EditJobPage() {
                 onValueChange={(val) => handleChange('contactPhone', val)}
               />
             </div>
+            <DirectHrContactField
+              form={form}
+              checked={form.allowDirectHrContact || false}
+              onChange={(checked) => handleChange('allowDirectHrContact', checked)}
+            />
           </div>
         </Card>
 

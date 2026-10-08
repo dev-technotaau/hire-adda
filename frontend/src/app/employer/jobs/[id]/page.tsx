@@ -38,6 +38,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
+import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { useRecommendedCandidates } from '@/hooks/use-recommendations';
@@ -822,7 +823,10 @@ export default function JobDetailPage() {
                 {job.contactPerson && (
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Contact</span>
-                    <span className="text-[var(--text)]">{job.contactPerson}</span>
+                    <span className="text-[var(--text)]">
+                      {job.contactPerson}
+                      {job.contactPersonDesignation ? ` · ${job.contactPersonDesignation}` : ''}
+                    </span>
                   </div>
                 )}
                 {job.contactEmail && (
@@ -852,6 +856,9 @@ export default function JobDetailPage() {
                 </div>
               </div>
             </Card>
+
+            {/* Hiring team, Call / WhatsApp HR, shortlisted-applicant contact */}
+            <JobContactVisibility job={job} />
 
             {/* Enterprise Badges */}
             {(job.diversityTags.length > 0 ||

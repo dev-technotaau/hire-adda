@@ -259,6 +259,8 @@ export default function CompanyProfilePage() {
           contactPhone: company.contactPhone || '',
           contactPersonName: company.contactPersonName || '',
           contactPersonDesignation: company.contactPersonDesignation || '',
+          showHiringTeam: company.showHiringTeam ?? true,
+          shareContactWithShortlisted: company.shareContactWithShortlisted ?? true,
           addressLine1: company.addressLine1 || '',
           addressLine2: company.addressLine2 || '',
           city: company.city || '',

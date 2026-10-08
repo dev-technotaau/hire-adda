@@ -2,7 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Briefcase, Building2, Clock, MapPin, ChevronRight, AlertCircle } from 'lucide-react';
+import {
+  Briefcase,
+  Building2,
+  Clock,
+  MapPin,
+  ChevronRight,
+  AlertCircle,
+  Phone,
+  Crown,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -16,6 +25,8 @@ import Modal from '@/components/ui/Modal';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { showToast } from '@/components/ui/Toast';
 import { useAppliedJobs, useWithdrawApplication } from '@/hooks/use-jobs';
+import { useEntitlements } from '@/hooks/use-entitlements';
+import { FEATURE_KEYS } from '@/types/entitlement';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange } from '@/lib/utils';
@@ -189,6 +200,8 @@ function ApplicationCard({
   onWithdraw: () => void;
 }) {
   const job = application.job;
+  const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
+  const contactUnlocked = entitlementsLoading || hasFeature(FEATURE_KEYS.RECRUITER_CONTACT);
   const badgeColor =
     statusColorMap[APPLICATION_STATUS_COLORS[application.status] || 'neutral'] || 'neutral';
   const canWithdraw = ['APPLIED', 'VIEWED', 'SHORTLISTED', 'SELECTED'].includes(application.status);
@@ -254,6 +267,29 @@ function ApplicationCard({
           <Badge variant={badgeColor}>
             {APPLICATION_STATUS_LABELS[application.status] || application.status}
           </Badge>
+          {/* Shortlisted or further: the recruiter's contact is on the application
+              page (Candidate Premium; the free plan sees the upgrade prompt there). */}
+          {application.recruiterContactAvailable && (
+            <Tooltip
+              content={
+                contactUnlocked
+                  ? "See the recruiter's contact details"
+                  : "Get Premium to see the recruiter's contact details"
+              }
+            >
+              <Link
+                href={ROUTES.CANDIDATE.APPLICATION_DETAIL(application.id)}
+                className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+              >
+                {contactUnlocked ? (
+                  <Phone className="h-3.5 w-3.5" />
+                ) : (
+                  <Crown className="h-3.5 w-3.5 text-[var(--secondary)]" />
+                )}{' '}
+                Contact recruiter
+              </Link>
+            </Tooltip>
+          )}
           {canWithdraw && (
             <Button
               variant="ghost"

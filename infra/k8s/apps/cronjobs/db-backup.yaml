@@ -15,20 +15,8 @@ spec:
   resources:
     requests:
       storage: 20Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: uploads-pvc
-  namespace: hire-adda
-  labels:
-    app: uploads
-spec:
-  accessModes: ['ReadWriteOnce']
-  storageClassName: local-path
-  resources:
-    requests:
-      storage: 10Gi
+# uploads-pvc is defined once, in ../backend/pvc.yaml. A second copy here made
+# ArgoCD report RepeatedResourceWarning.
 ---
 apiVersion: batch/v1
 kind: CronJob

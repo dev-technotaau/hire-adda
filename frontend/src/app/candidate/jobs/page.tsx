@@ -1029,7 +1029,8 @@ export default function JobSearchPage() {
               </p>
               <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                 Boosted profiles get 4× more recruiter views. Includes Verified Badge, AI Resume
-                Premium and 7-day Profile Boost — ₹199/month.
+                Premium, 7-day Profile Boost, recruiter contact when shortlisted and Call or
+                WhatsApp HR — ₹199/month.
               </p>
             </div>
             <span className="hidden items-center gap-1 self-center rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-colors group-hover:bg-blue-700 sm:inline-flex">

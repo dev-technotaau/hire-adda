@@ -163,6 +163,9 @@ export const updateCompanyProfileSchema = z.object({
     contactPhone: z.string().optional(),
     contactPersonName: z.string().max(200).optional(),
     contactPersonDesignation: z.string().max(200).optional(),
+    // Where candidates may see the contact — see recruiter-contact.service.
+    showHiringTeam: z.boolean().optional(),
+    shareContactWithShortlisted: z.boolean().optional(),
 
     // Notification Preferences
     notificationPreferences: z

@@ -25,6 +25,20 @@ import {
   UrgencyLevel,
 } from '@prisma/client';
 import { searchService } from './search.service';
+import {
+  candidateContactChannels,
+  maskConfidentialCompany,
+  sanitiseJobForCandidate,
+  sanitiseJobForPublic,
+  stripJobContacts,
+} from './public-sanitiser';
+import {
+  RECRUITER_COMPANY_SELECT,
+  directHrContactAvailable,
+  hiringTeamFor,
+  loadRecruiterContactForCandidate,
+  recruiterContactFor,
+} from './recruiter-contact.service';
 import { PAGINATION } from '@/constants';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -97,6 +111,8 @@ interface CreateJobDto {
   contactPerson?: string;
   contactEmail?: string;
   contactPhone?: string;
+  contactPersonDesignation?: string;
+  allowDirectHrContact?: boolean;
   // Enterprise fields
   functionalArea?: FunctionalArea;
   ugRequired?: EducationLevel;
@@ -434,10 +450,13 @@ export class JobService {
     // needing a DB pre-check, while keeping URLs human-readable.
     // Reused on the public /jobs/{slug} route for canonical detail pages.
     const { buildJobSlug } = await import('../lib/slugs');
-    const companyForSlug = await prisma.companyProfile.findUnique({
-      where: { id: companyId },
-      select: { slug: true, companyName: true },
-    });
+    // A confidential posting's public URL must not name the employer.
+    const companyForSlug = data.isConfidential
+      ? null
+      : await prisma.companyProfile.findUnique({
+          where: { id: companyId },
+          select: { slug: true, companyName: true },
+        });
     const jobSlug = buildJobSlug({
       title: data.title,
       companyName: companyForSlug?.companyName,
@@ -626,9 +645,13 @@ export class JobService {
   }
 
   /**
-   * Get a single job by ID (and increment views)
+   * Get a single job by ID (and increment views).
+   *
+   * The route is public, so only the posting employer and admins get the full
+   * record (any status, internal contact fields). Everyone else gets OPEN jobs
+   * through the public sanitiser, the same as /api/v1/public/jobs.
    */
-  async getJob(id: string) {
+  async getJob(id: string, viewer?: { id: string; role: Role }) {
     const job = await prisma.jobPost.findUnique({
       where: { id },
       include: {
@@ -654,6 +677,7 @@ export class JobService {
             description: true,
             isVerified: true,
             userId: true,
+            ...RECRUITER_COMPANY_SELECT,
           },
         },
         screeningQuestions: {
@@ -663,6 +687,15 @@ export class JobService {
     });
 
     if (!job) {
+      throw new AppError('Job not found', 404);
+    }
+
+    const canSeeFullRecord =
+      !!viewer &&
+      (viewer.role === Role.ADMIN ||
+        viewer.role === Role.SUPER_ADMIN ||
+        job.company?.userId === viewer.id);
+    if (!canSeeFullRecord && job.status !== JobStatus.OPEN) {
       throw new AppError('Job not found', 404);
     }
 
@@ -676,24 +709,51 @@ export class JobService {
       where: { jobId: id, status: 'HIRED' },
     });
 
+    // The company's contact fields only feed the hiring team and the Call-HR
+    // flag, then leave the payload: a job record carries no company contact,
+    // whoever views it (admins read those under their own permission).
+    const hiringTeam = hiringTeamFor(job);
+    const directHrContact = directHrContactAvailable(job);
+    const {
+      contactPersonName: _contactPersonName,
+      contactPersonDesignation: _contactPersonDesignation,
+      contactEmail: _contactEmail,
+      contactPhone: _contactPhone,
+      ...company
+    } = job.company;
+
     // Attach company review aggregate so the Company tab on the
     // candidate job-detail page can render the rating badge.
-    let companyWithReviews = job.company as typeof job.company & {
+    let companyWithReviews = company as typeof company & {
       averageRating?: number;
       totalReviews?: number;
     };
-    if (job.company?.id) {
+    if (company.id) {
       const { getAggregatesForCompanyIds } = await import('./review-aggregate.service');
-      const aggMap = await getAggregatesForCompanyIds([job.company.id]);
-      const agg = aggMap.get(job.company.id);
+      const aggMap = await getAggregatesForCompanyIds([company.id]);
+      const agg = aggMap.get(company.id);
       companyWithReviews = {
-        ...job.company,
+        ...company,
         averageRating: agg?.averageRating ?? 0,
         totalReviews: agg?.totalReviews ?? 0,
       };
     }
 
-    return { ...job, company: companyWithReviews, _hiredCount };
+    const result = {
+      ...job,
+      company: companyWithReviews,
+      _hiredCount,
+      hiringTeam,
+      directHrContact,
+    };
+    if (canSeeFullRecord) return result;
+
+    const publicJob = sanitiseJobForPublic(result, { authenticated: !!viewer });
+    // Logged-in candidates also get the contact channels the employer published
+    // for applicants: the apply-by-email address and the walk-in coordinator.
+    return viewer?.role === Role.CANDIDATE
+      ? { ...publicJob, ...candidateContactChannels(result) }
+      : publicJob;
   }
 
   /**
@@ -718,7 +778,8 @@ export class JobService {
         });
 
         return {
-          jobs: hits,
+          // Results reach the public search and job-alert emails.
+          jobs: hits.map((hit: any) => maskConfidentialCompany(stripJobContacts(hit))),
           pagination: { total, page, limit, pages: Math.ceil(total / limit) },
           facets: facets || {},
         };
@@ -862,10 +923,9 @@ export class JobService {
       prisma.jobPost.count({ where }),
     ]);
 
-    const jobs = rawJobs.map(({ applications, ...job }) => ({
-      ...job,
-      _hiredCount: applications.length,
-    }));
+    const jobs = rawJobs.map(({ applications, ...job }) =>
+      maskConfidentialCompany(stripJobContacts({ ...job, _hiredCount: applications.length }))
+    );
 
     return {
       jobs,
@@ -1157,7 +1217,15 @@ export class JobService {
         job: {
           include: {
             company: {
-              select: { id: true, userId: true, companyName: true, logo: true },
+              // shareContactWithShortlisted: the employer's page says whether
+              // this candidate sees their contact (the candidate path strips it).
+              select: {
+                id: true,
+                userId: true,
+                companyName: true,
+                logo: true,
+                shareContactWithShortlisted: true,
+              },
             },
           },
         },
@@ -1207,7 +1275,14 @@ export class JobService {
       };
     }
 
-    return application;
+    // The candidate's own view: internal contacts stripped, confidential employer
+    // masked, plus the recruiter's contact once they are shortlisted or further
+    // (paid plan; a free candidate gets `recruiterContactLocked` instead).
+    return {
+      ...application,
+      job: sanitiseJobForCandidate(application.job),
+      ...(await loadRecruiterContactForCandidate(userId, application.jobId, application.status)),
+    };
   }
 
   /**
@@ -1426,7 +1501,13 @@ export class JobService {
           job: {
             include: {
               company: {
-                select: { id: true, companyName: true, logo: true, locations: true },
+                select: {
+                  id: true,
+                  companyName: true,
+                  logo: true,
+                  locations: true,
+                  ...RECRUITER_COMPANY_SELECT,
+                },
               },
             },
           },
@@ -1439,7 +1520,22 @@ export class JobService {
     ]);
 
     const totalPages = Math.ceil(total / cappedLimit) || 1;
-    return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
+    return {
+      // Internal contacts stripped (the company's too); a confidential posting
+      // keeps its employer hidden. The recruiter contact itself is shown only on
+      // the application page, to paid candidates; the list just says whether it
+      // is there, which free candidates see as the upgrade prompt.
+      items: items.map((a) => ({
+        ...a,
+        job: sanitiseJobForCandidate(a.job),
+        recruiterContactAvailable: recruiterContactFor(a.status, a.job) !== null,
+      })),
+      total,
+      page,
+      limit: cappedLimit,
+      totalPages,
+      hasMore: page < totalPages,
+    };
   }
 
   /**
@@ -1498,7 +1594,9 @@ export class JobService {
       prisma.savedJob.count({ where: { userId } }),
     ]);
 
-    const items = saved.map((s) => ({ ...s.job, savedAt: s.createdAt, savedJobId: s.id }));
+    const items = saved.map((s) =>
+      sanitiseJobForCandidate({ ...s.job, savedAt: s.createdAt, savedJobId: s.id })
+    );
     const totalPages = Math.ceil(total / cappedLimit) || 1;
     return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
   }
@@ -1632,6 +1730,23 @@ export class JobService {
     if (updateData.walkInEndDate) updateData.walkInEndDate = new Date(updateData.walkInEndDate);
     if (updateData.scheduledPublishAt) {
       updateData.scheduledPublishAt = new Date(updateData.scheduledPublishAt);
+    }
+
+    // Making a job confidential re-derives its slug (the public /jobs/{slug}
+    // URL) without the company name, keeping the same short id.
+    if (updateData.isConfidential === true) {
+      const current = await prisma.jobPost.findUnique({
+        where: { id: jobId },
+        select: { slug: true, title: true, location: true, isConfidential: true },
+      });
+      if (current && !current.isConfidential) {
+        const { buildJobSlug, extractJobSlugShortId } = await import('../lib/slugs');
+        updateData.slug = buildJobSlug({
+          title: updateData.title ?? current.title,
+          city: updateData.location ?? current.location,
+          shortIdOverride: (current.slug && extractJobSlugShortId(current.slug)) || undefined,
+        });
+      }
     }
 
     const updated = await prisma.jobPost.update({ where: { id: jobId }, data: updateData });
@@ -1790,10 +1905,12 @@ export class JobService {
     // Build a fresh slug for the clone — preserves SEO friendliness while
     // avoiding any conflict with the original's unique slug.
     const { buildJobSlug: _buildJobSlugForClone } = await import('../lib/slugs');
-    const companyForClone = await prisma.companyProfile.findUnique({
-      where: { id: company.id },
-      select: { slug: true, companyName: true },
-    });
+    const companyForClone = original.isConfidential
+      ? null
+      : await prisma.companyProfile.findUnique({
+          where: { id: company.id },
+          select: { slug: true, companyName: true },
+        });
     const clonedSlug = _buildJobSlugForClone({
       title: `${original.title} (Copy)`,
       companyName: companyForClone?.companyName,
@@ -1849,6 +1966,8 @@ export class JobService {
         contactPerson: original.contactPerson,
         contactEmail: original.contactEmail,
         contactPhone: original.contactPhone,
+        contactPersonDesignation: original.contactPersonDesignation,
+        allowDirectHrContact: original.allowDirectHrContact,
         // Enterprise fields
         functionalArea: original.functionalArea,
         ugRequired: original.ugRequired,

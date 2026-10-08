@@ -28,7 +28,12 @@ function generateChecksum(
 }
 
 export class AuditService {
-  static async log(data: AuditLogData) {
+  /**
+   * Write an audit entry. Failures are logged and swallowed, unless
+   * `throwOnError` is set: then the caller can refuse to act when the entry
+   * could not be written (e.g. revealing a contact number only once logged).
+   */
+  static async log(data: AuditLogData, opts: { throwOnError?: boolean } = {}) {
     try {
       const now = new Date();
       const checksum = generateChecksum(
@@ -55,6 +60,7 @@ export class AuditService {
       });
     } catch (error) {
       logger.error('Failed to create audit log:', error as Error);
+      if (opts.throwOnError) throw error;
     }
   }
 

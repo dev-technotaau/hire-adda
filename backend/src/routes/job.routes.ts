@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { protect } from '../middleware/auth';
+import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
@@ -11,11 +11,13 @@ import {
   updateApplicationStatusSchema,
   updateOfflineHiresSchema,
   applyToJobSchema,
+  revealHrContactSchema,
 } from '../schemas/job.schema';
 import { searchJobsSchema } from '../schemas/search.schema';
 import { Role } from '@prisma/client';
 import { audit } from '../middleware/audit';
 import { planGate } from '../middleware/plan-gate';
+import { hrContactRevealLimiter } from '../middleware/rate-limit';
 
 const router = Router();
 
@@ -65,8 +67,16 @@ router.patch(
   jobController.updateOfflineHires
 );
 
-// Public: View single job (cached 5min, ETag — must come AFTER static paths like /saved, /applications/me)
-router.get('/:id', etagCache({ ttl: 300 }), cache({ ttl: 300 }), jobController.getJob);
+// Public: View single job (cached 5min, ETag — must come AFTER static paths like /saved, /applications/me).
+// The response depends on the viewer (the posting employer and admins get the
+// full record), so optionalAuth runs first and the cache is keyed per user.
+router.get(
+  '/:id',
+  optionalAuth,
+  etagCache({ ttl: 300 }),
+  cache({ ttl: 300, perUser: true }),
+  jobController.getJob
+);
 
 // --- Dynamic /:id routes (all protected) ---
 
@@ -79,6 +89,18 @@ router.post(
   jobController.applyToJob
 );
 router.post('/:id/save', protect, restrictTo(Role.CANDIDATE), jobController.toggleSaveJob);
+
+// "Call HR" / "WhatsApp HR": reveal the recruiter's number. Candidates on a paid
+// plan only; burst-limited here, capped per day and logged in the service.
+router.post(
+  '/:id/hr-contact',
+  protect,
+  restrictTo(Role.CANDIDATE),
+  hrContactRevealLimiter,
+  planGate({ require: ['feature.direct_hr_contact'] }),
+  validate(revealHrContactSchema),
+  jobController.revealHrContact
+);
 
 // Employer actions
 router.post(

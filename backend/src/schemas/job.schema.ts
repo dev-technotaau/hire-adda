@@ -200,6 +200,10 @@ export const createJobSchema = z.object({
       // sanitiseJobForPublic. Loose validation: Indian mobiles arrive with and
       // without +91 / spaces, and over-strict input rules here reject valid numbers.
       contactPhone: z.string().max(20).optional().or(z.literal('')),
+      // Recruiter's designation, shown with contactPerson as the hiring team.
+      contactPersonDesignation: z.string().max(200).optional(),
+      // "Call HR / WhatsApp HR" switch — see recruiter-contact.service.
+      allowDirectHrContact: z.boolean().optional(),
 
       // Enterprise features
       ...enterpriseFields,
@@ -292,6 +296,10 @@ export const updateJobSchema = z.object({
       // sanitiseJobForPublic. Loose validation: Indian mobiles arrive with and
       // without +91 / spaces, and over-strict input rules here reject valid numbers.
       contactPhone: z.string().max(20).optional().or(z.literal('')),
+      // Recruiter's designation, shown with contactPerson as the hiring team.
+      contactPersonDesignation: z.string().max(200).optional(),
+      // "Call HR / WhatsApp HR" switch — see recruiter-contact.service.
+      allowDirectHrContact: z.boolean().optional(),
 
       // Enterprise features
       ...enterpriseFields,
@@ -362,5 +370,14 @@ export const updateOfflineHiresSchema = z.object({
   params: z.object({ id: z.string().uuid('A valid job id is required') }),
   body: z.object({
     offlineHiresCount: z.number().int().min(0, 'Offline hires cannot be negative'),
+  }),
+});
+
+/** Candidate reveals the HR number on a "Call HR / WhatsApp HR" job. */
+export const revealHrContactSchema = z.object({
+  params: z.object({ id: z.string().uuid('A valid job id is required') }),
+  body: z.object({
+    // Which button was pressed; recorded on the reveal log.
+    channel: z.enum(['CALL', 'WHATSAPP']),
   }),
 });

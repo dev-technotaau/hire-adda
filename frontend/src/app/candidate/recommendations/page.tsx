@@ -456,7 +456,8 @@ function CandidatePremiumBanner() {
               </h3>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Boosted profiles get 4× more recruiter views. Includes Verified badge, AI Resume
-                Premium, top search visibility and priority WhatsApp support — ₹199/month.
+                Premium, top search visibility, recruiter contact when shortlisted, Call or WhatsApp
+                HR and priority WhatsApp support — ₹199/month.
               </p>
             </div>
           </div>

@@ -50,6 +50,8 @@ const actionOptions = [
   { value: 'VERIFICATION_LEVEL_APPROVE', label: 'Verification Level Approve' },
   { value: 'TICKET_ASSIGN', label: 'Ticket Assign' },
   { value: 'TICKET_STATUS_CHANGE', label: 'Ticket Status Change' },
+  { value: 'UPDATE_COMPANY_PROFILE', label: 'Update Company Profile' },
+  { value: 'JOB_HR_CONTACT_REVEALED', label: 'HR Number Revealed' },
 ];
 
 const entityOptions = [

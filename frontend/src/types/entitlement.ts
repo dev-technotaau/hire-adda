@@ -102,6 +102,8 @@ export const FEATURE_KEYS = {
   CANDIDATE_VERIFIED_BADGE: 'feature.candidate_verified_badge',
   CANDIDATE_PROFILE_BOOST: 'feature.candidate_profile_boost',
   CANDIDATE_TOP_VISIBILITY: 'feature.candidate_top_visibility',
+  RECRUITER_CONTACT: 'feature.recruiter_contact',
+  DIRECT_HR_CONTACT: 'feature.direct_hr_contact',
   // Cross-cutting
   WHATSAPP_PRIORITY: 'feature.whatsapp_priority',
   PRIORITY_SUPPORT: 'feature.priority_support',

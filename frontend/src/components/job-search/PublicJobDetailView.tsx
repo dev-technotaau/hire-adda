@@ -31,6 +31,7 @@ import Tag from '@/components/ui/Tag';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicJobCard from './PublicJobCard';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange } from '@/lib/utils';
@@ -93,16 +94,21 @@ export default function PublicJobDetailView({ data }: Props) {
                       {job.title}
                     </h1>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-                      <Link
-                        href={
-                          job.company?.slug
-                            ? `/companies/${job.company.slug}`
-                            : `/company/${job.company?.id ?? ''}`
-                        }
-                        className="hover:text-primary font-medium"
-                      >
-                        {job.company?.companyName}
-                      </Link>
+                      {/* Confidential postings arrive with the employer masked by the API, so there is no profile to link. */}
+                      {job.isConfidential ? (
+                        <span className="font-medium">{job.company?.companyName}</span>
+                      ) : (
+                        <Link
+                          href={
+                            job.company?.slug
+                              ? `/companies/${job.company.slug}`
+                              : `/company/${job.company?.id ?? ''}`
+                          }
+                          className="hover:text-primary font-medium"
+                        >
+                          {job.company?.companyName}
+                        </Link>
+                      )}
                       {job.company?.isVerified && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
                           <ShieldCheck className="h-3 w-3" />
@@ -326,8 +332,18 @@ export default function PublicJobDetailView({ data }: Props) {
               </Card>
             )}
 
+            {/* Hiring team + Call / WhatsApp HR. Renders nothing when the job
+                offers neither; confidential jobs never carry either. */}
+            <HiringTeamCard
+              jobId={job.id}
+              jobTitle={job.title}
+              hiringTeam={job.hiringTeam}
+              directHrContact={job.directHrContact}
+              padding="lg"
+            />
+
             {/* Company snippet */}
-            {job.company && (
+            {job.company && !job.isConfidential && (
               <Card padding="lg">
                 <h3 className="mb-3 text-xs font-bold tracking-wider text-[var(--text-muted)] uppercase">
                   About the company

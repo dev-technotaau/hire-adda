@@ -20,6 +20,7 @@ const CATEGORIES: OfferingCardData[] = [
     features: [
       'Priority recruiter visibility',
       'Verified badge & profile boost',
+      'Recruiter contact & Call / WhatsApp HR',
       'Premium-only perks',
     ],
     href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
