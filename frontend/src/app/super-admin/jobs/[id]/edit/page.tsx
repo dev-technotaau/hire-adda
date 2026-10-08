@@ -47,8 +47,10 @@ import {
   SALARY_CURRENCY_LABELS,
   getDegreesForLevel,
 } from '@/constants/enums';
-import { formatSalaryAsLPA } from '@/utils/format';
-import type { UpdateJobRequest, ScreeningQuestionInput } from '@/types/job';
+import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
+import { saveErrorMessage } from '@/lib/form-fields';
+import { buildJobPayload, findJobFormProblem, toLocalDateTime } from '@/lib/job-form';
+import type { UpdateJobRequest, UpdateJobPayload, ScreeningQuestionInput } from '@/types/job';
 import type { ApiError } from '@/types/api';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
@@ -108,7 +110,7 @@ export default function EditJobPage() {
   const [staleConflict, setStaleConflict] = useState(false);
 
   const updateMutation = useMutation({
-    mutationFn: (data: UpdateJobRequest & { expectedUpdatedAt?: string }) =>
+    mutationFn: (data: UpdateJobPayload & { expectedUpdatedAt?: string }) =>
       superAdminJobService.updateJob(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['super-admin-job', id] });
@@ -127,7 +129,8 @@ export default function EditJobPage() {
         setStaleConflict(true);
         return;
       }
-      showToast.error(error.message || 'Failed to update job');
+      // Names the field the API refused instead of a bare "Validation failed".
+      showToast.error(saveErrorMessage(error, 'Failed to update job'));
     },
   });
 
@@ -173,11 +176,14 @@ export default function EditJobPage() {
         skillsRequired: job.skillsRequired || [],
         niceToHaveSkills: job.niceToHaveSkills || [],
         certificationsRequired: job.certificationsRequired || [],
-        languagesRequired: job.languagesRequired || [],
+        // Stored as { language } objects; the input edits names.
+        languagesRequired: (job.languagesRequired || []).map(jobLanguageName),
         tags: job.tags || [],
         jobPerks: job.jobPerks || [],
         urgencyLevel: job.urgencyLevel || undefined,
-        applicationDeadline: job.applicationDeadline ? job.applicationDeadline.slice(0, 16) : '',
+        // In local time: slicing the UTC string moved these dates by the
+        // timezone offset on every save.
+        applicationDeadline: toLocalDateTime(job.applicationDeadline),
         isFeatured: job.isFeatured ?? false,
         isPremium: job.isPremium ?? false,
         expiresAt: job.expiresAt || '',
@@ -193,8 +199,8 @@ export default function EditJobPage() {
         isConfidential: job.isConfidential ?? false,
         additionalLocations: job.additionalLocations || [],
         accommodationProvided: job.accommodationProvided ?? false,
-        walkInStartDate: job.walkInStartDate ? job.walkInStartDate.slice(0, 16) : '',
-        walkInEndDate: job.walkInEndDate ? job.walkInEndDate.slice(0, 16) : '',
+        walkInStartDate: toLocalDateTime(job.walkInStartDate),
+        walkInEndDate: toLocalDateTime(job.walkInEndDate),
         walkInTime: job.walkInTime || '',
         walkInVenue: job.walkInVenue || '',
         walkInContactPerson: job.walkInContactPerson || '',
@@ -213,7 +219,8 @@ export default function EditJobPage() {
         postingVisibility: job.postingVisibility || 'PUBLIC',
         applyMethod: job.applyMethod || 'IN_PLATFORM',
         externalApplyUrl: job.externalApplyUrl || '',
-        scheduledPublishAt: job.scheduledPublishAt ? job.scheduledPublishAt.split('T')[0] : '',
+        // Date and time (the picker was date-only, so a save reset the time).
+        scheduledPublishAt: toLocalDateTime(job.scheduledPublishAt),
       });
       setScreeningQuestions(
         (job.screeningQuestions || []).map((q) => ({
@@ -268,6 +275,8 @@ export default function EditJobPage() {
     return true;
   };
 
+  // A cleared dropdown keeps '' here; buildJobPayload sends it as null, which
+  // clears the saved value (sending undefined left the old value in place).
   const handleChange = (field: keyof UpdateJobRequest, value: unknown) => {
     if (!claimEdit()) return;
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -337,26 +346,24 @@ export default function EditJobPage() {
         return;
       }
     }
-    const payload = {
-      ...form,
-      applicationDeadline: form.applicationDeadline
-        ? new Date(form.applicationDeadline).toISOString()
-        : undefined,
-      expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : undefined,
-      walkInStartDate: form.walkInStartDate
-        ? new Date(form.walkInStartDate).toISOString()
-        : undefined,
-      walkInEndDate: form.walkInEndDate ? new Date(form.walkInEndDate).toISOString() : undefined,
-      scheduledPublishAt: form.scheduledPublishAt
-        ? new Date(form.scheduledPublishAt).toISOString()
-        : undefined,
-      screeningQuestions: screeningQuestions.length > 0 ? screeningQuestions : undefined,
+    // The API's format and range rules (lib/job-form), named here instead of
+    // coming back as "Validation failed".
+    const withQuestions = { ...form, screeningQuestions };
+    const problem = findJobFormProblem(withQuestions);
+    if (problem) {
+      showToast.error(problem.message);
+      return;
+    }
+    updateMutation.mutate({
+      // Dates as ISO timestamps, cleared dropdowns as null, blank screening
+      // questions dropped (an empty list now removes them all), https://
+      // added to the external apply URL.
+      ...buildJobPayload(withQuestions, 'update'),
       // The version this form was loaded from. Omitted on an explicit
       // overwrite (see the conflict banner), which is the one case where
       // clobbering the other edit is the user's deliberate choice.
       expectedUpdatedAt: forceOverwrite ? undefined : job?.updatedAt,
-    };
-    updateMutation.mutate(payload);
+    });
   };
 
   if (isLoading) {
@@ -497,7 +504,7 @@ export default function EditJobPage() {
                   label="Experience Level"
                   options={experienceLevelOptions}
                   value={form.experienceLevel || ''}
-                  onChange={(val) => handleChange('experienceLevel', val || undefined)}
+                  onChange={(val) => handleChange('experienceLevel', val)}
                   placeholder="Select level"
                 />
                 <Select
@@ -505,7 +512,7 @@ export default function EditJobPage() {
                   options={educationLevelOptions}
                   value={form.educationRequired || ''}
                   onChange={(val) => {
-                    handleChange('educationRequired', val || undefined);
+                    handleChange('educationRequired', val);
                     const allowed = getDegreesForLevel(val as string).map((d) => d.value);
                     if (allowed.length === 0) {
                       handleChange('specificDegrees', []);
@@ -580,7 +587,7 @@ export default function EditJobPage() {
                 label="Functional Area"
                 options={functionalAreaOptions}
                 value={form.functionalArea || ''}
-                onChange={(val) => handleChange('functionalArea', val || undefined)}
+                onChange={(val) => handleChange('functionalArea', val)}
                 placeholder="Select functional area"
               />
               <div className="grid gap-4 sm:grid-cols-2">
@@ -588,14 +595,14 @@ export default function EditJobPage() {
                   label="UG Required"
                   options={educationLevelOptions}
                   value={form.ugRequired || ''}
-                  onChange={(val) => handleChange('ugRequired', val || undefined)}
+                  onChange={(val) => handleChange('ugRequired', val)}
                   placeholder="Select UG level"
                 />
                 <Select
                   label="PG Required"
                   options={educationLevelOptions}
                   value={form.pgRequired || ''}
-                  onChange={(val) => handleChange('pgRequired', val || undefined)}
+                  onChange={(val) => handleChange('pgRequired', val)}
                   placeholder="Select PG level"
                 />
               </div>
@@ -718,6 +725,7 @@ export default function EditJobPage() {
                   value={form.type || ''}
                   onChange={(val) => handleChange('type', val || undefined)}
                   placeholder="Select job type"
+                  clearable={false}
                 />
                 <Select
                   label="Work Mode"
@@ -725,12 +733,15 @@ export default function EditJobPage() {
                   value={form.workMode || ''}
                   onChange={(val) => handleChange('workMode', val || undefined)}
                   placeholder="Select work mode"
+                  // Required when posting (it's a search filter), so it can't
+                  // be cleared here either.
+                  clearable={false}
                 />
                 <Select
                   label="Shift Type"
                   options={shiftTypeOptions}
                   value={form.shiftType || ''}
-                  onChange={(val) => handleChange('shiftType', val || undefined)}
+                  onChange={(val) => handleChange('shiftType', val)}
                   placeholder="Select shift"
                 />
               </div>
@@ -918,7 +929,7 @@ export default function EditJobPage() {
                   label="Salary Type"
                   options={salaryTypeOptions}
                   value={form.salaryType || ''}
-                  onChange={(val) => handleChange('salaryType', val || undefined)}
+                  onChange={(val) => handleChange('salaryType', val)}
                   placeholder="Select type"
                 />
               </div>
@@ -1050,7 +1061,7 @@ export default function EditJobPage() {
                   label="Urgency Level"
                   options={urgencyLevelOptions}
                   value={form.urgencyLevel || ''}
-                  onChange={(val) => handleChange('urgencyLevel', val || undefined)}
+                  onChange={(val) => handleChange('urgencyLevel', val)}
                   placeholder="Select urgency"
                 />
                 <DatePicker
@@ -1185,14 +1196,14 @@ export default function EditJobPage() {
                   label="Gender Preference"
                   options={genderPreferenceOptions}
                   value={form.genderPreference || ''}
-                  onChange={(val) => handleChange('genderPreference', val || undefined)}
+                  onChange={(val) => handleChange('genderPreference', val)}
                   placeholder="Any"
                 />
                 <Select
                   label="Driving License Required"
                   options={drivingLicenseOptions}
                   value={form.drivingLicenseRequired || ''}
-                  onChange={(val) => handleChange('drivingLicenseRequired', val || undefined)}
+                  onChange={(val) => handleChange('drivingLicenseRequired', val)}
                   placeholder="None"
                 />
               </div>
@@ -1250,12 +1261,14 @@ export default function EditJobPage() {
                   options={postingVisibilityOptions}
                   value={form.postingVisibility || 'PUBLIC'}
                   onChange={(val) => handleChange('postingVisibility', val || 'PUBLIC')}
+                  clearable={false}
                 />
                 <Select
                   label="Apply Method"
                   options={applyMethodOptions}
                   value={form.applyMethod || 'IN_PLATFORM'}
                   onChange={(val) => handleChange('applyMethod', val || 'IN_PLATFORM')}
+                  clearable={false}
                 />
               </div>
               {form.applyMethod === 'EXTERNAL_URL' && (
@@ -1269,9 +1282,10 @@ export default function EditJobPage() {
               )}
               <DatePicker
                 disabled={lock.isReadOnly}
-                label="Scheduled Publish Date"
+                label="Scheduled Publish Date & Time"
                 value={form.scheduledPublishAt || ''}
                 onChange={(v) => handleChange('scheduledPublishAt', v)}
+                mode="datetime"
               />
             </div>
           </Card>

@@ -14,6 +14,20 @@ import { attemptServerRefresh } from '../../auth/_lib/refresh';
  * Handles 401 with silent refresh + retry.
  */
 
+/**
+ * Statuses whose response must have no body (204 No Content, 304 Not
+ * Modified…). The Response constructor throws on any body there, even an
+ * empty one, so passing the backend's empty 204 body through turned every
+ * successful 204 into a 500: archiving a coupon or plan, deleting a billing
+ * address or payment method, cancelling a downgrade, curated-list edits.
+ */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
+/** The backend response's body to pass on: none for a null-body status. */
+async function passThroughBody(res: Response): Promise<ArrayBuffer | null> {
+  return NULL_BODY_STATUSES.has(res.status) ? null : res.arrayBuffer();
+}
+
 async function proxyRequest(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -110,7 +124,7 @@ async function proxyRequest(
       // The old refresh token was already revoked during rotation — if we don't
       // set the new cookies here, the browser keeps the revoked token and the
       // user is permanently locked out on the next request.
-      const responseBody = await res.arrayBuffer();
+      const responseBody = await passThroughBody(res);
       const response = new NextResponse(responseBody, {
         status: res.status,
         headers: {
@@ -152,7 +166,7 @@ async function proxyRequest(
   }
 
   // Stream the backend response through
-  const responseBody = await res.arrayBuffer();
+  const responseBody = await passThroughBody(res);
   const responseHeaders: Record<string, string> = {};
 
   // Forward safe response headers

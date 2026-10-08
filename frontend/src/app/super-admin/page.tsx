@@ -12,7 +12,6 @@ import {
   TrendingUp,
   Activity,
   Radio,
-  Settings,
   MessageSquare,
   ToggleLeft,
   UserPlus,
@@ -46,6 +45,7 @@ import BarChart from '@/components/charts/BarChart';
 import AreaChart from '@/components/charts/AreaChart';
 import StatsChart from '@/components/charts/StatsChart';
 import TeamsVendorsWidget from '@/components/super-admin/TeamsVendorsWidget';
+import InsightCards from '@/components/super-admin/insights/InsightCards';
 import { adminService } from '@/services/admin.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
@@ -489,13 +489,6 @@ export default function SuperAdminDashboard() {
       color: 'text-primary bg-primary-light',
     },
     {
-      label: 'System Config',
-      desc: 'Manage system-wide settings',
-      icon: Settings,
-      href: ROUTES.SUPER_ADMIN.CONFIG,
-      color: 'text-secondary bg-secondary-light',
-    },
-    {
       label: 'User Management',
       desc: 'Full user control — create, edit, suspend',
       icon: Users,
@@ -847,7 +840,7 @@ export default function SuperAdminDashboard() {
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { key: 'activeUsers', label: 'Active Users', icon: Users, highlight: true },
+                { key: 'activeUsers', label: 'Active (last 15 min)', icon: Users, highlight: true },
                 { key: 'newUsersToday', label: 'New Users Today', icon: UserPlus },
                 { key: 'jobsPostedToday', label: 'Jobs Posted Today', icon: Briefcase },
                 { key: 'applicationsToday', label: 'Applications Today', icon: FileText },
@@ -940,7 +933,7 @@ export default function SuperAdminDashboard() {
                           <span className="text-sm font-medium text-[var(--text)]">{s.query}</span>
                         </div>
                         <span className="text-xs text-[var(--text-muted)]">
-                          {Math.round(s.score)} searches
+                          {s.score} {s.score === 1 ? 'person' : 'people'}
                         </span>
                       </div>
                     ))}
@@ -949,6 +942,9 @@ export default function SuperAdminDashboard() {
               )}
             </div>
           )}
+
+        {/* ── Needs attention · Searches that found nothing · AI parsing · Revenue ── */}
+        <InsightCards />
 
         {/* ── Charts Row: Platform Trend + Application Volume ── */}
         {stats && (

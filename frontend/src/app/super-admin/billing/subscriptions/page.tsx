@@ -13,10 +13,11 @@ import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { subscriptionStatusLabel } from '@/types/subscription';
 
 const STATUS_OPTIONS = [
   { label: 'All statuses', value: '' },
-  { label: 'Created', value: 'CREATED' },
+  { label: 'Awaiting payment', value: 'CREATED' },
   { label: 'Authenticated', value: 'AUTHENTICATED' },
   { label: 'Active', value: 'ACTIVE' },
   { label: 'Paused', value: 'PAUSED' },
@@ -24,7 +25,7 @@ const STATUS_OPTIONS = [
   { label: 'Cancelled', value: 'CANCELLED' },
   { label: 'Pending cancel', value: 'PENDING_CANCEL' },
   { label: 'Completed', value: 'COMPLETED' },
-  { label: 'Expired', value: 'EXPIRED' },
+  { label: 'Checkout expired', value: 'EXPIRED' },
 ];
 
 const PAGE_SIZE = 50;
@@ -197,7 +198,7 @@ export default function SuperAdminSubscriptionsPage() {
                           : '—'}
                       </td>
                       <td className="py-2.5 pr-3">
-                        <StatusBadge status={s.status} pretty />
+                        <StatusBadge status={s.status} label={subscriptionStatusLabel(s.status)} />
                       </td>
                       <td className="py-2.5 pr-3 text-xs">
                         {s.cancelAtCycleEnd ? (

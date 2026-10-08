@@ -6,10 +6,18 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
 import { CONSENT_VISIBILITY_EVENT } from '@/components/common/CookieConsent';
 import { cn } from '@/lib/utils';
+import { useUIStore } from '@/store/ui.store';
 
 /**
  * WhatsAppChannelCta — sticky "join our WhatsApp channel" widget, bottom-left
  * of public marketing pages.
+ *
+ * WHERE IT SHOWS
+ *   Only while PublicLayout's marketing chrome is on screen (it registers in
+ *   the UI store). Pages that also render inside the dashboard chrome for
+ *   signed-in candidates/employers (pricing, vendors, company and job detail)
+ *   therefore drop it there, as do pages with no public chrome at all.
+ *   HIDDEN_PREFIXES still rules out the auth flow and app areas outright.
  *
  * BEHAVIOUR
  *   · Opens expanded, then auto-collapses after 10s.
@@ -147,6 +155,9 @@ export default function WhatsAppChannelCta() {
   // The cookie banner is a full-width bar on the same bottom edge at a higher
   // z-index, so it would simply bury this widget. Stand down while it is up.
   const [consentUp, setConsentUp] = useState(false);
+  // False on the server and first client paint (PublicChrome registers in an
+  // effect), so hydration matches; it appears once the public chrome mounts.
+  const onPublicChrome = useUIStore((s) => s.publicChromeCount > 0);
   const hoveringRef = useRef(false);
 
   useEffect(() => {
@@ -175,7 +186,7 @@ export default function WhatsAppChannelCta() {
   }, []);
 
   const hidden = HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  if (hidden || consentUp) return null;
+  if (hidden || consentUp || !onPublicChrome) return null;
 
   const collapseNow = () => {
     introPlayed = true;

@@ -21,6 +21,15 @@ schedulerQueue
   .catch((err) => logger.error('Failed to register pending-order expiry cron:', err));
 
 /**
+ * Hourly close of subscription checkouts nobody paid within their window
+ * (`subscription.service` → `expireAbandonedCheckouts`).
+ */
+schedulerQueue
+  .add('expire-subscription-checkouts', {}, { repeat: { pattern: '45 * * * *' } })
+  .then(() => logger.info('Registered subscription-checkout expiry cron: 45 * * * *'))
+  .catch((err) => logger.error('Failed to register subscription-checkout expiry cron:', err));
+
+/**
  * Daily auto-renew sweep for one-time plans with autoRenew=true.
  * Runs at 06:00 IST = 00:30 UTC.
  */

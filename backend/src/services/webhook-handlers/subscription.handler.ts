@@ -89,8 +89,12 @@ export async function handleSubscriptionEvent(
     raw: payload as unknown as Prisma.InputJsonValue,
   });
 
-  const newStatus =
+  let newStatus =
     STATUS_MAP[(entity.status ?? '').toLowerCase()] ?? deriveStatusFromEvent(event, sub.status);
+  // An unpaid checkout we closed stays expired when Razorpay confirms the cancel.
+  if (sub.status === SubscriptionStatus.EXPIRED && newStatus === SubscriptionStatus.CANCELLED) {
+    newStatus = SubscriptionStatus.EXPIRED;
+  }
 
   await billingBreadcrumb({
     message: `subscription.${event}`,
@@ -260,8 +264,8 @@ export async function handleSubscriptionEvent(
     }
   }
 
-  // Cancellation notification
-  if (event === 'subscription.cancelled') {
+  // Cancellation notification — not for a checkout that was never paid.
+  if (event === 'subscription.cancelled' && (sub.paidCount > 0 || sub.currentStart)) {
     try {
       const { sendBillingNotification } = await import('../billing-notification.service');
       await sendBillingNotification({

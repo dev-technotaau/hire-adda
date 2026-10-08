@@ -60,7 +60,7 @@ import {
   DRIVING_LICENSE_TYPE_LABELS,
 } from '@/constants/enums';
 import { formatSalaryRange, formatDate, formatRelativeDate, getExperienceLabel } from '@/lib/utils';
-import { formatSalaryAsLPA } from '@/utils/format';
+import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError } from '@/types/api';
 import type { Job, JobType, SalaryType, ScreeningAnswerInput } from '@/types/job';
 
@@ -663,7 +663,7 @@ export default function JobDetailPage() {
               <p className="mb-1.5 text-xs text-[var(--text-muted)]">Languages Required</p>
               <div className="flex flex-wrap gap-1.5">
                 {job.languagesRequired.map((lang) => (
-                  <Tag key={lang} label={lang} size="sm" />
+                  <Tag key={jobLanguageName(lang)} label={jobLanguageName(lang)} size="sm" />
                 ))}
               </div>
             </div>

@@ -19,6 +19,12 @@ interface TooltipProps {
   children: ReactNode;
   /** Preferred position. Defaults to 'auto' which picks the best fit. */
   position?: TooltipPosition | 'auto';
+  /**
+   * Classes for the wrapper around the trigger (layout such as `w-full`,
+   * `mt-1`, `shrink-0`, `hidden sm:flex`), which is how every caller uses it.
+   * It used to land on the tooltip bubble instead, so `w-full` stretched the
+   * bubble across the whole screen.
+   */
   className?: string;
   /**
    * Render the wrapper as an inline `<span>` (display: inline-flex) instead of
@@ -186,11 +192,16 @@ function Tooltip({
       <div
         ref={tooltipRef}
         role="tooltip"
-        style={{ position: 'fixed', top: -9999, left: -9999 }}
-        className={cn(
-          'pointer-events-none z-[9999] rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-[var(--shadow-md)]',
-          className,
-        )}
+        // Fits its text up to 20rem, then wraps, and never gets wider than the
+        // screen less the edge padding. It was a single unwrapped line, so
+        // long text ran off the screen.
+        style={{
+          position: 'fixed',
+          top: -9999,
+          left: -9999,
+          maxWidth: `min(20rem, calc(100vw - ${PADDING * 2}px))`,
+        }}
+        className="pointer-events-none z-[9999] w-max rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium break-words whitespace-normal text-white shadow-[var(--shadow-md)]"
       >
         {content}
         <span data-arrow className="absolute border-4 border-transparent" />
@@ -209,14 +220,14 @@ function Tooltip({
   // unlike the default block <div>, and keeps the trigger in the text flow.
   if (inline) {
     return (
-      <span ref={setWrapperRef} className="inline-flex" {...handlers}>
+      <span ref={setWrapperRef} className={cn('inline-flex', className)} {...handlers}>
         {children}
         {tip}
       </span>
     );
   }
   return (
-    <div ref={setWrapperRef} className="flex min-w-0 flex-col" {...handlers}>
+    <div ref={setWrapperRef} className={cn('flex min-w-0 flex-col', className)} {...handlers}>
       {children}
       {tip}
     </div>

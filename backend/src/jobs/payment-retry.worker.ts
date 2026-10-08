@@ -4,6 +4,7 @@ import {
   autoRenewOneTimePlans,
   expireOverduePendingOrders,
 } from '../services/payment-retry.service';
+import { expireAbandonedCheckouts } from '../services/subscription.service';
 import logger from '../config/logger';
 
 export async function handlePaymentRetry(
@@ -16,6 +17,11 @@ export async function handlePaymentRetry(
 export async function handleExpirePendingOrders(job: Job): Promise<{ expired: number }> {
   logger.info(`Pending-order expiry sweep ${job.id} starting`);
   return expireOverduePendingOrders();
+}
+
+export async function handleExpireSubscriptionCheckouts(job: Job): Promise<{ expired: number }> {
+  logger.info(`Subscription-checkout expiry sweep ${job.id} starting`);
+  return expireAbandonedCheckouts();
 }
 
 export async function handleAutoRenewOneTimePlans(

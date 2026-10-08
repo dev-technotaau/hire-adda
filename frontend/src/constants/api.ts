@@ -186,8 +186,6 @@ export const API = {
     RESUME_WM_OFF_PLATFORM_BULK_DELETE: '/super-admin/resume-watermark/off-platform/bulk-delete',
     RESUME_WM_OFF_PLATFORM_BULK_DOWNLOAD:
       '/super-admin/resume-watermark/off-platform/bulk-download',
-    GET_CONFIG: '/super-admin/config',
-    UPDATE_CONFIG: '/super-admin/config',
     CREATE_USER: '/super-admin/users',
     UPDATE_USER_PROFILE: (id: string) => `/super-admin/users/${id}/profile`,
     SEND_PASSWORD_RESET_OTP: (id: string) => `/super-admin/users/${id}/password-otp`,

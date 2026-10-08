@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import TeamsVendorsWidget from '@/components/super-admin/TeamsVendorsWidget';
+import InsightCards from '@/components/super-admin/insights/InsightCards';
 import Card from '@/components/ui/Card';
 import DatePicker from '@/components/ui/DatePicker';
 import Select from '@/components/ui/Select';
@@ -799,7 +800,7 @@ export default function SuperAdminAnalyticsPage() {
                   {[
                     {
                       key: 'activeUsers',
-                      label: 'Active Users',
+                      label: 'Active (last 15 min)',
                       icon: Activity,
                       color: 'text-[var(--success)]',
                       highlight: true,
@@ -1391,6 +1392,10 @@ export default function SuperAdminAnalyticsPage() {
                 dashboard shows, surfaced here so the analytics page
                 covers the full platform. */}
             <TeamsVendorsWidget />
+
+            {/* Needs attention, searches that found nothing, AI parsing and
+                revenue: the same cards the SA dashboard shows. */}
+            <InsightCards />
           </>
         )}
 
@@ -1979,9 +1984,7 @@ export default function SuperAdminAnalyticsPage() {
                 header={
                   <div className="flex items-center gap-2">
                     <Radio className="h-5 w-5 text-[var(--success)]" />
-                    <h2 className="text-lg font-semibold text-[var(--text)]">
-                      Firestore Live Counters
-                    </h2>
+                    <h2 className="text-lg font-semibold text-[var(--text)]">Live Counters</h2>
                     <span className="relative ml-2 flex h-2 w-2">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--success)]" />

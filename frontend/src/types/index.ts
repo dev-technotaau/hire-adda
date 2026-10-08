@@ -74,7 +74,6 @@ export type {
   AuditLogFilters,
   AnalyticsData,
   AnalyticsFilters,
-  SystemConfig,
   SuspendUserRequest,
   UpdateUserRoleRequest,
   FlagJobRequest,

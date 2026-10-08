@@ -12,7 +12,7 @@ import Switch from '@/components/ui/Switch';
 import { subscriptionService } from '@/services/subscription.service';
 import { formatPaise } from '@/types/billing';
 import { ROUTES } from '@/constants/routes';
-import type { SubscriptionDetail } from '@/types/subscription';
+import { subscriptionStatusLabel, type SubscriptionDetail } from '@/types/subscription';
 
 export default function SubscriptionDetailPage() {
   const params = useParams();
@@ -141,7 +141,7 @@ export default function SubscriptionDetailPage() {
             </div>
 
             <div className="mt-6 space-y-2 text-sm">
-              <Row k="Status" v={sub.status.replace(/_/g, ' ').toLowerCase()} />
+              <Row k="Status" v={subscriptionStatusLabel(sub.status)} />
               <Row k="Auto-renew" v={sub.autoRenew ? 'On' : 'Off'} />
               <Row k="Cycles paid" v={`${sub.paidCount} / ${sub.totalCount ?? '∞'}`} />
               <Row

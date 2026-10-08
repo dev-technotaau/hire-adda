@@ -250,26 +250,6 @@ async function streamToBigQuery(eventType: string, data: any): Promise<void> {
 }
 
 /**
- * Increment Firestore live counters (fire-and-forget).
- */
-async function incrementFirestoreCounters(eventType: string): Promise<void> {
-  const counterMap: Record<string, string> = {
-    [KafkaTopics.USER_REGISTERED]: 'newUsersToday',
-    [KafkaTopics.USER_LOGIN]: 'activeUsers',
-    [KafkaTopics.JOB_POSTED]: 'jobsPostedToday',
-    [KafkaTopics.APPLICATION_SUBMITTED]: 'applicationsToday',
-    [KafkaTopics.SEARCH_PERFORMED]: 'searchesToday',
-    [KafkaTopics.COMPANY_VERIFIED]: 'verificationsToday',
-  };
-
-  const metric = counterMap[eventType];
-  if (metric) {
-    const { firestoreCountersService } = await import('../services/firestore-counters.service');
-    firestoreCountersService.incrementCounter(metric as any).catch(() => {});
-  }
-}
-
-/**
  * Push event to in-memory ring buffer for admin event viewer.
  */
 function pushToEventBuffer(eventType: string, topic: string, key: string | null): void {
@@ -290,8 +270,6 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
   dispatchWebhook(eventType, data).catch(() => {});
   // Stream to BigQuery (fire-and-forget)
   streamToBigQuery(eventType, data).catch(() => {});
-  // Increment Firestore counters (fire-and-forget)
-  incrementFirestoreCounters(eventType).catch(() => {});
 
   switch (eventType) {
     case KafkaTopics.USER_REGISTERED:

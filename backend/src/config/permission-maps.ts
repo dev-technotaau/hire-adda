@@ -379,6 +379,9 @@ export const BILLING_PERMISSION_RULES: PermissionRule[] = [
   // ── Subscriptions ──
   { method: 'GET', path: '/subscriptions', permission: 'billing.subscriptions.view' },
   { method: 'GET', path: '/subscriptions/:id', permission: 'billing.subscriptions.view' },
+  { method: 'POST', path: '/subscriptions/:id/cancel', permission: 'billing.subscriptions.cancel' },
+  { method: 'POST', path: '/subscriptions/:id/pause', permission: 'billing.subscriptions.pause' },
+  { method: 'POST', path: '/subscriptions/:id/resume', permission: 'billing.subscriptions.pause' },
 
   // ── Fraud ──
   // The Billing Settings PAGE is built entirely from the fraud ruleset, so

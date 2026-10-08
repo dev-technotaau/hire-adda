@@ -1650,6 +1650,12 @@ model SearchHistory {
   query        String?
   location     String?
   resultsCount Int               @default(0)
+  // Open jobs matching the keyword (in `location`), counted by the server
+  // each time the search is recorded; `resultsCount` is whatever the client
+  // sent. Null when not counted (no keyword, recorded before counting began,
+  // or the count failed), so an unknown never reads as "found nothing". The
+  // admin "searches that found nothing" card reads the zeros.
+  matchCount   Int?
   // When the user last actually ran or viewed this search. Used to
   // compute "new jobs since" deltas — counts JobPost.createdAt > lastSeenAt.
   lastSeenAt   DateTime          @default(now())

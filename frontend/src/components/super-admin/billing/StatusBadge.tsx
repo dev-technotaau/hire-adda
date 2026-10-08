@@ -90,12 +90,14 @@ interface Props {
   tone?: Tone;
   /** Pretty-print: replace underscores with spaces, lowercase. */
   pretty?: boolean;
+  /** Text to show instead of the status (the tone still follows `status`). */
+  label?: string;
   className?: string;
 }
 
-export default function StatusBadge({ status, tone, pretty = false, className }: Props) {
+export default function StatusBadge({ status, tone, pretty = false, label, className }: Props) {
   const t = tone ?? STATUS_TONE[status] ?? 'neutral';
-  const text = pretty ? status.replace(/_/g, ' ').toLowerCase() : status;
+  const text = label ?? (pretty ? status.replace(/_/g, ' ').toLowerCase() : status);
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE_CLASS[t]} ${className ?? ''}`}

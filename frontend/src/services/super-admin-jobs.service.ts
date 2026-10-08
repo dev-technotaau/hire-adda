@@ -1,7 +1,7 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import type { ApiResponse } from '@/types/api';
-import type { Job, CreateJobRequest, UpdateJobRequest } from '@/types/job';
+import type { Job, CreateJobRequest, UpdateJobPayload } from '@/types/job';
 
 /** A company option for the super-admin job poster's company selector. */
 export interface SuperAdminCompanyOption {
@@ -54,7 +54,7 @@ export const superAdminJobService = {
    */
   async updateJob(
     id: string,
-    data: UpdateJobRequest & { expectedUpdatedAt?: string },
+    data: UpdateJobPayload & { expectedUpdatedAt?: string },
   ): Promise<ApiResponse<Job>> {
     const res = await api.put(API.SUPER_ADMIN.JOB_UPDATE(id), data);
     const body = res.data;

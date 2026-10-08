@@ -11,7 +11,6 @@ import type {
   AuditLogFilters,
   AnalyticsData,
   AnalyticsFilters,
-  SystemConfig,
   SuspendUserRequest,
   UpdateUserRoleRequest,
   FlagJobRequest,
@@ -217,28 +216,6 @@ export const adminService = {
 
   async removeAdmin(id: string): Promise<ApiResponse<null>> {
     const res = await api.delete(API.SUPER_ADMIN.REMOVE_ADMIN(id));
-    return res.data;
-  },
-
-  async getSystemConfig(): Promise<ApiResponse<SystemConfig[]>> {
-    const res = await api.get(API.SUPER_ADMIN.GET_CONFIG);
-    const body = res.data;
-    const d = body.data;
-    // Backend returns flat Record<string, unknown> → Frontend expects SystemConfig[]
-    if (Array.isArray(d)) return body;
-    return {
-      ...body,
-      data: Object.entries(d ?? {}).map(([key, value]) => ({
-        key,
-        value:
-          typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? ''),
-      })),
-    };
-  },
-
-  async updateSystemConfig(key: string, value: string): Promise<ApiResponse<null>> {
-    // Backend expects {key, value} body
-    const res = await api.patch(API.SUPER_ADMIN.UPDATE_CONFIG, { key, value });
     return res.data;
   },
 

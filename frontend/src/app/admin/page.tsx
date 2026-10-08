@@ -736,7 +736,7 @@ export default function AdminDashboard() {
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { key: 'activeUsers', label: 'Active Users', icon: Users, highlight: true },
+                { key: 'activeUsers', label: 'Active (last 15 min)', icon: Users, highlight: true },
                 { key: 'newUsersToday', label: 'New Users Today', icon: UserPlus },
                 { key: 'jobsPostedToday', label: 'Jobs Posted Today', icon: Briefcase },
                 { key: 'applicationsToday', label: 'Applications Today', icon: FileText },

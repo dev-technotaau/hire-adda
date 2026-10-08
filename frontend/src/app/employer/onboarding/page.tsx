@@ -56,9 +56,27 @@ import {
   isValidGstin,
   isValidCin,
   isValidLlpin,
+  isValidPan,
   isValidTan,
   gstinEmbedsPan,
 } from '@/lib/legal-ids';
+import {
+  checkLengths,
+  checkNumber,
+  checkUrls,
+  cleanEmail,
+  cleanNumber,
+  cleanPincode,
+  cleanRows,
+  cleanShortText,
+  cleanStrings,
+  cleanText,
+  cleanUrl,
+  firstInvalidField,
+  isValidEmail,
+  isValidPincode,
+  saveErrorMessage,
+} from '@/lib/form-fields';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
@@ -212,6 +230,39 @@ const STEPS: OnboardingStep[] = [
   { key: 'social', label: 'Social Profiles', optional: true },
   { key: 'review', label: 'Review' },
 ];
+
+/**
+ * The company fields each step edits, so a field the API refuses can be
+ * traced to the step that shows it.
+ */
+const STEP_FIELDS: Record<string, readonly string[]> = {
+  accountType: ['accountType', 'hiringType'],
+  basics: [
+    'companyName',
+    'companyType',
+    'industry',
+    'subIndustry',
+    'specialties',
+    'companySize',
+    'employeeCount',
+    'numberOfOffices',
+    'foundedYear',
+    'website',
+  ],
+  legal: ['gstNumber', 'cinNumber', 'panNumber', 'llpinNumber', 'tanNumber'],
+  contact: ['contactEmail', 'contactPhone', 'contactPersonName', 'contactPersonDesignation'],
+  address: [
+    'headquarters',
+    'addressLine1',
+    'addressLine2',
+    'city',
+    'state',
+    'pincode',
+    'country',
+    'locations',
+  ],
+  social: ['socialLinks', 'careersPageUrl', 'blogUrl', 'companyVideoUrl'],
+};
 
 const INITIAL_DATA: EmployerOnboardingData = {
   accountType: '',
@@ -560,8 +611,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   };
 
   // --- Validation ---------------------------------------------------------
+  // Besides the required fields, each step applies the API's format and
+  // range rules (lib/form-fields) to the fields it shows, so a bad
+  // value stops the user on its step instead of failing the final save
+  // with "Validation failed".
   const validateStepByKey = useCallback(
     (key: string): string | null => {
+      // Company-only fields are hidden for individuals, so they're checked
+      // only for companies (buildPayload drops a bad hidden value).
+      const individual = data.accountType === 'INDIVIDUAL';
       if (key === 'accountType') {
         if (!data.accountType) return 'Please select your account type';
         // Hiring type is only asked of companies — individuals are
@@ -572,6 +630,23 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       if (key === 'basics') {
         if (!data.companyName.trim()) return 'Company name is required';
         if (!data.industry.trim()) return 'Industry is required';
+        const basicsError =
+          checkLengths([
+            [individual ? 'Business name' : 'Company name', data.companyName, 200],
+            ['Sub-industry', data.subIndustry, 200],
+            ...data.specialties.map((s) => ['Each specialty', s, 200] as const),
+          ]) ??
+          (individual
+            ? null
+            : (checkNumber('Employee count', data.employeeCount, { min: 1, int: true }) ??
+              checkNumber('Number of offices', data.numberOfOffices, { min: 1, int: true }))) ??
+          checkNumber(individual ? 'Year started' : 'Founded year', data.foundedYear, {
+            min: 1800,
+            max: new Date().getFullYear(),
+            int: true,
+          }) ??
+          checkUrls([['Website', data.website]]);
+        if (basicsError) return basicsError;
       }
       if (key === 'identity') {
         if (!data.description.trim()) return 'Company description is required';
@@ -603,6 +678,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       }
       if (key === 'contact') {
         if (!data.contactEmail.trim()) return 'Contact email is required';
+        if (!isValidEmail(data.contactEmail.trim())) return 'Enter a valid contact email';
         // Consent gate: the ACCOUNT email/mobile may only be used as the
         // public contact via the explicit checkbox (which also locks the
         // field). Typing the same value manually without ticking it is
@@ -616,6 +692,41 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             return 'That is your account mobile number — tick "Use my account contact details" to use it, or enter a different contact phone';
           }
         }
+        if (!individual) {
+          const lengthError = checkLengths([
+            ['Contact person name', data.contactPersonName, 200],
+            ['Contact person designation', data.contactPersonDesignation, 200],
+          ]);
+          if (lengthError) return lengthError;
+        }
+      }
+      if (key === 'address') {
+        const pincode = data.pincode.replace(/\s/g, '');
+        if (pincode && !isValidPincode(pincode)) return 'Pincode must be 6 digits';
+        const lengthError = checkLengths([
+          ['Address line 1', data.addressLine1, 200],
+          ['Address line 2', data.addressLine2, 200],
+          ['City', data.city, 100],
+          ['State', data.state, 100],
+          ['Country', data.country, 100],
+        ]);
+        if (lengthError) return lengthError;
+      }
+      if (key === 'social') {
+        // LinkedIn, Twitter, Facebook and Instagram take any text (a
+        // handle is fine); the API wants real links for these.
+        const urlError = checkUrls([
+          ['YouTube', data.socialLinks.youtube],
+          ...(individual
+            ? []
+            : ([
+                ['Glassdoor', data.socialLinks.glassdoor],
+                ['Careers Page URL', data.careersPageUrl],
+              ] as const)),
+          [individual ? 'Portfolio / Blog URL' : 'Blog URL', data.blogUrl],
+          [individual ? 'Intro Video URL' : 'Company Video URL', data.companyVideoUrl],
+        ]);
+        if (urlError) return urlError;
       }
       return null;
     },
@@ -635,32 +746,47 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   // Build the full company payload from current form state. Used by both the
   // final-step save (handleNext) and the Skip-to-dashboard handler so partial
   // progress isn't lost when the user skips mid-wizard.
-  const buildPayload = useCallback(
-    (): UpdateCompanyRequest => ({
+  //
+  // Fields the API puts a rule on go through the clean* helpers
+  // (lib/form-fields), which drop a value the API would refuse. The
+  // steps already stop the user on a bad value they can see; this covers the
+  // rest: company-only fields hidden for individuals, sections no longer in
+  // the wizard that an older saved draft may still hold, and the
+  // unvalidated skip-to-dashboard save.
+  const buildPayload = useCallback((): UpdateCompanyRequest => {
+    const legalCode = (value: string, isValid: (code: string) => boolean) => {
+      const code = value.trim();
+      return code && isValid(code) ? code : undefined;
+    };
+    return {
       accountType: (data.accountType as UpdateCompanyRequest['accountType']) || undefined,
       hiringType: (data.hiringType as UpdateCompanyRequest['hiringType']) || undefined,
-      companyName: data.companyName || undefined,
+      companyName: cleanText(data.companyName, 200),
       companyType: (data.companyType as UpdateCompanyRequest['companyType']) || undefined,
       industry: data.industry || undefined,
-      subIndustry: data.subIndustry || undefined,
-      specialties: data.specialties.length > 0 ? data.specialties : undefined,
+      subIndustry: cleanText(data.subIndustry, 200),
+      specialties: cleanStrings(data.specialties, 200),
       companySize: data.companySize || undefined,
-      employeeCount: data.employeeCount,
-      numberOfOffices: data.numberOfOffices,
-      foundedYear: data.foundedYear,
-      website: data.website || undefined,
-      parentCompany: data.parentCompany || undefined,
-      stockTicker: data.stockTicker || undefined,
-      tagline: data.tagline || undefined,
-      description: data.description || undefined,
-      whyWorkForUs: data.whyWorkForUs || undefined,
-      missionStatement: data.missionStatement || undefined,
-      visionStatement: data.visionStatement || undefined,
-      companyCulture: data.companyCulture || undefined,
-      diversityStatement: data.diversityStatement || undefined,
-      coreValues: data.coreValues.length > 0 ? data.coreValues : undefined,
-      employeeResourceGroups:
-        data.employeeResourceGroups.length > 0 ? data.employeeResourceGroups : undefined,
+      employeeCount: cleanNumber(data.employeeCount, { min: 1, int: true }),
+      numberOfOffices: cleanNumber(data.numberOfOffices, { min: 1, int: true }),
+      foundedYear: cleanNumber(data.foundedYear, {
+        min: 1800,
+        max: new Date().getFullYear(),
+        int: true,
+      }),
+      // A link typed without https:// gets it added (cleanUrl).
+      website: cleanUrl(data.website),
+      parentCompany: cleanText(data.parentCompany, 200),
+      stockTicker: cleanShortText(data.stockTicker, 20),
+      tagline: cleanText(data.tagline, 300),
+      description: cleanText(data.description, 5000),
+      whyWorkForUs: cleanText(data.whyWorkForUs, 5000),
+      missionStatement: cleanText(data.missionStatement, 2000),
+      visionStatement: cleanText(data.visionStatement, 2000),
+      companyCulture: cleanText(data.companyCulture, 5000),
+      diversityStatement: cleanText(data.diversityStatement, 2000),
+      coreValues: cleanStrings(data.coreValues, 100),
+      employeeResourceGroups: cleanStrings(data.employeeResourceGroups, 200),
       benefits: data.benefits.length > 0 ? data.benefits : undefined,
       structuredPerks:
         data.structuredPerks.length > 0
@@ -669,7 +795,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             ) as UpdateCompanyRequest['structuredPerks'])
           : undefined,
       techStack: data.techStack.length > 0 ? data.techStack : undefined,
-      productsServices: data.productsServices.length > 0 ? data.productsServices : undefined,
+      productsServices: cleanStrings(data.productsServices, 200),
       // Backend expects Array<{ title, description }> not Record<string, string>
       workplacePolicies:
         Object.keys(data.workplacePolicies).length > 0
@@ -685,69 +811,95 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         data.awardsRecognitions.length > 0
           ? (data.awardsRecognitions
               .filter((a) => a.title.trim())
-              .map(({ issuer, ...award }) => ({
+              .map(({ issuer, year, ...award }) => ({
                 ...award,
+                year: cleanNumber(year, { int: true }),
                 issuingOrg: issuer || undefined,
               })) as unknown as UpdateCompanyRequest['awardsRecognitions'])
           : undefined,
       gstNumber: data.gstNumber || undefined,
-      cinNumber: data.cinNumber || undefined,
-      panNumber: data.panNumber || undefined,
-      llpinNumber: data.llpinNumber || undefined,
-      tanNumber: data.tanNumber || undefined,
+      // A code that fails the API's format check (e.g. a company-only CIN
+      // left in an individual's draft) is dropped.
+      cinNumber: legalCode(data.cinNumber, isValidCin),
+      panNumber: legalCode(data.panNumber, isValidPan),
+      llpinNumber: legalCode(data.llpinNumber, isValidLlpin),
+      tanNumber: legalCode(data.tanNumber, isValidTan),
       annualRevenueRange: data.annualRevenueRange || undefined,
       // Funding & investors are intentionally NOT collected in the
       // onboarding wizard (the step was removed to keep onboarding short).
       // These fields remain fully editable from the company profile page,
       // so they're simply omitted from the onboarding payload rather than
       // sent as empty values.
-      leadershipTeam: data.leadershipTeam.length > 0 ? data.leadershipTeam : undefined,
-      employeeTestimonials:
-        data.employeeTestimonials.length > 0 ? data.employeeTestimonials : undefined,
-      csrInitiatives: data.csrInitiatives || undefined,
-      contactEmail: data.contactEmail || undefined,
+      leadershipTeam: cleanRows(data.leadershipTeam, (m) =>
+        cleanText(m.name) || cleanText(m.designation)
+          ? {
+              ...m,
+              name: m.name ?? '',
+              designation: m.designation ?? '',
+              linkedinUrl: cleanUrl(m.linkedinUrl),
+              imageUrl: cleanUrl(m.imageUrl),
+              bio: cleanText(m.bio, 1000),
+            }
+          : null,
+      ),
+      employeeTestimonials: cleanRows(data.employeeTestimonials, (t) =>
+        cleanText(t.quote)
+          ? {
+              ...t,
+              name: t.name ?? '',
+              quote: t.quote.slice(0, 2000),
+              imageUrl: cleanUrl(t.imageUrl),
+            }
+          : null,
+      ),
+      csrInitiatives: cleanText(data.csrInitiatives, 5000),
+      contactEmail: cleanEmail(data.contactEmail),
       contactPhone: data.contactPhone || undefined,
-      contactPersonName: data.contactPersonName || undefined,
-      contactPersonDesignation: data.contactPersonDesignation || undefined,
+      contactPersonName: cleanText(data.contactPersonName, 200),
+      contactPersonDesignation: cleanText(data.contactPersonDesignation, 200),
       headquarters: data.headquarters || undefined,
-      addressLine1: data.addressLine1 || undefined,
-      addressLine2: data.addressLine2 || undefined,
-      city: data.city || undefined,
-      state: data.state || undefined,
-      pincode: data.pincode || undefined,
-      country: data.country || undefined,
+      addressLine1: cleanText(data.addressLine1, 200),
+      addressLine2: cleanText(data.addressLine2, 200),
+      city: cleanText(data.city, 100),
+      state: cleanText(data.state, 100),
+      pincode: cleanPincode(data.pincode),
+      country: cleanText(data.country, 100),
       locations: data.locations.length > 0 ? data.locations : undefined,
       socialLinks: {
         linkedin: data.socialLinks.linkedin || undefined,
         twitter: data.socialLinks.twitter || undefined,
         facebook: data.socialLinks.facebook || undefined,
         instagram: data.socialLinks.instagram || undefined,
-        youtube: data.socialLinks.youtube || undefined,
-        glassdoor: data.socialLinks.glassdoor || undefined,
+        youtube: cleanUrl(data.socialLinks.youtube),
+        glassdoor: cleanUrl(data.socialLinks.glassdoor),
       },
-      careersPageUrl: data.careersPageUrl || undefined,
-      blogUrl: data.blogUrl || undefined,
-      companyVideoUrl: data.companyVideoUrl || undefined,
-    }),
-    [data],
-  );
+      careersPageUrl: cleanUrl(data.careersPageUrl),
+      blogUrl: cleanUrl(data.blogUrl),
+      companyVideoUrl: cleanUrl(data.companyVideoUrl),
+    };
+  }, [data]);
+
+  // "Save & Return to Review" checks the step being edited, as Continue does.
+  // It used to skip that, so a bad value from an edit only surfaced as the
+  // final save's "Validation failed".
+  const handleReturnToReview = useCallback(() => {
+    if (validateStep()) returnToReview();
+  }, [validateStep, returnToReview]);
 
   const handleNext = useCallback(async () => {
     if (!validateStep()) return;
 
     if (isLastStep) {
-      // Defense-in-depth for the contact-consent rule: "Save & Return to
-      // Review" doesn't validate, so a user can edit the contact step
-      // from review, type their account email/mobile WITHOUT ticking the
-      // consent checkbox, and arrive back here — where validateStep()
-      // only checks the review step. Re-validate the contact rules at
-      // the final save and route the user back to the offending step.
-      for (const guardKey of ['legal', 'contact'] as const) {
-        const guardError = validateStepByKey(guardKey);
-        if (guardError) {
-          showToast.error(guardError);
-          const guardIdx = STEPS.findIndex((s) => s.key === guardKey);
-          if (guardIdx >= 0) goToStep(guardIdx);
+      // Check every step, not just this one: a step can be left without
+      // its check (the Enter-key shortcut, a draft restored at review), and
+      // an edit made from here can affect another step. This also keeps the
+      // contact-consent rule enforced at the final save. Open the first
+      // step with a problem, ready to return straight here.
+      for (let i = 0; i < STEPS.length; i++) {
+        const stepError = validateStepByKey(STEPS[i].key);
+        if (stepError) {
+          showToast.error(stepError);
+          goToStepFromReview(i);
           return;
         }
       }
@@ -771,8 +923,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         // "Continue with Free Plan" CTA (EMP_FREE was auto-granted at signup).
         router.push('/pricing/employer?from=onboarding');
       } catch (err) {
-        const apiErr = err as unknown as ApiError;
-        showToast.error(apiErr?.message || 'Failed to save profile. Please try again.');
+        showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
+        // If the API refused a field a step shows, open that step.
+        const field = firstInvalidField(err)?.field.split('.')[0];
+        const stepIdx = field ? STEPS.findIndex((s) => STEP_FIELDS[s.key]?.includes(field)) : -1;
+        if (stepIdx >= 0) goToStepFromReview(stepIdx);
       }
       return;
     }
@@ -801,6 +956,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     logoMutation,
     coverImageMutation,
     goToStep,
+    goToStepFromReview,
     router,
     userId,
   ]);
@@ -831,8 +987,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       skipOnboarding();
       router.push(ROUTES.EMPLOYER.DASHBOARD);
     } catch (err) {
-      const apiErr = err as unknown as ApiError;
-      showToast.error(apiErr?.message || 'Failed to save progress. Please try again.');
+      showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
   };
 
@@ -3011,7 +3166,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
             <button
               type="button"
-              onClick={() => goToStepFromReview(2)}
+              onClick={() => goToStepFromReview(stepIndexOf('basics'))}
               className="text-primary mb-3 flex items-center gap-2 text-sm font-semibold hover:underline"
             >
               <Briefcase className="h-4 w-4" />
@@ -3031,7 +3186,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
             <button
               type="button"
-              onClick={() => goToStepFromReview(4)}
+              onClick={() => goToStepFromReview(stepIndexOf('address'))}
               className="text-primary mb-3 flex items-center gap-2 text-sm font-semibold hover:underline"
             >
               <MapPin className="h-4 w-4" />
@@ -3151,7 +3306,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         title={getStepTitle()}
         subtitle={getStepSubtitle()}
         editFromReview={editFromReview}
-        onReturnToReview={returnToReview}
+        onReturnToReview={handleReturnToReview}
         highestVisitedStep={highestVisitedStep}
         canSkip={canSkip}
         // Support strip (helpline bar + Help & FAQs + Contact us) lives in

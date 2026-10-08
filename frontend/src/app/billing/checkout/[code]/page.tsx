@@ -338,17 +338,21 @@ export default function CheckoutPage() {
                 <span>- {formatPaise(activeCoupon.discountPaise, plan.currency)}</span>
               </div>
             )}
-            <div className="mt-4">
-              <CouponInput
-                planCode={plan.code}
-                orderAmountPaise={total}
-                currency={plan.currency}
-                applied={activeCoupon}
-                onApply={(c) => setCoupon({ ...c, forQuantity: quantity })}
-                onRemove={() => setCoupon(null)}
-                disabled={inProgress}
-              />
-            </div>
+            {/* Coupons apply to one-time orders. A subscription is charged by
+                Razorpay at the plan price, so it doesn't offer one. */}
+            {plan.billingCycle === 'ONE_TIME' && (
+              <div className="mt-4">
+                <CouponInput
+                  planCode={plan.code}
+                  orderAmountPaise={total}
+                  currency={plan.currency}
+                  applied={activeCoupon}
+                  onApply={(c) => setCoupon({ ...c, forQuantity: quantity })}
+                  onRemove={() => setCoupon(null)}
+                  disabled={inProgress}
+                />
+              </div>
+            )}
             <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3">
               <span className="text-sm font-semibold text-[var(--text)]">Total payable</span>
               <span className="text-2xl font-bold text-[var(--text)]">

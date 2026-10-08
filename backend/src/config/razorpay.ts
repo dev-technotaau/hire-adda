@@ -371,8 +371,8 @@ export async function cancelSubscription(args: {
 }): Promise<unknown> {
   return withRazorpaySpan(
     'subscriptions.cancel',
-    async () => client().subscriptions.cancel(args.subscriptionId, args.cancelAtCycleEnd === false),
-    { subscriptionId: args.subscriptionId, immediate: args.cancelAtCycleEnd === false }
+    async () => client().subscriptions.cancel(args.subscriptionId, args.cancelAtCycleEnd === true),
+    { subscriptionId: args.subscriptionId, immediate: args.cancelAtCycleEnd !== true }
   );
 }
 

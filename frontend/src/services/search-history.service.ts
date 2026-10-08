@@ -30,6 +30,8 @@ export interface SearchHistoryEntry {
   query: string | null;
   location: string | null;
   resultsCount: number;
+  /** Open jobs matching the keyword when last recorded; null when not counted. */
+  matchCount: number | null;
   hits: number;
   lastSeenAt: string;
   createdAt: string;

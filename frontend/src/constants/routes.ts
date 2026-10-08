@@ -149,7 +149,6 @@ export const ROUTES = {
     EMAIL_MAIL: '/super-admin/email/mail',
     ANALYTICS: '/super-admin/analytics',
     FEATURE_FLAGS: '/super-admin/feature-flags',
-    CONFIG: '/super-admin/config',
     TICKETS: '/super-admin/tickets',
     SETTINGS: '/super-admin/settings',
   },

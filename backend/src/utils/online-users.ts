@@ -42,11 +42,19 @@ export async function extendOnlineTTL(userId: string): Promise<void> {
 }
 
 /**
- * Get count of currently online users.
+ * Get count of currently online users: set members whose presence key is
+ * still alive. The set has no expiry, so anyone who left without a clean
+ * socket disconnect (laptop closed, pod restart) stayed in it, and counting
+ * the whole set (SCARD) made the "online" number creep up. Stale members are
+ * pruned when found (cleanStaleOnlineUsers was never scheduled).
  */
 export async function getOnlineCount(): Promise<number> {
   try {
-    return await redis.scard(ONLINE_SET_KEY);
+    const members = await redis.smembers(ONLINE_SET_KEY);
+    if (members.length === 0) return 0;
+    const alive = await redis.exists(...members.map(onlineUserKey));
+    if (alive < members.length) cleanStaleOnlineUsers().catch(() => {});
+    return alive;
   } catch {
     return 0;
   }

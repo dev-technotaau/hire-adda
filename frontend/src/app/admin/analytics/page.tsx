@@ -734,7 +734,7 @@ export default function AdminAnalyticsPage() {
                   {[
                     {
                       key: 'activeUsers',
-                      label: 'Active Users',
+                      label: 'Active (last 15 min)',
                       icon: Activity,
                       color: 'text-[var(--success)]',
                       highlight: true,

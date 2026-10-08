@@ -6,7 +6,7 @@ import type {
   Job,
   JobApplication,
   CreateJobRequest,
-  UpdateJobRequest,
+  UpdateJobPayload,
   JobSearchFilters,
   ScreeningAnswerInput,
   HrContactChannel,
@@ -33,7 +33,7 @@ export const jobService = {
     return { ...body, data: body.data?.job ?? body.data };
   },
 
-  async updateJob(id: string, data: UpdateJobRequest): Promise<ApiResponse<Job>> {
+  async updateJob(id: string, data: UpdateJobPayload): Promise<ApiResponse<Job>> {
     const res = await api.put(API.JOBS.UPDATE(id), data);
     const body = res.data;
     return { ...body, data: body.data?.job ?? body.data };

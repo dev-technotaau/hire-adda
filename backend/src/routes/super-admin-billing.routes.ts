@@ -259,6 +259,34 @@ router.get(
   validate({ params: idParamsSchema }),
   SuperAdminBilling.getSubscriptionAdmin
 );
+// Acting on a customer's subscription (subscribers use /billing/subscriptions/:id/*).
+router.post(
+  '/subscriptions/:id/cancel',
+  validate({
+    params: idParamsSchema,
+    body: z.object({
+      reason: z.string().trim().min(3).max(500),
+      cancelImmediately: z.boolean().default(false),
+    }),
+  }),
+  audit('ADMIN_CANCEL_SUBSCRIPTION', 'Subscription'),
+  SuperAdminBilling.cancelSubscriptionAdmin
+);
+router.post(
+  '/subscriptions/:id/pause',
+  validate({
+    params: idParamsSchema,
+    body: z.object({ reason: z.string().trim().min(3).max(500) }),
+  }),
+  audit('ADMIN_PAUSE_SUBSCRIPTION', 'Subscription'),
+  SuperAdminBilling.pauseSubscriptionAdmin
+);
+router.post(
+  '/subscriptions/:id/resume',
+  validate({ params: idParamsSchema }),
+  audit('ADMIN_RESUME_SUBSCRIPTION', 'Subscription'),
+  SuperAdminBilling.resumeSubscriptionAdmin
+);
 
 router.get(
   '/transactions/:id',

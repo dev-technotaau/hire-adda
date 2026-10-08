@@ -38,6 +38,7 @@
  *   re-render — no hydration mismatch error.
  */
 
+import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Header from './Header';
 import Footer from './Footer';
@@ -46,6 +47,7 @@ import Sidebar from './Sidebar';
 import MobileSidebar from './MobileSidebar';
 import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 import { useAuthStore } from '@/store/auth.store';
+import { useUIStore } from '@/store/ui.store';
 
 interface PublicLayoutProps {
   children: React.ReactNode;
@@ -70,6 +72,17 @@ function PublicChrome({
   children: React.ReactNode;
   hideFooterMegaSection?: boolean;
 }) {
+  // Tells root-layout widgets meant for public pages only (the WhatsApp
+  // channel drawer) that this chrome is on screen. InAppChrome, the dashboard
+  // swap for signed-in candidates/employers on pricing, vendors and company /
+  // job detail, doesn't, so the drawer stays off there.
+  const enterPublicChrome = useUIStore((s) => s.enterPublicChrome);
+  const leavePublicChrome = useUIStore((s) => s.leavePublicChrome);
+  useEffect(() => {
+    enterPublicChrome();
+    return leavePublicChrome;
+  }, [enterPublicChrome, leavePublicChrome]);
+
   return (
     <div className="flex flex-1 flex-col">
       <Header />

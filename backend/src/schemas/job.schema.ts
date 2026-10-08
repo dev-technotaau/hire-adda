@@ -23,10 +23,18 @@ import { CURRENCY_CODES } from '../constants';
 
 // --- Reusable sub-schemas ---
 
-const languageRequiredSchema = z.object({
-  language: z.string().min(1),
-  proficiency: z.nativeEnum(LanguageProficiency, { error: 'Invalid proficiency level' }),
-});
+// The posting forms send bare names ("English") and have no proficiency
+// picker, so a name is stored as `{ language }` with no proficiency. Requiring
+// one (and objects only) used to reject every job that listed a language.
+const languageRequiredSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? { language: value.trim() } : value),
+  z.object({
+    language: z.string().min(1),
+    proficiency: z
+      .nativeEnum(LanguageProficiency, { error: 'Invalid proficiency level' })
+      .optional(),
+  })
+);
 
 const walkInDetailsSchema = z.object({
   date: z.string().optional(),
@@ -242,26 +250,32 @@ export const updateJobSchema = z.object({
       roleCategory: z.string().optional(),
 
       // Location & Work arrangement
+      // On the optional dropdowns below, null clears the stored value (the
+      // edit forms send it when one is cleared); undefined leaves it as is.
       location: z.string().min(1).optional(),
       isRemote: z.boolean().optional(),
-      workMode: z.nativeEnum(WorkMode, { error: 'Invalid work mode' }).optional(),
-      shiftType: z.nativeEnum(ShiftType, { error: 'Invalid shift type' }).optional(),
+      workMode: z.nativeEnum(WorkMode, { error: 'Invalid work mode' }).nullable().optional(),
+      shiftType: z.nativeEnum(ShiftType, { error: 'Invalid shift type' }).nullable().optional(),
 
       // Experience & Education
       experienceMin: z.number().int().min(0).optional(),
       experienceMax: z.number().int().optional(),
       experienceLevel: z
         .nativeEnum(ExperienceLevel, { error: 'Invalid experience level' })
+        .nullable()
         .optional(),
       educationRequired: z
         .nativeEnum(EducationLevel, { error: 'Invalid education level' })
+        .nullable()
         .optional(),
       preferredEducationField: z.string().optional(),
 
       // Compensation (Prisma Decimal fields serialize as strings)
       salaryMin: z.coerce.number().positive().optional(),
       salaryMax: z.coerce.number().positive().optional(),
-      salaryType: z.nativeEnum(SalaryType, { error: 'Invalid salary type' }).optional(),
+      // Missing here before, so a currency change on edit was silently dropped.
+      currency: z.enum(CURRENCY_CODES).optional(),
+      salaryType: z.nativeEnum(SalaryType, { error: 'Invalid salary type' }).nullable().optional(),
       salaryDisclosed: z.boolean().optional(),
       jobPerks: z.array(z.string()).optional(),
 
@@ -276,7 +290,10 @@ export const updateJobSchema = z.object({
 
       // Vacancy & Urgency
       numberOfOpenings: z.number().int().min(1).optional(),
-      urgencyLevel: z.nativeEnum(UrgencyLevel, { error: 'Invalid urgency level' }).optional(),
+      urgencyLevel: z
+        .nativeEnum(UrgencyLevel, { error: 'Invalid urgency level' })
+        .nullable()
+        .optional(),
       isFeatured: z.boolean().optional(),
       isPremium: z.boolean().optional(),
 
@@ -303,6 +320,12 @@ export const updateJobSchema = z.object({
 
       // Enterprise features
       ...enterpriseFields,
+      // Their optional dropdowns can be cleared on edit too (see above).
+      functionalArea: enterpriseFields.functionalArea.nullable(),
+      ugRequired: enterpriseFields.ugRequired.nullable(),
+      pgRequired: enterpriseFields.pgRequired.nullable(),
+      drivingLicenseRequired: enterpriseFields.drivingLicenseRequired.nullable(),
+      genderPreference: enterpriseFields.genderPreference.nullable(),
     })
     .refine((data) => !data.ageMin || !data.ageMax || data.ageMin <= data.ageMax, {
       message: 'Minimum age must be less than or equal to maximum age',

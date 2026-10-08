@@ -13,7 +13,10 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ pat
 
     let body: string | undefined;
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      body = JSON.stringify(await request.json());
+      // Some calls carry no body: POST register/options ("Add passkey") and
+      // DELETE credentials/:id ("Remove"). request.json() throws on an empty
+      // body, so both failed here with a 500 before reaching the backend.
+      body = (await request.text()) || undefined;
     }
 
     // login/options and login/verify are public (no auth needed)
@@ -39,7 +42,9 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ pat
     }
 
     return NextResponse.json(data);
-  } catch {
+  } catch (err) {
+    // Logged so a failure here is traceable; this one used to leave no trace.
+    console.error('[BFF] webauthn proxy failed', err);
     return NextResponse.json(
       { status: 'error', message: 'Internal server error' },
       { status: 500 },

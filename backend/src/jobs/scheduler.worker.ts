@@ -37,6 +37,7 @@ import { handlePaymentStatusSweep } from './payment-status-poll.worker';
 import {
   handlePaymentRetry,
   handleExpirePendingOrders,
+  handleExpireSubscriptionCheckouts,
   handleAutoRenewOneTimePlans,
 } from './payment-retry.worker';
 import { handleWebhookRetrySweep } from './webhook-retry-sweep.worker';
@@ -144,6 +145,8 @@ export function createSchedulerWorker(): Worker {
               return handlePaymentRetry(job);
             case 'expire-pending-orders':
               return handleExpirePendingOrders(job);
+            case 'expire-subscription-checkouts':
+              return handleExpireSubscriptionCheckouts(job);
             case 'auto-renew-one-time-plans':
               return handleAutoRenewOneTimePlans(job);
             case 'webhook-retry-sweep':

@@ -121,12 +121,6 @@ export interface AnalyticsFilters {
   groupBy?: 'day' | 'week' | 'month';
 }
 
-export interface SystemConfig {
-  key: string;
-  value: string;
-  description?: string;
-}
-
 export interface SuspendUserRequest {
   reason: string;
   duration?: number;

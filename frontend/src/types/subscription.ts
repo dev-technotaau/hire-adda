@@ -11,6 +11,17 @@ export type SubscriptionStatus =
   | 'EXPIRED'
   | 'PENDING_CANCEL';
 
+/**
+ * A subscription status in words. Razorpay needs the subscription before its
+ * payment page opens, so CREATED is a checkout nobody has paid yet and
+ * EXPIRED is one whose payment link closed unpaid.
+ */
+export function subscriptionStatusLabel(status: string): string {
+  if (status === 'CREATED') return 'awaiting payment';
+  if (status === 'EXPIRED') return 'checkout expired';
+  return status.replace(/_/g, ' ').toLowerCase();
+}
+
 export type SubscriptionRenewalMode = 'AUTO_RENEW' | 'MANUAL' | 'OFF';
 
 export interface CreateSubscriptionRequest {

@@ -73,6 +73,13 @@ import {
   getDegreesForLevel,
 } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
+import { firstInvalidField, saveErrorMessage } from '@/lib/form-fields';
+import {
+  buildJobPayload,
+  findJobFormProblem,
+  jobFieldSection,
+  type JobFormSection,
+} from '@/lib/job-form';
 import type { CreateJobRequest, SpecificDegree, NoticePeriodPreference } from '@/types/job';
 import type { ApiError } from '@/types/api';
 import type { FormDraft } from '@/types/draft';
@@ -102,6 +109,15 @@ const steps = [
   { icon: Tags, label: 'Skills & Tags' },
   { icon: Check, label: 'Requirements & Screening' },
   { icon: Eye, label: 'Preview' },
+];
+
+/** The lib/job-form section each input step shows, by step index. */
+const STEP_SECTIONS: readonly JobFormSection[] = [
+  'basics',
+  'description',
+  'compensation',
+  'skills',
+  'screening',
 ];
 
 const initialForm: CreateJobRequest = {
@@ -465,10 +481,29 @@ export default function PostJobPage() {
       }
     },
     onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to post job');
+      // Names the field the API refused instead of a bare "Validation failed".
+      showToast.error(saveErrorMessage(err, 'Failed to post job'));
     },
   });
+
+  /* Applications must close while the listing is still live, so the expiry
+     can't be earlier than the application deadline. Worked out once because
+     it both gates Next on the Requirements & Screening step and explains
+     itself under the expiry field; it used to only disable Next, with nothing
+     on screen saying why. */
+  const deadlineDate = form.applicationDeadline ? new Date(form.applicationDeadline) : null;
+  const expiryBeforeDeadline =
+    !!form.expiresAt && !!deadlineDate && new Date(form.expiresAt) < deadlineDate;
+  // A deadline on a later day than the plan lets the listing live leaves no
+  // expiry to pick. The deadline picker is capped to prevent it, so only a
+  // deadline restored from a draft or template can get here.
+  const deadlineBeyondPlan =
+    !!deadlineDate &&
+    !!planMaxExpiry &&
+    deadlineDate > new Date(new Date(planMaxExpiry).setHours(23, 59, 59, 999));
+  const formatDay = (d: Date) => d.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+  const formatDayTime = (d: Date) =>
+    d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
   const canGoNext = (): boolean => {
     switch (step) {
@@ -514,12 +549,7 @@ export default function PostJobPage() {
         // fields (Requirements half) are all optional; the only
         // blocker is the date sanity check from the Screening
         // half — expiresAt must be after applicationDeadline.
-        if (form.expiresAt && form.applicationDeadline) {
-          if (new Date(form.expiresAt) < new Date(form.applicationDeadline)) {
-            return false;
-          }
-        }
-        return true;
+        return !expiryBeforeDeadline;
       default:
         return true;
     }
@@ -555,8 +585,22 @@ export default function PostJobPage() {
     });
   };
 
+  // Required fields gate the Next button (canGoNext). The API's format and
+  // range rules (lib/job-form) are checked on leaving a step, so a bad value
+  // is named on the step that shows it instead of failing the final post.
+  const stepProblem = () =>
+    step < STEP_SECTIONS.length
+      ? findJobFormProblem(form, { sections: [STEP_SECTIONS[step]] })
+      : null;
+
   const handleNext = () => {
-    if (step < 5 && canGoNext()) goToStep((step + 1) as Step);
+    if (step >= 5 || !canGoNext()) return;
+    const problem = stepProblem();
+    if (problem) {
+      showToast.error(problem.message);
+      return;
+    }
+    goToStep((step + 1) as Step);
   };
 
   const handleBack = () => {
@@ -592,19 +636,36 @@ export default function PostJobPage() {
   };
 
   const returnToReview = () => {
+    const problem = stepProblem();
+    if (problem) {
+      showToast.error(problem.message);
+      return;
+    }
     setEditFromReview(false);
     goToStep(5 as Step);
   };
 
   const handleSubmit = () => {
-    const payload = {
-      ...form,
-      applicationDeadline: form.applicationDeadline
-        ? new Date(form.applicationDeadline).toISOString()
-        : undefined,
-      expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : undefined,
-    };
-    createMutation.mutate(payload);
+    // Every step again: a template or draft loaded part-way through can bring
+    // values no step has checked.
+    const problem = findJobFormProblem(form, { requireOpenings: true });
+    if (problem) {
+      showToast.error(problem.message);
+      goToStepFromReview(STEP_SECTIONS.indexOf(problem.section) as Step);
+      return;
+    }
+    // buildJobPayload sends the picker dates as ISO timestamps (schedule-publish
+    // and walk-in dates went out as zoneless local time, which the API refused),
+    // leaves out cleared dropdowns and blank screening questions, and adds
+    // https:// to the external apply URL.
+    createMutation.mutate(buildJobPayload(form, 'create'), {
+      // If the API still refuses a field, open the step that shows it.
+      onError: (err) => {
+        const field = firstInvalidField(err)?.field;
+        const section = field ? jobFieldSection(field) : null;
+        if (section) goToStepFromReview(STEP_SECTIONS.indexOf(section) as Step);
+      },
+    });
   };
 
   return (
@@ -794,6 +855,8 @@ export default function PostJobPage() {
                     value={form.type || ''}
                     onChange={(v) => updateField('type', v as CreateJobRequest['type'])}
                     placeholder="Select type"
+                    // Always set (the API refuses an empty value).
+                    clearable={false}
                   />
                   <Select
                     label="Experience Level"
@@ -1346,6 +1409,15 @@ export default function PostJobPage() {
                     value={form.applicationDeadline || ''}
                     onChange={(val) => updateField('applicationDeadline', val)}
                     mode="datetime"
+                    // Capped like the expiry: the listing must still be live
+                    // when applications close, so a later deadline would leave
+                    // no expiry the Requirements & Screening step accepts.
+                    maxDate={planMaxExpiry ?? undefined}
+                    helperText={
+                      planMaxExpiry
+                        ? `Your plan keeps a listing live until ${formatDay(planMaxExpiry)}, so the deadline can't be later.`
+                        : undefined
+                    }
                   />
                 </div>
 
@@ -1549,6 +1621,7 @@ export default function PostJobPage() {
                         updateField('postingVisibility', v as CreateJobRequest['postingVisibility'])
                       }
                       placeholder="Select visibility"
+                      clearable={false}
                     />
                     <Select
                       label="Apply Method"
@@ -1558,6 +1631,7 @@ export default function PostJobPage() {
                         updateField('applyMethod', v as CreateJobRequest['applyMethod'])
                       }
                       placeholder="Select method"
+                      clearable={false}
                     />
                   </div>
 
@@ -1585,6 +1659,13 @@ export default function PostJobPage() {
                       planValidityDays != null
                         ? `Your plan keeps a listing live for up to ${planValidityDays} days, so the latest you can pick is ${planMaxExpiry?.toLocaleDateString()}. Choosing an earlier date is fine.`
                         : 'Date and time when this job will automatically expire and close'
+                    }
+                    error={
+                      deadlineDate && planMaxExpiry && deadlineBeyondPlan
+                        ? `Your application deadline (${formatDayTime(deadlineDate)}) is after ${formatDay(planMaxExpiry)}, the last day your plan keeps a listing live. Move it earlier on the Skills & Tags step.`
+                        : deadlineDate && expiryBeforeDeadline
+                          ? `Must be on or after the application deadline (${formatDayTime(deadlineDate)}) set on the Skills & Tags step.`
+                          : undefined
                     }
                     value={form.expiresAt || ''}
                     onChange={(v) => updateField('expiresAt', v)}

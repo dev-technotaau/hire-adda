@@ -22,7 +22,6 @@ export interface FeatureFlags {
   // Infrastructure
   enableKafka: boolean;
   enablePresence: boolean;
-  enableFirestoreCounters: boolean;
 
   // Config values
   maxUploadSizeMB: number;

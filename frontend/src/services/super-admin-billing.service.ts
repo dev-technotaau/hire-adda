@@ -650,6 +650,30 @@ export const superAdminBillingService = {
     );
     return data.data;
   },
+  /** Cancel a customer's subscription, at cycle end or immediately. */
+  async cancelSubscription(id: string, args: { reason: string; cancelImmediately: boolean }) {
+    const { data } = await api.post<
+      BackendEnvelope<{
+        id: string;
+        status: string;
+        cancelAtCycleEnd: boolean;
+        endedAt: string | null;
+      }>
+    >(`/super-admin/billing/subscriptions/${encodeURIComponent(id)}/cancel`, args);
+    return data.data;
+  },
+  async pauseSubscription(id: string, reason: string) {
+    const { data } = await api.post<
+      BackendEnvelope<{ id: string; status: string; pausedAt: string | null }>
+    >(`/super-admin/billing/subscriptions/${encodeURIComponent(id)}/pause`, { reason });
+    return data.data;
+  },
+  async resumeSubscription(id: string) {
+    const { data } = await api.post<BackendEnvelope<{ id: string; status: string }>>(
+      `/super-admin/billing/subscriptions/${encodeURIComponent(id)}/resume`,
+    );
+    return data.data;
+  },
   async getPayment(id: string) {
     const { data } = await api.get<BackendEnvelope<Record<string, unknown>>>(
       `/super-admin/billing/transactions/${encodeURIComponent(id)}`,

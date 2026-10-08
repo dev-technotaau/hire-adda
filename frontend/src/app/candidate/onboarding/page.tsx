@@ -21,6 +21,7 @@ import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import { FILE_LIMITS, QUERY_KEYS } from '@/constants/config';
+import { CURRENCY_CODES } from '@/constants/currencies';
 import {
   CAREER_BREAK_TYPE_LABELS,
   COURSE_TYPE_LABELS,
@@ -49,6 +50,24 @@ import { INDIAN_STATES, VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
 import { markOnboardingComplete, useOnboarding } from '@/hooks/use-onboarding';
 import { updateResumeParseQuota, useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
+import {
+  checkLengths,
+  checkNumber,
+  checkUrls,
+  cleanDate,
+  cleanEmail,
+  cleanEnum,
+  cleanNumber,
+  cleanPincode,
+  cleanShortText,
+  cleanStrings,
+  cleanText,
+  cleanUrl,
+  firstInvalidField,
+  isValidDate,
+  isValidPincode,
+  saveErrorMessage,
+} from '@/lib/form-fields';
 import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
 import { formatCurrency, formatFileSize } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
@@ -91,6 +110,22 @@ import type {
   WorkMode,
 } from '@/types/job';
 import type { ApplyableResumeFields, ParsedResumeData } from '@/types/resume-parse';
+import {
+  cleanAwards,
+  cleanCertifications,
+  cleanCourses,
+  cleanEducation,
+  cleanExperience,
+  cleanItSkills,
+  cleanLanguages,
+  cleanMemberships,
+  cleanPatents,
+  cleanPublications,
+  cleanReferences,
+  cleanSkillsWithProficiency,
+  cleanTestScores,
+  cleanVolunteering,
+} from '@/utils/clean-candidate-lists';
 import { getFileTypeBadge } from '@/utils/format';
 import { resetEducationEntryForLevel } from '@/utils/education';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -269,6 +304,75 @@ const STEPS: OnboardingStep[] = [
   { key: 'social', label: 'Social Links', optional: true },
   { key: 'review', label: 'Review' },
 ];
+
+/**
+ * The profile fields each step edits, so a field the API refuses can be
+ * traced to the step that shows it.
+ */
+const STEP_FIELDS: Record<string, readonly string[]> = {
+  personal: [
+    'dob',
+    'gender',
+    'maritalStatus',
+    'nationality',
+    'hometown',
+    'category',
+    'addressLine1',
+    'addressLine2',
+    'city',
+    'state',
+    'pincode',
+    'country',
+  ],
+  professional: [
+    'bio',
+    'experienceYears',
+    'totalExperienceMonths',
+    'experienceLevel',
+    'workStatus',
+    'openToWork',
+    'hasCareerBreak',
+    'careerBreakType',
+    'careerBreakReason',
+  ],
+  employment: [
+    'currentCompany',
+    'currentRole',
+    'currentIndustry',
+    'currentDepartment',
+    'functionalArea',
+    'currSalary',
+    'noticePeriod',
+    'servingNoticePeriod',
+  ],
+  experience: ['experience'],
+  education: ['highestEducationLevel', 'highestDegree', 'education'],
+  skills: ['skills', 'skillsWithProficiency', 'itSkills'],
+  preferences: [
+    'preferredJobType',
+    'preferredWorkMode',
+    'preferredShift',
+    'expectedSalaryMin',
+    'expectedSalaryMax',
+    'salaryCurrency',
+    'preferredLocations',
+    'preferredIndustries',
+    'preferredRoleCategories',
+    'blockedCompanies',
+  ],
+  social: [
+    'linkedinProfile',
+    'githubProfile',
+    'portfolioUrl',
+    'stackOverflowProfile',
+    'twitterProfile',
+    'personalBlogUrl',
+    'dribbbleProfile',
+    'behanceProfile',
+    'mediumProfile',
+    'youtubeChannel',
+  ],
+};
 
 const INITIAL_DATA: CandidateOnboardingData = {
   candidateType: '',
@@ -589,7 +693,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   const isFresher = data.candidateType === 'FRESHER';
 
   // Validate a single step by key — extracted so we can validate intermediate
-  // steps when the user jumps forward via the tab navigator.
+  // steps when the user jumps forward via the tab navigator. Besides the
+  // required fields, it applies the API's format and range rules
+  // (lib/form-fields) to what the step shows, so a bad value stops the
+  // user here instead of failing the final save with "Validation failed".
   const validateStepByKey = useCallback(
     (key: string): string | null => {
       switch (key) {
@@ -600,13 +707,57 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           if (!data.headline.trim()) return 'Please enter a headline';
           if (!data.currentLocation.trim()) return 'Please enter your current location';
           return null;
+        case 'personal': {
+          if (data.dob && !isValidDate(data.dob)) return 'Please enter a valid date of birth';
+          const pincode = data.pincode.replace(/\s/g, '');
+          if (pincode && !isValidPincode(pincode)) return 'Pincode must be 6 digits';
+          return checkLengths([
+            ['Nationality', data.nationality, 50],
+            ['Hometown', data.hometown, 100],
+            ['Address line 1', data.addressLine1, 200],
+            ['Address line 2', data.addressLine2, 200],
+            ['City', data.city, 100],
+            ['State', data.state, 100],
+            ['Country', data.country, 100],
+          ]);
+        }
         case 'professional':
           if (!data.bio.trim()) return 'Please enter a brief summary about yourself';
           if (!data.workStatus) return 'Please select your work status';
+          return (
+            checkLengths([['About you', data.bio, 2000]]) ??
+            (isFresher
+              ? null
+              : (checkNumber('Total experience (years)', data.experienceYears, {
+                  min: 0,
+                  max: 50,
+                }) ??
+                checkNumber('Total experience (months)', data.totalExperienceMonths, {
+                  min: 0,
+                  max: 600,
+                  int: true,
+                }) ??
+                (data.hasCareerBreak
+                  ? checkLengths([['Career break reason', data.careerBreakReason, 500]])
+                  : null)))
+          );
+        case 'employment':
+          return checkNumber('Current salary', data.currSalary, { min: 0 });
+        case 'experience':
+          for (let i = 0; i < data.experience.length; i++) {
+            const exp = data.experience[i];
+            const error =
+              checkNumber('Team size', exp.teamSize, { min: 0 }) ??
+              checkNumber('Annual CTC', exp.annualCtc, { min: 0 });
+            if (error) return `${error} (experience ${i + 1})`;
+          }
           return null;
-        case 'education':
+        case 'education': {
           if (!data.highestEducationLevel) return 'Please select your highest education level';
-          if (getDegreesForLevel(data.highestEducationLevel).length > 0 && !data.highestDegree)
+          // Also catches a degree left over from another level, which the
+          // API refuses ("Selected degree does not match the education level").
+          const degrees = getDegreesForLevel(data.highestEducationLevel);
+          if (degrees.length > 0 && !degrees.some((d) => d.value === data.highestDegree))
             return 'Please select your highest degree';
           if (data.education.length === 0) return 'Please add at least one education entry';
           for (const edu of data.education) {
@@ -623,18 +774,47 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             }
           }
           return null;
+        }
         case 'skills':
           if (data.skills.length === 0) return 'Please add at least one skill';
+          for (const s of data.skillsWithProficiency) {
+            const error = checkNumber('Years of experience', s.yearsOfExperience, { min: 0 });
+            if (error) return `${error} (${s.skill || 'skill'})`;
+          }
+          for (const s of data.itSkills) {
+            const error = checkNumber('Years of experience', s.experienceYears, { min: 0 });
+            if (error) return `${error} (${s.technology || 'IT skill'})`;
+          }
           return null;
         case 'preferences':
           if (data.preferredJobType.length === 0)
             return 'Please select at least one preferred job type';
-          return null;
+          return (
+            checkNumber('Minimum expected salary', data.expectedSalaryMin, { min: 0 }) ??
+            checkNumber('Maximum expected salary', data.expectedSalaryMax, { min: 0 }) ??
+            // A resume parse can fill in text such as "Rs"; the API takes only a currency code.
+            (data.salaryCurrency && !CURRENCY_CODES.includes(data.salaryCurrency)
+              ? 'Please choose your salary currency from the list'
+              : null)
+          );
+        case 'social':
+          return checkUrls([
+            ['LinkedIn', data.linkedinProfile],
+            ['GitHub', data.githubProfile],
+            ['Portfolio Website', data.portfolioUrl],
+            ['Stack Overflow', data.stackOverflowProfile],
+            ['X (Twitter)', data.twitterProfile],
+            ['Personal Blog', data.personalBlogUrl],
+            ['Dribbble', data.dribbbleProfile],
+            ['Behance', data.behanceProfile],
+            ['Medium', data.mediumProfile],
+            ['YouTube', data.youtubeChannel],
+          ]);
         default:
           return null;
       }
     },
-    [data],
+    [data, isFresher],
   );
 
   // Hide steps entirely when the candidate's selections make them irrelevant.
@@ -896,91 +1076,103 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   // Build the full candidate payload from current form state. Used by both the
   // final-step save (handleNext) and the Skip-to-dashboard handler so partial
   // progress isn't lost when the user skips mid-wizard.
-  const buildPayload = useCallback(
-    (): UpdateCandidateRequest => ({
-      headline: data.headline || undefined,
-      pronouns: data.pronouns || undefined,
+  //
+  // Fields the API puts a rule on go through the clean* helpers
+  // (lib/form-fields, utils/clean-candidate-lists), which drop a value
+  // the API would refuse. The steps already stop the user on a bad value they
+  // can see; this covers the rest: fields only the resume parser fills (no
+  // step shows them), stale drafts, and the unvalidated skip-to-dashboard save.
+  const buildPayload = useCallback((): UpdateCandidateRequest => {
+    // The API refuses a degree that doesn't belong to the education level.
+    const degrees = getDegreesForLevel(data.highestEducationLevel);
+    const degreeFitsLevel =
+      degrees.length === 0 || degrees.some((d) => d.value === data.highestDegree);
+    return {
+      headline: cleanText(data.headline, 200),
+      pronouns: cleanShortText(data.pronouns, 30),
       phone: data.phone || undefined,
       currentLocation: data.currentLocation || undefined,
-      dob: data.dob ? new Date(data.dob).toISOString() : undefined,
+      dob: cleanDate(data.dob),
       gender: (data.gender as Gender) || undefined,
       maritalStatus: (data.maritalStatus as MaritalStatus) || undefined,
-      nationality: data.nationality || undefined,
-      hometown: data.hometown || undefined,
+      nationality: cleanText(data.nationality, 50),
+      hometown: cleanText(data.hometown, 100),
       category: (data.category as ReservationCategory) || undefined,
-      alternatePhone: data.alternatePhone || undefined,
-      alternateEmail: data.alternateEmail || undefined,
-      addressLine1: data.addressLine1 || undefined,
-      addressLine2: data.addressLine2 || undefined,
-      city: data.city || undefined,
-      state: data.state || undefined,
-      pincode: data.pincode || undefined,
-      country: data.country || undefined,
-      bio: data.bio || undefined,
-      experienceYears: isFresher ? 0 : data.experienceYears || 0,
-      totalExperienceMonths: isFresher ? 0 : data.totalExperienceMonths || undefined,
+      alternatePhone: cleanShortText(data.alternatePhone, 20),
+      alternateEmail: cleanEmail(data.alternateEmail),
+      addressLine1: cleanText(data.addressLine1, 200),
+      addressLine2: cleanText(data.addressLine2, 200),
+      city: cleanText(data.city, 100),
+      state: cleanText(data.state, 100),
+      pincode: cleanPincode(data.pincode),
+      country: cleanText(data.country, 100),
+      bio: cleanText(data.bio, 2000),
+      experienceYears: isFresher
+        ? 0
+        : (cleanNumber(data.experienceYears, { min: 0, max: 50 }) ?? 0),
+      totalExperienceMonths: isFresher
+        ? 0
+        : cleanNumber(data.totalExperienceMonths || undefined, { min: 0, max: 600, int: true }),
       workStatus: (data.workStatus as WorkStatus) || undefined,
       hasCareerBreak: isFresher ? false : data.hasCareerBreak,
       careerBreakType: isFresher
         ? undefined
         : (data.careerBreakType as CareerBreakType) || undefined,
-      careerBreakReason: isFresher ? undefined : data.careerBreakReason || undefined,
+      careerBreakReason: isFresher ? undefined : cleanText(data.careerBreakReason, 500),
       openToWork: (data.openToWork as OpenToWorkStatus) || undefined,
       currentCompany: isFresher ? undefined : data.currentCompany || undefined,
       currentRole: isFresher ? undefined : data.currentRole || undefined,
       currentIndustry: isFresher ? undefined : data.currentIndustry || undefined,
       currentDepartment: isFresher ? undefined : data.currentDepartment || undefined,
       functionalArea: isFresher ? undefined : data.functionalArea || undefined,
-      currSalary: isFresher ? undefined : data.currSalary || undefined,
+      currSalary: isFresher ? undefined : cleanNumber(data.currSalary || undefined, { min: 0 }),
       noticePeriod: isFresher ? undefined : (data.noticePeriod as NoticePeriod) || undefined,
       servingNoticePeriod: isFresher ? false : data.servingNoticePeriod,
-      experience: isFresher ? undefined : data.experience.length > 0 ? data.experience : undefined,
-      education: data.education.length > 0 ? data.education : undefined,
+      experience: isFresher ? undefined : cleanExperience(data.experience),
+      education: cleanEducation(data.education),
       skills: data.skills.length > 0 ? data.skills : undefined,
-      skillsWithProficiency:
-        data.skillsWithProficiency.length > 0 ? data.skillsWithProficiency : undefined,
-      itSkills: data.itSkills.length > 0 ? data.itSkills : undefined,
-      certifications: data.certifications.length > 0 ? data.certifications : undefined,
-      awards: data.awards.length > 0 ? data.awards : undefined,
-      courses: data.courses.length > 0 ? data.courses : undefined,
-      testScores: data.testScores.length > 0 ? data.testScores : undefined,
+      skillsWithProficiency: cleanSkillsWithProficiency(data.skillsWithProficiency),
+      itSkills: cleanItSkills(data.itSkills),
+      certifications: cleanCertifications(data.certifications),
+      awards: cleanAwards(data.awards),
+      courses: cleanCourses(data.courses),
+      testScores: cleanTestScores(data.testScores),
       languages: data.languages.length > 0 ? data.languages : undefined,
-      languageProficiency:
-        data.languageProficiency.length > 0 ? data.languageProficiency : undefined,
-      publications: data.publications.length > 0 ? data.publications : undefined,
-      patents: data.patents.length > 0 ? data.patents : undefined,
-      professionalMemberships:
-        data.professionalMemberships.length > 0 ? data.professionalMemberships : undefined,
-      volunteerExperience:
-        data.volunteerExperience.length > 0 ? data.volunteerExperience : undefined,
-      references: data.references.length > 0 ? data.references : undefined,
+      languageProficiency: cleanLanguages(data.languageProficiency),
+      publications: cleanPublications(data.publications),
+      patents: cleanPatents(data.patents),
+      professionalMemberships: cleanMemberships(data.professionalMemberships),
+      volunteerExperience: cleanVolunteering(data.volunteerExperience),
+      references: cleanReferences(data.references),
       preferredJobType:
         data.preferredJobType.length > 0 ? (data.preferredJobType as JobType[]) : undefined,
       preferredWorkMode:
         data.preferredWorkMode.length > 0 ? (data.preferredWorkMode as WorkMode[]) : undefined,
       preferredShift: (data.preferredShift as ShiftType) || undefined,
-      expectedSalaryMin: data.expectedSalaryMin || undefined,
-      expectedSalaryMax: data.expectedSalaryMax || undefined,
-      salaryCurrency: data.salaryCurrency || undefined,
+      expectedSalaryMin: cleanNumber(data.expectedSalaryMin || undefined, { min: 0 }),
+      expectedSalaryMax: cleanNumber(data.expectedSalaryMax || undefined, { min: 0 }),
+      salaryCurrency: cleanEnum(data.salaryCurrency, CURRENCY_CODES),
       preferredLocations: data.preferredLocations.length > 0 ? data.preferredLocations : undefined,
       preferredIndustries:
         data.preferredIndustries.length > 0 ? data.preferredIndustries : undefined,
       preferredRoleCategories:
         data.preferredRoleCategories.length > 0 ? data.preferredRoleCategories : undefined,
       willingToRelocate: data.willingToRelocate,
-      travelWillingnessPercent: data.travelWillingnessPercent || undefined,
-      dateOfAvailability: data.dateOfAvailability
-        ? new Date(data.dateOfAvailability).toISOString()
-        : undefined,
-      visaStatus: data.visaStatus || undefined,
-      passportNumber: data.passportNumber || undefined,
-      passportExpiryDate: data.passportExpiryDate
-        ? new Date(data.passportExpiryDate).toISOString()
-        : undefined,
+      travelWillingnessPercent: cleanNumber(data.travelWillingnessPercent || undefined, {
+        min: 0,
+        max: 100,
+        int: true,
+      }),
+      dateOfAvailability: cleanDate(data.dateOfAvailability),
+      visaStatus: cleanText(data.visaStatus, 100),
+      passportNumber: cleanShortText(data.passportNumber, 20),
+      passportExpiryDate: cleanDate(data.passportExpiryDate),
       experienceLevel: (data.experienceLevel as ExperienceLevel) || undefined,
       highestEducationLevel: (data.highestEducationLevel as EducationLevel) || undefined,
-      highestDegree: (data.highestDegree as SpecificDegree) || undefined,
-      workPermitStatus: data.workPermitStatus || undefined,
+      highestDegree: degreeFitsLevel
+        ? (data.highestDegree as SpecificDegree) || undefined
+        : undefined,
+      workPermitStatus: cleanText(data.workPermitStatus, 100),
       hasDrivingLicense: data.hasDrivingLicense,
       drivingLicenseType: (data.drivingLicenseType as DrivingLicenseType) || undefined,
       ownVehicle: data.ownVehicle,
@@ -992,25 +1184,37 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         ? (data.disabilityType as DisabilityType) || undefined
         : undefined,
       disabilityPercentage: data.isPhysicallyChallenged
-        ? data.disabilityPercentage || undefined
+        ? cleanNumber(data.disabilityPercentage || undefined, { min: 0, max: 100, int: true })
         : undefined,
-      videoResumeUrl: data.videoResumeUrl || undefined,
-      blockedCompanies: data.blockedCompanies.length > 0 ? data.blockedCompanies : undefined,
-      hobbies: data.hobbies.length > 0 ? data.hobbies : undefined,
-      interests: data.interests.length > 0 ? data.interests : undefined,
-      linkedinProfile: data.linkedinProfile || undefined,
-      githubProfile: data.githubProfile || undefined,
-      portfolioUrl: data.portfolioUrl || undefined,
-      stackOverflowProfile: data.stackOverflowProfile || undefined,
-      twitterProfile: data.twitterProfile || undefined,
-      personalBlogUrl: data.personalBlogUrl || undefined,
-      dribbbleProfile: data.dribbbleProfile || undefined,
-      behanceProfile: data.behanceProfile || undefined,
-      mediumProfile: data.mediumProfile || undefined,
-      youtubeChannel: data.youtubeChannel || undefined,
-    }),
-    [data, isFresher],
-  );
+      videoResumeUrl: cleanUrl(data.videoResumeUrl),
+      blockedCompanies: cleanStrings(data.blockedCompanies, 200),
+      hobbies: cleanStrings(data.hobbies, 100),
+      interests: cleanStrings(data.interests, 100),
+      // A link typed without https:// gets it added (cleanUrl).
+      linkedinProfile: cleanUrl(data.linkedinProfile),
+      githubProfile: cleanUrl(data.githubProfile),
+      portfolioUrl: cleanUrl(data.portfolioUrl),
+      stackOverflowProfile: cleanUrl(data.stackOverflowProfile),
+      twitterProfile: cleanUrl(data.twitterProfile),
+      personalBlogUrl: cleanUrl(data.personalBlogUrl),
+      dribbbleProfile: cleanUrl(data.dribbbleProfile),
+      behanceProfile: cleanUrl(data.behanceProfile),
+      mediumProfile: cleanUrl(data.mediumProfile),
+      youtubeChannel: cleanUrl(data.youtubeChannel),
+    };
+  }, [data, isFresher]);
+
+  // "Save & Return to Review" checks the step being edited, as Continue does.
+  // It used to skip that, so a bad value from an edit only surfaced as the
+  // final save's "Validation failed".
+  const handleReturnToReview = useCallback(() => {
+    const error = validateStep();
+    if (error) {
+      showToast.error(error);
+      return;
+    }
+    returnToReview();
+  }, [validateStep, returnToReview]);
 
   const handleNext = useCallback(async () => {
     const error = validateStep();
@@ -1020,6 +1224,19 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     }
 
     if (isLastStep) {
+      // Check every step shown, not just this one: a step can be left
+      // without its check (the Enter-key shortcut, a draft restored at
+      // review), and an edit made from here can affect another step. Open
+      // the first step with a problem, ready to return straight here.
+      for (let i = 0; i < STEPS.length; i++) {
+        if (isHidden(STEPS[i].key)) continue;
+        const stepError = validateStepByKey(STEPS[i].key);
+        if (stepError) {
+          showToast.error(stepError);
+          goToStepFromReview(i);
+          return;
+        }
+      }
       try {
         await saveMutation.mutateAsync(buildPayload());
 
@@ -1037,8 +1254,13 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         showToast.success('Profile setup complete! Welcome to Hire Adda.');
         router.push(ROUTES.CANDIDATE.DASHBOARD);
       } catch (err) {
-        const apiError = err as unknown as ApiError;
-        showToast.error(apiError.message || 'Failed to save profile. Please try again.');
+        showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
+        // If the API refused a field a step shows, open that step.
+        const field = firstInvalidField(err)?.field.split('.')[0];
+        const stepIdx = field
+          ? STEPS.findIndex((s) => !isHidden(s.key) && STEP_FIELDS[s.key]?.includes(field))
+          : -1;
+        if (stepIdx >= 0) goToStepFromReview(stepIdx);
       }
       return;
     }
@@ -1046,6 +1268,9 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     handleNextSmart();
   }, [
     validateStep,
+    validateStepByKey,
+    isHidden,
+    goToStepFromReview,
     isLastStep,
     buildPayload,
     resumeFile,
@@ -1073,8 +1298,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       clearSavedData();
       router.push(ROUTES.CANDIDATE.DASHBOARD);
     } catch (err) {
-      const apiError = err as unknown as ApiError;
-      showToast.error(apiError.message || 'Failed to save progress. Please try again.');
+      showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
   }, [
     buildPayload,
@@ -4831,7 +5055,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             : undefined
       }
       editFromReview={editFromReview}
-      onReturnToReview={returnToReview}
+      onReturnToReview={handleReturnToReview}
       highestVisitedStep={highestVisitedStep}
       canSkip={canSkip}
       // Help/contact strip lives in the shell's page-footer slot — below

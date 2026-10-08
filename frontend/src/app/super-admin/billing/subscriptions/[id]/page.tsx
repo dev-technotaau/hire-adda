@@ -21,9 +21,11 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
-import { subscriptionService } from '@/services/subscription.service';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { subscriptionStatusLabel } from '@/types/subscription';
 
 interface AdminSubscriptionDetail {
   id: string;
@@ -75,6 +77,7 @@ export default function SuperAdminSubscriptionDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const { can } = usePermissions();
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -96,23 +99,34 @@ export default function SuperAdminSubscriptionDetailPage() {
   }, [id, reload]);
 
   const onPause = async (reason?: string) => {
-    await subscriptionService.pause(id, reason);
+    await superAdminBillingService.pauseSubscription(id, reason ?? '');
     setActionMsg('Subscription paused.');
     await reload();
   };
   const onResume = async () => {
-    await subscriptionService.resume(id);
+    await superAdminBillingService.resumeSubscription(id);
     setActionMsg('Subscription resumed.');
     await reload();
   };
   const onCancelSoft = async (reason?: string) => {
-    await subscriptionService.cancel(id, { reason, cancelImmediately: false });
+    await superAdminBillingService.cancelSubscription(id, {
+      reason: reason ?? '',
+      cancelImmediately: false,
+    });
     setActionMsg('Cancelled at cycle end. User keeps access until current period ends.');
     await reload();
   };
   const onCancelHard = async (reason?: string) => {
-    await subscriptionService.cancel(id, { reason, cancelImmediately: true });
-    setActionMsg('Cancelled immediately. User has lost access.');
+    const wasCheckout = sub?.status === 'CREATED';
+    await superAdminBillingService.cancelSubscription(id, {
+      reason: reason ?? '',
+      cancelImmediately: true,
+    });
+    setActionMsg(
+      wasCheckout
+        ? 'Checkout cancelled. No payment was taken.'
+        : 'Cancelled immediately. User has lost access.',
+    );
     await reload();
   };
 
@@ -153,8 +167,15 @@ export default function SuperAdminSubscriptionDetailPage() {
   const userName = `${sub.user?.firstName ?? ''} ${sub.user?.lastName ?? ''}`.trim();
   const isActive = sub.status === 'ACTIVE';
   const isPaused = sub.status === 'PAUSED';
-  const isHalted = sub.status === 'HALTED';
+  // Checkout started but not paid yet (Razorpay creates the subscription first).
+  const isCheckout = sub.status === 'CREATED';
+  // Never charged: an unpaid checkout, open or closed, rather than a real cycle.
+  const neverStarted = sub.paidCount === 0 && !sub.currentStart;
   const canCancel = !['CANCELLED', 'COMPLETED', 'EXPIRED'].includes(sub.status);
+  const mayPause = can(PERM.BILLING_SUBSCRIPTIONS_PAUSE);
+  const mayCancel = can(PERM.BILLING_SUBSCRIPTIONS_CANCEL);
+  const formatDay = (iso: string) =>
+    new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   const planSnap = (sub.planSnapshot ?? {}) as {
     name?: string;
     basePricePaise?: number;
@@ -182,32 +203,39 @@ export default function SuperAdminSubscriptionDetailPage() {
               <h1 className="truncate text-2xl font-bold text-[var(--text)] sm:text-3xl">
                 {sub.plan?.name ?? planSnap.name ?? 'Subscription'}
               </h1>
-              <StatusBadge status={sub.status} pretty />
+              <StatusBadge status={sub.status} label={subscriptionStatusLabel(sub.status)} />
             </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Razorpay {sub.razorpaySubscriptionId ?? '—'} · Started{' '}
-              {sub.currentStart ? new Date(sub.currentStart).toLocaleDateString('en-IN') : '—'}
+              Razorpay {sub.razorpaySubscriptionId ?? '—'} ·{' '}
+              {neverStarted
+                ? `Checkout started ${new Date(sub.createdAt).toLocaleDateString('en-IN')}`
+                : `Started ${sub.currentStart ? new Date(sub.currentStart).toLocaleDateString('en-IN') : '—'}`}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {isActive ? (
+            {isActive && mayPause ? (
               <Button variant="outline" onClick={() => setDialog('pause')}>
                 <Pause size={14} /> Pause
               </Button>
             ) : null}
-            {isPaused || isHalted ? (
+            {/* Halted subscriptions recover when the customer's next payment
+                succeeds; Razorpay can only resume a paused one. */}
+            {isPaused && mayPause ? (
               <Button variant="primary" onClick={() => setDialog('resume')}>
                 <Play size={14} /> Resume
               </Button>
             ) : null}
-            {canCancel ? (
+            {canCancel && mayCancel ? (
               <>
-                <Button variant="outline" onClick={() => setDialog('cancel-soft')}>
-                  Cancel at cycle end
-                </Button>
+                {/* Only a running cycle can be left to run out. */}
+                {isActive ? (
+                  <Button variant="outline" onClick={() => setDialog('cancel-soft')}>
+                    Cancel at cycle end
+                  </Button>
+                ) : null}
                 <Button variant="destructive" onClick={() => setDialog('cancel-hard')}>
-                  <XCircle size={14} /> Cancel now
+                  <XCircle size={14} /> {isCheckout ? 'Cancel checkout' : 'Cancel now'}
                 </Button>
               </>
             ) : null}
@@ -239,49 +267,70 @@ export default function SuperAdminSubscriptionDetailPage() {
           </div>
         ) : null}
 
-        <Card padding="lg">
-          <h2 className="text-base font-semibold text-[var(--text)]">Billing summary</h2>
-          <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div>
-              <dt className="text-xs text-[var(--text-secondary)] uppercase">Per cycle</dt>
-              <dd className="mt-1 text-lg font-semibold">
-                {planSnap.basePricePaise
-                  ? formatPaise(planSnap.basePricePaise, planSnap.currency)
-                  : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-secondary)] uppercase">Cycles paid</dt>
-              <dd className="mt-1 text-lg font-semibold">
-                {sub.paidCount} / {sub.totalCount ?? '∞'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-secondary)] uppercase">Next charge</dt>
-              <dd className="mt-1 text-base font-semibold">
-                {sub.nextChargeAt
-                  ? new Date(sub.nextChargeAt).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-secondary)] uppercase">Period ends</dt>
-              <dd className="mt-1 text-base font-semibold">
-                {sub.currentEnd
-                  ? new Date(sub.currentEnd).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : '—'}
-              </dd>
-            </div>
-          </dl>
-        </Card>
+        {neverStarted ? (
+          <Card padding="lg">
+            <h2 className="text-base font-semibold text-[var(--text)]">
+              {isCheckout ? 'Checkout not completed' : 'Checkout never paid'}
+            </h2>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              {userName || 'This user'} started checkout for{' '}
+              {planSnap.basePricePaise
+                ? `${formatPaise(planSnap.basePricePaise, planSnap.currency)} per cycle`
+                : 'this plan'}{' '}
+              on {formatDay(sub.createdAt)} but didn&apos;t finish paying on Razorpay&apos;s page,
+              so no payment was taken and no access was granted.{' '}
+              {isCheckout
+                ? 'Unpaid checkouts close automatically 24 hours after they start.'
+                : sub.endedAt
+                  ? `The checkout closed on ${formatDay(sub.endedAt)}.`
+                  : null}
+            </p>
+          </Card>
+        ) : (
+          <Card padding="lg">
+            <h2 className="text-base font-semibold text-[var(--text)]">Billing summary</h2>
+            <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-[var(--text-secondary)] uppercase">Per cycle</dt>
+                <dd className="mt-1 text-lg font-semibold">
+                  {planSnap.basePricePaise
+                    ? formatPaise(planSnap.basePricePaise, planSnap.currency)
+                    : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--text-secondary)] uppercase">Cycles paid</dt>
+                <dd className="mt-1 text-lg font-semibold">
+                  {sub.paidCount} / {sub.totalCount ?? '∞'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--text-secondary)] uppercase">Next charge</dt>
+                <dd className="mt-1 text-base font-semibold">
+                  {sub.nextChargeAt
+                    ? new Date(sub.nextChargeAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--text-secondary)] uppercase">Period ends</dt>
+                <dd className="mt-1 text-base font-semibold">
+                  {sub.currentEnd
+                    ? new Date(sub.currentEnd).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
+          </Card>
+        )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <AdminDetailCard
@@ -405,21 +454,28 @@ export default function SuperAdminSubscriptionDetailPage() {
         isOpen={dialog === 'cancel-hard'}
         onClose={() => setDialog(null)}
         onConfirm={onCancelHard}
-        title="Cancel immediately?"
+        title={isCheckout ? 'Cancel this checkout?' : 'Cancel immediately?'}
         description={
-          <div>
-            <p>The user loses access right now. No automatic refund is issued.</p>
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-              For an immediate-cancel-with-refund, cancel here and then issue a manual refund from
-              the underlying payment.
+          isCheckout ? (
+            <p>
+              No payment was taken. Cancelling closes the Razorpay payment link so it can&apos;t be
+              paid later.
             </p>
-          </div>
+          ) : (
+            <div>
+              <p>The user loses access right now. No automatic refund is issued.</p>
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                For an immediate-cancel-with-refund, cancel here and then issue a manual refund from
+                the underlying payment.
+              </p>
+            </div>
+          )
         }
-        inputLabel="Reason for immediate cancellation"
+        inputLabel={isCheckout ? 'Reason' : 'Reason for immediate cancellation'}
         inputType="textarea"
         inputMinLength={5}
         inputMaxLength={500}
-        confirmLabel="Cancel now"
+        confirmLabel={isCheckout ? 'Cancel checkout' : 'Cancel now'}
         intent="danger"
       />
     </DashboardLayout>

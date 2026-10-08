@@ -31,7 +31,7 @@ import {
   suspendUserSchema,
   updateUserRoleSchema,
 } from '../schemas/admin.schema';
-import { firestoreCountersService } from '../services/firestore-counters.service';
+import { getLiveCounters } from '../services/live-counters.service';
 import { kafkaEventsService } from '../services/kafka-events.service';
 import { validate } from '../validators/validate';
 
@@ -288,10 +288,10 @@ router.post('/kafka-replay', superAdminOnly, async (req, res, next) => {
   }
 });
 
-// Firestore live counters
+// Live counters, counted from the database (see live-counters.service)
 router.get('/live-counters', requirePermission('analytics.live'), async (_req, res, next) => {
   try {
-    const counters = await firestoreCountersService.getCounters();
+    const counters = await getLiveCounters();
     res.status(200).json({ status: 'success', data: counters });
   } catch (error) {
     next(error);

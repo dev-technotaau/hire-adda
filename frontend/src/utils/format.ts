@@ -1,3 +1,5 @@
+import type { JobLanguage } from '@/types/job';
+
 /**
  * Format salary range as LPA (Lakhs Per Annum) for Indian CTC display.
  * Assumes salaryMin/salaryMax are annual values in INR.
@@ -18,6 +20,11 @@ export function formatSalaryAsLPA(min?: number | null, max?: number | null): str
     return `Up to ${toLPA(max)} LPA`;
   }
   return 'Not Disclosed';
+}
+
+/** A job's required language as text, whichever shape it was stored in. */
+export function jobLanguageName(lang: JobLanguage): string {
+  return typeof lang === 'string' ? lang : lang.language;
 }
 
 /**

@@ -128,7 +128,7 @@ export interface Job {
   skillsRequired: string[];
   niceToHaveSkills: string[];
   certificationsRequired: string[];
-  languagesRequired: string[];
+  languagesRequired: JobLanguage[];
   numberOfOpenings: number | null;
   /** Hires recorded off-platform. Vacancy fill = HIRED applications + this. */
   offlineHiresCount: number;
@@ -410,6 +410,15 @@ export interface CreateJobRequest {
 }
 
 export type UpdateJobRequest = Partial<CreateJobRequest>;
+
+/** An edit's payload: null clears an optional dropdown, such as the shift type. */
+export type UpdateJobPayload = { [K in keyof UpdateJobRequest]?: UpdateJobRequest[K] | null };
+
+/**
+ * A required language as the API stores it: `{ language }` (the forms send
+ * bare names, which the API wraps). Older rows may hold a bare name.
+ */
+export type JobLanguage = string | { language: string; proficiency?: string | null };
 
 export interface ScreeningQuestion {
   id: string;

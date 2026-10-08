@@ -1011,10 +1011,23 @@ export const PERMISSION_TREE: PermissionNode[] = [
       {
         segment: 'subscriptions',
         label: 'Subscriptions',
-        // View only. Pause / resume / cancel are SUBSCRIBER actions on
-        // /subscriptions/me — correctly scoped to the caller's own record —
-        // and there is no admin route that changes someone else's cycle.
-        children: [view('subscriptions and their billing cycle')],
+        // Subscribers pause / resume / cancel their own subscription on
+        // /billing/subscriptions/:id/*; `pause` and `cancel` gate the admin
+        // routes that do it to a customer's subscription.
+        children: [
+          view('subscriptions and their billing cycle'),
+          {
+            segment: 'pause',
+            label: 'Pause / resume',
+            description: "Pause or resume a customer's subscription.",
+          },
+          {
+            segment: 'cancel',
+            label: 'Cancel',
+            description: "Cancel a customer's subscription, at cycle end or immediately.",
+            sensitive: true,
+          },
+        ],
       },
       {
         segment: 'invoices',

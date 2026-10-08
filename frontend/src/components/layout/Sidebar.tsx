@@ -749,12 +749,6 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             icon: ToggleLeft,
             requiresPermission: PERM.PLATFORM_FEATURE_FLAGS_VIEW,
           },
-          {
-            label: 'System Config',
-            href: ROUTES.SUPER_ADMIN.CONFIG,
-            icon: Settings,
-            requiresPermission: PERM.PLATFORM_SYSTEM_CONFIG_VIEW,
-          },
           // Every admin needs their own security/settings page — it is where
           // MFA and sessions live, so it is never permission-gated.
           {

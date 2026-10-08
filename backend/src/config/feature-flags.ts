@@ -32,7 +32,6 @@ const defaultFlags: FeatureFlagsConfig = {
   // Infrastructure
   enableKafka: true,
   enablePresence: true,
-  enableFirestoreCounters: true,
 
   // Config values
   maxUploadSizeMB: 5,

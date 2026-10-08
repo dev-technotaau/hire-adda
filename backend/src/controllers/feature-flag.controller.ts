@@ -19,7 +19,6 @@ const CLIENT_VISIBLE_FLAGS = [
   'enableBigQuery',
   'enableKafka',
   'enablePresence',
-  'enableFirestoreCounters',
   'maxUploadSizeMB',
 ];
 

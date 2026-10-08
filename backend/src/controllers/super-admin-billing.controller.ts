@@ -3,6 +3,7 @@ import * as RefundService from '../services/refund.service';
 import * as SettlementService from '../services/settlement.service';
 import * as DisputeService from '../services/dispute.service';
 import * as SuperAdminBilling from '../services/super-admin-billing.service';
+import * as SubscriptionService from '../services/subscription.service';
 import * as FraudService from '../services/fraud.service';
 import * as BillingAnalytics from '../services/billing-analytics.service';
 import { success, created } from '../utils/response';
@@ -487,6 +488,69 @@ export const getSubscriptionAdmin = async (
   try {
     const sub = await SuperAdminBilling.getSubscriptionAdmin(req.params.id);
     success(res, sub, 'Subscription fetched');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const cancelSubscriptionAdmin = async (
+  req: Request<{ id: string }, unknown, { reason: string; cancelImmediately: boolean }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const sub = await SubscriptionService.cancelSubscription({
+      subscriptionId: req.params.id,
+      userId: req.user!.id,
+      asAdmin: true,
+      cancelImmediately: req.body.cancelImmediately,
+      reason: req.body.reason,
+    });
+    success(
+      res,
+      {
+        id: sub.id,
+        status: sub.status,
+        cancelAtCycleEnd: sub.cancelAtCycleEnd,
+        endedAt: sub.endedAt,
+      },
+      'Subscription cancelled'
+    );
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const pauseSubscriptionAdmin = async (
+  req: Request<{ id: string }, unknown, { reason: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const sub = await SubscriptionService.pauseSubscription({
+      subscriptionId: req.params.id,
+      userId: req.user!.id,
+      asAdmin: true,
+      reason: req.body.reason,
+    });
+    success(res, { id: sub.id, status: sub.status, pausedAt: sub.pausedAt }, 'Subscription paused');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resumeSubscriptionAdmin = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const sub = await SubscriptionService.resumeSubscription({
+      subscriptionId: req.params.id,
+      userId: req.user!.id,
+      asAdmin: true,
+    });
+    success(res, { id: sub.id, status: sub.status }, 'Subscription resumed');
   } catch (err) {
     next(err);
   }

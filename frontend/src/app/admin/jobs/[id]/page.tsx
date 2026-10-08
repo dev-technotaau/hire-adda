@@ -63,7 +63,7 @@ import {
   APPLICATION_STATUS_COLORS,
 } from '@/constants/enums';
 import { formatRelativeDate, formatDate, formatSalaryRange } from '@/lib/utils';
-import { formatSalaryAsLPA } from '@/utils/format';
+import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError, PaginatedData } from '@/types/api';
 import type { Job, JobApplication } from '@/types/job';
 import type { AuditLog } from '@/types/admin';
@@ -968,7 +968,7 @@ function OverviewTab({ job }: { job: Job }) {
             <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Languages Required</h2>
             <div className="flex flex-wrap gap-1.5">
               {job.languagesRequired.map((lang) => (
-                <Tag key={lang} label={lang} size="sm" />
+                <Tag key={jobLanguageName(lang)} label={jobLanguageName(lang)} size="sm" />
               ))}
             </div>
           </Card>

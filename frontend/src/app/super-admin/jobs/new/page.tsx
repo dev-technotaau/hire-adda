@@ -22,8 +22,8 @@ import {
 } from '@/services/super-admin-jobs.service';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, EDUCATION_LEVEL_LABELS } from '@/constants/enums';
+import { checkNumber, saveErrorMessage } from '@/lib/form-fields';
 import type { CreateJobRequest } from '@/types/job';
-import type { ApiError } from '@/types/api';
 
 const toOptions = (labels: Record<string, string>): SelectOption[] =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -49,6 +49,9 @@ export default function SuperAdminNewJobPage() {
     type: 'FULL_TIME',
     currency: 'INR',
     experienceMin: 0,
+    // Required on create since the API started refusing jobs without it;
+    // this form never sent it, so every quick post failed validation.
+    numberOfOpenings: 1,
     skillsRequired: [],
   } as CreateJobRequest);
 
@@ -63,21 +66,42 @@ export default function SuperAdminNewJobPage() {
       router.push(id ? ROUTES.SUPER_ADMIN.JOB_EDIT(id) : ROUTES.SUPER_ADMIN.JOBS);
     },
     onError: (err) => {
-      showToast.error((err as unknown as ApiError).message || 'Failed to post job');
+      // Names the field the API refused instead of a bare "Validation failed".
+      showToast.error(saveErrorMessage(err, 'Failed to post job'));
     },
   });
 
+  // Checks the API's rules for a new job (backend createJobSchema) before
+  // posting, so a mistake gets a clear message instead of "Validation failed".
   const submit = () => {
     if (!company) {
       setCompanyError('Please select a company to post for');
       return;
     }
-    if (!form.title?.trim()) return showToast.error('Designation / job title is required');
+    const title = form.title?.trim() ?? '';
+    if (!title) return showToast.error('Designation / job title is required');
+    if (title.length < 3 || title.length > 200)
+      return showToast.error('Designation / job title must be 3 to 200 characters');
     if (!form.description?.trim() || form.description.replace(/<[^>]*>/g, '').trim().length < 10)
       return showToast.error('A job description (min 10 characters) is required');
     if (!form.location?.trim()) return showToast.error('Location is required');
     if (!form.skillsRequired || form.skillsRequired.length === 0)
       return showToast.error('Add at least one required skill');
+    if (form.numberOfOpenings === undefined)
+      return showToast.error('Number of openings is required');
+    const numberError =
+      checkNumber('Number of openings', form.numberOfOpenings, { min: 1, int: true }) ??
+      checkNumber('Min experience', form.experienceMin, { min: 0, int: true }) ??
+      checkNumber('Max experience', form.experienceMax, { min: 0, int: true }) ??
+      checkNumber('Min age', form.ageMin, { min: 18, max: 65, int: true }) ??
+      checkNumber('Max age', form.ageMax, { min: 18, max: 65, int: true });
+    if (numberError) return showToast.error(numberError);
+    if (form.ageMin && form.ageMax && form.ageMin > form.ageMax)
+      return showToast.error('Min age must not be more than max age');
+    if (form.salaryMin !== undefined && form.salaryMin <= 0)
+      return showToast.error('Min salary must be more than 0');
+    if (form.salaryMax !== undefined && form.salaryMax <= 0)
+      return showToast.error('Max salary must be more than 0');
     mutation.mutate();
   };
 
@@ -132,20 +156,34 @@ export default function SuperAdminNewJobPage() {
               onChange={(v) => set('title', v)}
               placeholder="e.g. Senior Software Engineer"
             />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
               <Select
                 label="Job Type"
                 options={jobTypeOptions}
                 value={form.type || ''}
                 onChange={(v) => set('type', v as CreateJobRequest['type'])}
+                // A job always has a type; clearing it sent '' and the API
+                // refused it.
+                clearable={false}
               />
               <Select
                 label="Work Mode"
                 options={workModeOptions}
                 value={form.workMode || ''}
-                onChange={(v) => set('workMode', v as CreateJobRequest['workMode'])}
+                // A cleared dropdown gives '', which the API refuses; omit it.
+                onChange={(v) => set('workMode', (v || undefined) as CreateJobRequest['workMode'])}
                 placeholder="Select work mode"
                 clearable
+              />
+              <Input
+                label="Number of Openings"
+                type="number"
+                min={1}
+                required
+                value={form.numberOfOpenings ?? ''}
+                onChange={(e) =>
+                  set('numberOfOpenings', e.target.value ? Number(e.target.value) : undefined)
+                }
               />
             </div>
             <ServerAutoSuggest
@@ -184,7 +222,10 @@ export default function SuperAdminNewJobPage() {
               label="Education Required"
               options={educationOptions}
               value={form.educationRequired || ''}
-              onChange={(v) => set('educationRequired', v as CreateJobRequest['educationRequired'])}
+              // A cleared dropdown gives '', which the API refuses; omit it.
+              onChange={(v) =>
+                set('educationRequired', (v || undefined) as CreateJobRequest['educationRequired'])
+              }
               placeholder="Any"
               clearable
             />

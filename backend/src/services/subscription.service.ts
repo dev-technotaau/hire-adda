@@ -15,6 +15,7 @@
  */
 import { prisma } from '../config/prisma';
 import {
+  EntitlementStatus,
   PlanBillingCycle,
   PlanStatus,
   SubscriptionStatus,
@@ -31,6 +32,33 @@ import logger from '../config/logger';
 // =====================================================================
 // Helpers
 // =====================================================================
+
+/**
+ * How long a checkout stays payable. Razorpay needs a subscription before its
+ * payment page can open, so starting checkout creates one (CREATED); this is
+ * how long its payment link lives if nobody pays.
+ */
+const CHECKOUT_TTL_MS = 24 * 60 * 60 * 1000;
+/** An unpaid checkout is handed out again only while it has this long left. */
+const CHECKOUT_REUSE_MARGIN_MS = 15 * 60 * 1000;
+
+/**
+ * The subscription `actorId` may act on: their own, or anyone's when an admin
+ * acts on a customer's behalf.
+ */
+async function findActionableSubscription(args: {
+  subscriptionId: string;
+  actorId: string;
+  asAdmin?: boolean;
+}): Promise<Subscription> {
+  const sub = await prisma.subscription.findFirst({
+    where: args.asAdmin
+      ? { id: args.subscriptionId }
+      : { id: args.subscriptionId, userId: args.actorId },
+  });
+  if (!sub) throw new NotFoundError('Subscription not found');
+  return sub;
+}
 
 type RecurringCycle =
   | typeof PlanBillingCycle.MONTHLY
@@ -198,13 +226,45 @@ export async function createSubscription(
     throw new ConflictError(`You already have an active subscription on ${plan.code}`);
   }
 
+  const totalCount = input.totalCount === undefined ? 12 : input.totalCount;
+
+  // A checkout on this plan that's still open: send the user back to the same
+  // Razorpay page instead of opening a second subscription, since each one is a
+  // separately payable link.
+  if (!input.startAt) {
+    const openCheckout = await prisma.subscription.findFirst({
+      where: {
+        userId: input.userId,
+        planId: plan.id,
+        status: SubscriptionStatus.CREATED,
+        totalCount: totalCount ?? 12,
+        razorpaySubscriptionId: { not: null },
+        shortUrl: { not: null },
+        createdAt: { gt: new Date(Date.now() - CHECKOUT_TTL_MS + CHECKOUT_REUSE_MARGIN_MS) },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (openCheckout) {
+      return {
+        subscription: openCheckout,
+        razorpay: {
+          keyId: env.RAZORPAY_KEY_ID!,
+          subscriptionId: openCheckout.razorpaySubscriptionId!,
+          shortUrl: openCheckout.shortUrl,
+          amountPerCyclePaise: plan.basePricePaise,
+          currency: plan.currency,
+        },
+        plan,
+      };
+    }
+  }
+
   const client = getRazorpayClient();
   if (!client) {
     throw new AppError('Razorpay not configured', 503, 'RAZORPAY_NOT_CONFIGURED');
   }
 
   const razorpayPlanId = await ensureRazorpayPlanId(plan);
-  const totalCount = input.totalCount === undefined ? 12 : input.totalCount;
 
   const razorpaySub = (await withRazorpaySpan(
     'subscriptions.create',
@@ -213,7 +273,10 @@ export async function createSubscription(
         plan_id: razorpayPlanId,
         customer_notify: input.customerNotify === false ? 0 : 1,
         total_count: totalCount ?? 12,
-        ...(input.startAt ? { start_at: Math.floor(input.startAt.getTime() / 1000) } : {}),
+        // The payment link closes if nobody pays in time (see CHECKOUT_TTL_MS).
+        ...(input.startAt
+          ? { start_at: Math.floor(input.startAt.getTime() / 1000) }
+          : { expire_by: Math.floor((Date.now() + CHECKOUT_TTL_MS) / 1000) }),
         notes: {
           userId: input.userId,
           planCode: plan.code,
@@ -299,20 +362,34 @@ export async function createSubscription(
 
 export async function cancelSubscription(args: {
   subscriptionId: string;
+  /** The subscriber, or the admin when `asAdmin` is set. */
   userId: string;
+  /** An admin acting on a customer's subscription: no ownership check. */
+  asAdmin?: boolean;
   cancelImmediately?: boolean;
   reason?: string;
 }): Promise<Subscription> {
-  const sub = await prisma.subscription.findFirst({
-    where: { id: args.subscriptionId, userId: args.userId },
+  const sub = await findActionableSubscription({
+    subscriptionId: args.subscriptionId,
+    actorId: args.userId,
+    asAdmin: args.asAdmin,
   });
-  if (!sub) throw new NotFoundError('Subscription not found');
   if (
     sub.status === SubscriptionStatus.CANCELLED ||
     sub.status === SubscriptionStatus.COMPLETED ||
     sub.status === SubscriptionStatus.EXPIRED
   ) {
     throw new BadRequestError('Subscription is already terminated');
+  }
+  // Razorpay can only defer a cancellation to the end of a running cycle; an
+  // unpaid checkout or a paused/halted subscription has none.
+  const immediate = args.cancelImmediately === true;
+  if (!immediate && sub.status !== SubscriptionStatus.ACTIVE) {
+    throw new BadRequestError(
+      sub.status === SubscriptionStatus.PENDING_CANCEL
+        ? 'This subscription is already set to cancel at the end of the cycle'
+        : 'Only an active subscription can be cancelled at the end of its cycle; cancel it now instead'
+    );
   }
 
   const client = getRazorpayClient();
@@ -327,16 +404,29 @@ export async function cancelSubscription(args: {
     );
   }
 
-  await withRazorpaySpan(
-    'subscriptions.cancel',
-    async () =>
-      client.subscriptions.cancel(sub.razorpaySubscriptionId!, args.cancelImmediately === true),
-    { subscriptionId: sub.razorpaySubscriptionId ?? '', immediate: !!args.cancelImmediately }
-  );
+  const cancelAtRazorpay = () =>
+    withRazorpaySpan(
+      'subscriptions.cancel',
+      // The SDK's flag is cancel-at-cycle-end: false cancels now.
+      async () => client.subscriptions.cancel(sub.razorpaySubscriptionId!, !immediate),
+      { subscriptionId: sub.razorpaySubscriptionId ?? '', immediate }
+    );
+  if (sub.status === SubscriptionStatus.CREATED) {
+    // An unpaid checkout: closing it here matters more than Razorpay agreeing.
+    // If its link is paid anyway, the webhooks bring the subscription back.
+    await cancelAtRazorpay().catch((err) =>
+      logger.warn('Razorpay did not cancel an unpaid checkout; closing it here anyway', {
+        subscriptionId: sub.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  } else {
+    await cancelAtRazorpay();
+  }
 
   const updated = await prisma.subscription.update({
     where: { id: sub.id },
-    data: args.cancelImmediately
+    data: immediate
       ? {
           status: SubscriptionStatus.CANCELLED,
           autoRenew: false,
@@ -356,6 +446,23 @@ export async function cancelSubscription(args: {
         },
   });
 
+  // Cancelling now ends access now; at cycle end, the current cycle's
+  // entitlement simply runs out.
+  if (immediate) {
+    const { revokeEntitlement } = await import('./entitlement.service');
+    const entitlements = await prisma.entitlement.findMany({
+      where: { sourceSubscriptionId: sub.id, status: EntitlementStatus.ACTIVE },
+      select: { id: true },
+    });
+    for (const ent of entitlements) {
+      await revokeEntitlement({
+        entitlementId: ent.id,
+        reason: 'Subscription cancelled immediately',
+        revokedBy: args.userId,
+      });
+    }
+  }
+
   // Audit log
   void (async () => {
     const { AuditService } = await import('./audit.service');
@@ -366,8 +473,10 @@ export async function cancelSubscription(args: {
       performedBy: args.userId,
       details: {
         razorpaySubscriptionId: sub.razorpaySubscriptionId,
-        immediate: !!args.cancelImmediately,
+        immediate,
         reason: args.reason ?? null,
+        previousStatus: sub.status,
+        ...(args.asAdmin ? { byAdmin: true, subscriberId: sub.userId } : {}),
       },
     });
   })();
@@ -377,13 +486,17 @@ export async function cancelSubscription(args: {
 
 export async function pauseSubscription(args: {
   subscriptionId: string;
+  /** The subscriber, or the admin when `asAdmin` is set. */
   userId: string;
+  /** An admin acting on a customer's subscription: no ownership check. */
+  asAdmin?: boolean;
   reason?: string;
 }): Promise<Subscription> {
-  const sub = await prisma.subscription.findFirst({
-    where: { id: args.subscriptionId, userId: args.userId },
+  const sub = await findActionableSubscription({
+    subscriptionId: args.subscriptionId,
+    actorId: args.userId,
+    asAdmin: args.asAdmin,
   });
-  if (!sub) throw new NotFoundError('Subscription not found');
   if (sub.status !== SubscriptionStatus.ACTIVE) {
     throw new BadRequestError('Only active subscriptions can be paused');
   }
@@ -411,12 +524,16 @@ export async function pauseSubscription(args: {
 
 export async function resumeSubscription(args: {
   subscriptionId: string;
+  /** The subscriber, or the admin when `asAdmin` is set. */
   userId: string;
+  /** An admin acting on a customer's subscription: no ownership check. */
+  asAdmin?: boolean;
 }): Promise<Subscription> {
-  const sub = await prisma.subscription.findFirst({
-    where: { id: args.subscriptionId, userId: args.userId },
+  const sub = await findActionableSubscription({
+    subscriptionId: args.subscriptionId,
+    actorId: args.userId,
+    asAdmin: args.asAdmin,
   });
-  if (!sub) throw new NotFoundError('Subscription not found');
   if (sub.status !== SubscriptionStatus.PAUSED) {
     throw new BadRequestError('Only paused subscriptions can be resumed');
   }
@@ -485,12 +602,101 @@ export async function toggleAutoRenew(args: {
 }
 
 // =====================================================================
+// Unpaid checkouts
+// =====================================================================
+
+/**
+ * Close checkouts nobody paid within CHECKOUT_TTL_MS: they move to EXPIRED and
+ * leave the customer's subscription list. Checkouts carry Razorpay's
+ * `expire_by`, so their link has usually closed already; older ones never
+ * expire there, so they're cancelled. Each one is checked with Razorpay
+ * first, because a checkout paid there whose webhook never reached us must
+ * not be closed. Runs hourly from the scheduler.
+ */
+export async function expireAbandonedCheckouts(now = new Date()): Promise<{ expired: number }> {
+  const stale = await prisma.subscription.findMany({
+    where: {
+      status: SubscriptionStatus.CREATED,
+      createdAt: { lt: new Date(now.getTime() - CHECKOUT_TTL_MS) },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 100,
+  });
+  if (stale.length === 0) return { expired: 0 };
+
+  const client = getRazorpayClient();
+  let expired = 0;
+  for (const sub of stale) {
+    let razorpayStatus: string | null = null;
+    if (client && sub.razorpaySubscriptionId) {
+      try {
+        const remote = (await withRazorpaySpan(
+          'subscriptions.fetch',
+          async () => client.subscriptions.fetch(sub.razorpaySubscriptionId!),
+          { subscriptionId: sub.razorpaySubscriptionId ?? '' }
+        )) as { status?: string };
+        razorpayStatus = remote.status ?? null;
+      } catch (err) {
+        logger.warn('Unpaid checkout sweep: Razorpay lookup failed, will retry next run', {
+          subscriptionId: sub.id,
+          err: err instanceof Error ? err.message : err,
+        });
+        continue;
+      }
+      if (razorpayStatus && !['created', 'expired', 'cancelled'].includes(razorpayStatus)) {
+        logger.error('Unpaid checkout sweep: paid at Razorpay but never confirmed here', {
+          subscriptionId: sub.id,
+          razorpaySubscriptionId: sub.razorpaySubscriptionId,
+          razorpayStatus,
+        });
+        continue;
+      }
+    }
+
+    // Guarded on CREATED so a webhook that lands mid-sweep wins.
+    const closed = await prisma.subscription.updateMany({
+      where: { id: sub.id, status: SubscriptionStatus.CREATED },
+      data: { status: SubscriptionStatus.EXPIRED, autoRenew: false, endedAt: now },
+    });
+    if (closed.count === 0) continue;
+    expired += 1;
+
+    if (client && razorpayStatus === 'created') {
+      try {
+        await withRazorpaySpan(
+          'subscriptions.cancel',
+          async () => client.subscriptions.cancel(sub.razorpaySubscriptionId!, false),
+          { subscriptionId: sub.razorpaySubscriptionId ?? '', immediate: true }
+        );
+      } catch (err) {
+        logger.warn('Unpaid checkout sweep: Razorpay did not cancel the payment link', {
+          subscriptionId: sub.id,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+  }
+
+  if (expired > 0) logger.info(`Closed ${expired} unpaid subscription checkout(s)`);
+  return { expired };
+}
+
+// =====================================================================
 // Read APIs
 // =====================================================================
 
 export async function listSubscriptionsForUser(userId: string): Promise<Subscription[]> {
   return prisma.subscription.findMany({
-    where: { userId },
+    where: {
+      userId,
+      // A checkout that was never paid and is now closed was never a
+      // subscription the customer had.
+      NOT: {
+        status: { in: [SubscriptionStatus.EXPIRED, SubscriptionStatus.CANCELLED] },
+        paidCount: 0,
+        currentStart: null,
+      },
+    },
     orderBy: { createdAt: 'desc' },
     include: {
       plan: {

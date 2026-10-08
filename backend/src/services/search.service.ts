@@ -10,7 +10,6 @@ import { isFeatureEnabled } from '../config/feature-flags';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
-import { trackSearch } from '../utils/trending';
 
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
@@ -1844,7 +1843,12 @@ class SearchService {
 
   // ─── Search Jobs (with aggregations + highlighting) ─────────────────
 
-  async searchJobs(query: any, filters: any = {}) {
+  /**
+   * `options.track: false` skips the SEARCH_PERFORMED event, for internal
+   * lookups that aren't a person's search (e.g. search-history counting a
+   * recorded search's matches), so search analytics don't count them twice.
+   */
+  async searchJobs(query: any, filters: any = {}, options: { track?: boolean } = {}) {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
       return { hits: [], total: 0, facets: {} };
@@ -2344,15 +2348,12 @@ class SearchService {
     redis.set(cacheKey, JSON.stringify(searchResult), 'EX', ES_CACHE_TTL).catch(() => {});
 
     // Track search event (fire-and-forget)
-    publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
-      searchType: 'jobs' as const,
-      query: query || null,
-      resultCount: searchResult.total,
-    }).catch(() => {});
-
-    // Track trending search query (fire-and-forget)
-    if (query) {
-      trackSearch(query).catch(() => {});
+    if (options.track !== false) {
+      publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
+        searchType: 'jobs' as const,
+        query: query || null,
+        resultCount: searchResult.total,
+      }).catch(() => {});
     }
 
     return searchResult;

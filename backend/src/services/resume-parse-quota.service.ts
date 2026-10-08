@@ -45,7 +45,7 @@ export interface ResumeParseQuota {
 }
 
 /** The current calendar month in IST, as UTC instants. */
-function monthWindow(now: Date): { start: Date; next: Date } {
+export function monthWindow(now: Date): { start: Date; next: Date } {
   const ist = new Date(now.getTime() + IST_OFFSET_MS);
   const year = ist.getUTCFullYear();
   const month = ist.getUTCMonth();

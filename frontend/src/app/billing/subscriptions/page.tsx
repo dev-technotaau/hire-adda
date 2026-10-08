@@ -10,7 +10,11 @@ import Spinner from '@/components/ui/Spinner';
 import { subscriptionService } from '@/services/subscription.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
-import type { SubscriptionListItem, SubscriptionStatus } from '@/types/subscription';
+import {
+  subscriptionStatusLabel,
+  type SubscriptionListItem,
+  type SubscriptionStatus,
+} from '@/types/subscription';
 
 const TONE: Record<SubscriptionStatus, string> = {
   CREATED: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -143,7 +147,7 @@ function SubscriptionRow({ sub }: { sub: SubscriptionListItem }) {
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${TONE[sub.status]}`}
             >
               {showWarn && <AlertCircle className="h-3 w-3" />}
-              {sub.status.replace(/_/g, ' ').toLowerCase()}
+              {subscriptionStatusLabel(sub.status)}
             </span>
             <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
           </div>

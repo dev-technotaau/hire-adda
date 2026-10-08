@@ -79,6 +79,8 @@ export const PERM = {
   BILLING_ORDERS_VIEW: 'billing.orders.view',
   BILLING_TRANSACTIONS_VIEW: 'billing.transactions.view',
   BILLING_SUBSCRIPTIONS_VIEW: 'billing.subscriptions.view',
+  BILLING_SUBSCRIPTIONS_PAUSE: 'billing.subscriptions.pause',
+  BILLING_SUBSCRIPTIONS_CANCEL: 'billing.subscriptions.cancel',
   BILLING_INVOICES_VIEW: 'billing.invoices.view',
   BILLING_REFUNDS_VIEW: 'billing.refunds.view',
   BILLING_SETTLEMENTS_VIEW: 'billing.settlements.view',

@@ -18,6 +18,8 @@ import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
 import type { SearchHistoryType } from '@prisma/client';
 import logger from '../config/logger';
+import { isFeatureEnabled } from '../config/feature-flags';
+import { searchService } from './search.service';
 
 // Cap entries per (user/session) — anything older gets pruned by a
 // background job. Keeps the chip carousel fast and the table small.
@@ -64,6 +66,32 @@ export interface RecordSearchInput {
 }
 
 /**
+ * How many open jobs match a keyword job search (in its location), stored
+ * with the search as `matchCount` for the admin "searches that found nothing"
+ * card. Other filters are left out on purpose: the card is about demand
+ * nothing meets, not about a salary filter set too high.
+ *
+ * Null when there's no keyword or it can't be counted (search engine off or
+ * failing), so a failed lookup is never mistaken for "found nothing".
+ */
+async function countKeywordMatches(input: RecordSearchInput): Promise<number | null> {
+  const query = input.query?.trim();
+  if (input.searchType !== 'JOB' || !query) return null;
+  if (!(await isFeatureEnabled('enableElasticsearch'))) return null;
+  try {
+    const result = await searchService.searchJobs(
+      query,
+      { location: input.location?.trim() || undefined, from: 0, size: 1 },
+      { track: false }
+    );
+    return typeof result.total === 'number' ? result.total : null;
+  } catch (err) {
+    logger.warn('search-history: counting keyword matches failed', err);
+    return null;
+  }
+}
+
+/**
  * Record a search. Idempotent on (owner, type, filtersHash) — increments
  * `hits` + bumps `lastSeenAt`/`updatedAt` if the same filter set was
  * recorded before. Also enforces the per-owner cap by pruning the
@@ -76,6 +104,7 @@ export async function recordSearch(input: RecordSearchInput) {
   }
   const filtersHash = computeFiltersHash(input.filters);
   const now = new Date();
+  const matchCount = await countKeywordMatches(input);
 
   // Deterministic upsert on the matching unique constraint.
   const baseData = {
@@ -85,6 +114,7 @@ export async function recordSearch(input: RecordSearchInput) {
     query: input.query ?? null,
     location: input.location ?? null,
     resultsCount: input.resultsCount ?? 0,
+    matchCount,
     lastSeenAt: now,
   };
 
