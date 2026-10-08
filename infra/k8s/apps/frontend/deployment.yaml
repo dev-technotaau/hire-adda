@@ -104,12 +104,15 @@ spec:
               value: 'hire-adda-frontend'
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: 'http://otel-collector.monitoring.svc.cluster.local:4318/v1/traces'
+          # A pod settles at ~410-420Mi (7-day peak 455Mi, Oct 2026). At a 384Mi
+          # request the HPA's 80% memory target could never be met, so it sat at
+          # max replicas and fired KubeHpaMaxedOut; 640Mi puts steady use at ~65%.
           resources:
             requests:
-              memory: '384Mi'
+              memory: '640Mi'
               cpu: '150m'
             limits:
-              memory: '768Mi'
+              memory: '1Gi'
               cpu: '750m'
           livenessProbe:
             httpGet:

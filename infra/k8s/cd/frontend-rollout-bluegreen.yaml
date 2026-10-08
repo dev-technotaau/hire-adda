@@ -62,10 +62,10 @@ spec:
               value: 'http://otel-collector.monitoring.svc.cluster.local:4318/v1/traces'
           resources:
             requests:
-              memory: '384Mi'
+              memory: '640Mi'
               cpu: '200m'
             limits:
-              memory: '768Mi'
+              memory: '1Gi'
               cpu: '750m'
           livenessProbe:
             httpGet:

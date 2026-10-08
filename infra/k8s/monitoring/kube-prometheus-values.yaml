@@ -88,11 +88,19 @@ alertmanager:
       repeat_interval: 4h
       receiver: 'default'
       routes:
+        # Watchdog always fires (a dead man's switch for an external heartbeat
+        # service, none is set up) and InfoInhibitor only exists to mute info
+        # alerts; both posted to Slack/Discord every 4h. The chart's own default
+        # routes them to 'null' too.
+        - receiver: 'null'
+          matchers:
+            - alertname =~ "Watchdog|InfoInhibitor"
         - match:
             severity: critical
           receiver: 'critical'
           repeat_interval: 1h
     receivers:
+      - name: 'null'
       - name: 'default'
         webhook_configs:
           - url: 'http://backend.hire-adda.svc.cluster.local:5000/api/v1/internal/alertmanager'
