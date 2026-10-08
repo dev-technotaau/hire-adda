@@ -104,12 +104,15 @@ spec:
               value: 'hire-adda-frontend'
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: 'http://otel-collector.monitoring.svc.cluster.local:4318/v1/traces'
-          # A pod settles at ~410-420Mi (7-day peak 455Mi, Oct 2026). At a 384Mi
-          # request the HPA's 80% memory target could never be met, so it sat at
-          # max replicas and fired KubeHpaMaxedOut; 640Mi puts steady use at ~65%.
+          # Node caps the JS heap at about half the memory limit. At 768Mi that was
+          # ~384MB against a ~360MB steady heap, so pods died with "JavaScript heap
+          # out of memory" (exit 139) every ~6h, ~122 restarts a week (Oct 2026).
+          # The 1Gi limit gives a ~512MB heap. The request is sized so that the
+          # resulting ~560-600Mi working set stays under the HPA's 80% memory target
+          # (614Mi); at 384Mi the HPA was pinned at max replicas.
           resources:
             requests:
-              memory: '640Mi'
+              memory: '768Mi'
               cpu: '150m'
             limits:
               memory: '1Gi'
