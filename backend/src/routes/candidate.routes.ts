@@ -131,6 +131,12 @@ router.delete(
   candidateController.deleteResume
 );
 router.post('/me/resume/parse', restrictTo(Role.CANDIDATE), candidateController.triggerResumeParse);
+// This month's AI resume-parse allowance (free 1, Candidate Premium 5).
+router.get(
+  '/me/resume/parse-quota',
+  restrictTo(Role.CANDIDATE),
+  candidateController.getResumeParseQuota
+);
 router.get(
   '/me/resume/parsed',
   restrictTo(Role.CANDIDATE),

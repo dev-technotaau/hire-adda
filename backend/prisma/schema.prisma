@@ -216,6 +216,9 @@ model User {
   adminActivityLogs     AdminActivityLog[]     @relation("AdminActivityLogs")
   resourceLocks         ResourceLock[]         @relation("ResourceLocks")
 
+  // AI resume parses, counted against the monthly quota
+  resumeParseUsages ResumeParseUsage[]
+
   @@index([email])
   @@index([role])
   @@index([emailVerificationToken])
@@ -5355,4 +5358,32 @@ model SmsOptOut {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// AI resume parsing quota
+//
+// One row per parse a candidate starts (POST /candidates/me/resume/parse).
+// The monthly allowance, free 1 and Candidate Premium 5 (the countable plan
+// feature `feature.resume_parse`), counts this calendar month's rows that did
+// not FAIL, so a parse that never produced data doesn't use up the month.
+// See resume-parse-quota.service.
+// ─────────────────────────────────────────────────────────────────────
+
+model ResumeParseUsage {
+  id          String            @id @default(uuid())
+  userId      String
+  status      ResumeParseStatus @default(QUEUED)
+  createdAt   DateTime          @default(now())
+  completedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+enum ResumeParseStatus {
+  QUEUED
+  SUCCEEDED
+  FAILED
 }

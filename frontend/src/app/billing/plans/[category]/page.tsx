@@ -27,6 +27,7 @@ import Spinner from '@/components/ui/Spinner';
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
 import { EmptyPlansArt } from '@/components/billing/plan-detail-art';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
+import ResumeParseQuotaCard from '@/components/billing/ResumeParseQuotaCard';
 import {
   EntitlementStatusBadge,
   Panel,
@@ -272,6 +273,9 @@ export default function PlanCategoryPage() {
             </div>
           </Card>
         )}
+
+        {/* Monthly AI resume parses, which Candidate Premium raises. */}
+        {category === 'CANDIDATE_PREMIUM' && <ResumeParseQuotaCard />}
 
         {/* ---------------- Held plans ---------------- */}
         <section className="space-y-3">

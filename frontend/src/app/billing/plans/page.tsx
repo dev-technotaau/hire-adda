@@ -35,7 +35,9 @@ import {
   unitLabel,
 } from '@/components/billing/plan-detail-parts';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
 import { usePricingHref } from '@/lib/pricing-href';
+import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';
 import { formatPaise } from '@/types/billing';
 import type { ResolvedEntitlement } from '@/types/entitlement';
@@ -46,6 +48,10 @@ const PREVIEW_METERS = 2;
 export default function MyPlansPage() {
   const { snapshot, isLoading, isError, error, refetch } = useEntitlements();
   const pricingHref = usePricingHref();
+  // Monthly AI resume parses, shown on the Candidate Premium card. The quota
+  // endpoint is candidate-only.
+  const isCandidate = useAuthStore((s) => s.user?.role === 'CANDIDATE');
+  const { quota: parseQuota } = useResumeParseQuota(isCandidate);
   // Stable "now" for the render, matching the credits page: day-counts round
   // to first paint, and entitlement Socket events refetch anyway.
   const [renderedAt] = useState(() => Date.now());
@@ -145,6 +151,7 @@ export default function MyPlansPage() {
               const left = daysLeft(primary.validUntil, renderedAt);
               const meters = primary.resources.slice(0, PREVIEW_METERS);
               const extraMeters = primary.resources.length - meters.length;
+              const parseMeter = category === 'CANDIDATE_PREMIUM' ? parseQuota : undefined;
 
               return (
                 <Panel key={category} className="group flex flex-col">
@@ -191,7 +198,7 @@ export default function MyPlansPage() {
                       <Stat label="Auto-renew">{primary.autoRenew ? 'On' : 'Off'}</Stat>
                     </dl>
 
-                    {meters.length > 0 && (
+                    {(meters.length > 0 || parseMeter) && (
                       <div className="space-y-3 border-t border-[var(--border)] pt-4">
                         {meters.map((r) => (
                           <QuotaMeter
@@ -203,6 +210,14 @@ export default function MyPlansPage() {
                             carried={r.carriedForward}
                           />
                         ))}
+                        {parseMeter && (
+                          <QuotaMeter
+                            label="AI resume parses this month"
+                            remaining={parseMeter.remaining}
+                            total={parseMeter.limit}
+                            consumed={parseMeter.used}
+                          />
+                        )}
                         {extraMeters > 0 && (
                           <p className="text-xs text-[var(--text-muted)]">
                             +{extraMeters} more quota{extraMeters === 1 ? '' : 's'} in details

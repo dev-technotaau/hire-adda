@@ -52,6 +52,23 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Priority support over WhatsApp',
     ],
   },
+  'feature.resume_parse': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Get 5 AI resume parses a month',
+    subtitle:
+      'The free plan includes one AI resume parse a month. Premium gives you five, so every new version of your resume can fill your profile.',
+    bullets: [
+      '5 AI resume parses a month (vs. 1 on free)',
+      '5 premium resume templates',
+      'Verified Badge on your profile',
+      '7 days of Profile Boost',
+      'Recruiter contact when shortlisted + Call / WhatsApp HR',
+      'Priority WhatsApp support',
+    ],
+  },
   'feature.candidate_verified_badge': {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',

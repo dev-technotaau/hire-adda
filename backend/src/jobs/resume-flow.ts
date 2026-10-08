@@ -17,7 +17,9 @@ export async function startResumeFlow(
   userId: string,
   candidateProfileId: string,
   resumeUrl: string,
-  mimeType: string
+  mimeType: string,
+  /** The ResumeParseUsage row this parse counts against; the worker records its outcome. */
+  usageId?: string
 ): Promise<string> {
   try {
     const flow = await flowProducer.add({
@@ -28,6 +30,7 @@ export async function startResumeFlow(
         candidateProfileId,
         resumeUrl,
         mimeType,
+        usageId,
       },
       children: [
         {

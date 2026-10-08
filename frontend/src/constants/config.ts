@@ -120,6 +120,7 @@ export const QUERY_KEYS = {
     JOB_ALERTS: ['candidates', 'job-alerts'],
     JOB_ALERT_MATCHES: (id: string) => ['candidates', 'job-alert-matches', id],
     PARSED_RESUME: ['candidates', 'parsed-resume'],
+    RESUME_PARSE_QUOTA: ['candidates', 'resume-parse-quota'],
   },
   EMPLOYERS: {
     DASHBOARD: ['employers', 'dashboard'],

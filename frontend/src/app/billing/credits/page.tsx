@@ -17,6 +17,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import ResumeParseQuotaCard from '@/components/billing/ResumeParseQuotaCard';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import { upgradeService } from '@/services/upgrade.service';
@@ -102,6 +103,9 @@ export default function CreditsDashboardPage() {
             My plans &amp; plan details
           </Button>
         </Link>
+
+        {/* Candidates' monthly AI resume parses, free plan included. */}
+        <ResumeParseQuotaCard className="mt-6" />
 
         {ents.length === 0 ? (
           <Card padding="lg" className="mt-6 text-center">

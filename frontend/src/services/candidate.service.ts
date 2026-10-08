@@ -18,7 +18,7 @@ import type {
   ActivateProfileBoostResponse,
 } from '@/types/candidate';
 import type { Job } from '@/types/job';
-import type { ParsedResumeData } from '@/types/resume-parse';
+import type { ParsedResumeData, ResumeParseQuota, ResumeParseStart } from '@/types/resume-parse';
 
 /**
  * Mirrors `backend/src/config/resume-templates.ts:ResumeTemplateConfig`.
@@ -175,13 +175,20 @@ export const candidateService = {
     return res.data;
   },
 
-  async parseResume(): Promise<ApiResponse<{ message: string }>> {
+  /** Starts an AI parse, taking one from the monthly quota (403 once it's used up). */
+  async parseResume(): Promise<ApiResponse<ResumeParseStart>> {
     const res = await api.post(API.CANDIDATES_EXTRA.PARSE_RESUME);
     return res.data;
   },
 
   async getParsedResumeData(): Promise<ApiResponse<ParsedResumeData | null>> {
     const res = await api.get(API.CANDIDATES_EXTRA.PARSED_RESUME);
+    return res.data;
+  },
+
+  /** This month's AI resume-parse allowance. */
+  async getResumeParseQuota(): Promise<ApiResponse<ResumeParseQuota>> {
+    const res = await api.get(API.CANDIDATES_EXTRA.RESUME_PARSE_QUOTA);
     return res.data;
   },
 

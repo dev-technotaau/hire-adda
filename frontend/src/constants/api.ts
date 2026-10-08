@@ -521,6 +521,7 @@ export const API = {
   CANDIDATES_EXTRA: {
     PARSE_RESUME: '/candidates/me/resume/parse',
     PARSED_RESUME: '/candidates/me/resume/parsed',
+    RESUME_PARSE_QUOTA: '/candidates/me/resume/parse-quota',
     ANALYTICS: '/candidates/me/analytics',
     ANALYTICS_EXPORT: '/candidates/me/analytics/export',
     JOB_ALERTS: '/candidates/me/job-alerts',

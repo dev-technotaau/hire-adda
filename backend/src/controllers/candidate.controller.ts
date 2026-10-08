@@ -5,6 +5,11 @@ import { candidateAnalyticsService } from '../services/candidate-analytics.servi
 import { AppError } from '../middleware/error';
 import { assertPermission, hasPermission } from '../middleware/require-permission';
 import { startResumeFlow } from '../jobs/resume-flow';
+import {
+  finishResumeParse,
+  getResumeParseQuota as getResumeParseQuotaForUser,
+  reserveResumeParse,
+} from '../services/resume-parse-quota.service';
 import prisma from '../config/prisma';
 
 /**
@@ -621,7 +626,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
 
 /**
  * POST /api/v1/candidates/me/resume/parse
- * Trigger AI parsing of the current resume.
+ * Trigger AI parsing of the current resume. Takes one parse from the monthly
+ * quota (resume-parse-quota.service); a parse that fails gives it back.
  */
 export const triggerResumeParse = async (
   req: Request,
@@ -648,13 +654,43 @@ export const triggerResumeParse = async (
         ? 'application/msword'
         : 'application/pdf';
 
-    const flowJobId = await startResumeFlow(req.user.id, profile.id, profile.resume, mimeType);
+    const { usageId, startedAt, quota } = await reserveResumeParse(req.user.id);
+
+    let flowJobId: string;
+    try {
+      flowJobId = await startResumeFlow(req.user.id, profile.id, profile.resume, mimeType, usageId);
+    } catch (error) {
+      // Never queued, so it mustn't use up the month's allowance.
+      await finishResumeParse(usageId, 'FAILED');
+      throw error;
+    }
 
     res.status(202).json({
       status: 'success',
       message: 'Resume parsing started. You will be notified when complete.',
-      data: { flowJobId },
+      // startedAt lets the client tell this parse's result from an earlier one.
+      data: { flowJobId, startedAt, quota },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/v1/candidates/me/resume/parse-quota
+ * This month's AI resume-parse allowance: limit, used, remaining, reset time.
+ */
+export const getResumeParseQuota = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const quota = await getResumeParseQuotaForUser(req.user.id);
+    res.status(200).json({ status: 'success', data: quota });
   } catch (error) {
     next(error);
   }

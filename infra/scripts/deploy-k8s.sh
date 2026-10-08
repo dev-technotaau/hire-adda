@@ -54,6 +54,13 @@ LOG_FILE="/var/log/hire-adda-deploy-k8s.log"
 
 ROLLOUT_TIMEOUT="300s"
 MIGRATION_TIMEOUT="120s"
+# How long the migrate pod may take to start. A new backend image (~570 MB)
+# can take minutes to pull: on 2026-10-08 it took 2m18s, so kubectl run's 1m
+# default timed out all three attempts and failed the deploy.
+MIGRATION_POD_START_TIMEOUT="5m"
+# Fluent Bit chart version, pinned (see apply_fluent_bit).
+FLUENT_BIT_CHART_VERSION="0.57.3"
+FLUENT_BIT_STATE_CM="fluent-bit-release"
 
 # ── Colors ──
 RED='\033[0;31m'
@@ -84,6 +91,7 @@ while [[ $# -gt 0 ]]; do
     --promote)        ACTION="promote"; shift ;;
     --rollback)       ACTION="rollback"; shift ;;
     --status)         ACTION="status"; shift ;;
+    --migrate)        ACTION="migrate"; shift ;;
     *) echo -e "${RED}Unknown argument: $1${NC}"; exit 1 ;;
   esac
 done
@@ -253,6 +261,7 @@ run_migrations() {
       --rm -i \
       --namespace="$NAMESPACE" \
       --image-pull-policy=Always \
+      --pod-running-timeout="$MIGRATION_POD_START_TIMEOUT" \
       --labels="app=backend,app.kubernetes.io/component=prisma-migrate" \
       --overrides='{
         "spec": {
@@ -809,6 +818,55 @@ do_status() {
   echo -e "${CYAN}═══════════════════════════════════════════${NC}"
 }
 
+# ── Fluent Bit (Helm) ──
+# `helm upgrade` downloads the chart from GitHub every time it runs, and this
+# step used to run it unconditionally with no version pin: the release had
+# reached revision 132 by 2026-10-08, one per deploy, and that day a timeout on
+# GitHub's download CDN failed the deploy. Now the chart is pinned, Helm is
+# skipped while the installed release already has this chart version and these
+# values (recorded in a ConfigMap after each successful upgrade), and a failed
+# upgrade only warns: the running collector carries on, and logging is no
+# reason to stop an app release.
+apply_fluent_bit() {
+  local values_file="$1"
+  local desired current
+  desired="${FLUENT_BIT_CHART_VERSION}/$(sha256sum "$values_file" | cut -c1-16)"
+  current=$($KUBECTL get configmap "$FLUENT_BIT_STATE_CM" -n logging \
+    -o jsonpath='{.data.applied}' 2>/dev/null || true)
+  if [[ "$current" == "$desired" ]] && helm status fluent-bit -n logging &>/dev/null; then
+    log_info "Fluent Bit unchanged (chart ${FLUENT_BIT_CHART_VERSION}, same values) — skipping Helm"
+    return 0
+  fi
+
+  log_info "Applying Fluent Bit log collector (Helm, chart ${FLUENT_BIT_CHART_VERSION})..."
+  helm repo add fluent https://fluent.github.io/helm-charts &>/dev/null || true
+  # Refresh the cached repo index only when it doesn't list the pinned version.
+  local listed
+  listed=$(helm search repo fluent/fluent-bit --version "$FLUENT_BIT_CHART_VERSION" 2>/dev/null || true)
+  if [[ "$listed" != *"fluent/fluent-bit"* ]]; then
+    helm repo update fluent &>/dev/null || true
+  fi
+
+  local attempt
+  for attempt in 1 2 3; do
+    if helm upgrade --install fluent-bit fluent/fluent-bit \
+      --version "$FLUENT_BIT_CHART_VERSION" \
+      --namespace logging \
+      -f "$values_file" \
+      --wait --timeout 120s 2>&1 | sed 's/^/  /'; then
+      $KUBECTL create configmap "$FLUENT_BIT_STATE_CM" -n logging \
+        --from-literal=applied="$desired" \
+        --dry-run=client -o yaml | $KUBECTL apply -f - &>/dev/null || true
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      log_warn "Fluent Bit Helm attempt ${attempt}/3 failed, retrying in $((attempt * 15))s..."
+      sleep $((attempt * 15))
+    fi
+  done
+  log_warn "Fluent Bit Helm upgrade failed 3 times — the running collector is unchanged; continuing the deploy"
+}
+
 # ── Ensure Required Resources ──
 ensure_required_resources() {
   log_info "Ensuring required K8s resources exist..."
@@ -861,12 +919,7 @@ ensure_required_resources() {
       $KUBECTL apply -f "${logging_dir}/loki/statefulset.yaml" 2>&1 | sed 's/^/  /'
     fi
     if [[ -f "${logging_dir}/fluent-bit-values.yaml" ]] && command -v helm &>/dev/null; then
-      log_info "Applying Fluent Bit log collector (Helm)..."
-      helm repo add fluent https://fluent.github.io/helm-charts &>/dev/null || true
-      helm upgrade --install fluent-bit fluent/fluent-bit \
-        --namespace logging \
-        -f "${logging_dir}/fluent-bit-values.yaml" \
-        --wait --timeout 120s 2>&1 | sed 's/^/  /'
+      apply_fluent_bit "${logging_dir}/fluent-bit-values.yaml"
     fi
     if [[ -f "${logging_dir}/opensearch-dashboards-deployment.yaml" ]]; then
       log_info "Applying OpenSearch Dashboards..."
@@ -893,17 +946,13 @@ ensure_required_resources() {
     fi
   fi
 
-  # Apply/update AnalysisTemplates only (Rollout resources are managed by ArgoCD)
-  # Applying Rollout manifests here would conflict with ArgoCD and overwrite the strategy.
-  local cd_dir="${SCRIPT_DIR}/../k8s/cd"
-  for f in "${cd_dir}"/rollout.yaml "${cd_dir}"/frontend-rollout.yaml; do
-    if [[ -f "$f" ]]; then
-      log_info "Applying AnalysisTemplates from $(basename "$f")..."
-      # Extract only AnalysisTemplate documents (skip the Rollout document)
-      awk 'BEGIN{skip=1} /^---/{skip=1; buf=""} /kind: AnalysisTemplate/{skip=0} {if(!skip) print}' "$f" \
-        | $KUBECTL apply -f - 2>&1 | sed 's/^/  /' || true
-    fi
-  done
+  # AnalysisTemplates are not applied here: ArgoCD manages them, like the
+  # Rollouts, from infra/k8s/apps/{backend,frontend}/analysis-templates.yaml.
+  # This step used to pull the templates out of the older copies in k8s/cd/,
+  # but its awk dropped each document's apiVersion, so every deploy logged
+  # "apiVersion not set" and applied nothing. Fixing it instead would have
+  # overwritten ArgoCD's newer templates (inconclusiveLimit etc.) with stale
+  # ones until ArgoCD reverted them.
 
   log_success "Required resources verified"
 }
@@ -940,6 +989,18 @@ main() {
     rollback)
       acquire_lock
       do_rollback
+      ;;
+
+    migrate)
+      # Schema only. CD runs this before it commits the image tags that ArgoCD
+      # deploys, so new code can never go live ahead of its migrations (on
+      # 2026-10-08 the new backend ran three minutes before its migration).
+      if [[ -z "$BACKEND_TAG" ]]; then
+        log_error "--migrate needs --backend-tag (the image whose migrations to apply)"
+        exit 1
+      fi
+      acquire_lock
+      run_migrations "$BACKEND_TAG"
       ;;
 
     deploy)

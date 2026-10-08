@@ -7,6 +7,7 @@ import prisma from '../config/prisma';
 import { RESUME_PARSE_QUEUE_NAME } from './resume-parse.queue';
 import { parseResume } from '../services/resume-parser.service';
 import { notificationService } from '../services/notification.service';
+import { finishResumeParse } from '../services/resume-parse-quota.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
 interface ResumeParseJobData {
@@ -14,6 +15,8 @@ interface ResumeParseJobData {
   candidateProfileId: string;
   resumeUrl: string;
   mimeType: string;
+  /** Monthly-quota row; absent on jobs queued before the quota existed. */
+  usageId?: string;
 }
 
 export function createResumeParseWorker(): Worker<ResumeParseJobData> {
@@ -26,7 +29,7 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
         `bullmq.process ${job.name}`,
         SpanKind.CONSUMER,
         async () => {
-          const { userId, candidateProfileId, resumeUrl, mimeType } = job.data;
+          const { userId, candidateProfileId, resumeUrl, mimeType, usageId } = job.data;
 
           logger.info(`Processing resume parse job ${job.id} for user ${userId}`);
 
@@ -84,6 +87,9 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
               },
             });
 
+            // The parse produced data, so it counts against the monthly quota.
+            await finishResumeParse(usageId, 'SUCCEEDED');
+
             // Notify user with confidence info
             const confidencePct = Math.round(confidence.overall * 100);
             const hasWarnings = warnings.length > 0;
@@ -133,6 +139,11 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
 
   worker.on('failed', (job, err) => {
     logger.error(`Resume parse job ${job?.id} failed: ${err.message}`);
+    // Out of retries: the parse produced nothing, so give the monthly
+    // allowance back. Earlier attempts will be retried and are left alone.
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+      void finishResumeParse(job.data.usageId, 'FAILED');
+    }
   });
 
   return worker;

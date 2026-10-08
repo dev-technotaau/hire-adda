@@ -60,6 +60,9 @@ import type { ApiError } from '@/types/api';
 import type { ParsedResumeData, ApplyableResumeFields } from '@/types/resume-parse';
 import ResumeParseReview from '@/components/common/ResumeParseReview';
 import ResumeTemplatePicker from '@/components/candidate/ResumeTemplatePicker';
+import ResumeParseQuotaNote from '@/components/candidate/ResumeParseQuotaNote';
+import { updateResumeParseQuota, useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
+import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -138,8 +141,13 @@ export default function CandidateProfilePage() {
   const [resumeUploaded, setResumeUploaded] = useState(false);
   const [resumeParsing, setResumeParsing] = useState(false);
   const [resumeParsePolling, setResumeParsePolling] = useState(false);
+  // Server time the current parse started; polled data parsed before it is stale.
+  const [parseStartedAt, setParseStartedAt] = useState<string | null>(null);
   const [parsedResumeData, setParsedResumeData] = useState<ParsedResumeData | null>(null);
   const [resumeParseApplied, setResumeParseApplied] = useState(false);
+  // Monthly AI-parse allowance (1 free, 5 on Candidate Premium).
+  const { quota: parseQuota } = useResumeParseQuota();
+  const parseLimitReached = parseQuota?.remaining === 0;
   const [showUploadedResumePreview, setShowUploadedResumePreview] = useState(false);
   const [showResumePreview, setShowResumePreview] = useState(false);
   const [showActiveResumePreview, setShowActiveResumePreview] = useState(false);
@@ -363,11 +371,20 @@ export default function CandidateProfilePage() {
 
   const parseResumeMutation = useMutation({
     mutationFn: () => candidateService.parseResume(),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      setParseStartedAt(res.data?.startedAt ?? null);
       setResumeParsePolling(true);
+      updateResumeParseQuota(queryClient, res.data?.quota);
     },
-    onError: () => {
-      showToast.error('Resume parsing failed. Please try again.');
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      if (isResumeParseRefusal(error.code)) {
+        // Monthly limit reached, or a parse already running: say which.
+        showToast.error(error.message);
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
+      } else {
+        showToast.error('Resume parsing failed. Please try again.');
+      }
       setResumeParsing(false);
     },
   });
@@ -379,16 +396,16 @@ export default function CandidateProfilePage() {
     enabled: resumeParsePolling,
   });
 
-  // Stop polling when parsed data arrives
+  // Stop polling when this parse's data arrives (not an earlier parse's)
   useEffect(() => {
-    if (polledParsedData?.data && resumeParsePolling) {
+    if (resumeParsePolling && isParseResultFresh(polledParsedData?.data, parseStartedAt)) {
       queueMicrotask(() => {
-        setParsedResumeData(polledParsedData.data);
+        setParsedResumeData(polledParsedData?.data ?? null);
         setResumeParsePolling(false);
         setResumeParsing(false);
       });
     }
-  }, [polledParsedData, resumeParsePolling]);
+  }, [polledParsedData, resumeParsePolling, parseStartedAt]);
 
   // 60-second polling timeout
   useEffect(() => {
@@ -396,12 +413,14 @@ export default function CandidateProfilePage() {
     const timeout = setTimeout(() => {
       setResumeParsePolling(false);
       setResumeParsing(false);
+      // A parse that failed gives its allowance back; refresh the count.
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
       showToast.error(
         'Resume parsing is taking longer than expected. Try again from the AI Parser section.',
       );
     }, 60000);
     return () => clearTimeout(timeout);
-  }, [resumeParsePolling]);
+  }, [resumeParsePolling, queryClient]);
 
   const updateField = <K extends keyof UpdateCandidateRequest>(
     key: K,
@@ -860,6 +879,10 @@ export default function CandidateProfilePage() {
                   )}
                 </Card>
 
+                {/* AI resume-parsing counter for both parse entry points below
+                    (Upload & Parse here, the AI Resume Parser card after it). */}
+                <ResumeParseQuotaNote quota={parseQuota} />
+
                 {/* Upload / Replace Resume — 3-state UI */}
                 <Card
                   id="upload-resume"
@@ -968,8 +991,14 @@ export default function CandidateProfilePage() {
                                 variant="secondary"
                                 onClick={handleUploadAndParse}
                                 isLoading={resumeMutation.isPending && resumeParsing}
-                                disabled={resumeParsing || resumeMutation.isPending}
-                                tooltip="Upload and extract details using AI"
+                                disabled={
+                                  resumeParsing || resumeMutation.isPending || parseLimitReached
+                                }
+                                tooltip={
+                                  parseLimitReached
+                                    ? "This month's AI parses are used up"
+                                    : 'Upload and extract details using AI'
+                                }
                               >
                                 <WandSparkles className="mr-1.5 h-4 w-4" />
                                 Upload & Parse with AI
@@ -1065,7 +1094,12 @@ export default function CandidateProfilePage() {
                               <Button
                                 variant="secondary"
                                 onClick={handleParseOnly}
-                                tooltip="Extract profile details using AI"
+                                disabled={parseLimitReached}
+                                tooltip={
+                                  parseLimitReached
+                                    ? "This month's AI parses are used up"
+                                    : 'Extract profile details using AI'
+                                }
                               >
                                 <WandSparkles className="mr-1.5 h-4 w-4" />
                                 Parse with AI
@@ -1433,9 +1467,15 @@ function ResumeParserSection({
     value: UpdateCandidateRequest[K],
   ) => void;
 }) {
+  const queryClient = useQueryClient();
   const [polling, setPolling] = useState(false);
+  // Server time the current parse started; polled data parsed before it is stale.
+  const [startedAt, setStartedAt] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<ParsedResumeData | null>(null);
   const [showReview, setShowReview] = useState(false);
+  // Monthly AI-parse allowance (1 free, 5 on Candidate Premium).
+  const { quota } = useResumeParseQuota();
+  const limitReached = quota?.remaining === 0;
 
   // Fetch existing parsed data on mount
   const { data: existingParsed } = useQuery({
@@ -1457,37 +1497,44 @@ function ResumeParserSection({
     }
   }, [existingParsed]);
 
-  // Stop polling when data arrives
+  // Stop polling when this parse's data arrives (not an earlier parse's)
   useEffect(() => {
-    if (polling && polledParsed?.data) {
+    if (polling && isParseResultFresh(polledParsed?.data, startedAt)) {
       queueMicrotask(() => {
-        setParsedData(polledParsed.data);
+        setParsedData(polledParsed?.data ?? null);
         setPolling(false);
         setShowReview(true);
       });
       showToast.success('Resume parsed successfully!');
     }
-  }, [polling, polledParsed]);
+  }, [polling, polledParsed, startedAt]);
 
   // 60-second polling timeout
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(() => {
       setPolling(false);
+      // A parse that failed gives its allowance back; refresh the count.
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
       showToast.error('Resume parsing timed out. Please try again.');
     }, 60000);
     return () => clearTimeout(timer);
-  }, [polling]);
+  }, [polling, queryClient]);
 
   const parseMutation = useMutation({
     mutationFn: () => candidateService.parseResume(),
-    onSuccess: () => {
+    onSuccess: (res) => {
       showToast.success('Resume parsing started! This may take a moment.');
+      setStartedAt(res.data?.startedAt ?? null);
       setPolling(true);
+      updateResumeParseQuota(queryClient, res.data?.quota);
     },
     onError: (err) => {
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to parse resume');
+      if (isResumeParseRefusal(error.code)) {
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
+      }
     },
   });
 
@@ -1525,8 +1572,12 @@ function ResumeParserSection({
             variant="outline"
             onClick={() => parseMutation.mutate()}
             isLoading={parseMutation.isPending || polling}
-            disabled={polling}
-            tooltip="Extract profile details from your resume using AI"
+            disabled={polling || limitReached}
+            tooltip={
+              limitReached
+                ? "This month's AI parses are used up"
+                : 'Extract profile details from your resume using AI'
+            }
           >
             <Brain className="mr-1.5 h-4 w-4" />
             {polling ? 'Analyzing...' : parsedData ? 'Re-parse Resume' : 'Parse with AI'}

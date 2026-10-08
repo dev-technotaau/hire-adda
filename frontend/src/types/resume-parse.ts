@@ -491,3 +491,29 @@ export interface ApplyableResumeFields {
   mediumProfile?: string;
   youtubeChannel?: string;
 }
+
+// ── Monthly AI-parse quota ──────────────────────────────────────────
+
+/**
+ * This month's AI resume-parse allowance: 1 on the free plan, 5 on Candidate
+ * Premium (`feature.resume_parse`). A parse that fails doesn't count.
+ */
+export interface ResumeParseQuota {
+  limit: number;
+  /** This month's parses that count: succeeded, or still running. */
+  used: number;
+  remaining: number;
+  /** ISO time the allowance resets: the start of next month, IST. */
+  resetsAt: string;
+  /** True when the candidate's plan raises the allowance above the free one. */
+  premium: boolean;
+}
+
+/** What POST /candidates/me/resume/parse returns once a parse is queued. */
+export interface ResumeParseStart {
+  flowJobId: string;
+  /** Server time the parse started; a result parsed before it is stale. */
+  startedAt: string;
+  /** The allowance after this parse. */
+  quota: ResumeParseQuota;
+}

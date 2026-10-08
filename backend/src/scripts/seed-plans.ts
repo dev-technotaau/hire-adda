@@ -58,6 +58,16 @@ const PLANS: CreatePlanInput[] = [
         displayOrder: 10,
       },
       {
+        // Monthly AI resume parses (free plan: 1). Live databases got this row
+        // from migration 20261008150000. See resume-parse-quota.service.
+        key: 'feature.resume_parse',
+        label: '5 AI Resume Parses a Month',
+        kind: PlanFeatureKind.COUNTABLE,
+        countableLimit: 5,
+        included: true,
+        displayOrder: 15,
+      },
+      {
         key: 'feature.candidate_verified_badge',
         label: 'Verified Badge',
         kind: PlanFeatureKind.BOOLEAN,

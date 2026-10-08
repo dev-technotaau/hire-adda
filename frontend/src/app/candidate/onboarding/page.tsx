@@ -1,6 +1,7 @@
 'use client';
 
 import ResumeParseReview from '@/components/common/ResumeParseReview';
+import ResumeParseQuotaNote from '@/components/candidate/ResumeParseQuotaNote';
 import BrandIcon from '@/components/common/BrandIcon';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
@@ -47,6 +48,8 @@ import { ROUTES } from '@/constants/routes';
 import { INDIAN_STATES, VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
 import { markOnboardingComplete, useOnboarding } from '@/hooks/use-onboarding';
+import { updateResumeParseQuota, useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
+import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
 import { formatCurrency, formatFileSize } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { candidateService } from '@/services/candidate.service';
@@ -739,8 +742,13 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   const [resumeUploaded, setResumeUploaded] = useState(false);
   const [resumeParsing, setResumeParsing] = useState(false);
   const [resumeParsePolling, setResumeParsePolling] = useState(false);
+  // Server time the current parse started; polled data parsed before it is stale.
+  const [parseStartedAt, setParseStartedAt] = useState<string | null>(null);
   const [parsedResumeData, setParsedResumeData] = useState<ParsedResumeData | null>(null);
   const [resumeParseApplied, setResumeParseApplied] = useState(false);
+  // Monthly AI-parse allowance (1 free, 5 on Candidate Premium).
+  const { quota: parseQuota } = useResumeParseQuota();
+  const parseLimitReached = parseQuota?.remaining === 0;
   const [showOnboardingResumePreview, setShowOnboardingResumePreview] = useState(false);
   const [showReviewResumePreview, setShowReviewResumePreview] = useState(false);
 
@@ -752,16 +760,16 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     enabled: resumeParsePolling,
   });
 
-  // Stop polling when parsed data arrives
+  // Stop polling when this parse's data arrives (not an earlier parse's)
   useEffect(() => {
-    if (polledParsedData?.data && resumeParsePolling) {
+    if (resumeParsePolling && isParseResultFresh(polledParsedData?.data, parseStartedAt)) {
       queueMicrotask(() => {
-        setParsedResumeData(polledParsedData.data);
+        setParsedResumeData(polledParsedData?.data ?? null);
         setResumeParsePolling(false);
         setResumeParsing(false);
       });
     }
-  }, [polledParsedData, resumeParsePolling]);
+  }, [polledParsedData, resumeParsePolling, parseStartedAt]);
 
   // Timeout polling after 60 seconds
   useEffect(() => {
@@ -769,20 +777,31 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     const timeout = setTimeout(() => {
       setResumeParsePolling(false);
       setResumeParsing(false);
+      // A parse that failed gives its allowance back; refresh the count.
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
       showToast.error(
         'Resume parsing is taking longer than expected. Check back on your profile page.',
       );
     }, 60000);
     return () => clearTimeout(timeout);
-  }, [resumeParsePolling]);
+  }, [resumeParsePolling, queryClient]);
 
   const parseResumeMutation = useMutation({
     mutationFn: () => candidateService.parseResume(),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      setParseStartedAt(res.data?.startedAt ?? null);
       setResumeParsePolling(true);
+      updateResumeParseQuota(queryClient, res.data?.quota);
     },
-    onError: () => {
-      showToast.error('Resume parsing failed. You can try again from your profile page.');
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      if (isResumeParseRefusal(error.code)) {
+        // Monthly limit reached, or a parse already running: say which.
+        showToast.error(error.message);
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.RESUME_PARSE_QUOTA });
+      } else {
+        showToast.error('Resume parsing failed. You can try again from your profile page.');
+      }
       setResumeParsing(false);
     },
   });
@@ -1573,6 +1592,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             </div>
           </div>
 
+          {/* AI resume-parsing counter. No upgrade button here: a plan can't be
+              bought mid-onboarding, so it says to finish setup first. */}
+          <ResumeParseQuotaNote quota={parseQuota} context="onboarding" />
+
           {/* ===== File drop zone (visible when not uploaded) ===== */}
           {!resumeUploaded && (
             <>
@@ -1645,8 +1668,12 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   variant="secondary"
                   onClick={handleUploadAndParse}
                   isLoading={resumeMutation.isPending && resumeParsing}
-                  disabled={resumeParsing || resumeMutation.isPending}
-                  tooltip="Upload and extract details"
+                  disabled={resumeParsing || resumeMutation.isPending || parseLimitReached}
+                  tooltip={
+                    parseLimitReached
+                      ? "This month's AI parses are used up"
+                      : 'Upload and extract details'
+                  }
                 >
                   <WandSparkles className="mr-1.5 h-4 w-4" />
                   Upload & Parse with AI
@@ -1731,7 +1758,12 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 <Button
                   variant="secondary"
                   onClick={handleParseOnly}
-                  tooltip="Extract resume details"
+                  disabled={parseLimitReached}
+                  tooltip={
+                    parseLimitReached
+                      ? "This month's AI parses are used up"
+                      : 'Extract resume details'
+                  }
                 >
                   <WandSparkles className="mr-1.5 h-4 w-4" />
                   Parse with AI
