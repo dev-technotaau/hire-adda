@@ -11,6 +11,8 @@ import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
 import { useAuth } from '@/hooks/use-auth';
+import { broadcastLogin, broadcastLogout } from '@/lib/auth-channel';
+import { signOutFirebase } from '@/lib/firebase';
 import { authService } from '@/services/auth.service';
 import { webauthnService } from '@/services/webauthn.service';
 import { useAuthStore } from '@/store/auth.store';
@@ -47,6 +49,9 @@ export default function AdminLoginPage() {
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [mfaUserRole, setMfaUserRole] = useState<Role | null>(null);
+  // Set while a passkey sign-in waits for the account's MFA code
+  const [passkeyMfaToken, setPasskeyMfaToken] = useState<string | null>(null);
+  const [useBackupCode, setUseBackupCode] = useState(false);
   // MFA recovery state
   const [recoveryStep, setRecoveryStep] = useState<'request' | 'verify'>('request');
   const [recoveryOtp, setRecoveryOtp] = useState('');
@@ -58,6 +63,7 @@ export default function AdminLoginPage() {
     handleSubmit,
     formState: { errors },
     getValues,
+    setValue,
     trigger,
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -67,6 +73,22 @@ export default function AdminLoginPage() {
   const handleEmailNext = async () => {
     const valid = await trigger('email');
     if (valid) setStep('password');
+  };
+
+  /**
+   * Turn away a non-admin account. When it's already signed in (the server
+   * sets the session cookies as soon as it accepts the sign-in, before this
+   * page sees the role), end that session too rather than only saying no.
+   */
+  const refuseNonAdmin = async (signedIn: boolean) => {
+    if (signedIn) {
+      await authService.logout().catch(() => {});
+      signOutFirebase().catch(() => {});
+      queryClient.clear();
+      storeLogout();
+      broadcastLogout();
+    }
+    showToast.error('Access denied. This portal is for administrators only.');
   };
 
   const onSubmit = async (data: LoginFormData) => {
@@ -80,8 +102,14 @@ export default function AdminLoginPage() {
 
       // Handle MFA requirement — backend returns requireMfa flag with user data (incl. role)
       if (res.data.requireMfa) {
+        const mfaRole = res.data.user?.role as Role | undefined;
+        // Turn a non-admin away before asking for a code; nothing is signed in yet.
+        if (mfaRole && !ADMIN_ROLES.includes(mfaRole)) {
+          await refuseNonAdmin(false);
+          return;
+        }
         setMfaRequired(true);
-        if (res.data.user?.role) setMfaUserRole(res.data.user.role as Role);
+        if (mfaRole) setMfaUserRole(mfaRole);
         setStep('mfa');
         return;
       }
@@ -89,8 +117,7 @@ export default function AdminLoginPage() {
       const role = res.data.user.role as Role;
 
       if (!ADMIN_ROLES.includes(role)) {
-        storeLogout();
-        showToast.error('Access denied. This portal is for administrators only.');
+        await refuseNonAdmin(true);
         return;
       }
 
@@ -110,9 +137,13 @@ export default function AdminLoginPage() {
   };
 
   const handleMfaSubmit = () => {
-    if (mfaCode.length === 6) {
-      handleSubmit(onSubmit)();
+    // Backup codes are 8-9 characters (XXXX-XXXX), authenticator codes 6
+    if (mfaCode.length < (useBackupCode ? 8 : 6)) return;
+    if (passkeyMfaToken) {
+      void handlePasskeyMfaVerify();
+      return;
     }
+    handleSubmit(onSubmit)();
   };
 
   const handlePasskeyLogin = async () => {
@@ -129,12 +160,26 @@ export default function AdminLoginPage() {
 
       const role = authData.user.role as Role;
       if (!ADMIN_ROLES.includes(role)) {
-        showToast.error('Access denied. This portal is for administrators only.');
+        // Without MFA the account is already signed in; with it, nothing is yet.
+        await refuseNonAdmin(!authData.requireMfa);
+        return;
+      }
+
+      // The account also has MFA: nothing is signed in until the code checks out.
+      if (authData.requireMfa) {
+        if (!authData.mfaToken) throw new Error('Authentication failed');
+        setPasskeyMfaToken(authData.mfaToken);
+        // The account's email, for "Back to login" and authenticator recovery.
+        setValue('email', authData.user.email);
+        setMfaUserRole(role);
+        setMfaCode('');
+        setStep('mfa');
         return;
       }
 
       queryClient.clear();
       storeLogin(authData.user);
+      broadcastLogin(authData.user);
       showToast.success('Welcome back!');
       router.push(redirect || ROLE_DASHBOARDS[role]);
     } catch (err) {
@@ -144,6 +189,34 @@ export default function AdminLoginPage() {
       }
     } finally {
       setPasskeyLoading(false);
+    }
+  };
+
+  const handlePasskeyMfaVerify = async () => {
+    if (!passkeyMfaToken) return;
+    setIsLoading(true);
+    try {
+      const verifyRes = await webauthnService.verifyMfa(passkeyMfaToken, mfaCode);
+      const authData = verifyRes.data;
+      if (!authData) throw new Error('Authentication failed');
+
+      queryClient.clear();
+      storeLogin(authData.user);
+      broadcastLogin(authData.user);
+      showToast.success('Welcome back!');
+      router.push(redirect || ROLE_DASHBOARDS[authData.user.role as Role]);
+    } catch (err) {
+      const error = err as ApiError;
+      // Expired, or too many wrong codes: the passkey step has to be redone.
+      if (error.code === 'MFA_SESSION_EXPIRED') {
+        setPasskeyMfaToken(null);
+        setUseBackupCode(false);
+        setMfaCode('');
+        setStep('email');
+      }
+      showToast.error(error.message || 'MFA verification failed');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -177,12 +250,12 @@ export default function AdminLoginPage() {
       if (user) {
         const role = user.role as Role;
         if (!ADMIN_ROLES.includes(role)) {
-          storeLogout();
-          showToast.error('Access denied. This portal is for administrators only.');
+          await refuseNonAdmin(true);
           return;
         }
         queryClient.clear();
         storeLogin(user);
+        broadcastLogin(user);
         showToast.success('MFA has been disabled. You are now logged in.');
         router.push(redirect || ROLE_DASHBOARDS[role]);
       }
@@ -354,22 +427,57 @@ export default function AdminLoginPage() {
                         Two-Factor Authentication
                       </h3>
                       <p className="mt-1 text-sm text-[var(--text-muted)]">
-                        Enter the 6-digit code from your authenticator app
+                        {useBackupCode
+                          ? 'Enter one of your backup codes (e.g. XXXX-XXXX)'
+                          : 'Enter the 6-digit code from your authenticator app'}
                       </p>
                     </div>
 
-                    <OtpInput value={mfaCode} onChange={setMfaCode} onComplete={handleMfaSubmit} />
+                    {useBackupCode ? (
+                      <Input
+                        label="Backup Code"
+                        type="text"
+                        placeholder="XXXX-XXXX"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        maxLength={9}
+                        autoFocus
+                      />
+                    ) : (
+                      <OtpInput
+                        value={mfaCode}
+                        onChange={setMfaCode}
+                        onComplete={handleMfaSubmit}
+                      />
+                    )}
 
                     <Button
                       type="submit"
                       fullWidth
                       className="mt-6"
                       isLoading={isLoading}
-                      disabled={mfaCode.length !== 6}
+                      disabled={useBackupCode ? mfaCode.length < 8 : mfaCode.length !== 6}
                       tooltip="Verify MFA and sign in"
                     >
                       Verify & Sign In
                     </Button>
+
+                    <Tooltip
+                      content={
+                        useBackupCode ? 'Switch to authenticator code' : 'Switch to backup code'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUseBackupCode(!useBackupCode);
+                          setMfaCode('');
+                        }}
+                        className="text-primary hover:text-primary-hover mt-3 w-full cursor-pointer text-center text-sm"
+                      >
+                        {useBackupCode ? 'Use authenticator code' : 'Use backup code'}
+                      </button>
+                    </Tooltip>
 
                     <Tooltip content="Return to login">
                       <button
@@ -378,6 +486,8 @@ export default function AdminLoginPage() {
                           setStep('password');
                           setMfaRequired(false);
                           setMfaCode('');
+                          setPasskeyMfaToken(null);
+                          setUseBackupCode(false);
                         }}
                         className="mt-3 w-full cursor-pointer text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
                       >

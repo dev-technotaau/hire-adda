@@ -1,8 +1,13 @@
 'use client';
 
+import type { SessionEndReason } from '@/lib/force-logout';
 import type { User } from '@/types/auth';
 
-type AuthMessage = { type: 'logout' } | { type: 'login'; user: User } | { type: 'session_expired' };
+type AuthMessage =
+  // `reason` is set when the server ended the session, so every tab can say why.
+  | { type: 'logout'; reason?: SessionEndReason }
+  | { type: 'login'; user: User }
+  | { type: 'session_expired' };
 
 const CHANNEL_NAME = 'ha_auth_channel';
 
@@ -21,8 +26,8 @@ function getChannel(): BroadcastChannel | null {
   return channel;
 }
 
-export function broadcastLogout() {
-  getChannel()?.postMessage({ type: 'logout' } satisfies AuthMessage);
+export function broadcastLogout(reason?: SessionEndReason) {
+  getChannel()?.postMessage({ type: 'logout', reason } satisfies AuthMessage);
 }
 
 export function broadcastLogin(user: User) {

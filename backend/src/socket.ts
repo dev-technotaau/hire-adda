@@ -9,6 +9,8 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { markUserOnline, markUserOffline } from './utils/online-users';
 import { getAccountRow, resolveImapCreds } from './services/email-account.service';
 import { watchMailbox } from './services/email-idle.service';
+import { prisma } from './config/prisma';
+import { sessionService } from './services/session.service';
 
 let io: Server;
 
@@ -34,23 +36,40 @@ export const initSocket = (httpServer: HttpServer) => {
   }
 
   // JWT Authentication middleware
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
     if (!token || typeof token !== 'string') {
       return next(new Error('Authentication required'));
     }
 
+    let decoded: { userId: string; email: string; role: string; sessionId?: string };
     try {
-      const decoded = jwt.verify(token, env.JWT_SECRET) as {
-        userId: string;
-        email: string;
-        role: string;
-      };
+      decoded = jwt.verify(token, env.JWT_SECRET) as typeof decoded;
+    } catch {
+      return next(new Error('Invalid or expired token'));
+    }
+
+    // The same checks as `protect`: a token that's still unexpired doesn't
+    // open a live connection for a revoked session or a deleted, suspended or
+    // deactivated account. The role is read now, not taken from the token, so
+    // a removed admin can't rejoin the admin rooms.
+    try {
+      if (decoded.sessionId && !(await sessionService.isSessionActive(decoded.sessionId))) {
+        return next(new Error('Session has been revoked'));
+      }
+      const user = await prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: { role: true, isActive: true, isSuspended: true },
+      });
+      if (!user || !user.isActive || user.isSuspended) {
+        return next(new Error('Account is not active'));
+      }
       (socket as any).userId = decoded.userId;
-      (socket as any).userRole = decoded.role;
+      (socket as any).userRole = user.role;
+      (socket as any).sessionId = decoded.sessionId || null;
       next();
     } catch {
-      next(new Error('Invalid or expired token'));
+      next(new Error('Authentication failed'));
     }
   });
 
@@ -63,6 +82,9 @@ export const initSocket = (httpServer: HttpServer) => {
       socket.join(`user:${userId}`);
       markUserOnline(userId).catch(() => {});
     }
+    // Per-session room, so revoking one session can reach just that browser.
+    const sessionId = (socket as any).sessionId as string | null;
+    if (sessionId) socket.join(`session:${sessionId}`);
 
     // Super-admins / admins auto-join the WhatsApp inbox room for live updates;
     // opening a thread additionally joins a per-conversation room.

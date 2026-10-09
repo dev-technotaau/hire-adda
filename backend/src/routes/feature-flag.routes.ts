@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaEnabled } from '../middleware/require-mfa';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requirePermission } from '../middleware/require-permission';
 import { cache } from '../middleware/cache';
@@ -27,6 +28,7 @@ router.get(
   '/',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireMfaEnabled,
   requirePermission('platform.feature_flags.view'),
   featureFlagController.getFlags
 );
@@ -36,6 +38,7 @@ router.get(
   '/:key',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireMfaEnabled,
   requirePermission('platform.feature_flags.view'),
   featureFlagController.getFlagByKey
 );

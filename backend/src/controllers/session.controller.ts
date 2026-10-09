@@ -24,6 +24,7 @@ export const revokeSession = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     await sessionService.revokeSession(req.user.id, req.params.id as string);
+    void sessionService.announceEnded({ sessionIds: [req.params.id as string] }, 'revoked');
     res.status(200).json({ status: 'success', message: 'Session revoked' });
   } catch (error) {
     next(error);
@@ -38,7 +39,8 @@ export const revokeAllSessions = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     // Exclude current session so the user stays logged in
-    await sessionService.revokeAllSessions(req.user.id, req.user.sessionId);
+    const ended = await sessionService.revokeAllSessions(req.user.id, req.user.sessionId);
+    void sessionService.announceEnded({ sessionIds: ended }, 'revoked');
     res.status(200).json({ status: 'success', message: 'All other sessions revoked' });
   } catch (error) {
     next(error);

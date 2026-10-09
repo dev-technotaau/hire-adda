@@ -38,6 +38,17 @@ export const requireMfaEnabled = async (
 };
 
 /**
+ * `requireMfaEnabled` for ADMIN and SUPER_ADMIN callers only; anyone else
+ * passes. For routers whose endpoints serve customers and staff alike
+ * (tickets, verifications), so admins acting there need MFA too.
+ * Must be used after `protect`.
+ */
+export const requireMfaForAdmins = (req: Request, res: Response, next: NextFunction): void => {
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'SUPER_ADMIN') return next();
+  void requireMfaEnabled(req, res, next);
+};
+
+/**
  * Block ADMIN users from managing their own MFA (must be done by SUPER_ADMIN).
  * Must be used after `protect` middleware.
  */

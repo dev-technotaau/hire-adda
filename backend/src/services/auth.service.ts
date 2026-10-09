@@ -527,9 +527,17 @@ export const logout = async (
 // ===============================
 // Logout Everywhere
 // ===============================
-export const logoutEverywhere = async (userId: string): Promise<void> => {
+export const logoutEverywhere = async (
+  userId: string,
+  currentSessionId?: string
+): Promise<void> => {
   await revokeAllUserTokens(userId);
-  await sessionService.revokeAllSessions(userId);
+  const ended = await sessionService.revokeAllSessions(userId);
+  // This browser is signing out already; tell the others now.
+  void sessionService.announceEnded(
+    { sessionIds: ended.filter((id) => id !== currentSessionId) },
+    'revoked'
+  );
 
   // Notify user via email
   const user = await prisma.user.findUnique({
@@ -600,6 +608,22 @@ export const refreshTokens = async (
 
   // Preserve sessionId from old token
   const sessionId = tokenRecord.sessionId || undefined;
+
+  // No new tokens for a suspended or deactivated account or a revoked session:
+  // refreshing would keep the browser looking signed in while every request
+  // is refused.
+  if (!tokenRecord.user.isActive || tokenRecord.user.isSuspended) {
+    await revokeToken(oldRefreshToken);
+    throw new AppError(
+      'Your account is no longer active. Please contact support.',
+      401,
+      tokenRecord.user.isSuspended ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_DEACTIVATED'
+    );
+  }
+  if (sessionId && !(await sessionService.isSessionActive(sessionId))) {
+    await revokeToken(oldRefreshToken);
+    throw new AppError('Session has been revoked. Please log in again.', 401, 'SESSION_REVOKED');
+  }
 
   // Revoke old token
   await revokeToken(oldRefreshToken);
@@ -875,8 +899,10 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
     },
   });
 
-  // Revoke all refresh tokens for security
+  // Revoke all refresh tokens and sessions: a reset signs every device out.
   await revokeAllUserTokens(user.id);
+  const ended = await sessionService.revokeAllSessions(user.id);
+  void sessionService.announceEnded({ sessionIds: ended }, 'revoked');
 
   // Reset OTP attempt counter after successful reset
   resetOtpAttempts(user.id).catch(() => {});
@@ -940,7 +966,8 @@ export const initiateChangePassword = async (
 // ===============================
 export const confirmChangePassword = async (
   userId: string,
-  data: ConfirmChangePasswordInput
+  data: ConfirmChangePasswordInput,
+  currentSessionId?: string
 ): Promise<void> => {
   const { otp, newPassword } = data;
   const hashedOtp = hashToken(otp);
@@ -973,7 +1000,10 @@ export const confirmChangePassword = async (
     },
   });
 
-  await revokeAllUserTokens(userId);
+  // Sign out every other device now; this one stays signed in.
+  await revokeAllUserTokens(userId, currentSessionId);
+  const ended = await sessionService.revokeAllSessions(userId, currentSessionId);
+  void sessionService.announceEnded({ sessionIds: ended }, 'revoked');
 
   // Notify user about password change (fire-and-forget)
   void import('./notification.service')
@@ -1748,7 +1778,10 @@ export const resendChangeMobileOtp = async (userId: string): Promise<void> => {
 // ===============================
 // Account Deletion
 // ===============================
-export const requestAccountDeletion = async (userId: string): Promise<void> => {
+export const requestAccountDeletion = async (
+  userId: string,
+  currentSessionId?: string
+): Promise<void> => {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
 
@@ -1759,7 +1792,12 @@ export const requestAccountDeletion = async (userId: string): Promise<void> => {
 
   // Revoke all tokens and sessions
   await revokeAllUserTokens(userId);
-  await sessionService.revokeAllSessions(userId);
+  const ended = await sessionService.revokeAllSessions(userId);
+  // This browser is signing out already; tell the others now.
+  void sessionService.announceEnded(
+    { sessionIds: ended.filter((id) => id !== currentSessionId) },
+    'revoked'
+  );
 
   // Notify user (email + in-app)
   void import('./notification.service')

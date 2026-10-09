@@ -33,12 +33,13 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ pat
       return NextResponse.json(data, { status: res.status });
     }
 
-    // Token route — strip tokens, set cookies
-    const { accessToken, refreshToken, ...safeData } = data.data || {};
+    // Token route — strip tokens, set cookies (as password login does,
+    // including the session id that marks "this device" in active sessions)
+    const { accessToken, refreshToken, sessionId, ...safeData } = data.data || {};
 
     if (accessToken && refreshToken) {
       const response = NextResponse.json({ ...data, data: safeData });
-      return setAuthCookies(response, accessToken, refreshToken);
+      return setAuthCookies(response, accessToken, refreshToken, true, sessionId);
     }
 
     return NextResponse.json(data);

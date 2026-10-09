@@ -114,7 +114,7 @@ export const logoutEverywhere = async (
       throw new AppError('Not authorized', 401);
     }
 
-    await authService.logoutEverywhere(req.user.id);
+    await authService.logoutEverywhere(req.user.id, req.user.sessionId);
 
     res.status(200).json({
       status: 'success',
@@ -264,7 +264,7 @@ export const confirmChangePassword = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    await authService.confirmChangePassword(req.user.id, req.body);
+    await authService.confirmChangePassword(req.user.id, req.body, req.user.sessionId);
 
     res.status(200).json({
       status: 'success',
@@ -823,7 +823,7 @@ export const requestAccountDeletion = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    await authService.requestAccountDeletion(req.user.id);
+    await authService.requestAccountDeletion(req.user.id, req.user.sessionId);
     res.status(200).json({
       status: 'success',
       message:

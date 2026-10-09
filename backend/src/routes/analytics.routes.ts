@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as analyticsController from '../controllers/analytics.controller';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaEnabled } from '../middleware/require-mfa';
 import { requireAnyPermission } from '../middleware/require-permission';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role } from '@prisma/client';
@@ -23,6 +24,7 @@ const router = Router();
 
 router.use(protect);
 router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+router.use(requireMfaEnabled);
 router.use(trackAdminActivity);
 
 router.get(

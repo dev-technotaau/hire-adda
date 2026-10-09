@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaEnabled } from '../middleware/require-mfa';
 import { requirePermission } from '../middleware/require-permission';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import * as reportController from '../controllers/report.controller';
@@ -33,6 +34,7 @@ const router = Router();
 
 router.use(protect);
 router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
+router.use(requireMfaEnabled);
 router.use(trackAdminActivity);
 
 /* ─── Quick exports — now filterable by range + segment ──────────── */

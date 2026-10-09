@@ -29,22 +29,30 @@ export const loginOptionsSchema = z.object({
 });
 
 export const loginVerifySchema = z.object({
-  body: z.object({
-    credential: z.object({
-      id: z.string(),
-      rawId: z.string(),
-      response: z.object({
-        authenticatorData: z.string(),
-        clientDataJSON: z.string(),
-        signature: z.string(),
-        userHandle: z.string().optional(),
-      }),
-      type: z.literal('public-key'),
-      clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
-      authenticatorAttachment: z.string().optional(),
+  body: z
+    .object({
+      credential: z
+        .object({
+          id: z.string(),
+          rawId: z.string(),
+          response: z.object({
+            authenticatorData: z.string(),
+            clientDataJSON: z.string(),
+            signature: z.string(),
+            userHandle: z.string().optional(),
+          }),
+          type: z.literal('public-key'),
+          clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
+          authenticatorAttachment: z.string().optional(),
+        })
+        .optional(),
+      mfaCode: z.string().optional(),
+      // From the first call's "MFA required" reply; sent back with the code.
+      mfaToken: z.string().min(20).max(200).optional(),
+    })
+    .refine((body) => body.credential || (body.mfaToken && body.mfaCode), {
+      message: 'Send the passkey response, or the MFA token with a code',
     }),
-    mfaCode: z.string().optional(),
-  }),
 });
 
 export const deleteCredentialSchema = z.object({

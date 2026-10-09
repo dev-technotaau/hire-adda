@@ -48,7 +48,11 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
     if (decoded.sessionId) {
       const sessionActive = await sessionService.isSessionActive(decoded.sessionId);
       if (!sessionActive) {
-        throw new AppError('Session has been revoked. Please log in again.', 401);
+        throw new AppError(
+          'Session has been revoked. Please log in again.',
+          401,
+          'SESSION_REVOKED'
+        );
       }
     }
 
@@ -68,16 +72,24 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
     });
 
     if (!user) {
-      throw new AppError('User no longer exists.', 401);
+      throw new AppError('User no longer exists.', 401, 'USER_NOT_FOUND');
     }
 
     // Check if account is active and not suspended
     if (!user.isActive) {
-      throw new AppError('Your account has been deactivated. Please contact support.', 403);
+      throw new AppError(
+        'Your account has been deactivated. Please contact support.',
+        403,
+        'ACCOUNT_DEACTIVATED'
+      );
     }
 
     if (user.isSuspended) {
-      throw new AppError('Your account has been suspended. Please contact support.', 403);
+      throw new AppError(
+        'Your account has been suspended. Please contact support.',
+        403,
+        'ACCOUNT_SUSPENDED'
+      );
     }
 
     // Check session timeout

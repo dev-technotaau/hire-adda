@@ -11,6 +11,9 @@ import { useAuthStore } from '@/store/auth.store';
 import { useMaintenanceStore } from '@/store/maintenance.store';
 import { useSocket } from '@/hooks/use-socket';
 import { onAuthMessage } from '@/lib/auth-channel';
+import { authNoticeFor, takeAuthNotice } from '@/lib/force-logout';
+import { ROLE_DASHBOARDS } from '@/constants/routes';
+import type { Role } from '@/types/auth';
 import { analytics } from '@/lib/analytics/track';
 import { pushService } from '@/services/push.service';
 import { useFeatureFlags } from '@/hooks/use-feature-flags';
@@ -153,13 +156,29 @@ function AuthSyncListener({ children }: { children: ReactNode }) {
   const storeLogin = useAuthStore((s) => s.login);
   const storeLogout = useAuthStore((s) => s.logout);
 
+  // Why the server signed this browser out (see `forceLogout`), shown once
+  // on the page it lands on. No cleanup: it must survive a double mount.
+  useEffect(() => {
+    const notice = takeAuthNotice();
+    if (notice) setTimeout(() => showToast.error(notice), 300);
+  }, []);
+
   useEffect(() => {
     return onAuthMessage((msg) => {
       if (msg.type === 'logout' || msg.type === 'session_expired') {
+        if (msg.type === 'logout' && msg.reason) showToast.error(authNoticeFor(msg.reason));
         signOutFirebase().catch(() => {});
         getQueryClient().clear();
         storeLogout();
       } else if (msg.type === 'login') {
+        // Another tab signed in to a different account. The browser now holds
+        // that account's session, so this tab (showing the other account) opens
+        // that account's dashboard instead of quietly carrying on.
+        const current = useAuthStore.getState().user;
+        if (current && current.id !== msg.user.id) {
+          window.location.href = ROLE_DASHBOARDS[msg.user.role as Role] ?? '/';
+          return;
+        }
         getQueryClient().clear();
         storeLogin(msg.user);
       }

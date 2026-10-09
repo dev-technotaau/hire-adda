@@ -106,8 +106,7 @@ export const trackAdminActivity = (req: Request, res: Response, next: NextFuncti
     if (!isMutation) return;
 
     const durationMs = Number((process.hrtime.bigint() - startedAt) / 1_000_000n);
-    const ipHeader = req.headers['x-forwarded-for'];
-    const ip = Array.isArray(ipHeader) ? ipHeader[0] : ipHeader || req.socket.remoteAddress;
+    const ip = req.ip || req.socket.remoteAddress;
 
     prisma.adminActivityLog
       .create({

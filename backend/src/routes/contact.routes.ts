@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaEnabled } from '../middleware/require-mfa';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requirePermission } from '../middleware/require-permission';
 import { validate } from '../validators/validate';
@@ -29,6 +30,7 @@ router.get(
   '/',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireMfaEnabled,
   requirePermission('support.contact.view'),
   contactController.listContactMessages
 );
@@ -38,6 +40,7 @@ router.patch(
   '/:id/read',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireMfaEnabled,
   requirePermission('support.contact.view'),
   contactController.markContactMessageRead
 );
@@ -47,6 +50,7 @@ router.delete(
   '/:id',
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
+  requireMfaEnabled,
   requirePermission('support.contact.delete'),
   contactController.deleteContactMessage
 );

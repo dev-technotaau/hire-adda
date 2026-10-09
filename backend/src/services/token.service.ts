@@ -92,16 +92,24 @@ export const revokeToken = async (token: string): Promise<void> => {
 /**
  * Revoke all refresh tokens for a user (logout everywhere)
  * @param userId - User ID
+ * @param exceptSessionId - Keep this session's tokens (the caller's own device)
  */
-export const revokeAllUserTokens = async (userId: string): Promise<void> => {
+export const revokeAllUserTokens = async (
+  userId: string,
+  exceptSessionId?: string
+): Promise<void> => {
+  const where = exceptSessionId
+    ? { userId, OR: [{ sessionId: null }, { sessionId: { not: exceptSessionId } }] }
+    : { userId };
+
   // Fetch hashed tokens before revoking so we can invalidate cache
   const tokens = await prisma.refreshToken.findMany({
-    where: { userId, isRevoked: false },
+    where: { ...where, isRevoked: false },
     select: { token: true },
   });
 
   const result = await prisma.refreshToken.updateMany({
-    where: { userId },
+    where,
     data: { isRevoked: true },
   });
 

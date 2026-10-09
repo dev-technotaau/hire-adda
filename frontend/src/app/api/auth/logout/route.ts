@@ -6,8 +6,8 @@ export async function POST(request: NextRequest) {
   try {
     const { refreshToken } = await getTokensFromCookies();
 
-    // Clear cached refresh tokens so stale session can't be reused
-    clearRefreshCache();
+    // Clear this session's cached refresh so it can't be reused
+    clearRefreshCache(refreshToken);
 
     // Tell backend to revoke the refresh token
     if (refreshToken) {
@@ -25,7 +25,6 @@ export async function POST(request: NextRequest) {
 
     return clearAuthCookies(response);
   } catch {
-    clearRefreshCache();
     // Always clear cookies even on error
     const response = NextResponse.json({
       status: 'success',

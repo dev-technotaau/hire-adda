@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { transformError } from '@/lib/api';
 import type { ApiResponse } from '@/types/api';
 import type {
   WebAuthnCredential,
@@ -22,6 +23,13 @@ const webauthnApi = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+// Errors arrive as the app's ApiError (the server's message and code), like
+// the main client, rather than axios's "Request failed with status code 401".
+webauthnApi.interceptors.response.use(
+  (res) => res,
+  (error) => Promise.reject(transformError(error)),
+);
+
 export const webauthnService = {
   async getRegistrationOptions(): Promise<ApiResponse<PublicKeyCredentialCreationOptionsJSON>> {
     const res = await webauthnApi.post('/register/options');
@@ -43,14 +51,17 @@ export const webauthnService = {
     return res.data;
   },
 
-  async verifyAuthentication(
-    credential: unknown,
-    mfaCode?: string,
-  ): Promise<ApiResponse<AuthResponse>> {
-    const res = await webauthnApi.post('/login/verify', {
-      credential,
-      ...(mfaCode && { mfaCode }),
-    });
+  async verifyAuthentication(credential: unknown): Promise<ApiResponse<AuthResponse>> {
+    const res = await webauthnApi.post('/login/verify', { credential });
+    return res.data;
+  },
+
+  /**
+   * Finish a passkey sign-in on an account with MFA: the `mfaToken` from
+   * `verifyAuthentication`'s "MFA required" reply, plus the code.
+   */
+  async verifyMfa(mfaToken: string, mfaCode: string): Promise<ApiResponse<AuthResponse>> {
+    const res = await webauthnApi.post('/login/verify', { mfaToken, mfaCode });
     return res.data;
   },
 

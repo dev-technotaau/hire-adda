@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaForAdmins } from '../middleware/require-mfa';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requireAnyPermission } from '../middleware/require-permission';
 import * as verificationController from '../controllers/verification.controller';
@@ -47,6 +48,8 @@ const upload = multer({
 router.post('/employment-response/:token', verificationController.processEmploymentResponse);
 
 router.use(protect);
+// Admins need MFA here too; candidates and employers are unaffected.
+router.use(requireMfaForAdmins);
 
 // User: Request Verification
 router.post(

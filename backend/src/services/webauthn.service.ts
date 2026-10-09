@@ -20,30 +20,43 @@ const RP_NAME = env.WEBAUTHN_RP_NAME;
 const ORIGIN = env.WEBAUTHN_ORIGIN;
 const CHALLENGE_TTL = 300; // 5 minutes
 
-function challengeKey(sessionId: string, type: 'reg' | 'auth'): string {
-  return `webauthn:challenge:${type}:${sessionId}`;
+/**
+ * Where a challenge waits between "options" and "verify". Registration is
+ * signed in, so its challenge is keyed by the user. Sign-in isn't, and nothing
+ * about an anonymous caller is stable here (every request reaches the backend
+ * from the same internal address), so a sign-in challenge is keyed by its own
+ * value and found again from the signed response.
+ */
+function challengeKey(id: string, type: 'reg' | 'auth'): string {
+  return `webauthn:challenge:${type}:${id}`;
 }
 
-async function storeChallenge(
-  sessionId: string,
-  type: 'reg' | 'auth',
-  challenge: string
-): Promise<void> {
+async function storeChallenge(id: string, type: 'reg' | 'auth', challenge: string): Promise<void> {
   try {
-    await redis.set(challengeKey(sessionId, type), challenge, 'EX', CHALLENGE_TTL);
+    await redis.set(challengeKey(id, type), challenge, 'EX', CHALLENGE_TTL);
   } catch (error) {
     logger.error('Failed to store WebAuthn challenge in Redis:', error);
     throw new AppError('Authentication service unavailable', 503, 'REDIS_UNAVAILABLE');
   }
 }
 
-async function getChallenge(sessionId: string, type: 'reg' | 'auth'): Promise<string | null> {
+async function getChallenge(id: string, type: 'reg' | 'auth'): Promise<string | null> {
   try {
-    const challenge = await redis.get(challengeKey(sessionId, type));
+    const challenge = await redis.get(challengeKey(id, type));
     if (challenge) {
-      await redis.del(challengeKey(sessionId, type));
+      await redis.del(challengeKey(id, type));
     }
     return challenge;
+  } catch (error) {
+    logger.error('Failed to retrieve WebAuthn challenge from Redis:', error);
+    throw new AppError('Authentication service unavailable', 503, 'REDIS_UNAVAILABLE');
+  }
+}
+
+/** Use up a sign-in challenge: true only the first time, and only if we issued it. */
+async function consumeSignInChallenge(challenge: string): Promise<boolean> {
+  try {
+    return (await redis.del(challengeKey(challenge, 'auth'))) === 1;
   } catch (error) {
     logger.error('Failed to retrieve WebAuthn challenge from Redis:', error);
     throw new AppError('Authentication service unavailable', 503, 'REDIS_UNAVAILABLE');
@@ -122,7 +135,7 @@ export const webauthnService = {
     return { credentialId: stored.id, friendlyName: stored.friendlyName };
   },
 
-  async generateAuthenticationOptions(sessionId: string, userId?: string) {
+  async generateAuthenticationOptions(userId?: string) {
     let allowCredentials: { id: string; transports: AuthenticatorTransportFuture[] }[] | undefined;
 
     if (userId) {
@@ -142,16 +155,11 @@ export const webauthnService = {
       allowCredentials,
     });
 
-    await storeChallenge(sessionId, 'auth', options.challenge);
+    await storeChallenge(options.challenge, 'auth', options.challenge);
     return options;
   },
 
-  async verifyAuthentication(credential: AuthenticationResponseJSON, sessionId: string) {
-    const expectedChallenge = await getChallenge(sessionId, 'auth');
-    if (!expectedChallenge) {
-      throw new AppError('Authentication challenge expired or not found', 401, 'CHALLENGE_EXPIRED');
-    }
-
+  async verifyAuthentication(credential: AuthenticationResponseJSON) {
     const storedCredential = await prisma.webAuthnCredential.findUnique({
       where: { credentialId: credential.id },
       include: { user: true },
@@ -161,18 +169,40 @@ export const webauthnService = {
       throw new AppError('Credential not found', 404, 'CREDENTIAL_NOT_FOUND');
     }
 
-    const verification = await verifyAuthenticationResponse({
-      response: credential,
-      expectedChallenge,
-      expectedOrigin: ORIGIN,
-      expectedRPID: RP_ID,
-      credential: {
-        id: storedCredential.credentialId,
-        publicKey: storedCredential.publicKey,
-        counter: Number(storedCredential.counter),
-        transports: storedCredential.transports as AuthenticatorTransportFuture[],
-      },
-    });
+    // The challenge comes from the signed response, so it must be one we
+    // issued and haven't seen back yet.
+    let challengeKnown = true;
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response: credential,
+        expectedChallenge: async (challenge) => {
+          challengeKnown = await consumeSignInChallenge(challenge);
+          return challengeKnown;
+        },
+        expectedOrigin: ORIGIN,
+        expectedRPID: RP_ID,
+        credential: {
+          id: storedCredential.credentialId,
+          publicKey: storedCredential.publicKey,
+          counter: Number(storedCredential.counter),
+          transports: storedCredential.transports as AuthenticatorTransportFuture[],
+        },
+      });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (!challengeKnown) {
+        throw new AppError(
+          'Authentication challenge expired or not found',
+          401,
+          'CHALLENGE_EXPIRED'
+        );
+      }
+      logger.warn('WebAuthn sign-in response rejected', {
+        err: error instanceof Error ? error.message : error,
+      });
+      throw new AppError('Authentication verification failed', 401, 'AUTH_VERIFICATION_FAILED');
+    }
 
     if (!verification.verified) {
       throw new AppError('Authentication verification failed', 401, 'AUTH_VERIFICATION_FAILED');

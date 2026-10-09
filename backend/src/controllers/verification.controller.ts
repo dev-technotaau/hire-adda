@@ -178,10 +178,7 @@ export const reviewVerification = async (req: Request, res: Response, next: Next
       entityId: requestId,
       performedBy: req.user.id,
       details: { method: req.method, url: req.originalUrl, status, comments },
-      ipAddress:
-        (Array.isArray(req.headers['x-forwarded-for'])
-          ? req.headers['x-forwarded-for'][0]
-          : req.headers['x-forwarded-for']) || req.socket.remoteAddress,
+      ipAddress: req.ip || req.socket.remoteAddress,
       userAgent: req.get('User-Agent'),
     }).catch(() => {});
 

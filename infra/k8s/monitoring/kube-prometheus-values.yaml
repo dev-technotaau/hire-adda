@@ -146,7 +146,12 @@ alertmanager:
 
 # ── Grafana ──
 grafana:
-  adminPassword: 'Hire@2026/2002'
+  # Admin login comes from the sealed `grafana-admin-credentials` Secret
+  # (infra/k8s/security/sealed-secrets/), not a plaintext value here.
+  admin:
+    existingSecret: grafana-admin-credentials
+    userKey: admin-user
+    passwordKey: admin-password
   resources:
     requests:
       memory: '128Mi'

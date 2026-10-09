@@ -26,6 +26,7 @@ import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { cn } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
+import { broadcastLogin } from '@/lib/auth-channel';
 import { useAuthStore } from '@/store/auth.store';
 import type { ApiError } from '@/types/api';
 import type { Role } from '@/types/auth';
@@ -148,6 +149,7 @@ export default function RoleRegisterForm({
       // Tokens are set as httpOnly cookies by the BFF — just store user
       const verifiedUser = res.data.user;
       storeLogin(verifiedUser);
+      broadcastLogin(verifiedUser);
       const userRole = verifiedUser.role as Role;
       // Honor `?redirect=...` so flows like team-invite acceptance
       // (`/team/accept?token=`) auto-resume after signup. Default to the

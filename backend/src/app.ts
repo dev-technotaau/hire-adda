@@ -29,8 +29,13 @@ const app: Application = express();
 // API v1 Router (for versioning)
 const apiV1Router = Router();
 
-// Trust proxy - required when behind Nginx/load balancer
-app.set('trust proxy', 1);
+// Trust proxy. Every hop in front of the app is inside the cluster
+// (ingress-nginx, the internal nginx, the frontend's BFF), so trust private
+// addresses and take the first public one in X-Forwarded-For: the visitor, as
+// ingress-nginx sets it from Cloudflare's CF-Connecting-IP. (Trusting one hop
+// meant the website's calls, which come through the BFF and the internal
+// nginx, all showed the BFF pod's 10.42.x.x.)
+app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
 import { env } from './config/env';
 

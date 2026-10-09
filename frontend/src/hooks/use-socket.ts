@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { QUERY_KEYS } from '@/constants/config';
 import { APP_CONFIG } from '@/constants/config';
 import { showToast } from '@/components/ui/Toast';
+import { forceLogout, type SessionEndReason } from '@/lib/force-logout';
 
 let globalSocket: Socket | null = null;
 let socketState: 'disconnected' | 'connecting' | 'connected' = 'disconnected';
@@ -139,6 +140,12 @@ export function useSocket() {
       newSocket.on('application_update', () => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.APPLIED });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.LIST });
+      });
+
+      // The server ended this session (revoked, or the account was suspended,
+      // deactivated or deleted): sign this browser out now, not on its next request.
+      newSocket.on('auth:session-ended', (data?: { reason?: SessionEndReason }) => {
+        void forceLogout(data?.reason ?? 'revoked');
       });
 
       globalSocket = newSocket;

@@ -8,7 +8,8 @@
  *
  *   - Bucket: marketing
  *   - Loader: www.redditstatic.com/ads/pixel.js
- *   - Beacon: events.redditmedia.com
+ *   - Beacons: events.redditmedia.com, alb.reddit.com (image + fetch;
+ *     both need allowing in the CSP in src/proxy.ts)
  */
 
 import Script from 'next/script';

@@ -2,6 +2,7 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { ApiError } from '@/types/api';
 import { useMaintenanceStore } from '@/store/maintenance.store';
 import { broadcastLogout } from '@/lib/auth-channel';
+import { forceLogout, setAuthNotice } from '@/lib/force-logout';
 
 /** Raw error body shape returned by the backend — supports both legacy and new formats */
 interface RawErrorBody {
@@ -103,6 +104,16 @@ api.interceptors.response.use(
       }
     }
 
+    // Suspended or deactivated while signed in: sign out properly, with the reason.
+    if (error.response?.status === 403) {
+      const code = (error.response.data as RawErrorBody)?.error?.code;
+      if (code === 'ACCOUNT_SUSPENDED' || code === 'ACCOUNT_DEACTIVATED') {
+        void forceLogout(
+          code === 'ACCOUNT_SUSPENDED' ? 'account_suspended' : 'account_deactivated',
+        );
+      }
+    }
+
     // Handle 429 Too Many Requests — wait and retry once
     if (error.response?.status === 429 && !originalRequest._rateLimitRetry) {
       originalRequest._rateLimitRetry = true;
@@ -144,7 +155,7 @@ api.interceptors.response.use(
   },
 );
 
-function transformError(error: AxiosError<ApiError>): ApiError {
+export function transformError(error: AxiosError<ApiError>): ApiError {
   if (error.response?.data) {
     const data = error.response.data as RawErrorBody;
     const message = data.error?.message || data.message || 'An unexpected error occurred';
@@ -206,6 +217,7 @@ function redirectToLogin() {
 
   if (isProtected && !path.startsWith('/auth/') && !path.startsWith('/portal/')) {
     redirectPending = true;
+    setAuthNotice('expired');
     const loginUrl = isAdminRoute ? '/portal/login' : '/auth/login';
     window.location.href = `${loginUrl}?redirect=${encodeURIComponent(path)}`;
   }

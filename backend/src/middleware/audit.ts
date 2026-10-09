@@ -67,7 +67,7 @@ function redactSensitive(obj: unknown): unknown {
 export const audit = (action: string, entity: string) => {
   return async (req: Request, _res: Response, next: NextFunction) => {
     if (req.user) {
-      const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+      const ip = req.ip || req.socket.remoteAddress;
       const userAgent = req.get('User-Agent');
       // `req.body` can be undefined on POSTs sent with no body / no JSON
       // Content-Type (e.g. action routes like `/templates/sync`), so guard it —

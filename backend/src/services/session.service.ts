@@ -1,6 +1,15 @@
 import { prisma } from '../config/prisma';
 import redis from '../config/redis';
 import logger from '../config/logger';
+import { revokeAllUserTokens } from './token.service';
+
+/** Why a session ended, as sent to the browser (`auth:session-ended`). */
+export type SessionEndReason =
+  | 'revoked'
+  | 'account_suspended'
+  | 'account_deactivated'
+  | 'account_deleted'
+  | 'role_changed';
 import { AppError } from '../middleware/error';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -164,7 +173,8 @@ class SessionService {
       .catch(() => {}); // Non-critical, don't throw
   }
 
-  async revokeAllSessions(userId: string, excludeSessionId?: string) {
+  /** Revoke every active session (but `excludeSessionId`); returns the revoked ids. */
+  async revokeAllSessions(userId: string, excludeSessionId?: string): Promise<string[]> {
     const where: { userId: string; isActive: true; id?: { not: string } } = {
       userId,
       isActive: true,
@@ -187,6 +197,47 @@ class SessionService {
       redis.del(fullSessionKey(session.id)).catch(() => {});
       await this.revokeLinkedTokens(session.id);
     }
+    return sessions.map((s) => s.id);
+  }
+
+  /**
+   * Tell the browsers on these sessions they were signed out (an open tab
+   * would otherwise only notice on its next request), then drop their live
+   * connections. Sockets join `user:<id>` and `session:<id>` on connect.
+   * Best-effort: the revocation itself has already happened.
+   */
+  async announceEnded(
+    target: { userId: string } | { sessionIds: string[] },
+    reason: SessionEndReason
+  ): Promise<void> {
+    const rooms =
+      'userId' in target
+        ? [`user:${target.userId}`]
+        : target.sessionIds.map((id) => `session:${id}`);
+    if (rooms.length === 0) return;
+    try {
+      const { getIO } = await import('../socket');
+      const io = getIO();
+      io.to(rooms).emit('auth:session-ended', { reason });
+      // A moment for the message to arrive before the connection closes.
+      setTimeout(() => io.in(rooms).disconnectSockets(true), 1500);
+    } catch (err) {
+      logger.warn('Could not announce ended sessions', {
+        reason,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+
+  /**
+   * Sign a user out everywhere because their account changed (suspended,
+   * deactivated, deleted, role changed): every refresh token and session is
+   * revoked and their open tabs are told why.
+   */
+  async endAllForAccount(userId: string, reason: SessionEndReason): Promise<void> {
+    await revokeAllUserTokens(userId);
+    await this.revokeAllSessions(userId);
+    await this.announceEnded({ userId }, reason);
   }
 
   /**

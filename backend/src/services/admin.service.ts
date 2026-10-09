@@ -5,6 +5,7 @@ import { AppError } from '../middleware/error';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
+import { sessionService } from './session.service';
 
 const VALID_AUDIT_ACTIONS = new Set([
   'PASSWORD_CHANGE',
@@ -320,6 +321,8 @@ export class AdminService {
     if (user.role === Role.SUPER_ADMIN) {
       throw new AppError('Cannot delete a super admin', 403);
     }
+    // Signed out everywhere first, so open tabs are told before the account goes.
+    await sessionService.endAllForAccount(userId, 'account_deleted');
     await prisma.user.delete({ where: { id: userId } });
   }
 
@@ -367,6 +370,9 @@ export class AdminService {
         },
       }),
     ]);
+
+    // Signed out everywhere at once, not on each device's next request.
+    await sessionService.endAllForAccount(userId, 'account_suspended');
 
     // Notify the suspended user
     void import('./notification.service')
@@ -437,6 +443,9 @@ export class AdminService {
         },
       }),
     ]);
+
+    // Their signed-in tabs still carry the old role; sign them out everywhere.
+    await sessionService.endAllForAccount(userId, 'role_changed');
 
     // Publish Kafka event
     publishEvent(KafkaTopics.ADMIN_ROLE_CHANGED, userId, {
@@ -1436,6 +1445,11 @@ export class AdminService {
         },
       }),
     ]);
+
+    // Signed out everywhere at once, not on each device's next request.
+    for (const user of users) {
+      await sessionService.endAllForAccount(user.id, 'account_suspended');
+    }
 
     // Fire-and-forget: notify users
     void import('./notification.service')

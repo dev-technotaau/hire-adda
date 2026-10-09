@@ -66,7 +66,8 @@ function nextWithCsp(): NextResponse {
   //   Pinterest Tag …………………………… s.pinimg.com (loader),
   //                                ct.pinterest.com (beacon)
   //   Reddit Pixel …………………………… www.redditstatic.com (loader),
-  //                                events.redditmedia.com (beacon)
+  //                                events.redditmedia.com, alb.reddit.com
+  //                                (beacons; alb also takes fetch calls)
   //   X / Twitter Pixel ……………… static.ads-twitter.com (loader),
   //                                t.co, analytics.twitter.com (beacon)
   //   TikTok Pixel ……………………… analytics.tiktok.com (loader+beacon),
@@ -214,8 +215,9 @@ function nextWithCsp(): NextResponse {
       // Pinterest
       'https://ct.pinterest.com',
       // Reddit (pixel-config XHR fetches conversion-event config
-      // before each track call; events beacon takes the actual hit).
-      'https://events.redditmedia.com https://pixel-config.reddit.com',
+      // before each track call; the pixel sends its events with fetch to
+      // alb.reddit.com/rp, alongside the events.redditmedia.com beacon).
+      'https://events.redditmedia.com https://pixel-config.reddit.com https://alb.reddit.com',
       // Twitter
       'https://analytics.twitter.com https://t.co',
       // TikTok

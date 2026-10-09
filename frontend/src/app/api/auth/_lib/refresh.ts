@@ -1,78 +1,86 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { BACKEND_URL, BFF_SECRET, COOKIE_NAMES } from './config';
 
-/** Mutex to prevent concurrent refresh calls from the proxy */
-let refreshPromise: Promise<{ accessToken: string; refreshToken: string } | null> | null = null;
+type Tokens = { accessToken: string; refreshToken: string };
+
+/*
+ * This module is shared by EVERY user's requests on the server, so nothing it
+ * holds may reach a request that didn't present the matching refresh token.
+ * Both maps are keyed by the refresh token a refresh was made from. (They
+ * used to be single module-wide values: a request with no or another user's
+ * cookie was handed whoever refreshed last, and signed in as them.)
+ */
+
+/** Refreshes in flight, so concurrent 401 retries from one browser refresh once. */
+const inFlight = new Map<string, Promise<Tokens | null>>();
 
 /**
- * TTL cache for the last successful refresh result.
- * After a token rotation the old refresh token is revoked. Requests that arrive
- * slightly later still carry the old (revoked) cookie, so without a cache they
- * would fail even though valid tokens were just issued seconds ago.
+ * Recent results. After a token rotation the old refresh token is revoked;
+ * requests from the same browser that arrive slightly later still carry it,
+ * so they reuse the tokens it was just traded for instead of failing.
  */
-let cachedTokens: { accessToken: string; refreshToken: string } | null = null;
-let cachedAt = 0;
+const recent = new Map<string, { tokens: Tokens; at: number }>();
 const CACHE_TTL_MS = 840_000; // 14 minutes (just under the 15min JWT expiry)
 
 /**
- * Attempt a silent token refresh server-side.
- * Returns new tokens on success or null on failure.
- * Uses a mutex so concurrent 401 retries don't trigger multiple refreshes,
- * and a short TTL cache so sequential requests after rotation reuse the
- * fresh tokens instead of sending the revoked cookie to the backend.
+ * Attempt a silent token refresh server-side for the caller's own refresh
+ * cookie. Returns new tokens on success or null on failure (including when
+ * the caller has no refresh cookie).
  */
-export async function attemptServerRefresh(): Promise<{
-  accessToken: string;
-  refreshToken: string;
-} | null> {
-  // Return cached tokens if still fresh (prevents using revoked cookie)
-  if (cachedTokens && Date.now() - cachedAt < CACHE_TTL_MS) {
-    return cachedTokens;
-  }
+export async function attemptServerRefresh(): Promise<Tokens | null> {
+  const cookieStore = await cookies();
+  const refreshToken = cookieStore.get(COOKIE_NAMES.REFRESH_TOKEN)?.value;
+  if (!refreshToken) return null;
 
-  if (refreshPromise) return refreshPromise;
+  const cached = recent.get(refreshToken);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.tokens;
 
-  refreshPromise = doRefresh()
+  const pending = inFlight.get(refreshToken);
+  if (pending) return pending;
+
+  pruneRecent();
+  const promise = doRefresh(refreshToken)
     .then((tokens) => {
-      if (tokens) {
-        cachedTokens = tokens;
-        cachedAt = Date.now();
-      }
+      if (tokens) recent.set(refreshToken, { tokens, at: Date.now() });
       return tokens;
     })
     .finally(() => {
-      refreshPromise = null;
+      inFlight.delete(refreshToken);
     });
-
-  return refreshPromise;
+  inFlight.set(refreshToken, promise);
+  return promise;
 }
 
-/** Clear cached tokens (call on logout to prevent stale session reuse) */
-export function clearRefreshCache() {
-  cachedTokens = null;
-  cachedAt = 0;
+/** Forget a session's cached refresh (call on logout with its refresh token). */
+export function clearRefreshCache(refreshToken?: string | null) {
+  if (refreshToken) recent.delete(refreshToken);
 }
 
-async function doRefresh(): Promise<{
-  accessToken: string;
-  refreshToken: string;
-} | null> {
-  const cookieStore = await cookies();
-  const refreshToken = cookieStore.get(COOKIE_NAMES.REFRESH_TOKEN)?.value;
+function pruneRecent() {
+  const now = Date.now();
+  for (const [key, entry] of recent) {
+    if (now - entry.at >= CACHE_TTL_MS) recent.delete(key);
+  }
+}
 
-  if (!refreshToken) return null;
-
+async function doRefresh(refreshToken: string): Promise<Tokens | null> {
   try {
-    const headers: Record<string, string> = {
+    const requestHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
     };
     if (BFF_SECRET) {
-      headers['x-bff-secret'] = BFF_SECRET;
+      requestHeaders['x-bff-secret'] = BFF_SECRET;
     }
+    // The visitor's address and browser, as the other BFF calls forward them.
+    const incoming = await headers();
+    const forwarded = incoming.get('x-forwarded-for') || incoming.get('x-real-ip');
+    if (forwarded) requestHeaders['x-forwarded-for'] = forwarded;
+    const userAgent = incoming.get('user-agent');
+    if (userAgent) requestHeaders['user-agent'] = userAgent;
 
     const res = await fetch(`${BACKEND_URL}/auth/refresh-token`, {
       method: 'POST',
-      headers,
+      headers: requestHeaders,
       body: JSON.stringify({ refreshToken }),
       cache: 'no-store',
     });

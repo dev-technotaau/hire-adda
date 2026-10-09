@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireMfaForAdmins } from '../middleware/require-mfa';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requireAnyPermission, requirePermission } from '../middleware/require-permission';
 import { validate } from '../validators/validate';
@@ -24,6 +25,9 @@ const router = Router();
 // here even though this router applies `protect` per-route.
 router.use(trackAdminActivity);
 
+// Every signed-in route below also requires MFA when the caller is an admin
+// (`requireMfaForAdmins`); customers are unaffected.
+
 // ── Public (guest) ──
 router.post(
   '/guest',
@@ -36,6 +40,7 @@ router.post(
 router.get(
   '/stats',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('support.analytics'),
   ticketController.getTicketStats
@@ -47,17 +52,29 @@ router.get(
 router.get(
   '/analytics',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('support.analytics'),
   ticketController.getTicketAnalytics
 );
 
 // ── Authenticated user routes ──
-router.post('/', protect, validate(createTicketSchema), ticketController.createTicket);
+router.post(
+  '/',
+  protect,
+  requireMfaForAdmins,
+  validate(createTicketSchema),
+  ticketController.createTicket
+);
 
-router.get('/my-tickets', protect, ticketController.listMyTickets);
+router.get('/my-tickets', protect, requireMfaForAdmins, ticketController.listMyTickets);
 
-router.get('/by-number/:ticketNumber', protect, ticketController.getTicketByNumber);
+router.get(
+  '/by-number/:ticketNumber',
+  protect,
+  requireMfaForAdmins,
+  ticketController.getTicketByNumber
+);
 
 // ── Admin: list all tickets ──
 // `support.tickets.view` (own assignments) OR `view_all` (whole queue) both
@@ -68,6 +85,7 @@ router.get('/by-number/:ticketNumber', protect, ticketController.getTicketByNumb
 router.get(
   '/all',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requireAnyPermission('support.tickets.view_all', 'support.tickets.view'),
   ticketController.listAllTickets
@@ -78,19 +96,27 @@ router.get(
 router.get(
   '/agents',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('support.tickets.assign'),
   ticketController.listAssignableAgents
 );
 
 // ── Ticket detail & actions (param routes last) ──
-router.get('/:id', protect, ticketController.getTicket);
+router.get('/:id', protect, requireMfaForAdmins, ticketController.getTicket);
 
-router.post('/:id/messages', protect, validate(addMessageSchema), ticketController.addMessage);
+router.post(
+  '/:id/messages',
+  protect,
+  requireMfaForAdmins,
+  validate(addMessageSchema),
+  ticketController.addMessage
+);
 
 router.patch(
   '/:id/assign',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('support.tickets.assign'),
   validate(assignTicketSchema),
@@ -101,6 +127,7 @@ router.patch(
 router.patch(
   '/:id/status',
   protect,
+  requireMfaForAdmins,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('support.tickets.status'),
   validate(updateStatusSchema),
@@ -108,13 +135,14 @@ router.patch(
   ticketController.updateStatus
 );
 
-router.post('/:id/close', protect, ticketController.closeTicket);
+router.post('/:id/close', protect, requireMfaForAdmins, ticketController.closeTicket);
 
-router.post('/:id/reopen', protect, ticketController.reopenTicket);
+router.post('/:id/reopen', protect, requireMfaForAdmins, ticketController.reopenTicket);
 
 router.post(
   '/:id/satisfaction',
   protect,
+  requireMfaForAdmins,
   validate(submitSatisfactionSchema),
   ticketController.submitSatisfaction
 );

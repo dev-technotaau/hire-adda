@@ -32,6 +32,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useAuthStore } from '@/store/auth.store';
 import { authService } from '@/services/auth.service';
 import { webauthnService } from '@/services/webauthn.service';
+import { broadcastLogin } from '@/lib/auth-channel';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { loginSchema, type LoginFormData } from '@/validators/auth';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
@@ -110,8 +111,8 @@ export default function RoleLoginForm({
   const [turnstileToken, setTurnstileToken] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [trustDevice, setTrustDevice] = useState(false);
-  // Passkey + MFA flow state
-  const [passkeyCredential, setPasskeyCredential] = useState<unknown>(null);
+  // Passkey + MFA flow state: the token that finishes the passkey sign-in
+  const [passkeyMfaToken, setPasskeyMfaToken] = useState<string | null>(null);
   const [passkeyMfaRequired, setPasskeyMfaRequired] = useState(false);
   // MFA recovery state
   const [recoveryStep, setRecoveryStep] = useState<'request' | 'verify'>('request');
@@ -124,6 +125,7 @@ export default function RoleLoginForm({
     handleSubmit,
     formState: { errors },
     getValues,
+    setValue,
     trigger,
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -175,7 +177,7 @@ export default function RoleLoginForm({
 
   const handleMfaSubmit = () => {
     // For passkey MFA flow
-    if (passkeyMfaRequired && passkeyCredential) {
+    if (passkeyMfaRequired && passkeyMfaToken) {
       handlePasskeyMfaVerify();
       return;
     }
@@ -200,7 +202,10 @@ export default function RoleLoginForm({
 
       // If MFA is required after passkey, show MFA step
       if (authData.requireMfa) {
-        setPasskeyCredential(credential);
+        if (!authData.mfaToken) throw new Error('Authentication failed');
+        setPasskeyMfaToken(authData.mfaToken);
+        // The account's email, for "Back to login" and authenticator recovery.
+        setValue('email', authData.user.email);
         setPasskeyMfaRequired(true);
         setMfaRequired(true);
         setStep('mfa');
@@ -209,6 +214,7 @@ export default function RoleLoginForm({
 
       queryClient.clear();
       storeLogin(authData.user);
+      broadcastLogin(authData.user);
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       router.push(redirect || ROLE_DASHBOARDS[userRole]);
@@ -223,20 +229,29 @@ export default function RoleLoginForm({
   };
 
   const handlePasskeyMfaVerify = async () => {
-    if (!passkeyCredential || !mfaCode) return;
+    if (!passkeyMfaToken || !mfaCode) return;
     setIsLoading(true);
     try {
-      const verifyRes = await webauthnService.verifyAuthentication(passkeyCredential, mfaCode);
+      const verifyRes = await webauthnService.verifyMfa(passkeyMfaToken, mfaCode);
       const authData = verifyRes.data;
       if (!authData) throw new Error('Authentication failed');
 
       queryClient.clear();
       storeLogin(authData.user);
+      broadcastLogin(authData.user);
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       router.push(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
+      // Expired, or too many wrong codes: the passkey step has to be redone.
+      if (error.code === 'MFA_SESSION_EXPIRED') {
+        setPasskeyMfaRequired(false);
+        setPasskeyMfaToken(null);
+        setMfaRequired(false);
+        setMfaCode('');
+        setStep('email');
+      }
       showToast.error(error.message || 'MFA verification failed');
     } finally {
       setIsLoading(false);
@@ -273,6 +288,7 @@ export default function RoleLoginForm({
       if (user) {
         queryClient.clear();
         storeLogin(user);
+        broadcastLogin(user);
         showToast.success('MFA has been disabled. You are now logged in.');
         const userRole = user.role as Role;
         router.push(redirect || ROLE_DASHBOARDS[userRole]);
@@ -512,7 +528,7 @@ export default function RoleLoginForm({
                         setMfaRequired(false);
                         setMfaCode('');
                         setPasskeyMfaRequired(false);
-                        setPasskeyCredential(null);
+                        setPasskeyMfaToken(null);
                         setUseBackupCode(false);
                         setTrustDevice(false);
                       }}

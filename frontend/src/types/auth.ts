@@ -47,6 +47,8 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   requireMfa?: boolean;
+  /** Passkey sign-in with MFA on: send back with the code to finish signing in. */
+  mfaToken?: string;
   trustedDeviceToken?: string;
 }
 

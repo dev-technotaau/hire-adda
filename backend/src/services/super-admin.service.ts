@@ -161,6 +161,8 @@ class SuperAdminService {
     await permissionService.revokeAllGrants(adminId);
 
     await prisma.user.update({ where: { id: adminId }, data: { role: Role.CANDIDATE } });
+    // Their signed-in tabs still carry the admin role; sign them out everywhere.
+    await sessionService.endAllForAccount(adminId, 'role_changed');
 
     await prisma.auditLog.create({
       data: {
@@ -579,6 +581,7 @@ class SuperAdminService {
 
     await revokeAllUserTokens(userId);
     await sessionService.revokeAllSessions(userId);
+    void sessionService.announceEnded({ userId }, 'revoked');
 
     await prisma.auditLog.create({
       data: {
@@ -676,6 +679,7 @@ class SuperAdminService {
 
     await revokeAllUserTokens(userId);
     await sessionService.revokeAllSessions(userId);
+    void sessionService.announceEnded({ userId }, 'revoked');
 
     await prisma.auditLog.create({
       data: {
@@ -697,6 +701,7 @@ class SuperAdminService {
     }
 
     await sessionService.revokeSession(userId, sessionId);
+    void sessionService.announceEnded({ sessionIds: [sessionId] }, 'revoked');
 
     await prisma.auditLog.create({
       data: {
@@ -718,6 +723,8 @@ class SuperAdminService {
     if (userId === superAdminId) throw new AppError('Cannot deactivate yourself', 400);
 
     await prisma.user.update({ where: { id: userId }, data: { isActive: false } });
+    // Signed out everywhere at once, not on each device's next request.
+    await sessionService.endAllForAccount(userId, 'account_deactivated');
 
     await prisma.auditLog.create({
       data: {
@@ -1463,6 +1470,7 @@ class SuperAdminService {
     await redis.del(pendingKey);
     await revokeAllUserTokens(targetUserId);
     await sessionService.revokeAllSessions(targetUserId);
+    void sessionService.announceEnded({ userId: targetUserId }, 'revoked');
 
     await prisma.auditLog.create({
       data: {

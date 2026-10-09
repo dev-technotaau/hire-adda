@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { webauthnService } from '../services/webauthn.service';
 import { generateTokens } from '../services/auth.service';
@@ -13,10 +14,10 @@ import prisma from '../config/prisma';
 import redis from '../config/redis';
 
 /**
- * Stable session ID for WebAuthn challenge matching.
- * Uses user ID for authenticated routes (registration), IP for unauthenticated (login).
+ * Stable session ID for registration challenge matching: the signed-in user.
  * req.id is a per-request UUID and MUST NOT be used here — the challenge stored
  * during the "options" request must be retrievable during the "verify" request.
+ * (Sign-in challenges are keyed by their own value; see webauthn.service.)
  */
 function getSessionId(req: Request): string {
   const user = (req as any).user;
@@ -25,9 +26,21 @@ function getSessionId(req: Request): string {
 }
 
 const MFA_PENDING_TTL = 300; // 5 minutes
+/** Wrong codes allowed on one passkey sign-in before the passkey step must be redone. */
+const MFA_MAX_ATTEMPTS = 5;
 
-function mfaPendingKey(sessionId: string): string {
-  return `webauthn:mfa-pending:${sessionId}`;
+/**
+ * Passkey sign-in on an account with MFA takes two calls. The first verifies
+ * the passkey and returns a one-time token naming that user; the second sends
+ * it back with the code. (Keying this by IP linked everyone together: every
+ * request reaches the backend from the same internal address.)
+ */
+function mfaPendingKey(mfaToken: string): string {
+  return `webauthn:mfa-pending:${mfaToken}`;
+}
+
+function mfaAttemptsKey(mfaToken: string): string {
+  return `webauthn:mfa-attempts:${mfaToken}`;
 }
 
 /**
@@ -106,7 +119,7 @@ export const getAuthenticationOptions = async (
       userId = user?.id;
     }
 
-    const options = await webauthnService.generateAuthenticationOptions(getSessionId(req), userId);
+    const options = await webauthnService.generateAuthenticationOptions(userId);
 
     res.status(200).json({
       status: 'success',
@@ -123,9 +136,9 @@ export const getAuthenticationOptions = async (
  *
  * Supports two flows:
  * 1. Direct login: credential + optional mfaCode → verify WebAuthn + MFA → tokens
- * 2. MFA continuation: credential + mfaCode after a previous "requireMfa" response
- *    The pending verification is stored in Redis so we don't re-verify WebAuthn
- *    (the challenge was already consumed on the first call).
+ * 2. MFA continuation: mfaToken + mfaCode after a "requireMfa" response. The
+ *    token names the user whose passkey the first call verified, so WebAuthn
+ *    isn't re-verified (its challenge was already used up).
  */
 export const verifyAuthentication = async (
   req: Request,
@@ -133,35 +146,51 @@ export const verifyAuthentication = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { credential, mfaCode } = req.body;
-    const sessionId = getSessionId(req);
+    const { credential, mfaCode, mfaToken } = req.body;
 
     let user;
 
-    // Check for pending MFA verification (second call in passkey + MFA flow)
-    if (mfaCode) {
-      const pendingUserId = await redis.get(mfaPendingKey(sessionId));
-      if (pendingUserId) {
-        await redis.del(mfaPendingKey(sessionId));
-        const pendingUser = await prisma.user.findUnique({ where: { id: pendingUserId } });
-        if (!pendingUser) {
-          throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-        }
-        // Verify MFA code
-        const isMfaValid = await verifyMfaToken(pendingUser.id, mfaCode);
-        if (!isMfaValid) {
-          throw new AppError('Invalid MFA code', 401, 'INVALID_MFA');
-        }
-        user = pendingUser;
+    // Second call in the passkey + MFA flow
+    if (mfaToken) {
+      const pendingUserId = await redis.get(mfaPendingKey(mfaToken));
+      if (!pendingUserId) {
+        throw new AppError(
+          'Your passkey sign-in expired. Sign in with your passkey again.',
+          401,
+          'MFA_SESSION_EXPIRED'
+        );
       }
+      const pendingUser = await prisma.user.findUnique({ where: { id: pendingUserId } });
+      if (!pendingUser) {
+        throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+      }
+      if (!pendingUser.isActive || pendingUser.isSuspended) {
+        throw new AppError('Account is suspended or inactive', 403, 'ACCOUNT_SUSPENDED');
+      }
+      if (!(await verifyMfaToken(pendingUser.id, mfaCode))) {
+        const attempts = await redis.incr(mfaAttemptsKey(mfaToken));
+        if (attempts === 1) await redis.expire(mfaAttemptsKey(mfaToken), MFA_PENDING_TTL);
+        if (attempts >= MFA_MAX_ATTEMPTS) {
+          await redis.del(mfaPendingKey(mfaToken), mfaAttemptsKey(mfaToken));
+        }
+        throw new AppError('Invalid MFA code', 401, 'INVALID_MFA');
+      }
+      // One sign-in per token, even if the same code arrives twice at once.
+      if ((await redis.del(mfaPendingKey(mfaToken))) !== 1) {
+        throw new AppError(
+          'Your passkey sign-in expired. Sign in with your passkey again.',
+          401,
+          'MFA_SESSION_EXPIRED'
+        );
+      }
+      await redis.del(mfaAttemptsKey(mfaToken));
+      user = pendingUser;
     }
 
-    // If no pending MFA was found, do full WebAuthn verification
+    // Otherwise verify the passkey itself
     if (!user) {
-      const { verified, user: webauthnUser } = await webauthnService.verifyAuthentication(
-        credential,
-        sessionId
-      );
+      const { verified, user: webauthnUser } =
+        await webauthnService.verifyAuthentication(credential);
 
       if (!verified || !webauthnUser) {
         throw new AppError('Authentication failed', 401, 'WEBAUTHN_AUTH_FAILED');
@@ -179,14 +208,16 @@ export const verifyAuthentication = async (
 
       if (mfaUser?.mfaEnabled) {
         if (!mfaCode) {
-          // Store pending MFA verification so the second call skips WebAuthn
-          await redis.set(mfaPendingKey(sessionId), webauthnUser.id, 'EX', MFA_PENDING_TTL);
+          // The second call sends this back with the code, skipping WebAuthn
+          const pendingToken = crypto.randomBytes(32).toString('base64url');
+          await redis.set(mfaPendingKey(pendingToken), webauthnUser.id, 'EX', MFA_PENDING_TTL);
 
           res.status(200).json({
             status: 'success',
             message: 'MFA required',
             data: {
               requireMfa: true,
+              mfaToken: pendingToken,
               user: {
                 id: webauthnUser.id,
                 email: webauthnUser.email,

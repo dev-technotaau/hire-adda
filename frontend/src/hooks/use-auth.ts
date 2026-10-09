@@ -8,6 +8,7 @@ import { authService } from '@/services/auth.service';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import { broadcastLogout, broadcastLogin } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
+import { forceLogout } from '@/lib/force-logout';
 import type { LoginRequest, Role, User } from '@/types/auth';
 
 const ADMIN_ROLES: Role[] = ['ADMIN', 'SUPER_ADMIN'];
@@ -51,6 +52,13 @@ export function useAuth() {
           setUser(userData);
         })
         .catch((err) => {
+          // Suspended or deactivated while signed in: sign out properly, with the reason.
+          if (err?.code === 'ACCOUNT_SUSPENDED' || err?.code === 'ACCOUNT_DEACTIVATED') {
+            void forceLogout(
+              err.code === 'ACCOUNT_SUSPENDED' ? 'account_suspended' : 'account_deactivated',
+            );
+            return;
+          }
           // Only logout on 401 (invalid/expired token), not on network errors
           if (err?.statusCode === 401 || err?.response?.status === 401) {
             storeLogout();
