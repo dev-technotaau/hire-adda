@@ -158,15 +158,12 @@ jobs:
         # before — only "critical" severity blocks CI.
         #
         # GHSA-298w-vvm4-ww55 ("Malware in @opensearch-project/opensearch")
-        # is allowlisted because its affected-range catch-all `>=0` is
-        # broader than reality. The upstream advisory from the OpenSearch
-        # maintainers (GHSA-27f5-xjrr-q9ff) explicitly scopes the
-        # compromise to versions 3.5.3, 3.6.2, 3.7.0, 3.8.0 — published
-        # 2026-05-12 from a hijacked maintainer account. We pin
-        # `^2.12.0` (latest 2.x line), which predates the compromise and
-        # is not in the affected set. Re-evaluate this allowlist if we
-        # ever bump to 3.x.
-        run: npx --yes audit-ci@^7 --critical --allowlist GHSA-298w-vvm4-ww55
+        # used to be allowlisted here because its range was a catch-all
+        # `>=0`. GitHub has since narrowed it to the compromised 3.5.3,
+        # 3.6.2, 3.7.0 and 3.8.0, so our `^2.12.0` no longer matches and
+        # needs no exception; the audit now flags us if we ever move to
+        # one of those versions.
+        run: npx --yes audit-ci@^7 --critical
 
       - name: Audit frontend
         working-directory: ./frontend
