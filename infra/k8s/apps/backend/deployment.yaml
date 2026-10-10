@@ -64,7 +64,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: backend
-          image: ghcr.io/dev-technotaau/hire-adda-backend:df110a737d8fd1b47343acebf3bf74edd83dae16
+          image: ghcr.io/dev-technotaau/hire-adda-backend:d43dbc577d21ea787f9e547e749ef03491c9c2f5
           imagePullPolicy: Always
           ports:
             - name: http
