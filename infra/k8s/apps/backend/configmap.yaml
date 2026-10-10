@@ -274,6 +274,10 @@ data:
   ACCOUNT_LOCK_DURATION_MINUTES: '15'
   SESSION_TIMEOUT_HOURS: '168'
   MAX_SESSIONS_PER_USER: '5'
+  # Total session limit (30 days); admin accounts: 1 hour unused, 24 hours in all
+  SESSION_MAX_AGE_HOURS: '720'
+  SESSION_ADMIN_TIMEOUT_MINUTES: '60'
+  SESSION_ADMIN_MAX_AGE_HOURS: '24'
 
   # ── Password Validation ──
   PASSWORD_MIN_LENGTH: '8'

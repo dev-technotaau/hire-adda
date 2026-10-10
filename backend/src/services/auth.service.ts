@@ -19,9 +19,10 @@ import {
   createRefreshToken,
   revokeToken,
   revokeAllUserTokens,
-  isTokenValid,
-  getTokenRecord,
+  claimRefreshToken,
 } from './token.service';
+import { AuditService } from './audit.service';
+import { decryptField, encryptField } from '../utils/encryption';
 import { verifyMfaToken, verifyTrustedDevice, createTrustedDevice } from './mfa.service';
 import type {
   RegisterInput,
@@ -39,7 +40,7 @@ import {
   changePasswordOtp as changePasswordOtpTemplate,
   loginAlert,
 } from '../templates/email/auth';
-import { sessionService } from './session.service';
+import { sessionService, sessionLapse } from './session.service';
 import { checkImpossibleTravel } from '../utils/impossible-travel';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -505,16 +506,19 @@ export const login = async (
 // ===============================
 // Logout
 // ===============================
-export const logout = async (
-  refreshToken: string,
-  userId?: string,
-  sessionId?: string
-): Promise<void> => {
+export const logout = async (refreshToken: string): Promise<void> => {
+  // The token records its session, so the session ends with it. Ending only
+  // the token (this route has no `protect`, and the BFF sends no access
+  // token) left the session listed as active and any copy of its access
+  // token working until it expired.
+  const record = await prisma.refreshToken.findUnique({
+    where: { token: hashToken(refreshToken) },
+    select: { sessionId: true },
+  });
   await revokeToken(refreshToken);
-
-  // Revoke the session if sessionId is provided
-  if (sessionId && userId) {
-    sessionService.revokeSession(userId, sessionId).catch(() => {});
+  if (record?.sessionId) {
+    await sessionService.endSessions([record.sessionId]);
+    void sessionService.disconnectSessions([record.sessionId]);
   }
 
   // No server-side presence write on logout: the logging-out tab's
@@ -589,22 +593,28 @@ export const logoutEverywhere = async (
 // ===============================
 // Refresh Tokens
 // ===============================
+type RefreshedTokens = { accessToken: string; refreshToken: string; sessionId?: string };
+
+/**
+ * How long a used refresh token is still answered (with what it was traded
+ * for): the same browser's other requests can carry it for a moment after a
+ * refresh. The BFF keeps its own copy for as long (see its `_lib/refresh`).
+ */
+const REFRESH_REUSE_GRACE_SECONDS = 60;
+const replacedTokenKey = (hashedToken: string) => `token:replaced:${hashedToken}`;
+
 export const refreshTokens = async (
   oldRefreshToken: string,
   userAgent?: string,
   ipAddress?: string
-): Promise<{ accessToken: string; refreshToken: string; sessionId?: string }> => {
-  // Validate old token
-  const isValid = await isTokenValid(oldRefreshToken);
-  if (!isValid) {
-    throw new AppError('Invalid or expired refresh token', 401);
+): Promise<RefreshedTokens> => {
+  // Use the token up. One that was already used is either the same browser a
+  // moment later or a copy of the session: see refreshWithUsedToken.
+  const tokenRecord = await claimRefreshToken(oldRefreshToken);
+  if (!tokenRecord) {
+    return refreshWithUsedToken(oldRefreshToken, userAgent, ipAddress);
   }
-
-  // Get token record with user
-  const tokenRecord = await getTokenRecord(oldRefreshToken);
-  if (!tokenRecord?.user) {
-    throw new AppError('User not found', 401);
-  }
+  const { user } = tokenRecord;
 
   // Preserve sessionId from old token
   const sessionId = tokenRecord.sessionId || undefined;
@@ -612,55 +622,153 @@ export const refreshTokens = async (
   // No new tokens for a suspended or deactivated account or a revoked session:
   // refreshing would keep the browser looking signed in while every request
   // is refused.
-  if (!tokenRecord.user.isActive || tokenRecord.user.isSuspended) {
-    await revokeToken(oldRefreshToken);
+  if (!user.isActive || user.isSuspended) {
     throw new AppError(
       'Your account is no longer active. Please contact support.',
       401,
-      tokenRecord.user.isSuspended ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_DEACTIVATED'
+      user.isSuspended ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_DEACTIVATED'
     );
   }
-  if (sessionId && !(await sessionService.isSessionActive(sessionId))) {
-    await revokeToken(oldRefreshToken);
-    throw new AppError('Session has been revoked. Please log in again.', 401, 'SESSION_REVOKED');
+  if (sessionId) {
+    const session = await prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { isActive: true, createdAt: true, lastSeenAt: true },
+    });
+    if (!session?.isActive) {
+      throw new AppError('Session has been revoked. Please log in again.', 401, 'SESSION_REVOKED');
+    }
+    // Past its total limit or unused too long (by role): the session ends.
+    if (sessionLapse(session, user.role)) {
+      await sessionService.endSessions([sessionId]);
+      throw new AppError('Your session has ended. Please sign in again.', 401, 'SESSION_EXPIRED');
+    }
   }
 
-  // Revoke old token
-  await revokeToken(oldRefreshToken);
-
-  // Update lastActiveAt so session timeout resets on token refresh.
-  // Must be awaited: the BFF retries /auth/me immediately after refresh,
-  // and the auth middleware checks lastActiveAt for session timeout.
-  // Fire-and-forget here causes a race where the retry sees stale lastActiveAt,
-  // triggering session timeout and permanently locking the user out.
+  // Awaited: the BFF retries /auth/me straight after a refresh, and presence
+  // and "last active" read this.
   await prisma.user.update({
-    where: { id: tokenRecord.user.id },
+    where: { id: user.id },
     data: { lastActiveAt: new Date() },
   });
 
-  // Update session lastSeenAt
+  // Awaited too: the unused-session limit is measured from it.
   if (sessionId) {
-    sessionService.updateLastSeen(sessionId);
+    await sessionService.updateLastSeen(sessionId);
   }
 
   // Generate new tokens with same sessionId
   const tokenPayload: TokenPayload = {
-    userId: tokenRecord.user.id,
-    email: tokenRecord.user.email,
-    role: tokenRecord.user.role,
+    userId: user.id,
+    email: user.email,
+    role: user.role,
     sessionId: sessionId || '',
   };
 
   const accessToken = signAccessToken(tokenPayload);
-  const refreshToken = await createRefreshToken(
-    tokenRecord.user.id,
-    userAgent,
-    ipAddress,
-    sessionId
-  );
+  const refreshToken = await createRefreshToken(user.id, userAgent, ipAddress, sessionId);
+  const refreshed: RefreshedTokens = { accessToken, refreshToken, sessionId };
 
-  return { accessToken, refreshToken, sessionId };
+  // What the old token was traded for, kept briefly for the same browser's
+  // requests that still carry it. Encrypted: these are live tokens.
+  await redis
+    .set(
+      replacedTokenKey(hashToken(oldRefreshToken)),
+      encryptField(JSON.stringify(refreshed)),
+      'EX',
+      REFRESH_REUSE_GRACE_SECONDS
+    )
+    .catch(() => {});
+
+  return refreshed;
 };
+
+/** The tokens a used refresh token was just traded for, if still kept. */
+async function tokensTradedFor(hashedToken: string): Promise<RefreshedTokens | null> {
+  try {
+    const stored = await redis.get(replacedTokenKey(hashedToken));
+    return stored ? (JSON.parse(decryptField(stored)) as RefreshedTokens) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A refresh with a token that was already used (RFC 9700 §4.14.2).
+ *
+ * - Replaced within REFRESH_REUSE_GRACE_SECONDS: the same browser racing
+ *   itself (tabs or requests refreshing at once, or a request that left
+ *   before the new cookie arrived). It gets the tokens the old one was
+ *   traded for, waiting a moment if that refresh is still finishing.
+ * - Replaced longer ago: two parties hold this session (the browser and a
+ *   copy of it), so the session ends for both and they sign in again.
+ *
+ * When it can't tell (no replacement on record, or the kept tokens are
+ * missing), it refuses without ending anything, as before; the browser
+ * retries once with whatever cookie it holds by then.
+ */
+async function refreshWithUsedToken(
+  oldRefreshToken: string,
+  userAgent?: string,
+  ipAddress?: string
+): Promise<RefreshedTokens> {
+  const invalid = () => new AppError('Invalid or expired refresh token', 401);
+  const hashedToken = hashToken(oldRefreshToken);
+
+  const record = await prisma.refreshToken.findUnique({
+    where: { token: hashedToken },
+    select: { userId: true, sessionId: true, isRevoked: true, expiresAt: true, createdAt: true },
+  });
+  if (!record?.isRevoked || !record.sessionId || record.expiresAt < new Date()) {
+    throw invalid();
+  }
+  const session = await prisma.session.findUnique({
+    where: { id: record.sessionId },
+    select: { isActive: true },
+  });
+  if (!session?.isActive) {
+    throw new AppError('Session has been revoked. Please log in again.', 401, 'SESSION_REVOKED');
+  }
+
+  const tradedFor = await tokensTradedFor(hashedToken);
+  if (tradedFor) return tradedFor;
+
+  const replacement = await prisma.refreshToken.findFirst({
+    where: { sessionId: record.sessionId, createdAt: { gt: record.createdAt } },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true },
+  });
+  const replacedLongAgo =
+    !!replacement &&
+    Date.now() - replacement.createdAt.getTime() >= REFRESH_REUSE_GRACE_SECONDS * 1000;
+  if (!replacedLongAgo) {
+    // Being replaced right now (or moments ago) by the refresh that used it:
+    // wait briefly for its result.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const result = await tokensTradedFor(hashedToken);
+      if (result) return result;
+    }
+    throw invalid();
+  }
+
+  await sessionService.endSessions([record.sessionId]);
+  void sessionService.announceEnded({ sessionIds: [record.sessionId] }, 'revoked');
+  logger.warn('Used refresh token presented again: ended the session', {
+    userId: record.userId,
+    sessionId: record.sessionId,
+    ipAddress,
+    userAgent,
+  });
+  AuditService.log({
+    action: 'SESSION_TOKEN_REUSED',
+    entity: 'Session',
+    entityId: record.sessionId,
+    performedBy: record.userId,
+    ipAddress,
+    userAgent,
+  }).catch(() => {});
+  throw new AppError('Session has been revoked. Please log in again.', 401, 'SESSION_REVOKED');
+}
 
 // ===============================
 // Verify Email

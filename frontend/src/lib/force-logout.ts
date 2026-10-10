@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/auth.store';
  */
 export type SessionEndReason =
   | 'revoked'
+  | 'idle'
   | 'account_suspended'
   | 'account_deactivated'
   | 'account_deleted'
@@ -23,6 +24,7 @@ const NOTICE_KEY = 'ha_auth_notice';
 
 const NOTICES: Record<SessionEndReason, string> = {
   revoked: 'You were signed out because this session was ended.',
+  idle: 'You were signed out after a period of inactivity.',
   account_suspended: 'Your account has been suspended. Please contact support.',
   account_deactivated: 'Your account has been deactivated. Please contact support.',
   account_deleted: 'Your account has been deleted.',

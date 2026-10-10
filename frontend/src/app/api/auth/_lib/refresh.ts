@@ -17,10 +17,13 @@ const inFlight = new Map<string, Promise<Tokens | null>>();
 /**
  * Recent results. After a token rotation the old refresh token is revoked;
  * requests from the same browser that arrive slightly later still carry it,
- * so they reuse the tokens it was just traded for instead of failing.
+ * so they reuse the tokens it was just traded for instead of failing. Kept
+ * only as long as the backend answers a used token the same way (its
+ * REFRESH_REUSE_GRACE_SECONDS): after that, a used token coming back means a
+ * copied session, which the backend ends.
  */
 const recent = new Map<string, { tokens: Tokens; at: number }>();
-const CACHE_TTL_MS = 840_000; // 14 minutes (just under the 15min JWT expiry)
+const CACHE_TTL_MS = 60_000;
 
 /**
  * Attempt a silent token refresh server-side for the caller's own refresh

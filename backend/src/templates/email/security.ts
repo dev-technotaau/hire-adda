@@ -133,6 +133,24 @@ export const sessionRevokedAll = (name: string): EmailTemplate => ({
   text: `Hi ${name}, all active sessions on your Hire Adda account have been signed out. If you didn't do this, change your password immediately.`,
 });
 
+export const sessionReauthCode = (otp: string): EmailTemplate => ({
+  subject: 'Your code to sign out other devices — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128274;', BRAND.warningLight)}
+        ${heading('Confirm it’s you')}
+        ${subtitle('Use this code to sign out of all your other devices on Hire Adda.')}
+        ${otpBlock(otp)}
+        ${warningBox('This code expires in <strong>10 minutes</strong>. If you didn’t ask to sign out your other devices, ignore this email and <strong>change your password</strong>.')}
+        ${divider()}
+        ${smallText('Never share this code with anyone. Hire Adda will never ask you for it.')}
+        ${signature()}
+    `,
+    'Your code to sign out your other devices on Hire Adda.'
+  ),
+  text: `Your code to sign out of all your other devices on Hire Adda is: ${otp}. It expires in 10 minutes. If you didn't ask for this, ignore this email and change your password.`,
+});
+
 export const mfaRecoveryOtp = (otp: string): EmailTemplate => ({
   subject: 'MFA Recovery Code — Hire Adda',
   html: emailLayout(

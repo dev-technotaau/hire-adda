@@ -309,6 +309,9 @@ import {
   getPasswordResetExpiryHours,
   getPasswordResetMaxAttempts,
   getMaxSessionsPerUser,
+  getSessionMaxAge,
+  getAdminSessionTimeout,
+  getAdminSessionMaxAge,
 } from './config/env';
 
 app.get('/api/config/otp', (_req: Request, res: Response) => {
@@ -334,6 +337,9 @@ app.get('/api/config/security', (_req: Request, res: Response) => {
       maxLoginAttempts: getMaxLoginAttempts(),
       lockDurationMinutes: getAccountLockDuration(),
       sessionTimeoutHours: getSessionTimeout(),
+      sessionMaxAgeHours: getSessionMaxAge(),
+      adminSessionTimeoutMinutes: getAdminSessionTimeout(),
+      adminSessionMaxAgeHours: getAdminSessionMaxAge(),
       maxSessionsPerUser: getMaxSessionsPerUser(),
       passwordResetExpiryHours: getPasswordResetExpiryHours(),
       passwordResetMaxAttempts: getPasswordResetMaxAttempts(),

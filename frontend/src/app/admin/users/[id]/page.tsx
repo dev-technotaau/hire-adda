@@ -48,6 +48,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
 import LockBanner from '@/components/admin/LockBanner';
+import UserSessionsCard from '@/components/admin/UserSessionsCard';
 import { useResourceLock } from '@/hooks/use-resource-lock';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
@@ -146,6 +147,8 @@ export default function AdminUserDetailPage() {
   const canSuspend = can(`users.${subject}.account.suspend`);
   const canActivate = can(`users.${subject}.account.activate`);
   const canDelete = can(`users.${subject}.account.delete`);
+  const canViewSessions = can(`users.${subject}.sessions.view`);
+  const canRevokeSessions = can(`users.${subject}.sessions.revoke`);
   const canSeeAudit = can(`users.${subject}.activity.audit`) || can(PERM.PLATFORM_AUDIT_LOGS_VIEW);
 
   // Applications query
@@ -476,72 +479,77 @@ export default function AdminUserDetailPage() {
             <div className="space-y-6">
               {/* Account Tab */}
               {activeTab === 'account' && (
-                <Card
-                  header={
-                    <h2 className="text-lg font-semibold text-[var(--text)]">
-                      Account Information
-                    </h2>
-                  }
-                >
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <InfoItem icon={Mail} label="Email" value={user.email} />
-                    <InfoItem
-                      icon={Phone}
-                      label="Mobile"
-                      value={user.mobileNumber || 'Not provided'}
-                    />
-                    <InfoItem
-                      icon={Phone}
-                      label="WhatsApp"
-                      value={user.whatsappNumber || 'Not provided'}
-                    />
-                    <InfoItem
-                      icon={Calendar}
-                      label="Account Created"
-                      value={formatDate(user.createdAt)}
-                    />
-                    <InfoItem
-                      icon={Clock}
-                      label="Last Login"
-                      value={user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'}
-                    />
-                    <InfoItem
-                      icon={Activity}
-                      label="Last Active"
-                      value={user.lastActiveAt ? formatRelativeDate(user.lastActiveAt) : 'Never'}
-                    />
-                    <InfoItem
-                      icon={ShieldAlert}
-                      label="Login Attempts"
-                      value={String(user.loginAttempts)}
-                    />
-                    <InfoItem
-                      icon={Key}
-                      label="MFA Enabled"
-                      value={user.mfaEnabled ? 'Yes' : 'No'}
-                    />
-                    <InfoItem
-                      icon={ShieldCheck}
-                      label="Email Verified"
-                      value={user.isEmailVerified ? 'Yes' : 'No'}
-                    />
-                    <InfoItem
-                      icon={Smartphone}
-                      label="Mobile Verified"
-                      value={user.isMobileVerified ? 'Yes' : 'No'}
-                    />
-                    <InfoItem
-                      icon={Smartphone}
-                      label="WhatsApp Verified"
-                      value={user.isWhatsappVerified ? 'Yes' : 'No'}
-                    />
-                    <InfoItem
-                      icon={Shield}
-                      label="Role"
-                      value={ROLE_LABELS[user.role] || user.role}
-                    />
-                  </div>
-                </Card>
+                <>
+                  <Card
+                    header={
+                      <h2 className="text-lg font-semibold text-[var(--text)]">
+                        Account Information
+                      </h2>
+                    }
+                  >
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      <InfoItem icon={Mail} label="Email" value={user.email} />
+                      <InfoItem
+                        icon={Phone}
+                        label="Mobile"
+                        value={user.mobileNumber || 'Not provided'}
+                      />
+                      <InfoItem
+                        icon={Phone}
+                        label="WhatsApp"
+                        value={user.whatsappNumber || 'Not provided'}
+                      />
+                      <InfoItem
+                        icon={Calendar}
+                        label="Account Created"
+                        value={formatDate(user.createdAt)}
+                      />
+                      <InfoItem
+                        icon={Clock}
+                        label="Last Login"
+                        value={user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'}
+                      />
+                      <InfoItem
+                        icon={Activity}
+                        label="Last Active"
+                        value={user.lastActiveAt ? formatRelativeDate(user.lastActiveAt) : 'Never'}
+                      />
+                      <InfoItem
+                        icon={ShieldAlert}
+                        label="Login Attempts"
+                        value={String(user.loginAttempts)}
+                      />
+                      <InfoItem
+                        icon={Key}
+                        label="MFA Enabled"
+                        value={user.mfaEnabled ? 'Yes' : 'No'}
+                      />
+                      <InfoItem
+                        icon={ShieldCheck}
+                        label="Email Verified"
+                        value={user.isEmailVerified ? 'Yes' : 'No'}
+                      />
+                      <InfoItem
+                        icon={Smartphone}
+                        label="Mobile Verified"
+                        value={user.isMobileVerified ? 'Yes' : 'No'}
+                      />
+                      <InfoItem
+                        icon={Smartphone}
+                        label="WhatsApp Verified"
+                        value={user.isWhatsappVerified ? 'Yes' : 'No'}
+                      />
+                      <InfoItem
+                        icon={Shield}
+                        label="Role"
+                        value={ROLE_LABELS[user.role] || user.role}
+                      />
+                    </div>
+                  </Card>
+                  {canViewSessions && (
+                    <UserSessionsCard userId={userId} canRevoke={canRevokeSessions} />
+                  )}
+                </>
               )}
 
               {/* Profile Tab */}

@@ -52,23 +52,32 @@ export const createRefreshToken = async (
     },
   });
 
-  // Enforce session limit
-  const maxSessions = parseInt(env.MAX_SESSIONS_PER_USER, 10);
-  const sessions = await prisma.refreshToken.findMany({
-    where: { userId, isRevoked: false },
-    orderBy: { createdAt: 'desc' },
-  });
-  if (sessions.length > maxSessions) {
-    const toRevoke = sessions.slice(maxSessions);
-    await prisma.refreshToken.updateMany({
-      where: { id: { in: toRevoke.map((s) => s.id) } },
-      data: { isRevoked: true },
-    });
-  }
+  // The per-user cap (MAX_SESSIONS_PER_USER) applies to sessions, when one is
+  // created: see sessionService.createSession.
 
   logger.debug(`Created refresh token for user ${userId}`);
 
   return refreshToken;
+};
+
+/**
+ * Use a refresh token up: revoke it if it's still live, in one conditional
+ * update, so two requests can never both trade the same token. Returns the
+ * token's record (with its user) when this call used it, or null when it was
+ * unknown, expired or already used.
+ */
+export const claimRefreshToken = async (token: string) => {
+  const hashedToken = hashToken(token);
+  const { count } = await prisma.refreshToken.updateMany({
+    where: { token: hashedToken, isRevoked: false, expiresAt: { gt: new Date() } },
+    data: { isRevoked: true },
+  });
+  redis.del(tokenCacheKey(hashedToken)).catch(() => {});
+  if (count === 0) return null;
+  return prisma.refreshToken.findUnique({
+    where: { token: hashedToken },
+    include: { user: true },
+  });
 };
 
 /**
@@ -166,12 +175,24 @@ export const getTokenRecord = async (token: string) => {
 };
 
 /**
+ * How long a used (revoked) refresh token is kept. While it's on record, the
+ * token coming back is recognised as a copied session (see refreshTokens).
+ */
+const REVOKED_TOKEN_RETENTION_MS = 7 * 24 * 3_600_000;
+
+/**
  * Clean up expired and revoked tokens (for scheduled job)
  */
 export const cleanupExpiredTokens = async (): Promise<number> => {
   const result = await prisma.refreshToken.deleteMany({
     where: {
-      OR: [{ expiresAt: { lt: new Date() } }, { isRevoked: true }],
+      OR: [
+        { expiresAt: { lt: new Date() } },
+        {
+          isRevoked: true,
+          createdAt: { lt: new Date(Date.now() - REVOKED_TOKEN_RETENTION_MS) },
+        },
+      ],
     },
   });
 

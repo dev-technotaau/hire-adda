@@ -296,6 +296,11 @@ const envSchema = z
     ACCOUNT_LOCK_DURATION_MINUTES: z.string().default('15'),
     SESSION_TIMEOUT_HOURS: z.string().default('24'),
     MAX_SESSIONS_PER_USER: z.string().default('5'),
+    // A session ends after SESSION_TIMEOUT_HOURS unused or SESSION_MAX_AGE_HOURS
+    // in all. Admin accounts (two-factor) get NIST SP 800-63B-4's AAL2 limits.
+    SESSION_MAX_AGE_HOURS: z.string().default('720'),
+    SESSION_ADMIN_TIMEOUT_MINUTES: z.string().default('60'),
+    SESSION_ADMIN_MAX_AGE_HOURS: z.string().default('24'),
 
     // Password Validation
     PASSWORD_MIN_LENGTH: z.string().default('8'),
@@ -565,6 +570,9 @@ export const getSessionTimeout = (): number => parseInt(env.SESSION_TIMEOUT_HOUR
 export const getPasswordResetMaxAttempts = (): number =>
   parseInt(env.PASSWORD_RESET_MAX_ATTEMPTS, 10);
 export const getMaxSessionsPerUser = (): number => parseInt(env.MAX_SESSIONS_PER_USER, 10);
+export const getSessionMaxAge = (): number => parseInt(env.SESSION_MAX_AGE_HOURS, 10);
+export const getAdminSessionTimeout = (): number => parseInt(env.SESSION_ADMIN_TIMEOUT_MINUTES, 10);
+export const getAdminSessionMaxAge = (): number => parseInt(env.SESSION_ADMIN_MAX_AGE_HOURS, 10);
 
 // Password validation helpers
 export const getPasswordMinLength = (): number => parseInt(env.PASSWORD_MIN_LENGTH, 10);

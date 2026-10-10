@@ -22,6 +22,9 @@ async function fetchSecurityConfig(): Promise<SecurityConfig> {
       maxLoginAttempts: number;
       lockDurationMinutes: number;
       sessionTimeoutHours: number;
+      sessionMaxAgeHours?: number;
+      adminSessionTimeoutMinutes?: number;
+      adminSessionMaxAgeHours?: number;
       maxSessionsPerUser: number;
       passwordResetExpiryHours: number;
       passwordResetMaxAttempts: number;
@@ -40,6 +43,15 @@ async function fetchSecurityConfig(): Promise<SecurityConfig> {
       MAX_LOGIN_ATTEMPTS: data.account.maxLoginAttempts,
       LOCK_DURATION_MINUTES: data.account.lockDurationMinutes,
       SESSION_TIMEOUT_HOURS: data.account.sessionTimeoutHours,
+      // Optional: a backend from before these existed sends none.
+      SESSION_MAX_AGE_HOURS:
+        data.account.sessionMaxAgeHours ?? ACCOUNT_SECURITY_DEFAULTS.SESSION_MAX_AGE_HOURS,
+      ADMIN_SESSION_TIMEOUT_MINUTES:
+        data.account.adminSessionTimeoutMinutes ??
+        ACCOUNT_SECURITY_DEFAULTS.ADMIN_SESSION_TIMEOUT_MINUTES,
+      ADMIN_SESSION_MAX_AGE_HOURS:
+        data.account.adminSessionMaxAgeHours ??
+        ACCOUNT_SECURITY_DEFAULTS.ADMIN_SESSION_MAX_AGE_HOURS,
       MAX_SESSIONS_PER_USER: data.account.maxSessionsPerUser,
       PASSWORD_RESET_EXPIRY_HOURS: data.account.passwordResetExpiryHours,
       PASSWORD_RESET_MAX_ATTEMPTS: data.account.passwordResetMaxAttempts,

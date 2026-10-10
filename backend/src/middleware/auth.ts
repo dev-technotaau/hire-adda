@@ -4,7 +4,6 @@ import { verifyAccessToken } from '../utils/jwt';
 import { AppError } from './error';
 import prisma from '../config/prisma';
 import logger from '../config/logger';
-import { env } from '../config/env';
 import redis from '../config/redis';
 import { COOKIE_NAMES } from '../utils/cookie-helpers';
 import { sessionService } from '../services/session.service';
@@ -67,7 +66,6 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
         isActive: true,
         isSuspended: true,
         mfaEnabled: true,
-        lastActiveAt: true,
       },
     });
 
@@ -92,14 +90,10 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
       );
     }
 
-    // Check session timeout
-    const sessionTimeoutHours = parseInt(env.SESSION_TIMEOUT_HOURS, 10);
-    if (user.lastActiveAt) {
-      const hoursSinceActive = (Date.now() - user.lastActiveAt.getTime()) / (1000 * 60 * 60);
-      if (hoursSinceActive > sessionTimeoutHours) {
-        throw new AppError('Session expired due to inactivity. Please log in again.', 401);
-      }
-    }
+    // Session time limits (in all, and unused) are enforced per session when
+    // the access token is refreshed: see authService.refreshTokens. (An
+    // account-wide check here never fired: a refresh resets lastActiveAt
+    // before any request reaches it.)
 
     // Attach user to request
     req.user = {
@@ -130,6 +124,13 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
       }
       // Extend online presence TTL (reuse debounce — only on fresh updates)
       extendOnlineTTL(user.id).catch(() => {});
+
+      // The session's own last use, which its unused-time limit is measured
+      // from: debounced the same way, per session.
+      if (decoded.sessionId) {
+        const seen = await redis.set(`last_seen:${decoded.sessionId}`, '1', 'EX', 300, 'NX');
+        if (seen) void sessionService.updateLastSeen(decoded.sessionId);
+      }
     } catch (error) {
       logger.debug('Last-active update failed:', (error as Error).message);
     }
@@ -157,6 +158,11 @@ export const optionalAuth = async (
 
     try {
       const decoded = verifyAccessToken(token);
+
+      // A session that has ended (signed out, revoked, expired) is signed out here too.
+      if (decoded.sessionId && !(await sessionService.isSessionActive(decoded.sessionId))) {
+        return next();
+      }
 
       const user = await prisma.user.findUnique({
         where: { id: decoded.userId },

@@ -118,6 +118,8 @@ export const API = {
     LIST: '/sessions',
     REVOKE: (id: string) => `/sessions/${id}`,
     REVOKE_ALL: '/sessions',
+    REAUTH: '/sessions/reauth',
+    REAUTH_EMAIL_CODE: '/sessions/reauth/email-code',
   },
   DRAFTS: {
     SAVE: '/drafts',

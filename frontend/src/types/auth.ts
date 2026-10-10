@@ -95,6 +95,15 @@ export interface MfaVerifyRequest {
   password: string;
 }
 
+/** How a signed-in user confirms it's them before revoking their other sessions. */
+export type ReauthMethod = 'password' | 'mfa' | 'email';
+
+export interface ReauthProof {
+  password?: string;
+  mfaCode?: string;
+  emailCode?: string;
+}
+
 export interface Session {
   id: string;
   userAgent: string | null;

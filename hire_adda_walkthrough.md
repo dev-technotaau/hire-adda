@@ -1926,26 +1926,26 @@ Automated backups do not go through these targets: the `db-backup` cron job on `
 
 **Backend.** `backend/src/config/env.ts` validates **247 keys** with a Zod object schema plus a `superRefine` pass (which, for example, requires `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` when `JWT_ALGORITHM=RS256`). Boot fails fast on an invalid configuration rather than surfacing the problem at first use. Notable groups and their defaults:
 
-| Group          | Keys and defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server         | `NODE_ENV` (`development`), `PORT` (`5000`), `COOKIE_SECRET` (min 32 chars), `NEXT_PUBLIC_APP_URL` (`https://hireadda.in`), `FRONTEND_URL` (`http://localhost:3000`), `CORS_ORIGIN` (`*`)                                                                                                                                                                                                                                                                                                 |
-| Database       | `DATABASE_URL`, `DATABASE_POOL_SIZE` (`10`), `DATABASE_POOL_TIMEOUT` (`10`), `DATABASE_SSL_MODE`                                                                                                                                                                                                                                                                                                                                                                                          |
-| Auth           | `JWT_SECRET` / `JWT_REFRESH_SECRET` (min 32), `JWT_EXPIRES_IN` (`15m`), `JWT_REFRESH_EXPIRES_IN` (`30d`), `JWT_ALGORITHM` (`RS256`), `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `CSRF_SECRET` (min 32), `BFF_SECRET` (min 32), `COOKIE_ACCESS_MAX_AGE_DAYS` (`7`), `COOKIE_REFRESH_MAX_AGE_DAYS` (`30`)                                                                                                                                                                                         |
-| Account policy | `OTP_LENGTH` (4–8), `OTP_EXPIRY_MINUTES` (`10`), `OTP_RESEND_COOLDOWN_SECONDS` (`60`), `OTP_MAX_RESEND_ATTEMPTS` (`5`), `PASSWORD_MIN_LENGTH` (`8`), `PASSWORD_MAX_LENGTH` (`128`), `PASSWORD_REQUIRE_{UPPERCASE,LOWERCASE,NUMBER,SPECIAL}`, `MAX_LOGIN_ATTEMPTS` (`5`), `ACCOUNT_LOCK_DURATION_MINUTES` (`15`), `SESSION_TIMEOUT_HOURS` (`24`), `MAX_SESSIONS_PER_USER` (`5`), `PASSWORD_RESET_EXPIRY_HOURS`, `PASSWORD_RESET_MAX_ATTEMPTS`, `MFA_ENABLED`, `MFA_ISSUER`, `HIBP_ENABLED` |
-| Rate limiting  | `RATE_LIMIT_WINDOW_MS` (`900000`), `RATE_LIMIT_MAX_REQUESTS` (`100`), `AUTH_RATE_LIMIT_WINDOW_MS` (`300000`), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (`30`)                                                                                                                                                                                                                                                                                                                                       |
-| Redis / BullMQ | `REDIS_URL` or `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_TLS`, `REDIS_ENABLED` (`true`), the 4 `BULLMQ_DEFAULT_*` keys and 22 `BULLMQ_*_CONCURRENCY` keys                                                                                                                                                                                                                                                                                                                         |
-| Search         | `ELASTICSEARCH_URL` (`http://localhost:9200`), `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_API_KEY`, `OPENSEARCH_SNAPSHOT_REPO`                                                                                                                                                                                                                                                                                                                                    |
-| Kafka          | `KAFKA_BROKERS`, `KAFKA_CLIENT_ID` (`hire-adda-<env>`), `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SASL_MECHANISM`                                                                                                                                                                                                                                                                                                                                                                        |
-| Storage        | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDINARY_CLOUD_NAME`/`API_KEY`/`API_SECRET`, `UPLOAD_MAX_SIZE` (`5242880`), `UPLOAD_DIR` (`uploads`)                                                                                                                                                                                                                                                                           |
-| Email          | `SMTP_*`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_MAX_SEND_PER_HOUR` (`100`), `EMAIL_MAX_SEND_PER_DAY` (`300`), `EMAIL_CAMPAIGN_RATE_PER_SEC` (`20`), `EMAIL_TRACKING_BASE_URL`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_BOUNCE_DOMAIN`, `IMAP_*`, `EMAIL_BOUNCE_MAILBOX`/`EMAIL_REPLIES_MAILBOX` (`INBOX`), `IMAP_POLL_INTERVAL_MS` (`60000`)                                                                                                                                                  |
-| Messaging      | `TWILIO_*` (13 keys incl. `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_STATUS_CALLBACK_URL`, `TWILIO_REGION`, `TWILIO_EDGE`), `META_WHATSAPP_*` (7 keys), `WHATSAPP_CAMPAIGN_*`, `WHATSAPP_PRICE_*_PAISE`, `WHATSAPP_OPT_OUT_KEYWORDS`, `CHATWOOT_*`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, `ENABLE_TRANSACTIONAL_SMS`                                                                                                                          |
-| Billing        | `RAZORPAY_*` (8 keys), `BILLING_*` (13 keys — refund window, grace period, order expiry, EMI floor, fraud thresholds, BigQuery target), `HA_*` (26 keys — GSTIN, PAN, CIN, Udyam, legal/trade name, billing address, HSN/SAC, GST rate, invoice prefix, FY start month, e-invoice credentials, support contacts)                                                                                                                                                                          |
-| Google Cloud   | `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_LOCATION_ID`, `CLOUD_TALENT_TENANT_ID`, `DOCUMENT_AI_PROCESSOR_ID`, `VERTEX_AI_LOCATION`, `VERTEX_AI_MODEL`, `GOOGLE_GEOCODING_API_KEY`, `GEOCODING_PROVIDER` (`nominatim`), `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`                                                                                                                                                                                                                        |
-| Firebase       | `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_DATABASE_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| OAuth          | `GOOGLE_CLIENT_ID`/`SECRET`/`CALLBACK_URL`, `LINKEDIN_CLIENT_ID`/`SECRET`/`CALLBACK_URL`                                                                                                                                                                                                                                                                                                                                                                                                  |
-| WebAuthn       | `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Observability  | `SENTRY_DSN`, `OTEL_ENABLED` (`true`), `OTEL_SERVICE_NAME` (`hire-adda-api`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `LOG_LEVEL`, `LOG_AGGREGATION_URL`, `LOG_AGGREGATION_TOKEN`, `GA_MEASUREMENT_ID`, `GA_API_SECRET`                                                                                                                                                                                                                                              |
-| Security & ops | `CF_TURNSTILE_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` (AES-256-GCM for `WaConversationNote.body` and consent evidence), `WEBHOOK_SECRET`, `WEBHOOK_CALLBACK_URL`, `INDEXNOW_KEY`, `BACKUP_DIR`, `BACKUP_RETENTION_DAYS`, `ADMIN_ACTIVITY_RETENTION_DAYS`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`, `DEFAULT_COUNTRY_CODE`                                                                                                                                                                 |
+| Group          | Keys and defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server         | `NODE_ENV` (`development`), `PORT` (`5000`), `COOKIE_SECRET` (min 32 chars), `NEXT_PUBLIC_APP_URL` (`https://hireadda.in`), `FRONTEND_URL` (`http://localhost:3000`), `CORS_ORIGIN` (`*`)                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Database       | `DATABASE_URL`, `DATABASE_POOL_SIZE` (`10`), `DATABASE_POOL_TIMEOUT` (`10`), `DATABASE_SSL_MODE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Auth           | `JWT_SECRET` / `JWT_REFRESH_SECRET` (min 32), `JWT_EXPIRES_IN` (`15m`), `JWT_REFRESH_EXPIRES_IN` (`30d`), `JWT_ALGORITHM` (`RS256`), `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `CSRF_SECRET` (min 32), `BFF_SECRET` (min 32), `COOKIE_ACCESS_MAX_AGE_DAYS` (`7`), `COOKIE_REFRESH_MAX_AGE_DAYS` (`30`)                                                                                                                                                                                                                                                                                                        |
+| Account policy | `OTP_LENGTH` (4–8), `OTP_EXPIRY_MINUTES` (`10`), `OTP_RESEND_COOLDOWN_SECONDS` (`60`), `OTP_MAX_RESEND_ATTEMPTS` (`5`), `PASSWORD_MIN_LENGTH` (`8`), `PASSWORD_MAX_LENGTH` (`128`), `PASSWORD_REQUIRE_{UPPERCASE,LOWERCASE,NUMBER,SPECIAL}`, `MAX_LOGIN_ATTEMPTS` (`5`), `ACCOUNT_LOCK_DURATION_MINUTES` (`15`), `SESSION_TIMEOUT_HOURS` (`24`), `SESSION_MAX_AGE_HOURS` (`720`), `SESSION_ADMIN_TIMEOUT_MINUTES` (`60`), `SESSION_ADMIN_MAX_AGE_HOURS` (`24`), `MAX_SESSIONS_PER_USER` (`5`), `PASSWORD_RESET_EXPIRY_HOURS`, `PASSWORD_RESET_MAX_ATTEMPTS`, `MFA_ENABLED`, `MFA_ISSUER`, `HIBP_ENABLED` |
+| Rate limiting  | `RATE_LIMIT_WINDOW_MS` (`900000`), `RATE_LIMIT_MAX_REQUESTS` (`100`), `AUTH_RATE_LIMIT_WINDOW_MS` (`300000`), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (`30`)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Redis / BullMQ | `REDIS_URL` or `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_TLS`, `REDIS_ENABLED` (`true`), the 4 `BULLMQ_DEFAULT_*` keys and 22 `BULLMQ_*_CONCURRENCY` keys                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Search         | `ELASTICSEARCH_URL` (`http://localhost:9200`), `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_API_KEY`, `OPENSEARCH_SNAPSHOT_REPO`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Kafka          | `KAFKA_BROKERS`, `KAFKA_CLIENT_ID` (`hire-adda-<env>`), `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SASL_MECHANISM`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Storage        | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDINARY_CLOUD_NAME`/`API_KEY`/`API_SECRET`, `UPLOAD_MAX_SIZE` (`5242880`), `UPLOAD_DIR` (`uploads`)                                                                                                                                                                                                                                                                                                                                                                                          |
+| Email          | `SMTP_*`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_MAX_SEND_PER_HOUR` (`100`), `EMAIL_MAX_SEND_PER_DAY` (`300`), `EMAIL_CAMPAIGN_RATE_PER_SEC` (`20`), `EMAIL_TRACKING_BASE_URL`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_BOUNCE_DOMAIN`, `IMAP_*`, `EMAIL_BOUNCE_MAILBOX`/`EMAIL_REPLIES_MAILBOX` (`INBOX`), `IMAP_POLL_INTERVAL_MS` (`60000`)                                                                                                                                                                                                                                                                 |
+| Messaging      | `TWILIO_*` (13 keys incl. `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_STATUS_CALLBACK_URL`, `TWILIO_REGION`, `TWILIO_EDGE`), `META_WHATSAPP_*` (7 keys), `WHATSAPP_CAMPAIGN_*`, `WHATSAPP_PRICE_*_PAISE`, `WHATSAPP_OPT_OUT_KEYWORDS`, `CHATWOOT_*`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, `ENABLE_TRANSACTIONAL_SMS`                                                                                                                                                                                                                                         |
+| Billing        | `RAZORPAY_*` (8 keys), `BILLING_*` (13 keys — refund window, grace period, order expiry, EMI floor, fraud thresholds, BigQuery target), `HA_*` (26 keys — GSTIN, PAN, CIN, Udyam, legal/trade name, billing address, HSN/SAC, GST rate, invoice prefix, FY start month, e-invoice credentials, support contacts)                                                                                                                                                                                                                                                                                         |
+| Google Cloud   | `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_LOCATION_ID`, `CLOUD_TALENT_TENANT_ID`, `DOCUMENT_AI_PROCESSOR_ID`, `VERTEX_AI_LOCATION`, `VERTEX_AI_MODEL`, `GOOGLE_GEOCODING_API_KEY`, `GEOCODING_PROVIDER` (`nominatim`), `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`                                                                                                                                                                                                                                                                                                                                       |
+| Firebase       | `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_DATABASE_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| OAuth          | `GOOGLE_CLIENT_ID`/`SECRET`/`CALLBACK_URL`, `LINKEDIN_CLIENT_ID`/`SECRET`/`CALLBACK_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| WebAuthn       | `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Observability  | `SENTRY_DSN`, `OTEL_ENABLED` (`true`), `OTEL_SERVICE_NAME` (`hire-adda-api`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `LOG_LEVEL`, `LOG_AGGREGATION_URL`, `LOG_AGGREGATION_TOKEN`, `GA_MEASUREMENT_ID`, `GA_API_SECRET`                                                                                                                                                                                                                                                                                                                                                             |
+| Security & ops | `CF_TURNSTILE_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` (AES-256-GCM for `WaConversationNote.body` and consent evidence), `WEBHOOK_SECRET`, `WEBHOOK_CALLBACK_URL`, `INDEXNOW_KEY`, `BACKUP_DIR`, `BACKUP_RETENTION_DAYS`, `ADMIN_ACTIVITY_RETENTION_DAYS`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`, `DEFAULT_COUNTRY_CODE`                                                                                                                                                                                                                                                                                |
 
 **Frontend.** 43 `NEXT_PUBLIC_*` variables are inlined at build time (`infra/docker/frontend.Dockerfile`): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SOCKET_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_LINKEDIN_CLIENT_ID`, `NEXT_PUBLIC_WEBAUTHN_RP_ID`, the eight `NEXT_PUBLIC_FIREBASE_*` keys plus `NEXT_PUBLIC_FIREBASE_DATABASE_URL` and `NEXT_PUBLIC_FIREBASE_VAPID_KEY`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GTM_ID`, `NEXT_PUBLIC_FB_PIXEL_ID`, `NEXT_PUBLIC_CLARITY_ID`, `NEXT_PUBLIC_CONTENTSQUARE_ID`, `NEXT_PUBLIC_LINKEDIN_PARTNER_ID`, `NEXT_PUBLIC_PINTEREST_TAG_ID`, `NEXT_PUBLIC_REDDIT_PIXEL_ID`, `NEXT_PUBLIC_TWITTER_PIXEL_ID`, `NEXT_PUBLIC_TIKTOK_PIXEL_ID`, `NEXT_PUBLIC_QUORA_PIXEL_ID`, `NEXT_PUBLIC_BING_UET_TAG_ID`, `NEXT_PUBLIC_SNAP_PIXEL_ID`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_CF_BEACON_TOKEN`, `NEXT_PUBLIC_ADOBE_LAUNCH_URL`, `NEXT_PUBLIC_SITE_LAST_MODIFIED`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_ENABLE_MOCK_DATA`, `NEXT_PUBLIC_MAINTENANCE_MODE`, `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `NEXT_PUBLIC_R2_PUBLIC_URL`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_NOMINATIM_BASE_URL`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
 
@@ -2097,8 +2097,11 @@ Legend: **Req** = required (boot fails if absent). Where a default exists the va
 | `HIBP_ENABLED`                  | `'true'`→boolean, default `true`        | –                     | Have I Been Pwned breach check on password set/change                                                                                                                                |
 | `MAX_LOGIN_ATTEMPTS`            | string, default `5`                     | –                     | Failed sign-ins before lockout                                                                                                                                                       |
 | `ACCOUNT_LOCK_DURATION_MINUTES` | string, default `15`                    | –                     | Lockout duration                                                                                                                                                                     |
-| `SESSION_TIMEOUT_HOURS`         | string, default `24`                    | –                     | Server-side session expiry                                                                                                                                                           |
-| `MAX_SESSIONS_PER_USER`         | string, default `5`                     | –                     | Concurrent device sessions before the oldest is evicted                                                                                                                              |
+| `SESSION_TIMEOUT_HOURS`         | string, default `24`                    | –                     | Hours a customer session may go unused before it ends (production `168`)                                                                                                             |
+| `SESSION_MAX_AGE_HOURS`         | string, default `720`                   | –                     | Hours a customer session lasts in all, used or not                                                                                                                                   |
+| `SESSION_ADMIN_TIMEOUT_MINUTES` | string, default `60`                    | –                     | Minutes an admin or super-admin session may go unused                                                                                                                                |
+| `SESSION_ADMIN_MAX_AGE_HOURS`   | string, default `24`                    | –                     | Hours an admin or super-admin session lasts in all                                                                                                                                   |
+| `MAX_SESSIONS_PER_USER`         | string, default `5`                     | –                     | Concurrent sessions; signing in again ends the least recently used                                                                                                                   |
 | `PASSWORD_MIN_LENGTH`           | string, default `8`                     | –                     | Password policy (also published to the frontend)                                                                                                                                     |
 | `PASSWORD_MAX_LENGTH`           | string, default `128`                   | –                     | Password policy                                                                                                                                                                      |
 | `PASSWORD_REQUIRE_UPPERCASE`    | string, default `true`                  | –                     | Password policy                                                                                                                                                                      |
@@ -3217,7 +3220,7 @@ app.use('/api/v1', apiV1Router);
 | `mfaRecoveryToken`, `mfaRecoveryExpires`                                                                                                      |                               | Email-OTP MFA recovery                                                                |
 | `loginAttempts`, `lockUntil`                                                                                                                  |                               | Brute-force lockout                                                                   |
 | `lastLoginAt`, `lastLoginIp`                                                                                                                  |                               | Basis for impossible-travel comparison                                                |
-| `lastActiveAt`                                                                                                                                | `DateTime?`                   | Inactivity timeout clock                                                              |
+| `lastActiveAt`                                                                                                                                | `DateTime?`                   | Presence and “last active” (session limits use `Session.lastSeenAt`)                  |
 | `deletionRequestedAt`                                                                                                                         | `DateTime?`                   | GDPR deletion request marker                                                          |
 | `uiPreferences`                                                                                                                               | `Json?`                       | Opaque client-owned preference blob                                                   |
 
@@ -3492,8 +3495,9 @@ closing the classic algorithm-confusion attack.
 3. `expiresAt = now + getTokenExpirationMs(JWT_REFRESH_EXPIRES_IN)` — the helper parses
    `^(\d+)([smhd])$` and rejects anything else.
 4. Only `hashToken(refreshToken)` is stored, alongside `userAgent`, `ipAddress` and `sessionId`.
-5. **Session cap:** all non-revoked tokens for the user are listed newest-first; anything beyond
-   `MAX_SESSIONS_PER_USER` (default 5) is marked `isRevoked: true` in one `updateMany`.
+5. **No cap here.** `MAX_SESSIONS_PER_USER` (default 5) applies to sessions when one is created:
+   `sessionService.createSession` ends the least recently used beyond the cap and signs them out
+   live. (Capping refresh tokens instead left the evicted sessions listed as active.)
 
 #### 3.6.2 Validity caching
 
@@ -3502,19 +3506,29 @@ closing the classic algorithm-confusion attack.
 the explicit invalidation is missed). A Redis outage falls through to Postgres rather than failing.
 Every revocation path (`revokeToken`, `revokeAllUserTokens`,
 `sessionService.revokeLinkedTokens`) deletes the matching cache keys so revocation is immediate.
+Rotation doesn't rely on this cache: it claims the token with a conditional update (§3.6.3).
 
 #### 3.6.3 Rotation
 
 `POST /api/v1/auth/refresh-token` → `refreshTokens()`:
 
-1. `isTokenValid(old)`; invalid → `401 Invalid or expired refresh token`.
-2. `getTokenRecord(old)` loads the row plus its `user`; the `sessionId` is preserved.
-3. The old token is revoked (`isRevoked: true`, cache key deleted) — **rotation, one use per token.**
-4. `user.lastActiveAt` is updated and **awaited**. This is load-bearing: the BFF retries `/auth/me`
-   immediately after a refresh, and `protect` compares `lastActiveAt` against `SESSION_TIMEOUT_HOURS`.
-   A fire-and-forget update here raced the retry and could lock a user out permanently.
-5. `sessionService.updateLastSeen(sessionId)`.
-6. A new access token and a new refresh token are signed with the same `sessionId`.
+1. `claimRefreshToken(old)` revokes the token in one conditional `updateMany` (only while it is
+   live and unexpired), so exactly one request can use it — **rotation, one use per token.** The
+   row comes back with its `user`; the `sessionId` is preserved.
+2. A token that was already used goes to `refreshWithUsedToken` (RFC 9700 §4.14.2): unknown or
+   expired → `401`; its session already ended → `401 SESSION_REVOKED`; replaced within
+   `REFRESH_REUSE_GRACE_SECONDS` (60) → the pair it was traded for, kept encrypted in Redis under
+   `token:replaced:<sha256>` (waiting up to 1.5 s if that refresh is still finishing): the same
+   browser racing itself. Replaced longer ago → a copy of the session is in use, so the session
+   ends for both (live sign-out, audit `SESSION_TOKEN_REUSED`) → `401 SESSION_REVOKED`. When it
+   can't tell, it refuses without ending anything and the browser retries.
+3. A suspended or deactivated account → `401 ACCOUNT_SUSPENDED` / `ACCOUNT_DEACTIVATED`; an
+   inactive session → `401 SESSION_REVOKED`; a session past its limits (`sessionLapse`, §3.8.1)
+   is ended → `401 SESSION_EXPIRED`.
+4. `user.lastActiveAt` is updated and **awaited** (the BFF retries `/auth/me` straight after).
+5. `sessionService.updateLastSeen(sessionId)`, awaited: the unused-session limit is measured from it.
+6. A new access token and a new refresh token are signed with the same `sessionId`, and the pair is
+   kept in Redis for 60 s for the same browser's requests that still carry the old token.
 
 Both the Express controller and the BFF `POST /api/auth/refresh` write the rotated pair back into
 cookies.
@@ -3556,11 +3570,11 @@ the browser closed.
 - `authenticatedBackendFetch` additionally lifts `ha_access_token` out of the cookie jar into an
   `Authorization: Bearer` header.
 
-**Silent refresh** (`_lib/refresh.ts`) is guarded twice: a module-level `refreshPromise` mutex so
-concurrent 401 retries collapse into one refresh, and an in-process TTL cache
-(`CACHE_TTL_MS = 840_000`, i.e. 14 minutes, just under the 15-minute access-token life) so requests
-arriving moments after a rotation reuse the fresh pair instead of replaying the now-revoked cookie.
-`clearRefreshCache()` is called on logout.
+**Silent refresh** (`_lib/refresh.ts`) is guarded twice, both keyed by the caller's own refresh
+token (the module serves every user's requests, so nothing may pass between them): `inFlight`
+collapses concurrent 401 retries into one refresh, and `recent` (`CACHE_TTL_MS = 60_000`, the
+backend's reuse grace) lets requests arriving moments after a rotation reuse the fresh pair
+instead of replaying the now-revoked cookie. `clearRefreshCache(token)` is called on logout.
 
 **BFF route inventory** (`frontend/src/app/api/auth/*`):
 
@@ -3635,37 +3649,50 @@ excludeSessionId?)` does the same for every active session, optionally sparing t
 
 **Endpoints:**
 
-| Method   | Path                                                | Who                                                     | Effect                                                                                    |
-| -------- | --------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/sessions`                                  | any signed-in user                                      | Active sessions, newest `lastSeenAt` first                                                |
-| `DELETE` | `/api/v1/sessions/:id`                              | owner                                                   | Revoke one session and its refresh tokens                                                 |
-| `DELETE` | `/api/v1/sessions`                                  | owner                                                   | Revoke every session **except the caller's own** (`excludeSessionId: req.user.sessionId`) |
-| `GET`    | `/api/v1/super-admin/users/:id/sessions`            | admin with `users.{candidates,employers}.sessions.view` | Another user's sessions                                                                   |
-| `DELETE` | `/api/v1/super-admin/users/:id/sessions`            | `…sessions.revoke`                                      | Revoke all of that user's sessions; audited `REVOKE_USER_SESSIONS`                        |
-| `DELETE` | `/api/v1/super-admin/users/:id/sessions/:sessionId` | `…sessions.revoke`                                      | Revoke one; audited `REVOKE_USER_SESSION`                                                 |
+| Method   | Path                                                | Who                                                     | Effect                                                                                                                                                                     |
+| -------- | --------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/sessions`                                  | any signed-in user                                      | Usable sessions (active, within limits, holding a live refresh token), newest `lastSeenAt` first                                                                           |
+| `DELETE` | `/api/v1/sessions/:id`                              | owner                                                   | Revoke one session and its refresh tokens                                                                                                                                  |
+| `DELETE` | `/api/v1/sessions`                                  | owner                                                   | Revoke every session **except the caller's own**; needs `password`, `mfaCode` or (no password and no 2FA) `emailCode` (`reauth.service`: 5 wrong tries lock it for 15 min) |
+| `GET`    | `/api/v1/sessions/reauth`                           | owner                                                   | Which of `password`, `mfa`, `email` the account can confirm with                                                                                                           |
+| `POST`   | `/api/v1/sessions/reauth/email-code`                | owner                                                   | Email a 10-minute code (accounts with no password and no 2FA; 60 s cooldown)                                                                                               |
+| `GET`    | `/api/v1/super-admin/users/:id/sessions`            | admin with `users.{candidates,employers}.sessions.view` | Another user's sessions                                                                                                                                                    |
+| `DELETE` | `/api/v1/super-admin/users/:id/sessions`            | `…sessions.revoke`                                      | Revoke all of that user's sessions; audited `REVOKE_USER_SESSIONS`                                                                                                         |
+| `DELETE` | `/api/v1/super-admin/users/:id/sessions/:sessionId` | `…sessions.revoke`                                      | Revoke one; audited `REVOKE_USER_SESSION`                                                                                                                                  |
 
-#### 3.8.1 Inactivity timeout
+#### 3.8.1 Session limits
 
-Two independent mechanisms enforce `SESSION_TIMEOUT_HOURS` (default 24):
+A session ends when it has gone unused too long or has lasted too long in all (NIST SP 800-63B-4),
+by role (`sessionLimits` in `session.service.ts`):
 
-_Server._ `protect` reads `user.lastActiveAt`, and if `(now - lastActiveAt)` exceeds the configured
-hours it throws `401 Session expired due to inactivity. Please log in again.` `lastActiveAt` itself
-is written on a Redis debounce — key `last_active:<userId>` with a 300-second TTL, so at most one
-write per user per five minutes — and the same debounce extends the online-presence TTL.
+| Accounts              | Unused                                   | In all                             |
+| --------------------- | ---------------------------------------- | ---------------------------------- |
+| Candidates, employers | `SESSION_TIMEOUT_HOURS` (production 168) | `SESSION_MAX_AGE_HOURS` (720)      |
+| Admins, super-admins  | `SESSION_ADMIN_TIMEOUT_MINUTES` (60)     | `SESSION_ADMIN_MAX_AGE_HOURS` (24) |
+
+_Server._ A refresh refuses a lapsed session and ends it (`sessionLapse` on `createdAt` and
+`lastSeenAt`). `lastSeenAt` is written on every refresh and, debounced by Redis key
+`last_seen:<sessionId>` (`EX 300`), by `protect`. The `expire-sessions` scheduler job runs every
+15 minutes: it ends lapsed sessions in batches of 500 and signs out any tab still open on one
+(`auth:session-ended` with `expired` or `idle`). `GET /sessions` lists only usable sessions.
+`protect` no longer has an account-wide inactivity check: it compared `user.lastActiveAt`, which
+every refresh resets first, so it never fired.
 
 _Client._ `frontend/src/hooks/use-session-timeout.ts` tracks `mousedown`, `keydown`, `scroll` and
-`touchstart`, checks every 60 seconds, warns with a toast five minutes before expiry, and calls
-`logout()` when the window closes. It reads the timeout from `GET /api/config/security` via
-`useAccountSecurity()` so the client and server never drift.
+`touchstart` in any of the user's tabs (shared through `localStorage` key `ha_last_activity`),
+checks every 60 seconds, warns with a toast five minutes before the limit (the admin limit for
+admins), then calls `forceLogout('idle')`, which ends the session on the server too. It reads the
+limits from `GET /api/config/security` via `useAccountSecurity()`. It is what catches a tab left
+open: the server only sees requests, which an open tab keeps making.
 
 ---
 
 ### 3.9 Logout and revocation
 
-| Endpoint                              | Behaviour                                                                                                                                                                                                |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/v1/auth/logout`            | Reads the refresh token from `req.body.refreshToken` **or** the `ha_refresh_token` cookie, revokes it, revokes the session when `sessionId` and `userId` are present, and calls `clearTokenCookies(res)` |
-| `POST /api/v1/auth/logout-everywhere` | `revokeAllUserTokens(userId)` + `sessionService.revokeAllSessions(userId)`                                                                                                                               |
+| Endpoint                              | Behaviour                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v1/auth/logout`            | Reads the refresh token from `req.body.refreshToken` **or** the `ha_refresh_token` cookie, revokes it, ends the session it belongs to (looked up from the token: the BFF sends no access token), closes that session's sockets without a message, and calls `clearTokenCookies(res)` |
+| `POST /api/v1/auth/logout-everywhere` | `revokeAllUserTokens(userId)` + `sessionService.revokeAllSessions(userId)`                                                                                                                                                                                                           |
 
 `logoutEverywhere` also notifies: if the account's email is verified it enqueues the
 `sessionRevokedAll` template from `backend/src/templates/email/security`; if WhatsApp is verified it
@@ -4590,8 +4617,11 @@ rather than degrading silently.
 | `COOKIE_REFRESH_MAX_AGE_DAYS`                                        | `30`                          | `ha_refresh_token` lifetime                    |
 | `CSRF_SECRET`                                                        | — (min 32)                    | HMAC key for the stateless CSRF token          |
 | `BFF_SECRET`                                                         | — (min 32, optional)          | Shared secret for the BFF's CSRF bypass        |
-| `SESSION_TIMEOUT_HOURS`                                              | `24`                          | Inactivity window                              |
-| `MAX_SESSIONS_PER_USER`                                              | `5`                           | Concurrent refresh tokens retained             |
+| `SESSION_TIMEOUT_HOURS`                                              | `24`                          | Customer session: hours unused                 |
+| `SESSION_MAX_AGE_HOURS`                                              | `720`                         | Customer session: hours in all                 |
+| `SESSION_ADMIN_TIMEOUT_MINUTES`                                      | `60`                          | Admin session: minutes unused                  |
+| `SESSION_ADMIN_MAX_AGE_HOURS`                                        | `24`                          | Admin session: hours in all                    |
+| `MAX_SESSIONS_PER_USER`                                              | `5`                           | Concurrent sessions per user                   |
 | `MAX_LOGIN_ATTEMPTS`                                                 | `5`                           | Lockout threshold                              |
 | `ACCOUNT_LOCK_DURATION_MINUTES`                                      | `15`                          | Lockout duration                               |
 | `OTP_LENGTH`                                                         | `6`                           | Refined to 4–8                                 |
@@ -20638,11 +20668,11 @@ Two limiters are documented as secondary defences rather than the real control. 
 1. **Token extraction** — `extractAccessToken()` prefers `Authorization: Bearer <token>`, falling back to the httpOnly cookie `COOKIE_NAMES.ACCESS_TOKEN` (`ha_access_token`). The header wins for backward compatibility with pre-BFF API clients; the cookie is what the Next.js BFF sets.
 2. **Signature verification** — `verifyAccessToken(token)` from `utils/jwt.ts`. Any throw becomes `401 Invalid or expired token. Please log in again.`
 3. **Session revocation check** — if the decoded token carries a `sessionId`, `sessionService.isSessionActive(sessionId)` is consulted; a revoked session yields `401 Session has been revoked. Please log in again.` Tokens minted before sessions existed (no `sessionId`) skip this, so the check is additive rather than a forced mass logout.
-4. **User existence** — a `prisma.user.findUnique` selecting exactly `id, email, role, isEmailVerified, isActive, isSuspended, mfaEnabled, lastActiveAt`. A deleted user yields `401 User no longer exists.`
+4. **User existence** — a `prisma.user.findUnique` selecting exactly `id, email, role, isEmailVerified, isActive, isSuspended, mfaEnabled`. A deleted user yields `401 User no longer exists.`
 5. **Account state** — `!isActive` → `403 Your account has been deactivated. Please contact support.`; `isSuspended` → `403 Your account has been suspended. Please contact support.` A suspension therefore takes effect on the _next request_, not at the next token expiry.
-6. **Inactivity timeout** — hours since `lastActiveAt` compared against `SESSION_TIMEOUT_HOURS` (default `24`); over the limit yields `401 Session expired due to inactivity. Please log in again.`
+6. **No inactivity check here** — session limits are enforced per session at refresh (§3.8.1). An account-wide check on `lastActiveAt` used to sit here, but every refresh resets that first, so it never fired.
 7. **Request attachment** — `req.user = { id, email, role, isEmailVerified, mfaEnabled, sessionId }`.
-8. **Debounced last-active write** — a Redis key `last_active:<userId>` set with `EX 300` gates the `lastActiveAt` update, so a chatty client writes to Postgres at most once per five minutes rather than on every request. The write is fire-and-forget (`.catch(() => {})`), and `extendOnlineTTL(user.id)` piggybacks on the same debounce to refresh presence. A Redis failure here is caught and logged at debug level — it can never fail the request.
+8. **Debounced last-active write** — a Redis key `last_active:<userId>` set with `EX 300` gates the `lastActiveAt` update, so a chatty client writes to Postgres at most once per five minutes rather than on every request. The write is fire-and-forget (`.catch(() => {})`), and `extendOnlineTTL(user.id)` piggybacks on the same debounce to refresh presence. The same debounce, keyed `last_seen:<sessionId>`, records the session's own last use for its unused-time limit. A Redis failure here is caught and logged at debug level — it can never fail the request.
 
 Two companions share the file. `optionalAuth` attaches `req.user` when a valid token is present and otherwise continues silently — it is what lets a public job listing personalise itself for a logged-in visitor without requiring auth. It deliberately performs no `isActive` / `isSuspended` / timeout checks and selects only `id, email, role, isEmailVerified`, because it is only ever used to enrich responses, never to authorise. `requireEmailVerified` returns `403 Please verify your email address to access this resource.` when `req.user.isEmailVerified` is false.
 
@@ -21356,26 +21386,29 @@ The character-repetition regexes (`f+u+c+k+`) defeat the usual `fuuuuck` evasion
 
 Every one of these is validated by Zod at startup in `config/env.ts`; a bad value is a boot failure, not a runtime surprise.
 
-| Variable                                | Validation                                                        | Default             | Used by                                            |
-| --------------------------------------- | ----------------------------------------------------------------- | ------------------- | -------------------------------------------------- |
-| `CSRF_SECRET`                           | `z.string().min(32)` — required                                   | —                   | `config/csrf.ts` HMAC key                          |
-| `BFF_SECRET`                            | `z.string().min(32).optional()`                                   | —                   | `x-bff-secret` CSRF bypass for the Next.js BFF     |
-| `CF_TURNSTILE_SECRET_KEY`               | `z.string().optional()`, required in production via `superRefine` | —                   | `middleware/turnstile.ts`                          |
-| `FIELD_ENCRYPTION_KEY`                  | `z.string().regex(/^[0-9a-fA-F]{64}$/).optional()`                | —                   | `utils/encryption.ts` AES-256-GCM key              |
-| `SESSION_TIMEOUT_HOURS`                 | `z.string()`                                                      | `'24'`              | `protect` inactivity check; `/api/config/security` |
-| `RATE_LIMIT_WINDOW_MS`                  | `z.string()`                                                      | `'900000'` (15 min) | `apiLimiter`                                       |
-| `RATE_LIMIT_MAX_REQUESTS`               | `z.string()`                                                      | `'100'`             | `apiLimiter`                                       |
-| `AUTH_RATE_LIMIT_WINDOW_MS`             | `z.string()`                                                      | `'300000'` (5 min)  | `authLimiter`                                      |
-| `AUTH_RATE_LIMIT_MAX_ATTEMPTS`          | `z.string()`                                                      | `'30'`              | `authLimiter`                                      |
-| `DATABASE_SSL_MODE`                     | `z.enum(['disable','require','verify-ca','verify-full'])`         | `'require'`         | Postgres connection                                |
-| `BILLING_FRAUD_ENABLED`                 | string → boolean                                                  | `'true'`            | `scanPayment()` master switch                      |
-| `BILLING_FRAUD_MULTI_ACCOUNT_THRESHOLD` | `z.coerce.number()`                                               | `3`                 | `MULTI_ACCOUNT_SAME_CARD` fallback threshold       |
-| `BILLING_FRAUD_VELOCITY_WINDOW_SECONDS` | `z.coerce.number()`                                               | `300`               | `VELOCITY_BURST` fallback window                   |
-| `BILLING_FRAUD_VELOCITY_THRESHOLD`      | `z.coerce.number()`                                               | `5`                 | `VELOCITY_BURST` fallback threshold                |
-| `BULLMQ_FRAUD_SCAN_CONCURRENCY`         | `z.string()`                                                      | `'3'`               | Fraud-scan worker concurrency                      |
-| `BILLING_INVOICE_PDF_RETENTION_DAYS`    | `z.coerce.number()`                                               | `2555` (~7 years)   | Statutory invoice retention                        |
-| `BACKUP_RETENTION_DAYS`                 | `z.coerce.number()`                                               | `30`                | Backup worker                                      |
-| `CORS_ORIGIN`                           | string — `'*'` or comma-separated                                 | —                   | CORS allowlist in `app.ts`                         |
+| Variable                                | Validation                                                        | Default             | Used by                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
+| `CSRF_SECRET`                           | `z.string().min(32)` — required                                   | —                   | `config/csrf.ts` HMAC key                                                 |
+| `BFF_SECRET`                            | `z.string().min(32).optional()`                                   | —                   | `x-bff-secret` CSRF bypass for the Next.js BFF                            |
+| `CF_TURNSTILE_SECRET_KEY`               | `z.string().optional()`, required in production via `superRefine` | —                   | `middleware/turnstile.ts`                                                 |
+| `FIELD_ENCRYPTION_KEY`                  | `z.string().regex(/^[0-9a-fA-F]{64}$/).optional()`                | —                   | `utils/encryption.ts` AES-256-GCM key                                     |
+| `SESSION_TIMEOUT_HOURS`                 | `z.string()`                                                      | `'24'`              | Customer sessions' unused limit (`sessionLimits`); `/api/config/security` |
+| `SESSION_MAX_AGE_HOURS`                 | `z.string()`                                                      | `'720'`             | Customer sessions' total limit; `/api/config/security`                    |
+| `SESSION_ADMIN_TIMEOUT_MINUTES`         | `z.string()`                                                      | `'60'`              | Admin sessions' unused limit; `/api/config/security`                      |
+| `SESSION_ADMIN_MAX_AGE_HOURS`           | `z.string()`                                                      | `'24'`              | Admin sessions' total limit; `/api/config/security`                       |
+| `RATE_LIMIT_WINDOW_MS`                  | `z.string()`                                                      | `'900000'` (15 min) | `apiLimiter`                                                              |
+| `RATE_LIMIT_MAX_REQUESTS`               | `z.string()`                                                      | `'100'`             | `apiLimiter`                                                              |
+| `AUTH_RATE_LIMIT_WINDOW_MS`             | `z.string()`                                                      | `'300000'` (5 min)  | `authLimiter`                                                             |
+| `AUTH_RATE_LIMIT_MAX_ATTEMPTS`          | `z.string()`                                                      | `'30'`              | `authLimiter`                                                             |
+| `DATABASE_SSL_MODE`                     | `z.enum(['disable','require','verify-ca','verify-full'])`         | `'require'`         | Postgres connection                                                       |
+| `BILLING_FRAUD_ENABLED`                 | string → boolean                                                  | `'true'`            | `scanPayment()` master switch                                             |
+| `BILLING_FRAUD_MULTI_ACCOUNT_THRESHOLD` | `z.coerce.number()`                                               | `3`                 | `MULTI_ACCOUNT_SAME_CARD` fallback threshold                              |
+| `BILLING_FRAUD_VELOCITY_WINDOW_SECONDS` | `z.coerce.number()`                                               | `300`               | `VELOCITY_BURST` fallback window                                          |
+| `BILLING_FRAUD_VELOCITY_THRESHOLD`      | `z.coerce.number()`                                               | `5`                 | `VELOCITY_BURST` fallback threshold                                       |
+| `BULLMQ_FRAUD_SCAN_CONCURRENCY`         | `z.string()`                                                      | `'3'`               | Fraud-scan worker concurrency                                             |
+| `BILLING_INVOICE_PDF_RETENTION_DAYS`    | `z.coerce.number()`                                               | `2555` (~7 years)   | Statutory invoice retention                                               |
+| `BACKUP_RETENTION_DAYS`                 | `z.coerce.number()`                                               | `30`                | Backup worker                                                             |
+| `CORS_ORIGIN`                           | string — `'*'` or comma-separated                                 | —                   | CORS allowlist in `app.ts`                                                |
 
 The password and account policy is not hardcoded in the frontend; `GET /api/config/security` publishes it so both halves of the platform enforce the same rules:
 
@@ -31341,9 +31374,9 @@ because they key on `userId`, which is preserved.
 
 #### `20260613000000_vendor_job_board_saves`
 
-`SavedVendorJob` — an employer holding the VENDOR_CONNECT capability bookmarks another
+`SavedVendorJob` — an employer holding the VENDOR*CONNECT capability bookmarks another
 employer's open posting to pitch later. Unique on `(vendorUserId, jobPostId)`, both FKs
-CASCADE. The comment draws the commercial line: saving is free, the contact _reveal_ is
+CASCADE. The comment draws the commercial line: saving is free, the contact \_reveal* is
 metered separately through `ResourceLedger` `VENDOR_LEAD` consumption.
 
 #### `20260626000000_add_whatsapp_system` (608 lines)
@@ -33264,9 +33297,9 @@ On login and logout the entire cache is cleared (`queryClient.clear()`) from thr
 
 **`use-action-trigger.ts` — `useActionTrigger(intent, handler, { authedOnly = true })`.** The other half of the gate. On mount it compares `?action=` against `intent`; on a match it sets a `firedRef` guard, defers the handler with `queueMicrotask` (so the host component has finished its initial render), swallows handler errors, then `router.replace`s the URL with `action` stripped so a re-render or back-button can't re-fire it.
 
-**`use-session-timeout.ts` — `useSessionTimeout()`.** Tracks `mousedown`, `keydown`, `scroll` and `touchstart` (all `{ passive: true }`) to stamp `lastActivityRef`. A 60 s interval compares elapsed time against `SESSION_TIMEOUT_HOURS` from `useAccountSecurity()`. At 5 minutes remaining it fires a one-shot `showToast.warning` with a 10 s duration; at zero it shows an error toast and calls `logout()`.
+**`use-session-timeout.ts` — `useSessionTimeout()`.** Tracks `mousedown`, `keydown`, `scroll` and `touchstart` (all `{ passive: true }`) to stamp `lastActivityRef`, shared across tabs through `localStorage` key `ha_last_activity` (written at most every 10 s) so an idle tab can't sign out one in use. A 60 s interval compares the latest activity against `SESSION_TIMEOUT_HOURS`, or `ADMIN_SESSION_TIMEOUT_MINUTES` for admins, from `useAccountSecurity()`. At 5 minutes remaining it shows a `showToast.warning` (10 s) once per stretch of inactivity; at zero it calls `forceLogout('idle')`, which ends the session on the server too.
 
-**`use-security-config.ts`.** `useSecurityConfig()` fetches `${API_BASE_URL}/config/security` with a **raw axios** call (this endpoint lives outside `/api/v1`), maps the backend's camelCase into the SCREAMING_SNAKE constants shape, caches for 30 minutes (`gcTime` 60 min, `retry: 1`), and falls back to `PASSWORD_RULES_DEFAULTS` + `ACCOUNT_SECURITY_DEFAULTS` on error or while loading. `usePasswordRules()` and `useAccountSecurity()` are thin selectors over it. Defaults: min length 8, max 128, all four character classes required; 5 login attempts, 15-minute lock, 24-hour session timeout, 5 sessions per user, 1-hour reset expiry, 5 reset attempts.
+**`use-security-config.ts`.** `useSecurityConfig()` fetches `${API_BASE_URL}/config/security` with a **raw axios** call (this endpoint lives outside `/api/v1`), maps the backend's camelCase into the SCREAMING_SNAKE constants shape, caches for 30 minutes (`gcTime` 60 min, `retry: 1`), and falls back to `PASSWORD_RULES_DEFAULTS` + `ACCOUNT_SECURITY_DEFAULTS` on error or while loading. `usePasswordRules()` and `useAccountSecurity()` are thin selectors over it. Defaults: min length 8, max 128, all four character classes required; 5 login attempts, 15-minute lock, 24-hour session timeout (30-day total; admins 60 minutes and 24 hours), 5 sessions per user, 1-hour reset expiry, 5 reset attempts.
 
 **`use-otp-config.ts` — `useOtpConfig()`.** Same pattern against `${API_BASE_URL}/config/otp`, 30-minute stale time, falling back to `OTP_CONFIG_DEFAULTS`: 6 digits, 60 s resend cooldown, 600 s expiry, 5 resend attempts.
 
@@ -35203,10 +35236,12 @@ const RETRYABLE_FETCH_CODES = new Set([
 
 `attemptServerRefresh()` is the single entry point for rotating tokens server-side. It carries two pieces of concurrency protection:
 
-- **A mutex.** `refreshPromise` is a module-level promise; concurrent 401s from parallel requests all await the same in-flight refresh instead of each firing their own.
-- **A 14-minute TTL cache.** `CACHE_TTL_MS = 840_000`, deliberately just under the backend's 15-minute JWT expiry. Refresh tokens rotate — the old one is revoked the instant a new one is issued — so a request that arrives a second later still carries the now-revoked cookie. Without the cache it would be rejected even though perfectly good tokens exist. With it, `attemptServerRefresh` returns the cached pair.
+Both are keyed by the refresh token the caller presented: the module serves every user's requests, so nothing it holds may reach a request that didn't present the matching token.
 
-`doRefresh()` posts `{ refreshToken }` to `${BACKEND_URL}/auth/refresh-token` with `x-bff-secret`, and returns `{ accessToken, refreshToken }` from `data.data` or `null` on any failure. `clearRefreshCache()` is exported and called by the logout route so a stale session can't be resurrected from cache.
+- **In-flight refreshes.** `inFlight` maps a refresh token to its pending refresh; concurrent 401s from one browser's parallel requests all await it instead of each firing their own.
+- **A 60-second cache.** `recent` (`CACHE_TTL_MS = 60_000`) maps the old token to the pair it was traded for. Refresh tokens rotate — the old one is revoked the instant a new one is issued — so a request that arrives a second later still carries the now-revoked cookie. 60 s matches the backend's `REFRESH_REUSE_GRACE_SECONDS`: after that, the old token coming back means a copied session, which the backend ends.
+
+`doRefresh()` posts `{ refreshToken }` to `${BACKEND_URL}/auth/refresh-token` with `x-bff-secret`, and returns `{ accessToken, refreshToken }` from `data.data` or `null` on any failure. `clearRefreshCache(token)` is exported and called by the logout route so a stale session can't be resurrected from cache.
 
 ### 24.5 The auth route handlers
 
@@ -35375,7 +35410,7 @@ function getDeviceFingerprint(): string {
 - Verifies the session via `authService.getMe()` — **unless** `lastLoginAt` is within 60 seconds (`freshLogin`), in which case the token is known fresh and it just clears the loading flag.
 - On `getMe` failure it only logs out for a 401 (`err?.statusCode === 401 || err?.response?.status === 401`); a network error merely clears loading, so an offline blip doesn't destroy the session.
 - `login(data, turnstileToken?)` returns early on `requireMfa`; otherwise `queryClient.clear()` (so no cached data from a previous account survives), `storeLogin(res.data.user)`, `broadcastLogin(res.data.user)`.
-- `logout()` captures whether the user was ADMIN/SUPER_ADMIN _before_ clearing, calls `authService.logout()` (continuing on failure), `signOutFirebase().catch(() => {})` for presence cleanup, `queryClient.clear()`, `storeLogout()`, `broadcastLogout()`, then routes to `ROUTES.PORTAL.LOGIN` for admins and `/auth/login` for everyone else.
+- `logout()` captures whether the user was ADMIN/SUPER*ADMIN \_before* clearing, calls `authService.logout()` (continuing on failure), `signOutFirebase().catch(() => {})` for presence cleanup, `queryClient.clear()`, `storeLogout()`, `broadcastLogout()`, then routes to `ROUTES.PORTAL.LOGIN` for admins and `/auth/login` for everyone else.
 - `redirectToDashboard()` pushes `ROLE_DASHBOARDS[user.role]`.
 
 `ROLE_DASHBOARDS` maps `CANDIDATE → /candidate`, `EMPLOYER → /employer`, `ADMIN → /admin`, `SUPER_ADMIN → /super-admin`.
@@ -39518,9 +39553,9 @@ controls:
 
 Selecting `MULTIPLE_CHOICE` reveals an "Options (one per line)" textarea that splits on newlines and
 drops empty lines. Every type also accepts an **Ideal Answer**, whose placeholder adapts to the type
-(`e.g. Yes` for YES_NO, `e.g. 5` for NUMERIC, `e.g. Expected answer` otherwise) — this is the value
+(`e.g. Yes` for YES*NO, `e.g. 5` for NUMERIC, `e.g. Expected answer` otherwise) — this is the value
 echoed back to the employer on the application-detail screen so answers can be compared at a glance.
-The empty state reads _"No screening questions added. Click 'Add Question' to create one."_
+The empty state reads *"No screening questions added. Click 'Add Question' to create one."\_
 
 #### `AdvancedFilters` (`frontend/src/components/ui/AdvancedFilters.tsx`, 578 lines)
 
@@ -42153,9 +42188,9 @@ and a website link. On the right sit the two operator switches:
 | Public   | `PATCH /super-admin/vendors/:id/visibility` `{isPublic, reason}` | turning it **off** first prompts "Reason for force-hiding this vendor (optional, audit log)" |
 
 Below them a subscription banner. With no active plan it reads amber: "No active
-VENDOR_CONNECT subscription — This vendor won't appear in the public directory regardless of
+VENDOR*CONNECT subscription — This vendor won't appear in the public directory regardless of
 their `isPublic` flag — listing requires `feature.vendor_listing`." With one it reads green:
-"Subscribed: _plan name_", "Valid until _date_".
+"Subscribed: \_plan name*", "Valid until _date_".
 
 **Four stat tiles:** Pending leads, Responded, Accepted, Avg rating (`avg (count)`).
 

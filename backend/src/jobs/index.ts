@@ -6,6 +6,7 @@ import { workerLeader } from './worker-leader';
 import './job-expiration.queue';
 import './job-engagement-nudge.queue';
 import './token-cleanup.queue';
+import './session-expiry.queue';
 import './sla-check.queue';
 import './job-alert.queue';
 import './job-recommendation-digest.queue';

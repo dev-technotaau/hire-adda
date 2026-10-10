@@ -9,6 +9,7 @@ import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import RevokeOtherSessionsDialog from '@/components/auth/RevokeOtherSessionsDialog';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import PhoneInput from '@/components/ui/PhoneInput';
@@ -2090,7 +2091,6 @@ function PasskeysSection() {
 function ActiveSessionsSection() {
   const queryClient = useQueryClient();
   const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [revokingAll, setRevokingAll] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [showConfirmRevokeAll, setShowConfirmRevokeAll] = useState(false);
 
@@ -2116,19 +2116,10 @@ function ActiveSessionsSection() {
     }
   };
 
-  const handleRevokeAll = async () => {
-    setRevokingAll(true);
+  const handleRevokedAll = () => {
     setShowConfirmRevokeAll(false);
-    try {
-      await sessionService.revokeAllSessions();
-      showToast.success('All other sessions have been revoked');
-      queryClient.invalidateQueries({ queryKey: ['sessions', 'list'] });
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to revoke sessions');
-    } finally {
-      setRevokingAll(false);
-    }
+    showToast.success('All other sessions have been revoked');
+    queryClient.invalidateQueries({ queryKey: ['sessions', 'list'] });
   };
 
   const getDeviceIcon = (deviceInfo: string | null) => {
@@ -2159,7 +2150,6 @@ function ActiveSessionsSection() {
             <Button
               variant="outline"
               size="sm"
-              isLoading={revokingAll}
               leftIcon={<LogOut className="h-4 w-4" />}
               onClick={() => setShowConfirmRevokeAll(true)}
               tooltip="Sign out all other devices"
@@ -2233,13 +2223,10 @@ function ActiveSessionsSection() {
         message="Are you sure you want to revoke this session? The device will be signed out immediately."
         confirmLabel="Revoke"
       />
-      <ConfirmDialog
+      <RevokeOtherSessionsDialog
         isOpen={showConfirmRevokeAll}
         onClose={() => setShowConfirmRevokeAll(false)}
-        onConfirm={handleRevokeAll}
-        title="Revoke All Other Sessions"
-        message="Are you sure you want to revoke all other sessions? All other devices will be signed out immediately."
-        confirmLabel="Revoke All"
+        onRevoked={handleRevokedAll}
       />
     </>
   );

@@ -87,7 +87,7 @@ export const logout = async (req: Request, res: Response, next: NextFunction): P
     const tokenToRevoke = req.body.refreshToken || req.cookies?.[COOKIE_NAMES.REFRESH_TOKEN];
 
     if (tokenToRevoke) {
-      await authService.logout(tokenToRevoke, req.user?.id, req.user?.sessionId);
+      await authService.logout(tokenToRevoke);
     }
 
     clearTokenCookies(res);
