@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * WhatsApp periodic jobs (registered on the shared scheduler-queue):
@@ -14,47 +13,20 @@ import logger from '../config/logger';
  *  - `wa-recurring-tick`          hourly       — re-run recurring campaigns whose nextRunAt arrived.
  * All are dispatched from `scheduler.worker.ts`.
  */
-schedulerQueue
-  .add('wa-sync-templates', {}, { repeat: { pattern: '0 */6 * * *' } })
-  .then(() => logger.info('Registered WhatsApp template sync cron: 0 */6 * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp template sync cron:', err));
+scheduleRecurring('wa-sync-templates', '0 */6 * * *');
 
-schedulerQueue
-  .add('wa-run-scheduled-campaigns', {}, { repeat: { pattern: '* * * * *' } })
-  .then(() => logger.info('Registered WhatsApp scheduled-campaign cron: * * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp scheduled-campaign cron:', err));
+scheduleRecurring('wa-run-scheduled-campaigns', '* * * * *');
 
-schedulerQueue
-  .add('wa-sync-channel-health', {}, { repeat: { pattern: '*/15 * * * *' } })
-  .then(() => logger.info('Registered WhatsApp channel-health cron: */15 * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp channel-health cron:', err));
+scheduleRecurring('wa-sync-channel-health', '*/15 * * * *');
 
-schedulerQueue
-  .add('wa-prune-retention', {}, { repeat: { pattern: '30 3 * * *' } })
-  .then(() => logger.info('Registered WhatsApp retention-prune cron: 30 3 * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp retention-prune cron:', err));
+scheduleRecurring('wa-prune-retention', '30 3 * * *');
 
-schedulerQueue
-  .add('wa-event-recovery', {}, { repeat: { pattern: '*/5 * * * *' } })
-  .then(() => logger.info('Registered WhatsApp event-recovery cron: */5 * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp event-recovery cron:', err));
+scheduleRecurring('wa-event-recovery', '*/5 * * * *');
 
-schedulerQueue
-  .add('wa-campaign-recovery', {}, { repeat: { pattern: '*/10 * * * *' } })
-  .then(() => logger.info('Registered WhatsApp campaign-recovery cron: */10 * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp campaign-recovery cron:', err));
+scheduleRecurring('wa-campaign-recovery', '*/10 * * * *');
 
-schedulerQueue
-  .add('wa-drip-tick', {}, { repeat: { pattern: '*/5 * * * *' } })
-  .then(() => logger.info('Registered WhatsApp drip-tick cron: */5 * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp drip-tick cron:', err));
+scheduleRecurring('wa-drip-tick', '*/5 * * * *');
 
-schedulerQueue
-  .add('wa-scheduled-tick', {}, { repeat: { pattern: '* * * * *' } })
-  .then(() => logger.info('Registered WhatsApp scheduled-message cron: * * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp scheduled-message cron:', err));
+scheduleRecurring('wa-scheduled-tick', '* * * * *');
 
-schedulerQueue
-  .add('wa-recurring-tick', {}, { repeat: { pattern: '0 * * * *' } })
-  .then(() => logger.info('Registered WhatsApp recurring-campaign cron: 0 * * * *'))
-  .catch((err) => logger.error('Failed to register WhatsApp recurring-campaign cron:', err));
+scheduleRecurring('wa-recurring-tick', '0 * * * *');

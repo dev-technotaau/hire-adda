@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Daily dispute sync cron — fetches the latest disputes from Razorpay
@@ -7,7 +6,4 @@ import logger from '../config/logger';
  *
  * Dispatched from `scheduler.worker.ts` → `handleDisputeSync`.
  */
-schedulerQueue
-  .add('sync-disputes', {}, { repeat: { pattern: '30 21 * * *' } })
-  .then(() => logger.info('Registered dispute sync cron: 30 21 * * *'))
-  .catch((err) => logger.error('Failed to register dispute sync cron:', err));
+scheduleRecurring('sync-disputes', '30 21 * * *');

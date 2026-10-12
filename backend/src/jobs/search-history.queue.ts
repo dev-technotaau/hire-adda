@@ -6,17 +6,6 @@
  * into the unified scheduler worker (`scheduler.worker.ts`).
  */
 
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
-schedulerQueue
-  .add(
-    'search-history-sweep',
-    {},
-    {
-      // Every 30 minutes, on the hour and half-hour.
-      repeat: { pattern: '*/30 * * * *' },
-    }
-  )
-  .then(() => logger.info('Registered search-history-sweep cron: */30 * * * *'))
-  .catch((err) => logger.error('Failed to register search-history-sweep cron:', err));
+scheduleRecurring('search-history-sweep', '*/30 * * * *');

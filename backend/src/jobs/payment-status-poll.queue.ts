@@ -1,7 +1,7 @@
 import { Queue } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
-import { schedulerQueue } from './scheduler.queue';
+import { scheduleRecurring } from './scheduler.queue';
 import { injectTraceContext } from '../utils/trace-propagation';
 
 export const PAYMENT_STATUS_POLL_QUEUE_NAME = 'payment-status-poll';
@@ -52,7 +52,4 @@ export async function enqueuePaymentStatusPoll(args: {
 
 // Sweeper cron — every 5 min, picks up any CREATED/ATTEMPTED orders the
 // per-order job stream may have missed.
-schedulerQueue
-  .add('payment-status-sweep', {}, { repeat: { pattern: '*/5 * * * *' } })
-  .then(() => logger.info('Registered payment-status-sweep cron: */5 * * * *'))
-  .catch((err) => logger.error('Failed to register payment-status-sweep cron:', err));
+scheduleRecurring('payment-status-sweep', '*/5 * * * *');

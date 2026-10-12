@@ -1042,7 +1042,7 @@ External managed services the backend integrates with: Cloudflare R2 (S3-compati
 
 1. `initTelemetry()` — starts the OpenTelemetry `NodeSDK` when `OTEL_ENABLED=true`, exporting OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4318/v1/traces`) as service `OTEL_SERVICE_NAME` (default `hire-adda-api`), with `@opentelemetry/instrumentation-fs` disabled to cut noise.
 2. `initializeServices()` — probes and registers every dependency, then prints a startup status dashboard.
-3. `initializeWorkers()` — clears stale repeatable jobs from `scheduler-queue`, then runs leader election.
+3. `initializeWorkers()` — registers the declared recurring jobs on `scheduler-queue` (removing any no longer declared), then runs leader election.
 4. `app.listen(PORT)` — `PORT` defaults to `5000`.
 5. `initSocket(server)` — dynamic import of `./socket`, attaching Socket.IO to the same HTTP server.
 6. Registers `SIGTERM`/`SIGINT` graceful shutdown: `server.close()` → `closeAllWorkers()` → `closeAllImap()` → `closeAllWatchers()` → `shutdownServices()` → `process.exit(0)`, with a hard 10 000 ms force-exit timer.
@@ -1311,7 +1311,7 @@ Global BullMQ defaults come from env: `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS` (3),
 
 #### Scheduled jobs
 
-All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. `initializeWorkers()` calls `cleanStaleRepeatableJobs()` first, removing every existing repeatable key so renamed or re-timed jobs never leave orphans behind.
+All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. Each `*.queue.ts` declares its jobs with `scheduleRecurring(name, pattern, opts)`; `initializeWorkers()` then calls `syncRecurringJobs()`, which upserts one BullMQ job scheduler per job (the name is its id, so a re-timed job updates in place) and removes any scheduler no longer declared.
 
 | Job name                           | Cron           | What it does                                                        |
 | :--------------------------------- | :------------- | :------------------------------------------------------------------ |
@@ -3019,7 +3019,7 @@ src/index.ts
        └─ initSocket(server)                         (Socket.IO)
 ```
 
-`initializeWorkers()` first clears every stale repeatable job from `scheduler-queue` (all periodic jobs live in that one queue), then attempts `workerLeader.tryBecomeLeader()`. Exactly one replica creates `Worker` objects and their blocking Redis connections; the rest log _"This instance is in standby mode"_ and run API-only, auto-promoting if the leader dies. Thirty-six queue modules are imported for their side effect of registering repeatable jobs — the registration call is idempotent and therefore safe on every replica.
+`initializeWorkers()` first registers the declared recurring jobs on `scheduler-queue` (all periodic jobs live in that one queue) and removes any no longer declared, then attempts `workerLeader.tryBecomeLeader()`. Exactly one replica creates `Worker` objects and their blocking Redis connections; the rest log _"This instance is in standby mode"_ and run API-only, auto-promoting if the leader dies. Thirty-six queue modules are imported for their side effect of registering repeatable jobs — the registration call is idempotent and therefore safe on every replica.
 
 #### Phase order inside `initializeServices()`
 
@@ -7240,15 +7240,10 @@ Setting `scheduledPublishAt` on create forces `status: DRAFT`. A cron registered
 **every 5 minutes** (`*/5 * * * *`, 3 attempts, exponential backoff from 5 s):
 
 ```ts
-schedulerQueue.add(
-  'check-scheduled-jobs',
-  {},
-  {
-    repeat: { pattern: '*/5 * * * *' },
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-  },
-);
+scheduleRecurring('check-scheduled-jobs', '*/5 * * * *', {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+});
 ```
 
 `handleScheduledPublish` selects every `DRAFT` whose `scheduledPublishAt <= now()`. Each
@@ -15663,9 +15658,8 @@ They are read by `GET /api/v1/admin/live-counters`, guarded by
 
 Workers are created only on the elected leader instance (`jobs/worker-leader.ts`, invoked by
 `initializeWorkers()` in `jobs/index.ts`); the standby runs API-only and auto-promotes if the leader
-dies. Before the queue modules re-register their repeatable jobs, `cleanStaleRepeatableJobs()`
-removes every existing repeatable key from `scheduler-queue`, so a changed cron pattern never
-leaves an orphan schedule behind.
+dies. Recurring jobs are registered by `syncRecurringJobs()` as BullMQ job schedulers keyed by job
+name, so a changed cron pattern replaces the old schedule and a removed job's scheduler is deleted.
 
 Every notification worker re-enters the producer's OpenTelemetry context with
 `withExtractedContext(traceCtx, \`bullmq.process ${job.name}\`, SpanKind.CONSUMER, …)`, and each
@@ -17960,7 +17954,7 @@ Leads do not linger. `backend/src/jobs/vendor-lead-expiry.queue.ts` registers a 
 central scheduler queue:
 
 ```ts
-schedulerQueue.add('vendor-lead-expiry-sweep', {}, { repeat: { pattern: '0 * * * *' } });
+scheduleRecurring('vendor-lead-expiry-sweep', '0 * * * *');
 ```
 
 Hourly, `scheduler.worker.ts` dispatches `handleVendorLeadExpiry`, which performs one bulk
@@ -20372,7 +20366,7 @@ intervention it would sit there forever. `backend/src/jobs/webhook-retry-sweep.q
 on the scheduler queue:
 
 ```ts
-schedulerQueue.add('webhook-retry-sweep', {}, { repeat: { pattern: '*/5 * * * *' } });
+scheduleRecurring('webhook-retry-sweep', '*/5 * * * *');
 ```
 
 Every five minutes, `handleWebhookRetrySweep` (in `backend/src/jobs/webhook-retry-sweep.worker.ts`, run
@@ -21548,15 +21542,15 @@ This chapter documents the whole system: the connection strategy, the leader ele
 
 The job system lives in `backend/src/jobs/` — 58 `*.queue.ts` / `*.worker.ts` pairs plus five infrastructure files:
 
-| File                                   | Role                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `backend/src/jobs/index.ts`            | Boot entry point: imports every periodic queue module (registering its cron), cleans stale repeatables, runs leader election |
-| `backend/src/jobs/worker-leader.ts`    | Redis leader election, worker lifecycle, Kafka consumer lifecycle, Prometheus metrics collection                             |
-| `backend/src/jobs/scheduler.queue.ts`  | The single combined queue (`scheduler-queue`) that carries every cron job                                                    |
-| `backend/src/jobs/scheduler.worker.ts` | One Worker that dispatches all 56 scheduler job names to their handlers                                                      |
-| `backend/src/jobs/job-id.ts`           | `safeJobId()` — builds custom job IDs BullMQ will actually accept                                                            |
-| `backend/src/jobs/resume-flow.ts`      | A BullMQ `FlowProducer` chaining resume parse → job matching                                                                 |
-| `backend/src/config/redis.ts`          | The single shared `ioredis` connection, plus `bullmqDefaultJobOptions`                                                       |
+| File                                   | Role                                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/jobs/index.ts`            | Boot entry point: imports every periodic queue module (declaring its cron), registers them with `syncRecurringJobs()`, runs leader election |
+| `backend/src/jobs/worker-leader.ts`    | Redis leader election, worker lifecycle, Kafka consumer lifecycle, Prometheus metrics collection                                            |
+| `backend/src/jobs/scheduler.queue.ts`  | The single combined queue (`scheduler-queue`) that carries every cron job                                                                   |
+| `backend/src/jobs/scheduler.worker.ts` | One Worker that dispatches all 56 scheduler job names to their handlers                                                                     |
+| `backend/src/jobs/job-id.ts`           | `safeJobId()` — builds custom job IDs BullMQ will actually accept                                                                           |
+| `backend/src/jobs/resume-flow.ts`      | A BullMQ `FlowProducer` chaining resume parse → job matching                                                                                |
+| `backend/src/config/redis.ts`          | The single shared `ioredis` connection, plus `bullmqDefaultJobOptions`                                                                      |
 
 Two structural decisions shape everything else.
 
@@ -21573,7 +21567,7 @@ Two structural decisions shape everything else.
 export const SCHEDULER_QUEUE_NAME = 'scheduler-queue';
 ```
 
-The `*.queue.ts` files for periodic work therefore contain no `new Queue(...)` at all — they contain only a `schedulerQueue.add(name, {}, { repeat: { pattern } })` call, executed at import time. Several of them re-export `schedulerQueue` under a legacy name (`backupQueue`, `jobAlertQueue`, `slaCheckQueue`, `profileReminderQueue`, `scheduledPublishQueue`, `weeklyDigestQueue`, `tokenCleanupQueue`, `jobExpirationQueue`, `jobEngagementNudgeQueue`, `dataExportQueue`) for backward compatibility with older call sites.
+The `*.queue.ts` files for periodic work therefore contain no `new Queue(...)` at all — they contain only a `scheduleRecurring(name, pattern, opts)` declaration, made at import time and registered at startup. Several of them re-export `schedulerQueue` under a legacy name (`backupQueue`, `jobAlertQueue`, `slaCheckQueue`, `profileReminderQueue`, `scheduledPublishQueue`, `weeklyDigestQueue`, `tokenCleanupQueue`, `jobExpirationQueue`, `jobEngagementNudgeQueue`, `dataExportQueue`) for backward compatibility with older call sites.
 
 **Event-driven work gets its own queue** when it needs its own concurrency ceiling, its own rate limiter, or its own retry policy — sending email must not be starved by a bulk campaign; geocoding must be limited to 1 request/second by provider contract; a WhatsApp campaign must be pinned to concurrency 1.
 
@@ -21658,7 +21652,7 @@ The lock primitives live in `backend/src/utils/distributed-lock.ts`:
 `backend/src/server.ts` calls `initializeWorkers()` after `initializeServices()` and before `app.listen()`. `backend/src/jobs/index.ts` then:
 
 1. **Imports all 33 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `backup.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `view-counter-flush.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
-2. **Cleans stale repeatables** — `cleanStaleRepeatableJobs()` enumerates `schedulerQueue.getRepeatableJobs()` and removes every one by key before the queue modules re-register. This is what prevents an old cron pattern from surviving a deploy as a ghost schedule.
+2. **Registers the recurring jobs** — `syncRecurringJobs()` upserts a BullMQ job scheduler per declared job (its id is the job name, so a changed pattern updates it in place) and removes any scheduler no longer declared, so an old cron pattern can't survive a deploy as a ghost schedule. (Until Oct 2026 this step deleted every repeatable job after the modules had registered theirs, which left no cron job scheduled from 25 Feb.)
 3. **Runs the election** — `workerLeader.tryBecomeLeader()`, then logs either `This instance is the BullMQ worker leader` or `This instance is in standby mode (another instance is the worker leader)`.
 
 #### 16.3.2 What the leader starts
@@ -32143,10 +32137,9 @@ export const schedulerQueue = new Queue(SCHEDULER_QUEUE_NAME, {
 
 `removeOnComplete: true` / `removeOnFail: false` is itself a retention policy — successful
 cron runs are discarded from Redis immediately (they carry no information), while failed
-ones are retained for inspection. Registration is idempotent on import: each `*.queue.ts`
-module calls `schedulerQueue.add(name, {}, { repeat: { pattern } })` at import time, and
-BullMQ deduplicates repeatable jobs by name and pattern, so re-importing on every boot is
-safe.
+ones are retained for inspection. Registration is idempotent: each `*.queue.ts` module
+declares `scheduleRecurring(name, pattern)` at import, and `syncRecurringJobs()` upserts one
+job scheduler per name at boot, so registering from every replica is safe.
 
 The cleanup and lifecycle crons:
 
@@ -56376,11 +56369,10 @@ Worker concurrency is entirely env-driven (ConfigMap values shown):
 serialisation constraints, not capacity choices — Nominatim's usage policy and Razorpay's
 settlement API both dislike parallel callers.
 
-`jobs/index.ts` imports 34 periodic queue modules purely for their side effect of calling
-`schedulerQueue.add(..., { repeat: { pattern } })`, which is idempotent on every replica.
-Before they register, `cleanStaleRepeatableJobs()` enumerates
-`schedulerQueue.getRepeatableJobs()` and removes each by key, so a changed cron expression
-never leaves an orphaned schedule behind in Redis.
+`jobs/index.ts` imports 34 periodic queue modules for their side effect of declaring
+`scheduleRecurring(name, pattern)`. At boot `syncRecurringJobs()` upserts one job scheduler
+per name (idempotent on every replica) and removes any no longer declared, so a changed cron
+expression never leaves an orphaned schedule behind in Redis.
 
 #### 35.3.11 View counters and the flush cycle
 
@@ -56392,15 +56384,10 @@ feeds the `trending:jobs:daily` sorted set.
 `jobs/view-counter-flush.queue.ts` registers a repeatable scheduler job:
 
 ```ts
-schedulerQueue.add(
-  'flush-view-counters',
-  {},
-  {
-    repeat: { pattern: '*/5 * * * *' },
-    removeOnComplete: 50,
-    removeOnFail: 100,
-  },
-);
+scheduleRecurring('flush-view-counters', '*/5 * * * *', {
+  removeOnComplete: 50,
+  removeOnFail: 100,
+});
 ```
 
 `handleViewCounterFlush` then scans with `redis.scan(cursor, 'MATCH', 'job:views:*', 'COUNT', 100)`
@@ -60185,25 +60172,15 @@ Both jobs ride the consolidated `scheduler-queue` rather than owning queues of t
 export const DB_BACKUP_JOB_NAME = 'db-backup';
 export const BACKUP_CLEANUP_JOB_NAME = 'backup-cleanup';
 
-schedulerQueue.add(
-  DB_BACKUP_JOB_NAME,
-  {},
-  {
-    repeat: { pattern: '0 2 * * *' },
-    attempts: 2,
-    backoff: { type: 'exponential', delay: 10000 },
-  },
-);
+scheduleRecurring(DB_BACKUP_JOB_NAME, '0 2 * * *', {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 10000 },
+});
 
-schedulerQueue.add(
-  BACKUP_CLEANUP_JOB_NAME,
-  {},
-  {
-    repeat: { pattern: '0 4 * * 0' },
-    attempts: 2,
-    backoff: { type: 'exponential', delay: 5000 },
-  },
-);
+scheduleRecurring(BACKUP_CLEANUP_JOB_NAME, '0 4 * * 0', {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 5000 },
+});
 ```
 
 Both override the queue default to `attempts: 2` — a backup that fails twice should page a human, not retry a third time against a database that is evidently unwell. `scheduler.worker.ts` dispatches by job name in a `switch`, routing `case 'db-backup': return handleDbBackup(job)` and `case 'backup-cleanup': return handleBackupCleanup(job)`.

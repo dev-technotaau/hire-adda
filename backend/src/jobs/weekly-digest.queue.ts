@@ -1,5 +1,5 @@
 import logger from '../config/logger';
-import { schedulerQueue } from './scheduler.queue';
+import { scheduleRecurring, schedulerQueue } from './scheduler.queue';
 
 export const WEEKLY_DIGEST_QUEUE_NAME = 'send-weekly-digest';
 
@@ -7,18 +7,9 @@ export const WEEKLY_DIGEST_QUEUE_NAME = 'send-weekly-digest';
 export const weeklyDigestQueue = schedulerQueue;
 
 // Run weekly digest every Monday at 9:00 AM
-schedulerQueue
-  .add(
-    'send-weekly-digest',
-    {},
-    {
-      repeat: { pattern: '0 9 * * 1' },
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 10000 },
-    }
-  )
-  .catch((err) => {
-    logger.error('Failed to add repeatable weekly digest:', err);
-  });
+scheduleRecurring('send-weekly-digest', '0 9 * * 1', {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 10000 },
+});
 
 logger.info(`Weekly Digest scheduled on: scheduler-queue`);

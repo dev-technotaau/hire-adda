@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Vendor lead expiry cron — runs hourly to flip PENDING leads past
@@ -11,7 +10,4 @@ import logger from '../config/logger';
  *
  * Dispatched from `scheduler.worker.ts` → `handleVendorLeadExpiry`.
  */
-schedulerQueue
-  .add('vendor-lead-expiry-sweep', {}, { repeat: { pattern: '0 * * * *' } })
-  .then(() => logger.info('Registered vendor-lead-expiry cron: 0 * * * *'))
-  .catch((err) => logger.error('Failed to register vendor-lead-expiry cron:', err));
+scheduleRecurring('vendor-lead-expiry-sweep', '0 * * * *');

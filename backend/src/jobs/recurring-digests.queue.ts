@@ -1,5 +1,4 @@
-import logger from '../config/logger';
-import { schedulerQueue } from './scheduler.queue';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Cron registration for the six recurring digests.
@@ -21,26 +20,18 @@ import { schedulerQueue } from './scheduler.queue';
  * Each ticks DAILY; per-user cadence (WEEKLY default) is decided by
  * `digestPolicy.canSend`, so a daily tick does not mean a daily send.
  */
-const CRONS: Array<[name: string, pattern: string, label: string]> = [
-  ['digest-saved-jobs-closing', '45 8 * * *', 'saved jobs closing'],
-  ['digest-applications-awaiting', '15 9 * * *', 'applications awaiting review'],
-  ['digest-followed-companies', '45 9 * * *', 'followed companies hiring'],
-  ['digest-candidate-recommendations', '15 10 * * *', 'employer candidate recommendations'],
-  ['digest-cv-search-alerts', '45 10 * * *', 'CV saved-search alerts'],
-  ['digest-profile-views', '15 11 * * *', 'profile views'],
+const CRONS: Array<[name: string, pattern: string]> = [
+  ['digest-saved-jobs-closing', '45 8 * * *'],
+  ['digest-applications-awaiting', '15 9 * * *'],
+  ['digest-followed-companies', '45 9 * * *'],
+  ['digest-candidate-recommendations', '15 10 * * *'],
+  ['digest-cv-search-alerts', '45 10 * * *'],
+  ['digest-profile-views', '15 11 * * *'],
 ];
 
-for (const [jobName, pattern, label] of CRONS) {
-  schedulerQueue
-    .add(
-      jobName,
-      {},
-      {
-        repeat: { pattern },
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 60_000 },
-      }
-    )
-    .then(() => logger.info(`Registered digest cron: ${label} (${pattern})`))
-    .catch((err) => logger.error(`Failed to register digest cron ${jobName}:`, err));
+for (const [jobName, pattern] of CRONS) {
+  scheduleRecurring(jobName, pattern, {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 60_000 },
+  });
 }

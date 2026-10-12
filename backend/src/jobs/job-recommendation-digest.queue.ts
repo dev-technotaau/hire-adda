@@ -1,5 +1,4 @@
-import logger from '../config/logger';
-import { schedulerQueue } from './scheduler.queue';
+import { scheduleRecurring } from './scheduler.queue';
 
 export const JOB_RECOMMENDATION_DIGEST_JOB = 'send-job-recommendations';
 
@@ -21,15 +20,7 @@ export const JOB_RECOMMENDATION_DIGEST_JOB = 'send-job-recommendations';
  * Registered on the shared `schedulerQueue` like every other cron — one
  * blocking Redis connection for all periodic work, not one per job.
  */
-schedulerQueue
-  .add(
-    JOB_RECOMMENDATION_DIGEST_JOB,
-    {},
-    {
-      repeat: { pattern: '30 8 * * *' },
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 60_000 },
-    }
-  )
-  .then(() => logger.info('Registered job recommendation digest cron: 30 8 * * *'))
-  .catch((err) => logger.error('Failed to register job recommendation digest cron:', err));
+scheduleRecurring(JOB_RECOMMENDATION_DIGEST_JOB, '30 8 * * *', {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 60_000 },
+});

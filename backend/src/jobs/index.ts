@@ -1,8 +1,9 @@
 import logger from '../config/logger';
 import { workerLeader } from './worker-leader';
 
-// Import periodic queue files to register their repeatable jobs.
-// These call schedulerQueue.add() which is idempotent — safe on all instances.
+// Import the periodic queue files: each declares its recurring jobs with
+// scheduleRecurring(), and initializeWorkers() registers them (idempotent, on
+// every instance).
 import './job-expiration.queue';
 import './job-engagement-nudge.queue';
 import './token-cleanup.queue';
@@ -37,25 +38,22 @@ import './whatsapp-cron.queue';
 import './email-cron.queue';
 import './admin-pbac-cron.queue';
 
-// Scheduler queue for stale job cleanup
-import { schedulerQueue } from './scheduler.queue';
+// Registers the recurring jobs the queue files above declared
+import { syncRecurringJobs } from './scheduler.queue';
 
 /**
- * Clean up stale repeatable jobs before the queue files re-register them.
- * All periodic jobs now live in the single scheduler queue.
+ * Register the declared recurring jobs and drop ones no longer declared. All
+ * periodic jobs live in the single scheduler queue.
  */
-async function cleanStaleRepeatableJobs(): Promise<void> {
+async function registerRecurringJobs(): Promise<void> {
   try {
-    const repeatableJobs = await schedulerQueue.getRepeatableJobs();
-    for (const rj of repeatableJobs) {
-      await schedulerQueue.removeRepeatableByKey(rj.key);
-      logger.debug(`Removed stale repeatable job: ${rj.key}`);
-    }
-    if (repeatableJobs.length > 0) {
-      logger.info(`Cleaned ${repeatableJobs.length} stale repeatable job(s) from scheduler-queue`);
-    }
+    const { registered, removed } = await syncRecurringJobs();
+    logger.info(
+      `Scheduler: ${registered} recurring job(s) registered` +
+        (removed > 0 ? `, ${removed} no longer declared removed` : '')
+    );
   } catch (error) {
-    logger.error('Failed to clean repeatable jobs from scheduler-queue:', error);
+    logger.error('Failed to register recurring jobs on scheduler-queue:', error);
   }
 }
 
@@ -65,7 +63,7 @@ async function cleanStaleRepeatableJobs(): Promise<void> {
  * The standby instance runs in API-only mode and auto-promotes if the leader dies.
  */
 export async function initializeWorkers(): Promise<void> {
-  await cleanStaleRepeatableJobs();
+  await registerRecurringJobs();
   const isLeader = await workerLeader.tryBecomeLeader();
   logger.info(
     isLeader

@@ -123,6 +123,10 @@ spec:
           protocol: TCP
         - port: 465
           protocol: TCP
+        # IMAPS: inbound mail (campaign bounces and replies, webmail). The
+        # mail server is reached at the host's public IP (mailserver-external).
+        - port: 993
+          protocol: TCP
         # Cloud data services (Phase 1-3)
         - port: 5432 # Neon PostgreSQL
           protocol: TCP

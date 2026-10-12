@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Housekeeping crons for the admin PBAC system.
@@ -23,14 +22,8 @@ import logger from '../config/logger';
 
 // Locks live ~45s, so a 10-minute sweep is plenty to stop the table growing
 // while staying far below anything that would matter operationally.
-schedulerQueue
-  .add('pbac-sweep-locks', {}, { repeat: { pattern: '*/10 * * * *' } })
-  .then(() => logger.info('Registered PBAC lock sweep cron: */10 * * * *'))
-  .catch((err) => logger.error('Failed to register PBAC lock sweep cron:', err));
+scheduleRecurring('pbac-sweep-locks', '*/10 * * * *');
 
 // Grant expiry + activity-log retention, hourly at xx:25 (offset from the
 // other hourly sweeps at :00/:15/:30 so they don't pile onto one minute).
-schedulerQueue
-  .add('pbac-sweep-grants', {}, { repeat: { pattern: '25 * * * *' } })
-  .then(() => logger.info('Registered PBAC grant sweep cron: 25 * * * *'))
-  .catch((err) => logger.error('Failed to register PBAC grant sweep cron:', err));
+scheduleRecurring('pbac-sweep-grants', '25 * * * *');

@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Daily settlement sync cron — fetches yesterday's settlements from
@@ -7,7 +6,4 @@ import logger from '../config/logger';
  *
  * Dispatched from `scheduler.worker.ts` → `handleSettlementSync`.
  */
-schedulerQueue
-  .add('sync-settlements', {}, { repeat: { pattern: '30 20 * * *' } })
-  .then(() => logger.info('Registered settlement sync cron: 30 20 * * *'))
-  .catch((err) => logger.error('Failed to register settlement sync cron:', err));
+scheduleRecurring('sync-settlements', '30 20 * * *');

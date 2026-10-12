@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Webhook retry sweep cron — runs every 5 minutes.
@@ -18,7 +17,4 @@ import logger from '../config/logger';
  *
  * Plan §3.7 line 267.
  */
-schedulerQueue
-  .add('webhook-retry-sweep', {}, { repeat: { pattern: '*/5 * * * *' } })
-  .then(() => logger.info('Registered webhook-retry-sweep cron: */5 * * * *'))
-  .catch((err) => logger.error('Failed to register webhook-retry-sweep cron:', err));
+scheduleRecurring('webhook-retry-sweep', '*/5 * * * *');

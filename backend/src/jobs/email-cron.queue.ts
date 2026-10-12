@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Email periodic jobs (registered on the shared scheduler-queue, dispatched from
@@ -25,8 +24,5 @@ const jobs: Array<[string, string]> = [
 ];
 
 for (const [name, pattern] of jobs) {
-  schedulerQueue
-    .add(name, {}, { repeat: { pattern } })
-    .then(() => logger.info(`Registered email cron: ${name} (${pattern})`))
-    .catch((err) => logger.error(`Failed to register email cron ${name}:`, err));
+  scheduleRecurring(name, pattern);
 }

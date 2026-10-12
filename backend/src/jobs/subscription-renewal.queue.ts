@@ -1,5 +1,4 @@
-import { schedulerQueue } from './scheduler.queue';
-import logger from '../config/logger';
+import { scheduleRecurring } from './scheduler.queue';
 
 /**
  * Pre-renewal validation cron — runs every 30 min to find subscriptions
@@ -16,7 +15,4 @@ import logger from '../config/logger';
  *
  * Dispatched from `scheduler.worker.ts` → `handleSubscriptionRenewal`.
  */
-schedulerQueue
-  .add('subscription-renewal-precheck', {}, { repeat: { pattern: '*/30 * * * *' } })
-  .then(() => logger.info('Registered subscription-renewal precheck cron: */30 * * * *'))
-  .catch((err) => logger.error('Failed to register subscription-renewal cron:', err));
+scheduleRecurring('subscription-renewal-precheck', '*/30 * * * *');
