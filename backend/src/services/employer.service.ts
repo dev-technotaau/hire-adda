@@ -223,10 +223,9 @@ export class EmployerService {
       .indexEmployer(profile)
       .catch((err) => logger.error('Failed to index employer', err));
 
-    // Publish Kafka events for analytics/webhooks
-    publishEvent(KafkaTopics.PROFILE_UPDATED, userId, { userId, profileId: profile.id }).catch(
-      () => {}
-    );
+    // Publish the Kafka event for analytics/webhooks. Only the company event:
+    // PROFILE_UPDATED is the candidate one — publishing it here sent employer
+    // edits to webhook subscribers as `candidate.profile_updated`.
     publishEvent(KafkaTopics.COMPANY_PROFILE_UPDATED, userId, {
       userId,
       profileId: profile.id,

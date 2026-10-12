@@ -28,6 +28,8 @@ interface PublicJobItem {
   title: string;
   description?: string | null;
   location?: string | null;
+  /** When the job went live — its publication date in the feed. */
+  publishedAt?: string | null;
   createdAt: string;
   company?: { companyName?: string | null } | null;
 }
@@ -88,7 +90,7 @@ function jobToFeedItem(j: PublicJobItem): FeedItem {
     title: `${j.title} at ${company}${location}`,
     link: pageUrl,
     description,
-    pubDate: new Date(j.createdAt),
+    pubDate: new Date(j.publishedAt || j.createdAt),
     guid: pageUrl,
     author: 'jobs@hireadda.in',
     category: 'Jobs',

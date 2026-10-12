@@ -27,7 +27,13 @@ import Tooltip from '@/components/ui/Tooltip';
 import HighlightText from '@/components/ui/HighlightText';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { isOptimisableImageHost } from '@/lib/image-host';
-import { cn, formatRelativeDate, formatSalaryRange, isPostedWithin } from '@/lib/utils';
+import {
+  cn,
+  formatRelativeDate,
+  formatSalaryRange,
+  isPostedWithin,
+  jobPostedAt,
+} from '@/lib/utils';
 import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { ROUTES } from '@/constants/routes';
 import type { Job } from '@/types/job';
@@ -60,7 +66,7 @@ export default function CandidateCompactJobCard({
   onToggleCompare,
 }: CandidateCompactJobCardProps) {
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
-  const isNew = isPostedWithin(job.createdAt, 24);
+  const isNew = isPostedWithin(jobPostedAt(job), 24);
   const distanceKm =
     userLat && userLng && job.latitude && job.longitude
       ? haversineKm(userLat, userLng, job.latitude, job.longitude)
@@ -146,7 +152,7 @@ export default function CandidateCompactJobCard({
               : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
           </span>
           <span className="shrink-0">|</span>
-          <span className="shrink-0">{formatRelativeDate(job.createdAt)}</span>
+          <span className="shrink-0">{formatRelativeDate(jobPostedAt(job))}</span>
           {distanceKm != null && (
             <>
               <span className="shrink-0">|</span>

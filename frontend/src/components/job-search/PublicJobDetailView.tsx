@@ -34,7 +34,7 @@ import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
-import { formatRelativeDate, formatSalaryRange } from '@/lib/utils';
+import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 
@@ -137,7 +137,8 @@ export default function PublicJobDetailView({ data }: Props) {
                         {job.experienceMax ?? job.experienceMin}+ yrs
                       </span>
                       <span className="flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5" /> Posted {formatRelativeDate(job.createdAt)}
+                        <Clock className="h-3.5 w-3.5" /> Posted{' '}
+                        {formatRelativeDate(jobPostedAt(job))}
                       </span>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">

@@ -89,7 +89,7 @@ import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate } from '@/lib/utils';
+import { formatDate, jobPostedAt } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -3326,7 +3326,7 @@ export default function SuperAdminUserDetailPage() {
                                 className="border-b border-[var(--border)] last:border-0"
                               >
                                 <td className="py-3 text-sm text-[var(--text)]">
-                                  {formatDate(job.createdAt)}
+                                  {formatDate(jobPostedAt(job))}
                                 </td>
                                 <td className="py-3 text-sm font-medium text-[var(--text)]">
                                   {job.title}

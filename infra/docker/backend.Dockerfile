@@ -49,6 +49,26 @@ RUN apt-get update \
          ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# pg_dump for the in-app nightly database backup (jobs/backup.worker.ts),
+# version-matched to the server (PostgreSQL 16) from the PostgreSQL apt repo.
+# Debian's own client is another major version, and pg_dump refuses to dump a
+# server newer than itself. The codename comes from the base image, so this
+# follows node:22-slim across Debian releases. The PATH entry puts the v16
+# binaries ahead of Debian's version-picking wrapper.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+         https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+         > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get purge -y --auto-remove curl \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH="/usr/lib/postgresql/16/bin:${PATH}"
+
 # Tell Puppeteer to use the system Chromium instead of its bundled
 # binary (which we explicitly skipped downloading in the builder).
 # `/usr/bin/chromium` is the canonical Debian install location for the

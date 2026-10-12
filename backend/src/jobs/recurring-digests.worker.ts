@@ -183,7 +183,8 @@ export const handleFollowedCompanyJobsDigest = (job: Job) => {
         where: {
           companyId: { in: follows.map((f) => f.companyId) },
           status: 'OPEN',
-          createdAt: { gte: since },
+          // Went live this week — a job scheduled ahead is new when published.
+          publishedAt: { gte: since },
         },
         select: {
           id: true,
@@ -191,7 +192,7 @@ export const handleFollowedCompanyJobsDigest = (job: Job) => {
           location: true,
           company: { select: { companyName: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { publishedAt: 'desc' },
         take: 20,
       });
       if (jobs.length === 0) return null;
@@ -591,7 +592,7 @@ export async function handleSimilarJobsNudge(job: Job) {
       location: true,
       company: { select: { companyName: true } },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { publishedAt: 'desc' },
     take: 5,
   });
 

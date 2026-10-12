@@ -4,7 +4,16 @@ import logger from '../config/logger';
 import { ELASTIC_INDICES, JOB_STATUS, SUGGESTION_CATEGORIES } from '../constants';
 import { redis } from '../config/redis';
 import { prisma } from '../config/prisma';
-import { JobStatus } from '@prisma/client';
+import { JobStatus, type Prisma } from '@prisma/client';
+import {
+  INDEX_BATCH_SIZE,
+  syncSearchIndices,
+  writeInBatches,
+  type IndexBody,
+  type IndexKind,
+  type SyncOptions,
+  type WriteResult,
+} from './search-index-lifecycle';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { isFeatureEnabled } from '../config/feature-flags';
 import {} from '../kafka/producer';
@@ -383,500 +392,504 @@ export interface SearchFacets {
   [field: string]: FacetBucket[];
 }
 
+/** Rows after `afterId`, for id-ordered batches. */
+const afterIdWhere = (afterId: string | undefined) => (afterId ? { id: { gt: afterId } } : {});
+
+const idSet = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));
+
 // ─── Search Service ─────────────────────────────────────────────────────────
 
 class SearchService {
   // ─── Index Initialization ───────────────────────────────────────────
 
-  async initializeIndices() {
-    try {
-      await this.createJobIndex();
-      await this.createCandidateIndex();
-      await this.createEmployerIndex();
-      await this.createSuggestionsIndex();
-      logger.info('Elasticsearch indices initialized');
-    } catch (error) {
-      logger.error('Failed to initialize Elasticsearch indices', error);
-    }
+  /**
+   * Settings + mappings of the jobs index. Their fingerprint names the live
+   * index, so a change here rebuilds that index (and only it) on the next
+   * deploy — see search-index-lifecycle.ts.
+   */
+  private jobIndexBody(): IndexBody {
+    return {
+      settings: INDEX_SETTINGS,
+      mappings: {
+        properties: {
+          id: { type: 'keyword' },
+          title: {
+            type: 'text',
+            analyzer: 'synonym_analyzer',
+            fields: {
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
+              },
+              keyword: { type: 'keyword' },
+            },
+          },
+          description: { type: 'text', analyzer: 'job_analyzer' },
+          requirements: { type: 'text', analyzer: 'job_analyzer' },
+          keyResponsibilities: { type: 'text', analyzer: 'job_analyzer' },
+          companyName: {
+            type: 'text',
+            fields: {
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
+              },
+              keyword: { type: 'keyword' },
+            },
+          },
+          location: {
+            type: 'text',
+            fields: {
+              keyword: { type: 'keyword' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
+              },
+            },
+          },
+          type: { type: 'keyword' },
+          industry: { type: 'keyword' },
+          department: { type: 'keyword' },
+          roleCategory: { type: 'keyword' },
+          salaryMin: { type: 'double' },
+          salaryMax: { type: 'double' },
+          salaryType: { type: 'keyword' },
+          salaryDisclosed: { type: 'boolean' },
+          experienceMin: { type: 'integer' },
+          experienceMax: { type: 'integer' },
+          experienceLevel: { type: 'keyword' },
+          educationRequired: { type: 'keyword' },
+          skills: {
+            type: 'keyword',
+            fields: {
+              text: { type: 'text', analyzer: 'synonym_analyzer' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
+              },
+            },
+          },
+          niceToHaveSkills: { type: 'keyword' },
+          certificationsRequired: { type: 'keyword' },
+          tags: { type: 'keyword' },
+          isRemote: { type: 'boolean' },
+          workMode: { type: 'keyword' },
+          shiftType: { type: 'keyword' },
+          numberOfOpenings: { type: 'integer' },
+          urgencyLevel: { type: 'keyword' },
+          isFeatured: { type: 'boolean' },
+          isPremium: { type: 'boolean' },
+          isWalkIn: { type: 'boolean' },
+          applicationDeadline: { type: 'date' },
+          travelRequired: { type: 'boolean' },
+          relocationAssistance: { type: 'boolean' },
+          jobPerks: { type: 'keyword' },
+          languagesRequired: {
+            type: 'nested',
+            properties: { language: { type: 'keyword' }, proficiency: { type: 'keyword' } },
+          },
+          currency: { type: 'keyword' },
+          preferredEducationField: { type: 'keyword' },
+          companyType: { type: 'keyword' },
+          companySize: { type: 'keyword' },
+          createdAt: { type: 'date' },
+          // When the job went live — what "posted", freshness and "newest"
+          // mean in search (a scheduled job is new when it's published).
+          publishedAt: { type: 'date' },
+          status: { type: 'keyword' },
+          location_geo: { type: 'geo_point' },
+          // Enterprise fields
+          functionalArea: { type: 'keyword' },
+          ugRequired: { type: 'keyword' },
+          pgRequired: { type: 'keyword' },
+          specificDegrees: { type: 'keyword' },
+          degreeSpecializations: { type: 'keyword' },
+          salaryNegotiable: { type: 'boolean' },
+          noticePeriodPreference: { type: 'keyword' },
+          isConfidential: { type: 'boolean' },
+          referenceCode: { type: 'keyword' },
+          additionalLocations: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+          accommodationProvided: { type: 'boolean' },
+          walkInStartDate: { type: 'date' },
+          walkInEndDate: { type: 'date' },
+          diversityTags: { type: 'keyword' },
+          visaSponsorshipAvailable: { type: 'boolean' },
+          backgroundCheckRequired: { type: 'boolean' },
+          isPwdFriendly: { type: 'boolean' },
+          passportRequired: { type: 'boolean' },
+          drivingLicenseRequired: { type: 'keyword' },
+          ageMin: { type: 'integer' },
+          ageMax: { type: 'integer' },
+          genderPreference: { type: 'keyword' },
+          postingVisibility: { type: 'keyword' },
+          applyMethod: { type: 'keyword' },
+          scheduledPublishAt: { type: 'date' },
+          // Display fields (already indexed but previously unmapped)
+          clientCompanyName: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+          companyLogo: { type: 'keyword' },
+          companyIndustry: { type: 'keyword' },
+          companyIsVerified: { type: 'boolean' },
+          // Additional searchable fields
+          benefits: { type: 'text', analyzer: 'job_analyzer' },
+          interviewProcess: { type: 'text' },
+          expiresAt: { type: 'date' },
+          bondDetails: { type: 'text' },
+        },
+      },
+    };
   }
 
-  private async createJobIndex() {
-    const indexExists = await elasticClient.indices.exists({ index: ELASTIC_INDICES.JOBS });
-    if (!indexExists) {
-      await (elasticClient.indices.create as any)({
-        index: ELASTIC_INDICES.JOBS,
-        settings: INDEX_SETTINGS,
-        mappings: {
-          properties: {
-            id: { type: 'keyword' },
-            title: {
-              type: 'text',
-              analyzer: 'synonym_analyzer',
-              fields: {
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-                keyword: { type: 'keyword' },
+  /**
+   * Settings + mappings of the candidates index. Their fingerprint names the live
+   * index, so a change here rebuilds that index (and only it) on the next
+   * deploy — see search-index-lifecycle.ts.
+   */
+  private candidateIndexBody(): IndexBody {
+    return {
+      settings: INDEX_SETTINGS,
+      mappings: {
+        properties: {
+          id: { type: 'keyword' },
+          userId: { type: 'keyword' },
+          fullName: {
+            type: 'text',
+            analyzer: 'job_analyzer',
+            fields: {
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
               },
             },
-            description: { type: 'text', analyzer: 'job_analyzer' },
-            requirements: { type: 'text', analyzer: 'job_analyzer' },
-            keyResponsibilities: { type: 'text', analyzer: 'job_analyzer' },
-            companyName: {
-              type: 'text',
-              fields: {
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-                keyword: { type: 'keyword' },
+          },
+          headline: { type: 'text', analyzer: 'job_analyzer' },
+          bio: { type: 'text' },
+          skills: {
+            type: 'keyword',
+            fields: {
+              text: { type: 'text', analyzer: 'synonym_analyzer' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
               },
             },
-            location: {
-              type: 'text',
-              fields: {
-                keyword: { type: 'keyword' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
+          },
+          currentLocation: {
+            type: 'text',
+            fields: {
+              keyword: { type: 'keyword' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
               },
             },
-            type: { type: 'keyword' },
-            industry: { type: 'keyword' },
-            department: { type: 'keyword' },
-            roleCategory: { type: 'keyword' },
-            salaryMin: { type: 'double' },
-            salaryMax: { type: 'double' },
-            salaryType: { type: 'keyword' },
-            salaryDisclosed: { type: 'boolean' },
-            experienceMin: { type: 'integer' },
-            experienceMax: { type: 'integer' },
-            experienceLevel: { type: 'keyword' },
-            educationRequired: { type: 'keyword' },
-            skills: {
-              type: 'keyword',
-              fields: {
-                text: { type: 'text', analyzer: 'synonym_analyzer' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
+          },
+          preferredLocations: { type: 'keyword' },
+          experienceYears: { type: 'float' },
+          totalExperienceMonths: { type: 'integer' },
+          currentRole: {
+            type: 'text',
+            fields: {
+              keyword: { type: 'keyword' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
               },
             },
-            niceToHaveSkills: { type: 'keyword' },
-            certificationsRequired: { type: 'keyword' },
-            tags: { type: 'keyword' },
-            isRemote: { type: 'boolean' },
-            workMode: { type: 'keyword' },
-            shiftType: { type: 'keyword' },
-            numberOfOpenings: { type: 'integer' },
-            urgencyLevel: { type: 'keyword' },
-            isFeatured: { type: 'boolean' },
-            isPremium: { type: 'boolean' },
-            isWalkIn: { type: 'boolean' },
-            applicationDeadline: { type: 'date' },
-            travelRequired: { type: 'boolean' },
-            relocationAssistance: { type: 'boolean' },
-            jobPerks: { type: 'keyword' },
-            languagesRequired: {
-              type: 'nested',
-              properties: { language: { type: 'keyword' }, proficiency: { type: 'keyword' } },
+          },
+          currentCompany: {
+            type: 'text',
+            fields: {
+              keyword: { type: 'keyword' },
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
+              },
             },
-            currency: { type: 'keyword' },
-            preferredEducationField: { type: 'keyword' },
-            companyType: { type: 'keyword' },
-            companySize: { type: 'keyword' },
-            createdAt: { type: 'date' },
-            status: { type: 'keyword' },
-            location_geo: { type: 'geo_point' },
-            // Enterprise fields
-            functionalArea: { type: 'keyword' },
-            ugRequired: { type: 'keyword' },
-            pgRequired: { type: 'keyword' },
-            specificDegrees: { type: 'keyword' },
-            degreeSpecializations: { type: 'keyword' },
-            salaryNegotiable: { type: 'boolean' },
-            noticePeriodPreference: { type: 'keyword' },
-            isConfidential: { type: 'boolean' },
-            referenceCode: { type: 'keyword' },
-            additionalLocations: { type: 'text', fields: { keyword: { type: 'keyword' } } },
-            accommodationProvided: { type: 'boolean' },
-            walkInStartDate: { type: 'date' },
-            walkInEndDate: { type: 'date' },
-            diversityTags: { type: 'keyword' },
-            visaSponsorshipAvailable: { type: 'boolean' },
-            backgroundCheckRequired: { type: 'boolean' },
-            isPwdFriendly: { type: 'boolean' },
-            passportRequired: { type: 'boolean' },
-            drivingLicenseRequired: { type: 'keyword' },
-            ageMin: { type: 'integer' },
-            ageMax: { type: 'integer' },
-            genderPreference: { type: 'keyword' },
-            postingVisibility: { type: 'keyword' },
-            applyMethod: { type: 'keyword' },
-            scheduledPublishAt: { type: 'date' },
-            // Display fields (already indexed but previously unmapped)
-            clientCompanyName: { type: 'text', fields: { keyword: { type: 'keyword' } } },
-            companyLogo: { type: 'keyword' },
-            companyIndustry: { type: 'keyword' },
-            companyIsVerified: { type: 'boolean' },
-            // Additional searchable fields
-            benefits: { type: 'text', analyzer: 'job_analyzer' },
-            interviewProcess: { type: 'text' },
-            expiresAt: { type: 'date' },
-            bondDetails: { type: 'text' },
+          },
+          currentIndustry: { type: 'keyword' },
+          currentDepartment: { type: 'keyword' },
+          functionalArea: { type: 'keyword' },
+          currSalary: { type: 'double' },
+          expectedSalaryMin: { type: 'double' },
+          expectedSalaryMax: { type: 'double' },
+          salaryCurrency: { type: 'keyword' },
+          languages: { type: 'keyword' },
+          education: { type: 'nested' },
+          experience: { type: 'nested' },
+          gender: { type: 'keyword' },
+          noticePeriod: { type: 'keyword' },
+          workStatus: { type: 'keyword' },
+          hasCareerBreak: { type: 'boolean' },
+          willingToRelocate: { type: 'boolean' },
+          preferredJobType: { type: 'keyword' },
+          preferredWorkMode: { type: 'keyword' },
+          preferredShift: { type: 'keyword' },
+          preferredIndustries: { type: 'keyword' },
+          preferredRoleCategories: { type: 'keyword' },
+          disabilityType: { type: 'keyword' },
+          city: { type: 'keyword' },
+          state: { type: 'keyword' },
+          certifications: {
+            type: 'nested',
+            properties: { name: { type: 'keyword' }, issuingOrg: { type: 'keyword' } },
+          },
+          skillsWithProficiency: {
+            type: 'nested',
+            properties: {
+              skill: { type: 'keyword' },
+              proficiency: { type: 'keyword' },
+              yearsOfExperience: { type: 'float' },
+            },
+          },
+          servingNoticePeriod: { type: 'boolean' },
+          dob: { type: 'date' },
+          hasResume: { type: 'boolean' },
+          isEmailVerified: { type: 'boolean' },
+          isMobileVerified: { type: 'boolean' },
+          isWhatsappVerified: { type: 'boolean' },
+          dateOfAvailability: { type: 'date' },
+          pronouns: { type: 'keyword' },
+          category: { type: 'keyword' },
+          email: { type: 'keyword' },
+          phone: { type: 'keyword' },
+          alternatePhone: { type: 'keyword' },
+          mobileNumber: { type: 'keyword' },
+          whatsappNumber: { type: 'keyword' },
+          alternateEmail: { type: 'keyword' },
+          openToWork: { type: 'keyword' },
+          careerBreakType: { type: 'keyword' },
+          isVeteran: { type: 'boolean' },
+          hasDrivingLicense: { type: 'boolean' },
+          blockedCompanies: { type: 'keyword' },
+          interests: { type: 'keyword' },
+          hobbies: { type: 'keyword' },
+          publications: {
+            type: 'nested',
+            properties: { title: { type: 'text' }, publisher: { type: 'text' } },
+          },
+          patents: {
+            type: 'nested',
+            properties: {
+              title: { type: 'text' },
+              patentNumber: { type: 'keyword' },
+              status: { type: 'keyword' },
+            },
+          },
+          volunteerExperience: {
+            type: 'nested',
+            properties: {
+              organization: { type: 'text' },
+              role: { type: 'text' },
+              cause: { type: 'keyword' },
+            },
+          },
+          professionalMemberships: {
+            type: 'nested',
+            properties: { organization: { type: 'text' } },
+          },
+          courses: {
+            type: 'nested',
+            properties: { name: { type: 'text' }, provider: { type: 'text' } },
+          },
+          testScores: {
+            type: 'nested',
+            properties: { testName: { type: 'keyword' }, score: { type: 'keyword' } },
+          },
+          itSkills: {
+            type: 'nested',
+            properties: {
+              technology: {
+                type: 'keyword',
+                fields: { text: { type: 'text', analyzer: 'synonym_analyzer' } },
+              },
+              version: { type: 'keyword' },
+              experienceYears: { type: 'float' },
+            },
+          },
+          visaStatus: { type: 'keyword' },
+          workPermitStatus: { type: 'keyword' },
+          profileCompleteness: { type: 'integer' },
+          lastActiveAt: { type: 'date' },
+          createdAt: { type: 'date' },
+          updatedAt: { type: 'date' },
+          location_geo: { type: 'geo_point' },
+          // New structured fields for matching
+          experienceLevel: { type: 'keyword' },
+          highestEducationLevel: { type: 'keyword' },
+          highestDegree: { type: 'keyword' },
+          drivingLicenseType: { type: 'keyword' },
+          isPhysicallyChallenged: { type: 'boolean' },
+          disabilityPercentage: { type: 'integer' },
+          travelWillingnessPercent: { type: 'integer' },
+          ownVehicle: { type: 'boolean' },
+          nationality: { type: 'keyword' },
+          maritalStatus: { type: 'keyword' },
+          hasVideoResume: { type: 'boolean' },
+          languageProficiency: {
+            type: 'nested',
+            properties: { language: { type: 'keyword' }, proficiency: { type: 'keyword' } },
+          },
+          awards: {
+            type: 'nested',
+            properties: { title: { type: 'text' }, issuer: { type: 'text' } },
           },
         },
-      });
-      logger.info(`Created index: ${ELASTIC_INDICES.JOBS}`);
-    }
+      },
+    };
   }
 
-  private async createCandidateIndex() {
-    const indexExists = await elasticClient.indices.exists({ index: ELASTIC_INDICES.CANDIDATES });
-    if (!indexExists) {
-      await (elasticClient.indices.create as any)({
-        index: ELASTIC_INDICES.CANDIDATES,
-        settings: INDEX_SETTINGS,
-        mappings: {
-          properties: {
-            id: { type: 'keyword' },
-            userId: { type: 'keyword' },
-            fullName: {
-              type: 'text',
-              analyzer: 'job_analyzer',
-              fields: {
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
+  /**
+   * Settings + mappings of the employers index. Their fingerprint names the live
+   * index, so a change here rebuilds that index (and only it) on the next
+   * deploy — see search-index-lifecycle.ts.
+   */
+  private employerIndexBody(): IndexBody {
+    return {
+      settings: INDEX_SETTINGS,
+      mappings: {
+        properties: {
+          id: { type: 'keyword' },
+          userId: { type: 'keyword' },
+          accountType: { type: 'keyword' },
+          hiringType: { type: 'keyword' },
+          companyName: {
+            type: 'text',
+            fields: {
+              autocomplete: {
+                type: 'text',
+                analyzer: 'autocomplete_analyzer',
+                search_analyzer: 'autocomplete_search_analyzer',
               },
-            },
-            headline: { type: 'text', analyzer: 'job_analyzer' },
-            bio: { type: 'text' },
-            skills: {
-              type: 'keyword',
-              fields: {
-                text: { type: 'text', analyzer: 'synonym_analyzer' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-              },
-            },
-            currentLocation: {
-              type: 'text',
-              fields: {
-                keyword: { type: 'keyword' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-              },
-            },
-            preferredLocations: { type: 'keyword' },
-            experienceYears: { type: 'float' },
-            totalExperienceMonths: { type: 'integer' },
-            currentRole: {
-              type: 'text',
-              fields: {
-                keyword: { type: 'keyword' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-              },
-            },
-            currentCompany: {
-              type: 'text',
-              fields: {
-                keyword: { type: 'keyword' },
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-              },
-            },
-            currentIndustry: { type: 'keyword' },
-            currentDepartment: { type: 'keyword' },
-            functionalArea: { type: 'keyword' },
-            currSalary: { type: 'double' },
-            expectedSalaryMin: { type: 'double' },
-            expectedSalaryMax: { type: 'double' },
-            salaryCurrency: { type: 'keyword' },
-            languages: { type: 'keyword' },
-            education: { type: 'nested' },
-            experience: { type: 'nested' },
-            gender: { type: 'keyword' },
-            noticePeriod: { type: 'keyword' },
-            workStatus: { type: 'keyword' },
-            hasCareerBreak: { type: 'boolean' },
-            willingToRelocate: { type: 'boolean' },
-            preferredJobType: { type: 'keyword' },
-            preferredWorkMode: { type: 'keyword' },
-            preferredShift: { type: 'keyword' },
-            preferredIndustries: { type: 'keyword' },
-            preferredRoleCategories: { type: 'keyword' },
-            disabilityType: { type: 'keyword' },
-            city: { type: 'keyword' },
-            state: { type: 'keyword' },
-            certifications: {
-              type: 'nested',
-              properties: { name: { type: 'keyword' }, issuingOrg: { type: 'keyword' } },
-            },
-            skillsWithProficiency: {
-              type: 'nested',
-              properties: {
-                skill: { type: 'keyword' },
-                proficiency: { type: 'keyword' },
-                yearsOfExperience: { type: 'float' },
-              },
-            },
-            servingNoticePeriod: { type: 'boolean' },
-            dob: { type: 'date' },
-            hasResume: { type: 'boolean' },
-            isEmailVerified: { type: 'boolean' },
-            isMobileVerified: { type: 'boolean' },
-            isWhatsappVerified: { type: 'boolean' },
-            dateOfAvailability: { type: 'date' },
-            pronouns: { type: 'keyword' },
-            category: { type: 'keyword' },
-            email: { type: 'keyword' },
-            phone: { type: 'keyword' },
-            alternatePhone: { type: 'keyword' },
-            mobileNumber: { type: 'keyword' },
-            whatsappNumber: { type: 'keyword' },
-            alternateEmail: { type: 'keyword' },
-            openToWork: { type: 'keyword' },
-            careerBreakType: { type: 'keyword' },
-            isVeteran: { type: 'boolean' },
-            hasDrivingLicense: { type: 'boolean' },
-            blockedCompanies: { type: 'keyword' },
-            interests: { type: 'keyword' },
-            hobbies: { type: 'keyword' },
-            publications: {
-              type: 'nested',
-              properties: { title: { type: 'text' }, publisher: { type: 'text' } },
-            },
-            patents: {
-              type: 'nested',
-              properties: {
-                title: { type: 'text' },
-                patentNumber: { type: 'keyword' },
-                status: { type: 'keyword' },
-              },
-            },
-            volunteerExperience: {
-              type: 'nested',
-              properties: {
-                organization: { type: 'text' },
-                role: { type: 'text' },
-                cause: { type: 'keyword' },
-              },
-            },
-            professionalMemberships: {
-              type: 'nested',
-              properties: { organization: { type: 'text' } },
-            },
-            courses: {
-              type: 'nested',
-              properties: { name: { type: 'text' }, provider: { type: 'text' } },
-            },
-            testScores: {
-              type: 'nested',
-              properties: { testName: { type: 'keyword' }, score: { type: 'keyword' } },
-            },
-            itSkills: {
-              type: 'nested',
-              properties: {
-                technology: {
-                  type: 'keyword',
-                  fields: { text: { type: 'text', analyzer: 'synonym_analyzer' } },
-                },
-                version: { type: 'keyword' },
-                experienceYears: { type: 'float' },
-              },
-            },
-            visaStatus: { type: 'keyword' },
-            workPermitStatus: { type: 'keyword' },
-            profileCompleteness: { type: 'integer' },
-            lastActiveAt: { type: 'date' },
-            createdAt: { type: 'date' },
-            updatedAt: { type: 'date' },
-            location_geo: { type: 'geo_point' },
-            // New structured fields for matching
-            experienceLevel: { type: 'keyword' },
-            highestEducationLevel: { type: 'keyword' },
-            highestDegree: { type: 'keyword' },
-            drivingLicenseType: { type: 'keyword' },
-            isPhysicallyChallenged: { type: 'boolean' },
-            disabilityPercentage: { type: 'integer' },
-            travelWillingnessPercent: { type: 'integer' },
-            ownVehicle: { type: 'boolean' },
-            nationality: { type: 'keyword' },
-            maritalStatus: { type: 'keyword' },
-            hasVideoResume: { type: 'boolean' },
-            languageProficiency: {
-              type: 'nested',
-              properties: { language: { type: 'keyword' }, proficiency: { type: 'keyword' } },
-            },
-            awards: {
-              type: 'nested',
-              properties: { title: { type: 'text' }, issuer: { type: 'text' } },
+              keyword: { type: 'keyword' },
             },
           },
+          companyType: { type: 'keyword' },
+          tagline: { type: 'text' },
+          industry: { type: 'keyword' },
+          companySize: { type: 'keyword' },
+          employeeCount: { type: 'integer' },
+          annualRevenueRange: { type: 'keyword' },
+          techStack: { type: 'keyword' },
+          headquarters: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+          city: { type: 'keyword' },
+          state: { type: 'keyword' },
+          locations: { type: 'keyword' },
+          description: { type: 'text' },
+          isVerified: { type: 'boolean' },
+          website: { type: 'keyword' },
+          foundedYear: { type: 'integer' },
+          subIndustry: { type: 'keyword' },
+          specialties: { type: 'keyword' },
+          fundingStage: { type: 'keyword' },
+          investors: { type: 'keyword' },
+          productsServices: { type: 'keyword' },
+          coreValues: { type: 'keyword' },
+          parentCompany: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+          whyWorkForUs: { type: 'text' },
+          careersPageUrl: { type: 'keyword' },
+          blogUrl: { type: 'keyword' },
+          location_geo: { type: 'geo_point' },
+          // Additional employer fields
+          benefits: { type: 'keyword' },
+          numberOfOffices: { type: 'integer' },
+          totalFundingRaised: { type: 'keyword' },
+          companyCulture: { type: 'text' },
+          diversityStatement: { type: 'text' },
+          stockTicker: { type: 'keyword' },
+          missionStatement: { type: 'text' },
         },
-      });
-      logger.info(`Created index: ${ELASTIC_INDICES.CANDIDATES}`);
-    }
+      },
+    };
   }
 
-  private async createEmployerIndex() {
-    const indexExists = await elasticClient.indices.exists({ index: ELASTIC_INDICES.EMPLOYERS });
-    if (!indexExists) {
-      await (elasticClient.indices.create as any)({
-        index: ELASTIC_INDICES.EMPLOYERS,
-        settings: INDEX_SETTINGS,
-        mappings: {
-          properties: {
-            id: { type: 'keyword' },
-            userId: { type: 'keyword' },
-            accountType: { type: 'keyword' },
-            hiringType: { type: 'keyword' },
-            companyName: {
-              type: 'text',
-              fields: {
-                autocomplete: {
-                  type: 'text',
-                  analyzer: 'autocomplete_analyzer',
-                  search_analyzer: 'autocomplete_search_analyzer',
-                },
-                keyword: { type: 'keyword' },
-              },
+  /**
+   * Settings + mappings of the suggestions index. Their fingerprint names the live
+   * index, so a change here rebuilds that index (and only it) on the next
+   * deploy — see search-index-lifecycle.ts.
+   */
+  private suggestionsIndexBody(): IndexBody {
+    return {
+      settings: {
+        analysis: {
+          analyzer: {
+            suggestion_analyzer: {
+              type: 'custom',
+              tokenizer: 'suggestion_tokenizer',
+              filter: ['lowercase'],
             },
-            companyType: { type: 'keyword' },
-            tagline: { type: 'text' },
-            industry: { type: 'keyword' },
-            companySize: { type: 'keyword' },
-            employeeCount: { type: 'integer' },
-            annualRevenueRange: { type: 'keyword' },
-            techStack: { type: 'keyword' },
-            headquarters: { type: 'text', fields: { keyword: { type: 'keyword' } } },
-            city: { type: 'keyword' },
-            state: { type: 'keyword' },
-            locations: { type: 'keyword' },
-            description: { type: 'text' },
-            isVerified: { type: 'boolean' },
-            website: { type: 'keyword' },
-            foundedYear: { type: 'integer' },
-            subIndustry: { type: 'keyword' },
-            specialties: { type: 'keyword' },
-            fundingStage: { type: 'keyword' },
-            investors: { type: 'keyword' },
-            productsServices: { type: 'keyword' },
-            coreValues: { type: 'keyword' },
-            parentCompany: { type: 'text', fields: { keyword: { type: 'keyword' } } },
-            whyWorkForUs: { type: 'text' },
-            careersPageUrl: { type: 'keyword' },
-            blogUrl: { type: 'keyword' },
-            location_geo: { type: 'geo_point' },
-            // Additional employer fields
-            benefits: { type: 'keyword' },
-            numberOfOffices: { type: 'integer' },
-            totalFundingRaised: { type: 'keyword' },
-            companyCulture: { type: 'text' },
-            diversityStatement: { type: 'text' },
-            stockTicker: { type: 'keyword' },
-            missionStatement: { type: 'text' },
-          },
-        },
-      });
-      logger.info(`Created index: ${ELASTIC_INDICES.EMPLOYERS}`);
-    }
-  }
-
-  private async createSuggestionsIndex() {
-    const indexExists = await elasticClient.indices.exists({
-      index: ELASTIC_INDICES.SUGGESTIONS,
-    });
-    if (!indexExists) {
-      await (elasticClient.indices.create as any)({
-        index: ELASTIC_INDICES.SUGGESTIONS,
-        settings: {
-          analysis: {
-            analyzer: {
-              suggestion_analyzer: {
-                type: 'custom',
-                tokenizer: 'suggestion_tokenizer',
-                filter: ['lowercase'],
-              },
-              suggestion_search_analyzer: {
-                type: 'custom',
-                tokenizer: 'standard',
-                filter: ['lowercase'],
-              },
-            },
-            tokenizer: {
-              suggestion_tokenizer: {
-                type: 'edge_ngram',
-                min_gram: 1,
-                max_gram: 25,
-                token_chars: ['letter', 'digit', 'punctuation', 'symbol'],
-              },
+            suggestion_search_analyzer: {
+              type: 'custom',
+              tokenizer: 'standard',
+              filter: ['lowercase'],
             },
           },
-          number_of_shards: 1,
-          number_of_replicas: 0,
-          refresh_interval: '5s',
-          max_result_window: 10000,
-        },
-        mappings: {
-          properties: {
-            text: {
-              type: 'text',
-              analyzer: 'suggestion_analyzer',
-              search_analyzer: 'suggestion_search_analyzer',
-              fields: {
-                keyword: { type: 'keyword' },
-                raw: { type: 'text' },
-              },
+          tokenizer: {
+            suggestion_tokenizer: {
+              type: 'edge_ngram',
+              min_gram: 1,
+              max_gram: 25,
+              token_chars: ['letter', 'digit', 'punctuation', 'symbol'],
             },
-            category: { type: 'keyword' },
-            count: { type: 'integer' },
-            source: { type: 'keyword' },
-            region: { type: 'keyword' },
-            parentCategory: { type: 'keyword' },
-            metadata: { type: 'object', enabled: false },
-            isActive: { type: 'boolean' },
-            createdAt: { type: 'date' },
-            updatedAt: { type: 'date' },
           },
         },
-      });
-      logger.info(`Created index: ${ELASTIC_INDICES.SUGGESTIONS}`);
-      // Seed suggestions on first creation
-      this.seedSuggestions().catch((err) => logger.error('Failed to seed suggestions index', err));
-    }
+        number_of_shards: 1,
+        number_of_replicas: 0,
+        refresh_interval: '5s',
+        max_result_window: 10000,
+      },
+      mappings: {
+        properties: {
+          text: {
+            type: 'text',
+            analyzer: 'suggestion_analyzer',
+            search_analyzer: 'suggestion_search_analyzer',
+            fields: {
+              keyword: { type: 'keyword' },
+              raw: { type: 'text' },
+            },
+          },
+          category: { type: 'keyword' },
+          count: { type: 'integer' },
+          source: { type: 'keyword' },
+          region: { type: 'keyword' },
+          parentCategory: { type: 'keyword' },
+          metadata: { type: 'object', enabled: false },
+          isActive: { type: 'boolean' },
+          createdAt: { type: 'date' },
+          updatedAt: { type: 'date' },
+        },
+      },
+    };
   }
 
   // ─── Document Indexing ──────────────────────────────────────────────
 
   async indexJob(job: any) {
+    await (elasticClient.index as any)({
+      index: ELASTIC_INDICES.JOBS,
+      id: job.id,
+      document: this.jobDocument(job),
+    });
+
+    // Self-populate suggestions index (fire-and-forget)
+    this.bulkUpsertSuggestions(this.extractSuggestionsFromJob(job)).catch(() => {});
+  }
+
+  /** A job's search document — shared by live indexing and index rebuilds. */
+  private jobDocument(job: any) {
     // A confidential posting hides its employer, so the company never enters the
     // index: it can't be matched, highlighted, faceted (topCompanies) or returned.
     const company = job.isConfidential ? null : job.company;
-    const document = {
+    return {
       id: job.id,
       companyId: job.isConfidential ? null : job.companyId,
       title: job.title,
@@ -931,6 +944,9 @@ class SearchService {
       companyType: company?.companyType,
       companySize: company?.companySize,
       createdAt: job.createdAt,
+      // Only OPEN jobs are indexed, and those always have publishedAt; the
+      // fallback just keeps a stray row from losing its date entirely.
+      publishedAt: job.publishedAt ?? job.createdAt,
       status: job.status,
       location_geo:
         job.latitude && job.longitude ? { lat: job.latitude, lon: job.longitude } : undefined,
@@ -966,10 +982,6 @@ class SearchService {
       expiresAt: job.expiresAt,
       bondDetails: job.bondDetails,
     };
-    await (elasticClient.index as any)({ index: ELASTIC_INDICES.JOBS, id: job.id, document });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromJob(job)).catch(() => {});
   }
 
   async deleteJob(jobId: string) {
@@ -977,7 +989,19 @@ class SearchService {
   }
 
   async indexCandidate(profile: any) {
-    const document = {
+    await (elasticClient.index as any)({
+      index: ELASTIC_INDICES.CANDIDATES,
+      id: profile.id,
+      document: this.candidateDocument(profile),
+    });
+
+    // Self-populate suggestions index (fire-and-forget)
+    this.bulkUpsertSuggestions(this.extractSuggestionsFromCandidate(profile)).catch(() => {});
+  }
+
+  /** A candidate's search document — shared by live indexing and index rebuilds. */
+  private candidateDocument(profile: any) {
+    return {
       id: profile.id,
       userId: profile.userId,
       fullName: `${profile.user?.firstName || ''} ${profile.user?.lastName || ''}`.trim(),
@@ -1078,14 +1102,6 @@ class SearchService {
       languageProficiency: profile.languageProficiency,
       awards: profile.awards,
     };
-    await (elasticClient.index as any)({
-      index: ELASTIC_INDICES.CANDIDATES,
-      id: profile.id,
-      document,
-    });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromCandidate(profile)).catch(() => {});
   }
 
   async deleteCandidate(candidateId: string) {
@@ -1093,7 +1109,19 @@ class SearchService {
   }
 
   async indexEmployer(company: any) {
-    const document = {
+    await (elasticClient.index as any)({
+      index: ELASTIC_INDICES.EMPLOYERS,
+      id: company.id,
+      document: this.employerDocument(company),
+    });
+
+    // Self-populate suggestions index (fire-and-forget)
+    this.bulkUpsertSuggestions(this.extractSuggestionsFromEmployer(company)).catch(() => {});
+  }
+
+  /** A company's search document — shared by live indexing and index rebuilds. */
+  private employerDocument(company: any) {
+    return {
       id: company.id,
       userId: company.userId,
       // Public-search SEO fields — `slug` powers the canonical
@@ -1153,14 +1181,6 @@ class SearchService {
       stockTicker: company.stockTicker,
       missionStatement: company.missionStatement,
     };
-    await (elasticClient.index as any)({
-      index: ELASTIC_INDICES.EMPLOYERS,
-      id: company.id,
-      document,
-    });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromEmployer(company)).catch(() => {});
   }
 
   // ─── Autocomplete ───────────────────────────────────────────────────
@@ -2086,7 +2106,7 @@ class SearchService {
       const range: any = {};
       if (filters.postedAfter) range.gte = filters.postedAfter;
       if (filters.postedBefore) range.lte = filters.postedBefore;
-      filter.push({ range: { createdAt: range } });
+      filter.push({ range: { publishedAt: range } });
     }
     if (filters.tags?.length > 0) filter.push({ terms: { tags: filters.tags } });
     if (filters.urgencyLevel) filter.push({ term: { urgencyLevel: filters.urgencyLevel } });
@@ -2152,7 +2172,7 @@ class SearchService {
     filter.push({ term: { status: JOB_STATUS.OPEN } });
 
     const functions: any[] = [
-      { gauss: { createdAt: { origin: 'now', scale: '7d', decay: 0.5 } }, weight: 10 },
+      { gauss: { publishedAt: { origin: 'now', scale: '7d', decay: 0.5 } }, weight: 10 },
       { filter: { term: { isFeatured: true } }, weight: 15 },
       { filter: { term: { isPremium: true } }, weight: 20 },
     ];
@@ -2194,7 +2214,7 @@ class SearchService {
           unit: 'km',
         },
       });
-    } else if (filters.sortBy === 'date') sort.push({ createdAt: 'desc' });
+    } else if (filters.sortBy === 'date') sort.push({ publishedAt: 'desc' });
     else if (filters.sortBy === 'salary') sort.push({ salaryMax: 'desc' });
     else if (filters.sortBy === 'salary_asc') sort.push({ salaryMin: 'asc' });
 
@@ -2240,7 +2260,9 @@ class SearchService {
       },
       postedDate: {
         date_range: {
-          field: 'createdAt',
+          // Same field as the postedAfter filter, so a bucket's count matches
+          // what selecting it returns.
+          field: 'publishedAt',
           ranges: [
             { key: 'Last 24 hours', from: 'now-1d/d' },
             { key: 'Last 3 days', from: 'now-3d/d' },
@@ -3234,7 +3256,8 @@ class SearchService {
    * Used by self-population hooks after indexing jobs/candidates/employers.
    */
   private async bulkUpsertSuggestions(
-    items: { category: string; text: string; region?: string; parentCategory?: string }[]
+    items: { category: string; text: string; region?: string; parentCategory?: string }[],
+    index: string = ELASTIC_INDICES.SUGGESTIONS
   ): Promise<void> {
     const validItems = items.filter((i) => i.text && i.text.trim().length >= 2);
     if (validItems.length === 0) return;
@@ -3245,7 +3268,7 @@ class SearchService {
       const cleanText = item.text.trim();
       const id = `${item.category}:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
       operations.push({
-        update: { _index: ELASTIC_INDICES.SUGGESTIONS, _id: id },
+        update: { _index: index, _id: id },
       });
       operations.push({
         script: {
@@ -3410,7 +3433,7 @@ class SearchService {
   /**
    * Seed the suggestions index from static seed data + world cities.
    */
-  async seedSuggestions(): Promise<void> {
+  async seedSuggestions(index: string = ELASTIC_INDICES.SUGGESTIONS): Promise<void> {
     return tracer.startActiveSpan('search.seedSuggestions', async (span) => {
       try {
         logger.info('Seeding suggestions index...');
@@ -3428,7 +3451,7 @@ class SearchService {
             const cleanText = (text as string).trim();
             if (cleanText.length < 1) continue;
             const id = `${category}:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: ELASTIC_INDICES.SUGGESTIONS, _id: id } });
+            operations.push({ index: { _index: index, _id: id } });
             operations.push({
               text: cleanText,
               category,
@@ -3449,7 +3472,7 @@ class SearchService {
             const cleanText = (text as string).trim();
             if (cleanText.length < 1) continue;
             const id = `location:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: ELASTIC_INDICES.SUGGESTIONS, _id: id } });
+            operations.push({ index: { _index: index, _id: id } });
             operations.push({
               text: cleanText,
               category: 'location',
@@ -3475,7 +3498,7 @@ class SearchService {
             const cleanText = city.text.trim();
             if (cleanText.length < 1) continue;
             const id = `location:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: ELASTIC_INDICES.SUGGESTIONS, _id: id } });
+            operations.push({ index: { _index: index, _id: id } });
             operations.push({
               text: cleanText,
               category: 'location',
@@ -3515,140 +3538,249 @@ class SearchService {
     });
   }
 
+  // ─── Index lifecycle ────────────────────────────────────────────────
+
   /**
-   * Force re-seed the suggestions index (admin/reindex).
+   * Bring every search index up to date (see search-index-lifecycle.ts). Runs
+   * in the background at startup and does nothing unless an index's layout
+   * changed, so a restart no longer empties search.
    */
-  async backfillSuggestions(): Promise<void> {
-    try {
-      const exists = await elasticClient.indices.exists({
-        index: ELASTIC_INDICES.SUGGESTIONS,
-      });
-      if (exists) {
-        await (elasticClient.indices.delete as any)({
-          index: ELASTIC_INDICES.SUGGESTIONS,
-        });
-        logger.info('Deleted suggestions index for re-seed');
-      }
-      await this.createSuggestionsIndex();
-    } catch (error) {
-      logger.error('Failed to backfill suggestions', error);
-    }
+  syncIndices(opts: SyncOptions = {}): Promise<void> {
+    return syncSearchIndices(this.indexKinds(), opts);
   }
 
-  // ─── Reindex All ────────────────────────────────────────────────────
+  /** Rebuild every index from the database with no search downtime (scripts/reindex-all.ts). */
+  reindexAll(): Promise<void> {
+    return this.syncIndices({ force: true });
+  }
 
-  async reindexAll() {
-    const indices = [
-      ELASTIC_INDICES.JOBS,
-      ELASTIC_INDICES.CANDIDATES,
-      ELASTIC_INDICES.EMPLOYERS,
-      ELASTIC_INDICES.SUGGESTIONS,
+  /** Rebuild the suggestions index (re-seed and recount) with no downtime. */
+  backfillSuggestions(): Promise<void> {
+    return this.syncIndices({ force: [ELASTIC_INDICES.SUGGESTIONS] });
+  }
+
+  private indexKinds(): IndexKind[] {
+    return [
+      {
+        alias: ELASTIC_INDICES.JOBS,
+        body: this.jobIndexBody(),
+        // Only open jobs are searchable; a job's document also carries its
+        // company's details, so a company edit counts as a change to its jobs.
+        backfill: (index) => this.writeJobs(index, { status: JobStatus.OPEN }),
+        catchUp: async (index, since) => {
+          const changed: Prisma.JobPostWhereInput = {
+            OR: [{ updatedAt: { gte: since } }, { company: { updatedAt: { gte: since } } }],
+          };
+          await this.writeJobs(index, { AND: [changed, { status: JobStatus.OPEN }] });
+          // Closed, expired or pulled back to draft since: out of the index.
+          await writeInBatches(
+            (afterId) =>
+              prisma.jobPost.findMany({
+                where: {
+                  AND: [changed, { status: { not: JobStatus.OPEN } }, afterIdWhere(afterId)],
+                },
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take: INDEX_BATCH_SIZE,
+              }),
+            (rows) => rows.map((r) => ({ delete: { _index: index, _id: r.id } })),
+            `${index} closed jobs`
+          );
+        },
+        keepIds: async (ids) =>
+          idSet(
+            await prisma.jobPost.findMany({
+              where: { id: { in: ids }, status: JobStatus.OPEN },
+              select: { id: true },
+            })
+          ),
+      },
+      {
+        alias: ELASTIC_INDICES.CANDIDATES,
+        body: this.candidateIndexBody(),
+        backfill: (index) => this.writeCandidates(index, {}),
+        catchUp: async (index, since) => {
+          // Name and verification flags live on the user row.
+          await this.writeCandidates(index, {
+            OR: [{ updatedAt: { gte: since } }, { user: { updatedAt: { gte: since } } }],
+          });
+        },
+        keepIds: async (ids) =>
+          idSet(
+            await prisma.candidateProfile.findMany({
+              where: { id: { in: ids } },
+              select: { id: true },
+            })
+          ),
+      },
+      {
+        alias: ELASTIC_INDICES.EMPLOYERS,
+        body: this.employerIndexBody(),
+        backfill: (index) => this.writeEmployers(index, {}),
+        catchUp: async (index, since) => {
+          await this.writeEmployers(index, { updatedAt: { gte: since } });
+        },
+        keepIds: async (ids) =>
+          idSet(
+            await prisma.companyProfile.findMany({
+              where: { id: { in: ids } },
+              select: { id: true },
+            })
+          ),
+      },
+      {
+        alias: ELASTIC_INDICES.SUGGESTIONS,
+        body: this.suggestionsIndexBody(),
+        // The seed terms, then one count per open job, candidate and company:
+        // what live indexing accumulates, rebuilt from scratch.
+        backfill: async (index) => {
+          await this.seedSuggestions(index);
+          return this.countSuggestions(index);
+        },
+        catchUp: async (index, since) => {
+          await this.countSuggestions(index, since);
+        },
+      },
     ];
-    for (const index of indices) {
-      try {
-        const exists = await elasticClient.indices.exists({ index });
-        if (exists) {
-          await (elasticClient.indices.delete as any)({ index });
-          logger.info(`Deleted index: ${index}`);
-        }
-      } catch (error) {
-        logger.error(`Failed to delete index ${index}`, error);
-      }
-    }
-    await this.initializeIndices();
-    await this.backfillAll();
-    logger.info('All indices have been recreated and backfilled');
   }
 
-  // ─── Backfill If Empty ──────────────────────────────────────────────
-
-  async backfillIfEmpty() {
-    try {
-      const jobCount = await (elasticClient.count as any)({ index: ELASTIC_INDICES.JOBS });
-      if (jobCount.count > 0) {
-        logger.info(`ES indices already have data (${jobCount.count} jobs), skipping backfill`);
-        return;
-      }
-      logger.info('ES indices are empty, starting backfill from database...');
-      await this.backfillAll();
-    } catch (error) {
-      logger.error('Backfill check failed', error);
-    }
+  /** Index the jobs matching `where` into `index`, in batches. */
+  private writeJobs(index: string, where: Prisma.JobPostWhereInput): Promise<WriteResult> {
+    return writeInBatches(
+      (afterId) =>
+        prisma.jobPost.findMany({
+          where: { AND: [where, afterIdWhere(afterId)] },
+          // Same shape as the live path (jobs/es-reindex.worker.ts).
+          include: {
+            company: {
+              select: {
+                id: true,
+                companyName: true,
+                logo: true,
+                industry: true,
+                companyType: true,
+                companySize: true,
+                isVerified: true,
+              },
+            },
+          },
+          orderBy: { id: 'asc' },
+          take: INDEX_BATCH_SIZE,
+        }),
+      (rows) =>
+        rows.flatMap((job) => [{ index: { _index: index, _id: job.id } }, this.jobDocument(job)]),
+      `${index} jobs`
+    );
   }
 
-  // ─── Backfill All Data from DB ──────────────────────────────────────
-
-  async backfillAll() {
-    try {
-      // Backfill jobs
-      const jobs = await prisma.jobPost.findMany({
-        where: { status: JobStatus.OPEN },
-        include: {
-          company: {
-            select: {
-              id: true,
-              companyName: true,
-              logo: true,
-              industry: true,
-              companyType: true,
-              companySize: true,
-              isVerified: true,
+  /** Index the candidates matching `where` into `index`, in batches. */
+  private writeCandidates(
+    index: string,
+    where: Prisma.CandidateProfileWhereInput
+  ): Promise<WriteResult> {
+    return writeInBatches(
+      (afterId) =>
+        prisma.candidateProfile.findMany({
+          where: { AND: [where, afterIdWhere(afterId)] },
+          // Same shape as the live path (jobs/es-reindex.worker.ts) — the
+          // document reads the user's contact and verification fields.
+          include: {
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+                isEmailVerified: true,
+                isMobileVerified: true,
+                isWhatsappVerified: true,
+                mobileNumber: true,
+                whatsappNumber: true,
+                lastActiveAt: true,
+              },
             },
           },
-        },
-      });
-      let jobCount = 0;
-      for (const job of jobs) {
-        try {
-          await this.indexJob(job);
-          jobCount++;
-        } catch {
-          /* skip individual failures */
-        }
-      }
-      logger.info(`Backfilled ${jobCount}/${jobs.length} jobs into ES`);
+          orderBy: { id: 'asc' },
+          take: INDEX_BATCH_SIZE,
+        }),
+      (rows) =>
+        rows.flatMap((profile) => [
+          { index: { _index: index, _id: profile.id } },
+          this.candidateDocument(profile),
+        ]),
+      `${index} candidates`
+    );
+  }
 
-      // Backfill candidates
-      const candidates = await prisma.candidateProfile.findMany({
-        include: {
-          user: {
-            select: {
-              firstName: true,
-              lastName: true,
-              isEmailVerified: true,
-              isMobileVerified: true,
-              isWhatsappVerified: true,
-              lastActiveAt: true,
-            },
-          },
-        },
-      });
-      let candidateCount = 0;
-      for (const candidate of candidates) {
-        try {
-          await this.indexCandidate(candidate);
-          candidateCount++;
-        } catch {
-          /* skip individual failures */
-        }
-      }
-      logger.info(`Backfilled ${candidateCount}/${candidates.length} candidates into ES`);
+  /** Index the companies matching `where` into `index`, in batches. */
+  private writeEmployers(
+    index: string,
+    where: Prisma.CompanyProfileWhereInput
+  ): Promise<WriteResult> {
+    return writeInBatches(
+      (afterId) =>
+        prisma.companyProfile.findMany({
+          where: { AND: [where, afterIdWhere(afterId)] },
+          orderBy: { id: 'asc' },
+          take: INDEX_BATCH_SIZE,
+        }),
+      (rows) =>
+        rows.flatMap((company) => [
+          { index: { _index: index, _id: company.id } },
+          this.employerDocument(company),
+        ]),
+      `${index} employers`
+    );
+  }
 
-      // Backfill employers
-      const employers = await prisma.companyProfile.findMany();
-      let employerCount = 0;
-      for (const employer of employers) {
-        try {
-          await this.indexEmployer(employer);
-          employerCount++;
-        } catch {
-          /* skip individual failures */
-        }
+  /**
+   * Count the suggestion terms of open jobs, candidates and companies into
+   * `index` — all of them, or only rows changed since `since`.
+   */
+  private async countSuggestions(index: string, since?: Date): Promise<WriteResult> {
+    const changed = since ? { updatedAt: { gte: since } } : {};
+    let items = 0;
+    const each = async <T extends { id: string }>(
+      load: (afterId: string | undefined) => Promise<T[]>,
+      extract: (row: T) => { category: string; text: string }[]
+    ) => {
+      let afterId: string | undefined;
+      for (;;) {
+        const rows = await load(afterId);
+        if (rows.length === 0) break;
+        const batch = rows.flatMap(extract);
+        await this.bulkUpsertSuggestions(batch, index);
+        items += batch.length;
+        if (rows.length < INDEX_BATCH_SIZE) break;
+        afterId = rows[rows.length - 1].id;
       }
-      logger.info(`Backfilled ${employerCount}/${employers.length} employers into ES`);
-    } catch (error) {
-      logger.error('Backfill failed', error);
-    }
+    };
+    const page = { orderBy: { id: 'asc' as const }, take: INDEX_BATCH_SIZE };
+
+    await each(
+      (afterId) =>
+        prisma.jobPost.findMany({
+          where: { AND: [changed, { status: JobStatus.OPEN }, afterIdWhere(afterId)] },
+          ...page,
+        }),
+      (job) => this.extractSuggestionsFromJob(job)
+    );
+    await each(
+      (afterId) =>
+        prisma.candidateProfile.findMany({
+          where: { AND: [changed, afterIdWhere(afterId)] },
+          ...page,
+        }),
+      (profile) => this.extractSuggestionsFromCandidate(profile)
+    );
+    await each(
+      (afterId) =>
+        prisma.companyProfile.findMany({
+          where: { AND: [changed, afterIdWhere(afterId)] },
+          ...page,
+        }),
+      (company) => this.extractSuggestionsFromEmployer(company)
+    );
+    return { written: items, failed: 0 };
   }
 }
 

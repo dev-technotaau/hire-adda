@@ -33,7 +33,7 @@ import { useApplication, useUpdateApplicationStatus } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
-import { formatDate, formatRelativeDate } from '@/lib/utils';
+import { formatDate, formatRelativeDate, jobPostedAt } from '@/lib/utils';
 import { RECRUITER_CONTACT_STATUSES } from '@/lib/hr-contact';
 import type { ApplicationStatus } from '@/types/job';
 import type { ApiError } from '@/types/api';
@@ -478,7 +478,7 @@ export default function EmployerApplicationDetailPage() {
                     </p>
                     <p className="flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5" />
-                      Posted {formatRelativeDate(job.createdAt)}
+                      Posted {formatRelativeDate(jobPostedAt(job))}
                     </p>
                   </div>
                 </div>

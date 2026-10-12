@@ -68,7 +68,7 @@ import { adminService } from '@/services/admin.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, formatSalaryRange } from '@/lib/utils';
+import { formatDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
@@ -714,7 +714,7 @@ export default function AdminUserDetailPage() {
                             {jobsData.data.items.map((job: JobPost) => (
                               <tr key={job.id} className="hover:bg-[var(--bg-secondary)]">
                                 <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {formatDate(job.createdAt)}
+                                  {formatDate(jobPostedAt(job))}
                                 </td>
                                 <td className="px-4 py-3 font-medium text-[var(--text)]">
                                   {job.title}

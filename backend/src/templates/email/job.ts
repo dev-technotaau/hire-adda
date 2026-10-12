@@ -326,10 +326,30 @@ export const jobMatchFound = (
   };
 };
 
+/** User-entered text (an alert's name) going into HTML. */
+const escapeText = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * "12 new jobs matching "React in Pune"" — one wording for the email subject
+ * and the push / in-app title, so the three never disagree on the count.
+ */
+export const jobAlertHeadline = (total: number, alertName?: string): string => {
+  const jobs = `${total} new job${total === 1 ? '' : 's'}`;
+  return alertName
+    ? `${jobs} matching "${alertName}"`
+    : `${jobs} ${total === 1 ? 'matches' : 'match'} your profile`;
+};
+
 export const jobAlert = (
   candidateName: string,
-  jobs: Array<{ title: string; company: string; location?: string; link: string }>
+  jobs: Array<{ title: string; company: string; location?: string; link: string }>,
+  // `total` is every new match, not just the few listed — the subject and
+  // body say the same number the push and in-app message do.
+  opts: { total?: number; alertName?: string } = {}
 ): EmailTemplate => {
+  const total = Math.max(opts.total ?? jobs.length, jobs.length);
+  const headline = jobAlertHeadline(total, opts.alertName);
+  const more = total > jobs.length;
   const jobCards = jobs
     .map(
       (job) => `
@@ -360,26 +380,34 @@ export const jobAlert = (
     )
     .join('\n');
 
+  const forAlert = opts.alertName ? ` for &ldquo;${escapeText(opts.alertName)}&rdquo;` : '';
+  // Listing only the newest few of a longer set: say so, and point "see all"
+  // at the alerts page (where the in-app notification goes too), not at an
+  // unfiltered job search.
+  const viewAll = more
+    ? { label: `See all ${total} new jobs`, url: `${BRAND.url}/candidate/job-alerts` }
+    : { label: 'View All Jobs', url: `${BRAND.url}/jobs` };
+
   return {
-    subject: `${jobs.length} New Jobs Match Your Profile`,
+    subject: headline,
     html: emailLayout(
       `
             ${iconCircle('&#128188;', '#eef2ff')}
             ${heading('New Job Matches')}
-            ${subtitle(`We found ${jobs.length} new ${jobs.length === 1 ? 'opportunity' : 'opportunities'} for you.`)}
+            ${subtitle(`We found ${total} new ${total === 1 ? 'opportunity' : 'opportunities'}${forAlert}.`)}
             ${greeting(candidateName)}
-            ${paragraph('Based on your profile and preferences, here are your latest job matches:')}
+            ${paragraph(more ? `Here are the newest ${jobs.length}:` : 'Based on your profile and preferences, here are your latest job matches:')}
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 24px 0;border:1px solid ${BRAND.border};border-radius:10px;overflow:hidden;">
               ${jobCards}
             </table>
-            ${button('View All Jobs', `${BRAND.url}/jobs`)}
+            ${button(viewAll.label, viewAll.url)}
             ${divider()}
             ${smallText('You\'re receiving this because you have job alerts enabled. <a href="' + BRAND.url + '/settings/notifications" style="color:' + BRAND.textSecondary + ';text-decoration:underline;">Manage preferences</a>')}
             ${signature()}
         `,
-      `${jobs.length} new jobs match your profile on Hire Adda.`
+      `${escapeText(headline)} on Hire Adda.`
     ),
-    text: `Hi ${candidateName}, here are new jobs for you:\n${jobsText}\n\nView all jobs: ${BRAND.url}/jobs`,
+    text: `Hi ${candidateName}, ${headline}${more ? ` (the newest ${jobs.length} below)` : ''}:\n${jobsText}\n\n${viewAll.label}: ${viewAll.url}`,
   };
 };
 

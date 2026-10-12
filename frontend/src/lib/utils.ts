@@ -36,9 +36,18 @@ export function formatRelativeDate(date: string | Date): string {
 }
 
 /** Check if a date is within the last N hours from now. */
-export function isPostedWithin(createdAt: string | Date, hours: number): boolean {
-  const t = typeof createdAt === 'string' ? new Date(createdAt).getTime() : createdAt.getTime();
+export function isPostedWithin(postedAt: string | Date, hours: number): boolean {
+  const t = typeof postedAt === 'string' ? new Date(postedAt).getTime() : postedAt.getTime();
   return Date.now() - t < hours * 3_600_000;
+}
+
+/**
+ * When a job went live — what "Posted …", the "New" badge and `datePosted`
+ * mean. A scheduled or draft job is published after it was written, so this
+ * is `publishedAt`; payloads without it fall back to `createdAt`.
+ */
+export function jobPostedAt(job: { publishedAt?: string | null; createdAt: string }): string {
+  return job.publishedAt || job.createdAt;
 }
 
 export function formatCurrency(amount: number, currency: string = 'INR'): string {

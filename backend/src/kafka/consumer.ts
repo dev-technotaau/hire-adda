@@ -169,9 +169,11 @@ async function handleApplicationStatusChanged(data: any): Promise<void> {
 }
 
 async function handleProfileUpdated(data: any): Promise<void> {
-  const { matchingQueue } = await import('../jobs/matching.queue');
-  await matchingQueue.add('match-jobs', { userId: data.userId });
-  logger.info(`Matching queue triggered for updated profile ${data.userId}`);
+  // Matching is queued by candidateService.updateProfile itself (debounced per
+  // candidate). Queuing it here too ran it twice for every save, and the two
+  // runs could race into duplicate digests. This handler only logs;
+  // webhooks/BigQuery are dispatched by routeByEventType.
+  logger.info(`Profile updated event processed: ${data.userId}`);
 }
 
 /**

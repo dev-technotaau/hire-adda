@@ -45,6 +45,7 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { notificationService } from './notification.service';
+import { firstPublishPatch } from '../utils/job-publish';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
 import { withLock } from '../utils/distributed-lock';
@@ -479,6 +480,9 @@ export class JobService {
         isFeatured,
         isPremium,
         slug: jobSlug,
+        // Live now, or — for a scheduled post — not yet: the scheduled-publish
+        // worker stamps it when the job actually goes out.
+        publishedAt: statusOverride.status === JobStatus.DRAFT ? null : new Date(),
       },
     });
 
@@ -854,11 +858,13 @@ export class JobService {
     if (filters.department) {
       where.department = { contains: filters.department, mode: 'insensitive' };
     }
+    // "Posted" means went live (publishedAt), not written: a scheduled job is
+    // new on the day it's published.
     if (filters.postedAfter) {
-      where.createdAt = { ...where.createdAt, gte: new Date(filters.postedAfter) };
+      where.publishedAt = { ...where.publishedAt, gte: new Date(filters.postedAfter) };
     }
     if (filters.postedBefore) {
-      where.createdAt = { ...where.createdAt, lte: new Date(filters.postedBefore) };
+      where.publishedAt = { ...where.publishedAt, lte: new Date(filters.postedBefore) };
     }
     if (filters.tags && filters.tags.length > 0) {
       where.tags = { hasSome: filters.tags };
@@ -890,11 +896,12 @@ export class JobService {
     }
 
     // Sort — 'relevance' and 'distance' need ES; in DB fallback, default to newest
-    let orderBy: any = { createdAt: 'desc' };
+    const newest = { publishedAt: { sort: 'desc', nulls: 'last' } };
+    let orderBy: any = newest;
     if (filters.sortBy === 'salary') {
       orderBy = { salaryMax: 'desc' };
     } else if (filters.sortBy === 'date') {
-      orderBy = { createdAt: 'desc' };
+      orderBy = newest;
     }
 
     const [rawJobs, total] = await prisma.$transaction([
@@ -1749,6 +1756,9 @@ export class JobService {
       }
     }
 
+    // Publishing a draft: it goes live now, which is when alerts count it as new.
+    Object.assign(updateData, await firstPublishPatch(jobId, updateData.status));
+
     const updated = await prisma.jobPost.update({ where: { id: jobId }, data: updateData });
 
     // Replace screening questions if provided (delete all + recreate)
@@ -1922,6 +1932,7 @@ export class JobService {
       data: {
         companyId: company.id,
         status: JobStatus.DRAFT,
+        publishedAt: null, // stamped when the employer publishes the copy
         title: `${original.title} (Copy)`,
         slug: clonedSlug,
         publicSearchable: original.publicSearchable,

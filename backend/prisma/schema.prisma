@@ -1078,6 +1078,11 @@ model JobPost {
   closedAt              DateTime?
   expiresAt             DateTime?
   lastExpirationWarning DateTime? // Last time an expiration warning was sent
+  // When the job first went live (its first move to OPEN). Null while it has
+  // never been live: a draft, or a post scheduled for later. Job alerts and
+  // search freshness use this, not createdAt, so a scheduled job counts as new
+  // when it's published. Draft/scheduled inserts must pass null explicitly.
+  publishedAt           DateTime? @default(now())
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -1097,6 +1102,7 @@ model JobPost {
   @@index([companyId, status])
   @@index([companyId, createdAt])
   @@index([status, createdAt])
+  @@index([status, publishedAt])
   @@index([industry])
   @@index([expiresAt])
   @@index([workMode])

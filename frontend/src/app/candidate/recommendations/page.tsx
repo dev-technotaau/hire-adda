@@ -36,6 +36,7 @@ import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import type { Job } from '@/types/job';
 import type { PaginatedResponse } from '@/types/api';
+import { jobPostedAt } from '@/lib/utils';
 
 type RecommendedJob = Job & { matchScore?: number };
 
@@ -339,7 +340,7 @@ export default function RecommendationsPage() {
                       {job.createdAt && (
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          {new Date(job.createdAt).toLocaleDateString()}
+                          {new Date(jobPostedAt(job)).toLocaleDateString()}
                         </span>
                       )}
                     </div>

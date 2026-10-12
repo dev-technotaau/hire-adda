@@ -34,7 +34,7 @@ import { jobService } from '@/services/job.service';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { JOB_STATUS_LABELS, JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
-import { formatRelativeDate, formatSalaryRange } from '@/lib/utils';
+import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { Job } from '@/types/job';
 import type { ApiError } from '@/types/api';
@@ -319,7 +319,7 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
                   <Users className="h-3 w-3" /> {job._applicationCount ?? 0} applications
                 </span>
                 <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> Posted {formatRelativeDate(job.createdAt)}
+                  <Clock className="h-3 w-3" /> Posted {formatRelativeDate(jobPostedAt(job))}
                 </span>
                 {job.numberOfOpenings && (
                   <span className="flex items-center gap-1">

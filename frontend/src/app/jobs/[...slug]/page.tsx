@@ -25,6 +25,7 @@ import {
   type JobSearchSlugMatch,
 } from '@/lib/job-slug-resolver';
 import { getPublicJobsFaqs } from '@/data/faqs';
+import { jobPostedAt } from '@/lib/utils';
 
 export const revalidate = 300;
 
@@ -181,7 +182,8 @@ export default async function JobsCatchAllPage({
         url: `/jobs/${match.fullSlug}`,
         title: data.job.title,
         description: data.job.description ?? '',
-        datePosted: data.job.createdAt,
+        // When it went live — Google for Jobs ranks and labels by this.
+        datePosted: jobPostedAt(data.job),
         validThrough: (data.job as { expiresAt?: string }).expiresAt,
         employmentType: (data.job.type ?? 'FULL_TIME') as 'FULL_TIME',
         hiringOrganization: {

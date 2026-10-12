@@ -22,6 +22,8 @@ interface PublicJobItem {
   title: string;
   description?: string | null;
   location?: string | null;
+  /** When the job went live — its publication date in the feed. */
+  publishedAt?: string | null;
   createdAt: string;
   company?: { companyName?: string | null; logo?: string | null } | null;
 }
@@ -67,7 +69,7 @@ export async function GET() {
       title,
       content_text: summary,
       summary,
-      date_published: new Date(j.createdAt).toISOString(),
+      date_published: new Date(j.publishedAt || j.createdAt).toISOString(),
       author: { name: company },
       tags: ['jobs'],
       ...(j.company?.logo ? { image: j.company.logo } : {}),

@@ -18,7 +18,7 @@ export async function handleScheduledPublish(job: Job) {
           status: JobStatus.DRAFT,
           scheduledPublishAt: { lte: new Date() },
         },
-        select: { id: true, title: true, companyId: true, location: true },
+        select: { id: true, title: true, companyId: true, location: true, publishedAt: true },
       });
 
       if (scheduledJobs.length === 0) {
@@ -32,7 +32,13 @@ export async function handleScheduledPublish(job: Job) {
         const result = await withLock(`lock:job-publish:${sj.id}`, 300, async () => {
           await prisma.jobPost.update({
             where: { id: sj.id },
-            data: { status: JobStatus.OPEN },
+            // Goes live now, so alerts and search count it as new from today,
+            // not from when it was written. A job that was live before (then
+            // pulled back to draft and rescheduled) keeps its first date.
+            data: {
+              status: JobStatus.OPEN,
+              ...(sj.publishedAt ? {} : { publishedAt: new Date() }),
+            },
           });
 
           try {

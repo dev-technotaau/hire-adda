@@ -6,6 +6,7 @@ import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { sessionService } from './session.service';
+import { firstPublishPatch } from '../utils/job-publish';
 
 const VALID_AUDIT_ACTIONS = new Set([
   'PASSWORD_CHANGE',
@@ -332,7 +333,8 @@ export class AdminService {
   async updateJobStatus(jobId: string, status: JobStatus) {
     const result = await prisma.jobPost.update({
       where: { id: jobId },
-      data: { status },
+      // Approving a never-published job makes it live now (see firstPublishPatch).
+      data: { status, ...(await firstPublishPatch(jobId, status)) },
     });
 
     // Publish Kafka event for admin-moderated jobs (closed/draft)

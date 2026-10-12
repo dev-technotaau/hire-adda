@@ -230,7 +230,8 @@ async function deltaSinceForRow(row: {
       const where: any = {
         publicSearchable: true,
         status: 'OPEN',
-        createdAt: { gt: row.lastSeenAt },
+        // Went live since the search was last run, not written since.
+        publishedAt: { gt: row.lastSeenAt },
       };
       if (row.location) where.location = { contains: row.location, mode: 'insensitive' };
       if (row.query) {

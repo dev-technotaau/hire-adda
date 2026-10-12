@@ -38,6 +38,7 @@ import {
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
+import { jobPostedAt } from '@/lib/utils';
 
 /**
  * Vendor job board — hiring requirements from OTHER employers. Each
@@ -489,7 +490,7 @@ export default function VendorJobBoardPage() {
                             ))}
                           </div>
                           <p className="mt-2 text-xs text-[var(--text-muted)]">
-                            Posted {new Date(job.createdAt).toLocaleDateString('en-IN')}
+                            Posted {new Date(jobPostedAt(job)).toLocaleDateString('en-IN')}
                             {job.applicationDeadline &&
                               ` · Apply by ${new Date(job.applicationDeadline).toLocaleDateString('en-IN')}`}
                           </p>

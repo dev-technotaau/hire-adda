@@ -21,8 +21,10 @@ import logger from '../config/logger';
  *      breakfast — which is how you train people to mute you, and on
  *      WhatsApp how you get the sender blocked for frequency.
  *
- * Every recurring sender asks `canSend()` before doing work. Event-driven and
- * security notifications never come through here.
+ * Every recurring sender asks `canSend()` before doing work — except job
+ * alerts, which users configure themselves (frequency included) and so only
+ * take the quiet-hours check, `inQuietHoursFor()`. Event-driven and security
+ * notifications never come through here.
  *
  * ── Storage ──
  * Preferences live in the existing `notificationPreferences` JSON on
@@ -71,6 +73,25 @@ const DAILY_RECURRING_CAP = Number(process.env.DIGEST_DAILY_CAP ?? 2);
 const DEFAULT_QUIET_START = 21; // 21:00
 const DEFAULT_QUIET_END = 8; // 08:00
 
+/**
+ * The clock quiet hours are read on when a user hasn't saved a timezone —
+ * which is most users, since settings only save one when it's edited. Never
+ * the server's own clock: the backend runs in UTC, where 21:00–08:00 is
+ * 02:30–13:30 in India.
+ */
+const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * How long after the last send a DAILY / WEEKLY sender is due again. Slightly
+ * under a full day / week so a cron that starts a few minutes early does not
+ * skip an entire cycle. Exported so other recurring senders (job alerts) use
+ * the same tolerance.
+ */
+export const DUE_AFTER_MS = {
+  DAILY: 22 * 3600_000,
+  WEEKLY: 6.5 * 24 * 3600_000,
+} as const;
+
 interface DigestPrefs {
   digests?: Partial<Record<DigestCategory, DigestCadence>>;
   quietHours?: { start?: number; end?: number; enabled?: boolean };
@@ -118,25 +139,38 @@ export function inQuietHours(prefs: DigestPrefs, now = new Date()): boolean {
   const start = prefs.quietHours?.start ?? DEFAULT_QUIET_START;
   const end = prefs.quietHours?.end ?? DEFAULT_QUIET_END;
 
+  const hourIn = (timeZone: string) =>
+    Number(
+      new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone }).format(now)
+    );
   let hour: number;
   try {
     // The user's own timezone when we know it — a 09:00 IST cron is the middle
     // of the night for a candidate who moved to another region.
-    hour = prefs.timezone
-      ? Number(
-          new Intl.DateTimeFormat('en-GB', {
-            hour: 'numeric',
-            hour12: false,
-            timeZone: prefs.timezone,
-          }).format(now)
-        )
-      : now.getHours();
+    hour = hourIn(prefs.timezone || DEFAULT_TIMEZONE);
   } catch {
-    hour = now.getHours();
+    hour = hourIn(DEFAULT_TIMEZONE);
   }
 
   // Windows that cross midnight (21:00 → 08:00) are the normal case.
   return start > end ? hour >= start || hour < end : hour >= start && hour < end;
+}
+
+/**
+ * Quiet hours for a recurring sender that isn't a digest category: job alerts.
+ * The user set those up and picked their frequency, so per-category cadence and
+ * the shared daily cap don't apply — but a 2 a.m. message still shouldn't go
+ * out. Fails OPEN, unlike `canSend`: these were asked for, so a lookup error
+ * shouldn't silently hold them back.
+ */
+export async function inQuietHoursFor(userId: string, now = new Date()): Promise<boolean> {
+  try {
+    const loaded = await loadPrefs(userId);
+    return loaded ? inQuietHours(loaded.prefs, now) : false;
+  } catch (error) {
+    logger.error(`digest-policy quiet-hours lookup failed for ${userId}:`, error);
+    return false;
+  }
 }
 
 /**
@@ -163,10 +197,7 @@ export async function canSend(
     // Due yet?
     if (lastSentAt) {
       const elapsed = now.getTime() - lastSentAt.getTime();
-      const period = cadence === 'DAILY' ? 22 * 3600_000 : 6.5 * 24 * 3600_000;
-      // Slightly under a full day/week so a cron that drifts by minutes does
-      // not skip an entire cycle.
-      if (elapsed < period) return { ok: false, reason: 'not_due' };
+      if (elapsed < DUE_AFTER_MS[cadence]) return { ok: false, reason: 'not_due' };
     }
 
     if (inQuietHours(loaded.prefs, now)) return { ok: false, reason: 'quiet_hours' };
@@ -217,4 +248,10 @@ export async function underDailyCap(userIds: string[], now = new Date()): Promis
   return new Set(userIds.filter((id) => !over.has(id)));
 }
 
-export const digestPolicy = { canSend, underDailyCap, resolveCadence, inQuietHours };
+export const digestPolicy = {
+  canSend,
+  underDailyCap,
+  resolveCadence,
+  inQuietHours,
+  inQuietHoursFor,
+};

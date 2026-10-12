@@ -147,6 +147,7 @@ const TEMPLATE_REGISTRY: Record<
           link: 'https://hireadda.in/jobs/3',
         },
       ],
+      { total: 12, alertName: 'React developer jobs' },
     ],
     description: 'Job alert with matching recommendations',
   },

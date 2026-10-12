@@ -148,6 +148,8 @@ export interface VendorBoardJob {
   isWalkIn: boolean;
   applicationDeadline: string | null;
   expiresAt: string | null;
+  /** When the job went live; shown as its "Posted" date. */
+  publishedAt?: string | null;
   createdAt: string;
   /** True once this vendor has revealed (spent a lead on) this posting. */
   contactRevealed: boolean;

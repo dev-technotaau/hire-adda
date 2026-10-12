@@ -223,7 +223,7 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
           select: { id: true, slug: true, companyName: true, logo: true, isVerified: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { publishedAt: 'desc' },
       take: 3,
     })) as typeof related;
   } catch (err) {

@@ -119,10 +119,11 @@ export class CandidateService {
         .catch(() => {});
     }
 
-    // Trigger job matching
+    // Trigger job matching — the only place it's queued for a profile save, and
+    // debounced per candidate (see enqueueCandidateMatching).
     try {
-      const { matchingQueue } = await import('../jobs/matching.queue');
-      await matchingQueue.add('match-jobs', { userId });
+      const { enqueueCandidateMatching } = await import('../jobs/matching.queue');
+      await enqueueCandidateMatching(userId);
     } catch (err) {
       logger.error('Failed to enqueue matching job', err);
     }

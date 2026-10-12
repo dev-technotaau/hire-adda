@@ -59,7 +59,13 @@ import {
   GENDER_PREFERENCE_LABELS,
   DRIVING_LICENSE_TYPE_LABELS,
 } from '@/constants/enums';
-import { formatSalaryRange, formatDate, formatRelativeDate, getExperienceLabel } from '@/lib/utils';
+import {
+  formatSalaryRange,
+  formatDate,
+  formatRelativeDate,
+  getExperienceLabel,
+  jobPostedAt,
+} from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError } from '@/types/api';
 import type { Job, JobType, SalaryType, ScreeningAnswerInput } from '@/types/job';
@@ -86,7 +92,7 @@ function buildJobPostingJsonLd(job: Job) {
     '@type': 'JobPosting',
     title: job.title,
     description: job.description,
-    datePosted: job.createdAt,
+    datePosted: jobPostedAt(job),
     ...(job.applicationDeadline && { validThrough: job.applicationDeadline }),
     ...(job.expiresAt && !job.applicationDeadline && { validThrough: job.expiresAt }),
     employmentType: JOB_TYPE_TO_SCHEMA[job.type] || 'FULL_TIME',
@@ -363,7 +369,7 @@ export default function JobDetailPage() {
                     )}
                   </span>
                   <span className="flex items-center gap-1">
-                    <Clock className="h-4 w-4" /> {formatRelativeDate(job.createdAt)}
+                    <Clock className="h-4 w-4" /> {formatRelativeDate(jobPostedAt(job))}
                   </span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">

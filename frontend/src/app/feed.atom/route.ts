@@ -22,6 +22,8 @@ interface PublicJobItem {
   title: string;
   description?: string | null;
   location?: string | null;
+  /** When the job went live — its publication date in the feed. */
+  publishedAt?: string | null;
   createdAt: string;
   company?: { companyName?: string | null } | null;
 }
@@ -71,7 +73,7 @@ function buildAtom(jobs: PublicJobItem[]): string {
       const summary =
         stripHtml(j.description).slice(0, 400) ||
         `Apply for ${j.title} at ${company} on Hire Adda.`;
-      const published = new Date(j.createdAt).toISOString();
+      const published = new Date(j.publishedAt || j.createdAt).toISOString();
       return `  <entry>
     <title>${escapeXml(title)}</title>
     <id>${escapeXml(url)}</id>

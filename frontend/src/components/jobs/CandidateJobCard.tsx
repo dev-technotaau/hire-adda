@@ -39,7 +39,14 @@ import Tooltip from '@/components/ui/Tooltip';
 import HighlightText from '@/components/ui/HighlightText';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import RatingBadge from '@/components/reviews/RatingBadge';
-import { cn, formatRelativeDate, formatSalaryRange, isPostedWithin, truncate } from '@/lib/utils';
+import {
+  cn,
+  formatRelativeDate,
+  formatSalaryRange,
+  isPostedWithin,
+  truncate,
+  jobPostedAt,
+} from '@/lib/utils';
 import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { ROUTES } from '@/constants/routes';
@@ -81,10 +88,10 @@ export default function CandidateJobCard({
     userLat && userLng && job.latitude && job.longitude
       ? haversineKm(userLat, userLng, job.latitude, job.longitude)
       : undefined;
-  const isNew = isPostedWithin(job.createdAt, 24);
+  const isNew = isPostedWithin(jobPostedAt(job), 24);
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
-    isPostedWithin(job.createdAt, 72);
+    isPostedWithin(jobPostedAt(job), 72);
   const canQuickApply =
     job.applyMethod === 'IN_PLATFORM' &&
     (!job.screeningQuestions || job.screeningQuestions.length === 0);
@@ -203,7 +210,7 @@ export default function CandidateJobCard({
                 {job.experienceMax || job.experienceMin}+ yrs
               </span>
               <span className="flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(job.createdAt)}
+                <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
               </span>
               {typeof job._applicationCount === 'number' && (
                 <span className="flex items-center gap-1">

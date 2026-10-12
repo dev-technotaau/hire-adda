@@ -37,7 +37,7 @@ import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { JOB_STATUS_LABELS } from '@/constants/enums';
-import { formatDate } from '@/lib/utils';
+import { formatDate, jobPostedAt } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
@@ -546,7 +546,7 @@ export default function SuperAdminJobsPage() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                         <span className="flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
-                          Posted {formatDate(job.createdAt)}
+                          Posted {formatDate(jobPostedAt(job))}
                         </span>
                         <span className="flex items-center gap-1">
                           <Eye className="h-3 w-3" />

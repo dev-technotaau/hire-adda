@@ -63,7 +63,7 @@ import {
   SPECIFIC_DEGREE_LABELS,
   URGENCY_LEVEL_LABELS,
 } from '@/constants/enums';
-import { formatRelativeDate, formatDate, formatSalaryRange } from '@/lib/utils';
+import { formatRelativeDate, formatDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError } from '@/types/api';
 
@@ -267,7 +267,7 @@ export default function JobDetailPage() {
                   <Users className="h-4 w-4" /> {job._applicationCount ?? 0} applications
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Clock className="h-4 w-4" /> Posted {formatRelativeDate(job.createdAt)}
+                  <Clock className="h-4 w-4" /> Posted {formatRelativeDate(jobPostedAt(job))}
                 </span>
               </div>
               {job.salaryMin || job.salaryMax ? (

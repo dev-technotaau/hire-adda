@@ -42,11 +42,11 @@
       .page {
         max-width: 800px;
         margin: 0 auto;
-        /* Trimmed top/bottom padding from 24→18 so a typical single-line
-         * invoice fits on one A4 page (the footer-bottom strip was
-         * spilling onto page 2). Side gutters left at 32 for visual
-         * breathing room around the lines table. */
-        padding: 18px 32px;
+        /* Vertical rhythm is kept tight (12px padding, 12px between
+         * sections) so a typical invoice, footer included, fits on one A4
+         * page; @page already gives 12mm of margin. Side gutters stay at
+         * 32px for breathing room around the lines table. */
+        padding: 12px 32px;
       }
 
       /* ---- Header / brand ---- */
@@ -55,8 +55,8 @@
         justify-content: space-between;
         align-items: flex-start;
         gap: 24px;
-        padding-bottom: 16px;
-        margin-bottom: 18px;
+        padding-bottom: 12px;
+        margin-bottom: 12px;
         border-bottom: 3px solid #2563EB;
       }
       .brand {
@@ -117,12 +117,10 @@
         text-transform: uppercase;
       }
       .seller-meta strong { color: #111827; }
-      /* PAN / CIN used to share a row via `display:inline-block; margin-right:8px`,
-       * but when only one of them existed (e.g. PAN but no CIN), the lone
-       * inline-block still carried the right margin and pushed the value
-       * 8px left of the column edge — visibly out of line with GSTIN /
-       * UDYAM above and below it. Render each on its own block-level row
-       * instead so every line aligns to the same right edge. */
+      /* Each registration number on its own block-level row, so every line
+       * aligns to the same right edge. (No PAN on the document: the GSTIN
+       * already contains it. Email and phone are in the footer's Support
+       * column.) */
       .seller-meta .reg-line { display: block; }
       .seller-meta .addr {
         margin-top: 8px;
@@ -133,7 +131,7 @@
 
       /* ---- Invoice meta strip ---- */
       .invoice-info {
-        margin-bottom: 18px;
+        margin-bottom: 12px;
         display: grid;
         grid-template-columns: repeat(4, 1fr);
         gap: 10px;
@@ -166,12 +164,12 @@
       .meta-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 18px;
-        margin-bottom: 18px;
+        gap: 14px;
+        margin-bottom: 12px;
       }
       .meta-block {
         background: #F8FAFC;
-        padding: 14px 16px;
+        padding: 10px 14px;
         border-radius: 8px;
         border: 1px solid #e2e8f0;
       }
@@ -204,7 +202,7 @@
         border-radius: 6px;
         font-size: 10px;
         color: #78350F;
-        margin-bottom: 18px;
+        margin-bottom: 12px;
       }
       .gst-note.export {
         background: #EFF6FF;
@@ -216,7 +214,7 @@
       table.lines {
         width: 100%;
         border-collapse: collapse;
-        margin-bottom: 18px;
+        margin-bottom: 12px;
         border-radius: 6px;
         overflow: hidden;
         box-shadow: 0 0 0 1px #e5e7eb;
@@ -224,14 +222,14 @@
       table.lines thead th {
         background: #2563EB;
         color: #fff;
-        padding: 10px 8px;
+        padding: 8px 6px;
         font-size: 10px;
         text-align: left;
         font-weight: 600;
         letter-spacing: 0.3px;
       }
       table.lines tbody td {
-        padding: 10px 8px;
+        padding: 8px 6px;
         font-size: 11px;
         border-bottom: 1px solid #e2e8f0;
         vertical-align: top;
@@ -248,13 +246,13 @@
         display: grid;
         grid-template-columns: 1.2fr 1fr;
         gap: 24px;
-        margin-bottom: 18px;
+        margin-bottom: 12px;
       }
       .totals-words {
         background: #F8FAFC;
         border: 1px dashed #cbd5e1;
         border-radius: 6px;
-        padding: 14px 16px;
+        padding: 10px 14px;
         font-size: 10.5px;
         color: #475569;
       }
@@ -278,7 +276,7 @@
       .totals .row {
         display: flex;
         justify-content: space-between;
-        padding: 5px 0;
+        padding: 3px 0;
         font-size: 11px;
         border-bottom: 1px dotted #e5e7eb;
       }
@@ -289,7 +287,7 @@
         border: none;
         border-top: 2px solid #2563EB;
         margin-top: 4px;
-        padding: 12px 0 4px;
+        padding: 8px 0 3px;
         font-size: 14px;
         font-weight: 800;
         color: #2563EB;
@@ -334,7 +332,7 @@
 
       /* ---- Payment-instrument card ---- */
       .pay-card {
-        margin: 14px 0;
+        margin: 12px 0;
         padding: 12px 16px;
         background: linear-gradient(135deg, #F0F9FF 0%, #DBEAFE 100%);
         border: 1px solid #BAE6FD;
@@ -358,10 +356,19 @@
       }
       .pay-card .ref { color: #4b5563; }
       .pay-card .ref strong { color: #1e3a8a; font-family: 'Roboto Mono', monospace; }
+      /* The Paid / Voided stamp sits in the card's otherwise empty right
+       * column instead of a row of its own (a row only when there's no card). */
+      .pay-card .stamps {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        padding-right: 4px;
+      }
 
       /* ---- e-Invoice block ---- */
       .e-invoice {
-        margin: 18px 0 8px;
+        margin: 12px 0 8px;
         padding: 12px 16px;
         background: #F0FDF4;
         border: 1px solid #86EFAC;
@@ -413,11 +420,13 @@
          * single-line invoice on one A4 sheet. */
         page-break-inside: avoid;
         break-inside: avoid;
-        margin-top: 20px;
-        padding-top: 14px;
+        margin-top: 14px;
+        padding-top: 12px;
         border-top: 1px solid #e2e8f0;
         display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
+        /* Terms get just over half the width, so most clauses fit on one
+         * line; Support only holds short lines (email, phone, site). */
+        grid-template-columns: 2.6fr 1.3fr 0.9fr;
         gap: 20px;
         font-size: 10px;
         color: #4b5563;
@@ -444,7 +453,7 @@
       .footer-bottom {
         page-break-inside: avoid;
         break-inside: avoid;
-        margin-top: 14px;
+        margin-top: 10px;
         padding-top: 12px;
         border-top: 1px dashed #e2e8f0;
         text-align: center;
@@ -475,16 +484,12 @@
         <div class="seller-meta">
           <div class="doc-title">{{docTitle}}</div>
           <div><strong>GSTIN:</strong> {{seller.gstin}}</div>
-          {{#if seller.pan}}<div class="reg-line"><strong>PAN:</strong> {{seller.pan}}</div>{{/if}}
           {{#if seller.cin}}<div class="reg-line"><strong>CIN:</strong> {{seller.cin}}</div>{{/if}}
           {{#if seller.udyam}}<div><strong>UDYAM:</strong> {{seller.udyam}}</div>{{/if}}
           <div class="addr">
             {{seller.line1}}{{#if seller.line2}}, {{seller.line2}}{{/if}}<br/>
-            {{seller.city}}, {{seller.stateName}} - {{seller.pincode}}<br/>
-            {{seller.country}}
+            {{seller.city}}, {{seller.stateName}} - {{seller.pincode}}, {{seller.country}}
           </div>
-          {{#if seller.supportEmail}}<div style="margin-top:6px;"><strong>Email:</strong> {{seller.supportEmail}}</div>{{/if}}
-          {{#if seller.supportPhone}}<div><strong>Phone:</strong> {{seller.supportPhone}}</div>{{/if}}
         </div>
       </div>
 
@@ -517,8 +522,7 @@
           {{#if buyer.email}}<div class="v">{{buyer.email}}</div>{{/if}}
           {{#if buyer.phone}}<div class="v">{{buyer.phone}}</div>{{/if}}
           {{#if buyer.line1}}<div class="v" style="margin-top:6px;">{{buyer.line1}}{{#if buyer.line2}}, {{buyer.line2}}{{/if}}</div>{{/if}}
-          {{#if buyer.city}}<div class="v">{{buyer.city}}{{#if buyer.stateName}}, {{buyer.stateName}}{{/if}} {{buyer.pincode}}</div>{{/if}}
-          {{#if buyer.country}}<div class="v">{{buyer.country}}</div>{{/if}}
+          {{#if buyer.city}}<div class="v">{{buyer.city}}{{#if buyer.stateName}}, {{buyer.stateName}}{{/if}} {{buyer.pincode}}{{#if buyer.country}}, {{buyer.country}}{{/if}}</div>{{else}}{{#if buyer.country}}<div class="v">{{buyer.country}}</div>{{/if}}{{/if}}
         </div>
         <div class="meta-block">
           <h4>Reference</h4>
@@ -597,19 +601,24 @@
           {{#if payment.bank}}Net Banking · <strong>{{payment.bank}}</strong><br/>{{/if}}
           {{#if payment.wallet}}Wallet · <strong>{{payment.wallet}}</strong><br/>{{/if}}
           Payment ID <strong>{{payment.razorpayPaymentId}}</strong>
-          {{#if payment.capturedAtFormatted}}<br/>Captured on {{payment.capturedAtFormatted}}{{/if}}
+          {{#if payment.capturedAtFormatted}} · Captured on {{payment.capturedAtFormatted}}{{/if}}
         </div>
-        <div></div>
+        <div class="stamps">
+          {{#if isPaid}}<span class="stamp">Paid</span>{{/if}}
+          {{#if isVoided}}<span class="stamp void-stamp">Voided</span>{{/if}}
+        </div>
       </div>
       {{/if}}
 
-      <!-- =================== Stamps =================== -->
-      {{#if isPaid}}
-        <div class="stamp-row"><span class="stamp">Paid</span></div>
-      {{/if}}
-      {{#if isVoided}}
-        <div class="stamp-row"><span class="stamp void-stamp">Voided</span></div>
-      {{/if}}
+      <!-- =================== Stamps (when there's no payment card) =================== -->
+      {{#unless payment.razorpayPaymentId}}
+        {{#if isPaid}}
+          <div class="stamp-row"><span class="stamp">Paid</span></div>
+        {{/if}}
+        {{#if isVoided}}
+          <div class="stamp-row"><span class="stamp void-stamp">Voided</span></div>
+        {{/if}}
+      {{/unless}}
 
       <!-- =================== e-Invoice block =================== -->
       {{#if eInvoice.irn}}
@@ -654,7 +663,6 @@
       <div class="footer-bottom">
         <strong>{{seller.legalName}}</strong> · GSTIN {{seller.gstin}}
         {{#if seller.cin}} · CIN {{seller.cin}}{{/if}}
-        {{#if seller.pan}} · PAN {{seller.pan}}{{/if}}
         <br/>
         Generated on {{generatedAt}} · Invoice copy retained for {{retentionYears}} years per GST Act §36
       </div>

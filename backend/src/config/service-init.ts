@@ -155,8 +155,11 @@ export const initializeServices = async (): Promise<void> => {
       const health = await elasticClient.cluster.health();
       registerService('Elasticsearch', 'connected', health.status);
 
-      // Full reindex on every startup: delete → recreate → seed suggestions → backfill from DB
-      await searchService.reindexAll();
+      // Bring the search indices up to date in the background — a no-op unless
+      // an index's layout changed, and even then built alongside the live one
+      // (search-index-lifecycle.ts). Not awaited: the server starts serving
+      // from the current indices straight away.
+      searchService.syncIndices().catch((err) => logger.error('Search index sync failed', err));
     } catch (error) {
       registerService('Elasticsearch', 'error', (error as Error).message?.slice(0, 50));
     }

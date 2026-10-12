@@ -1,17 +1,18 @@
-import { FlowProducer } from 'bullmq';
-import { redis } from '../config/redis';
-import { RESUME_PARSE_QUEUE_NAME } from './resume-parse.queue';
-import { MATCHING_QUEUE_NAME } from './matching.queue';
+import { resumeParseQueue } from './resume-parse.queue';
 import logger from '../config/logger';
 
-const flowProducer = new FlowProducer({ connection: redis });
-
 /**
- * Start a resume processing flow:
- * 1. Parent: Parse resume (Document AI)
- * 2. Child: Match jobs (triggers after parse completes)
+ * Queue a resume parse (Document AI). Returns the parse job's id.
  *
- * The FlowProducer ensures the matching job only runs after parsing succeeds.
+ * Matching is deliberately not part of this. A parse only stores suggestions
+ * (`parsedResumeData`); matching reads the profile's own fields, so it runs
+ * when the candidate reviews the result and saves their profile — that save
+ * queues it, debounced, like any other.
+ *
+ * This used to be a BullMQ flow with `match-jobs` as the parse's child, on the
+ * idea that the child runs after the parent. BullMQ is the other way round:
+ * children run first, so matching ran before the parse, on an unchanged
+ * profile, and the parse waited for it to finish.
  */
 export async function startResumeFlow(
   userId: string,
@@ -22,31 +23,18 @@ export async function startResumeFlow(
   usageId?: string
 ): Promise<string> {
   try {
-    const flow = await flowProducer.add({
-      name: 'parse-resume',
-      queueName: RESUME_PARSE_QUEUE_NAME,
-      data: {
-        userId,
-        candidateProfileId,
-        resumeUrl,
-        mimeType,
-        usageId,
-      },
-      children: [
-        {
-          name: 'match-jobs',
-          queueName: MATCHING_QUEUE_NAME,
-          data: { userId },
-        },
-      ],
+    const job = await resumeParseQueue.add('parse-resume', {
+      userId,
+      candidateProfileId,
+      resumeUrl,
+      mimeType,
+      usageId,
     });
 
-    logger.info(`Resume flow started for user ${userId}: parse → match`);
-    return flow.job.id || 'unknown';
+    logger.info(`Resume parse queued for user ${userId}`);
+    return job.id || 'unknown';
   } catch (error) {
-    logger.error(`Failed to start resume flow for user ${userId}:`, error);
+    logger.error(`Failed to queue resume parse for user ${userId}:`, error);
     throw error;
   }
 }
-
-export { flowProducer };

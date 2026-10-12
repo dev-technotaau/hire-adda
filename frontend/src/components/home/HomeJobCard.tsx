@@ -27,7 +27,7 @@ import {
 import Button from '@/components/ui/Button';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
-import { formatRelativeDate, formatSalaryRange, truncate } from '@/lib/utils';
+import { formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 
@@ -37,8 +37,8 @@ interface Props {
 }
 
 // Copied verbatim from PublicJobCard so behaviour is identical.
-function isPostedWithin(createdAt: string, hours: number): boolean {
-  const d = new Date(createdAt);
+function isPostedWithin(postedAt: string, hours: number): boolean {
+  const d = new Date(postedAt);
   if (Number.isNaN(d.getTime())) return false;
   return Date.now() - d.getTime() <= hours * 60 * 60 * 1000;
 }
@@ -51,10 +51,10 @@ export default function HomeJobCard({ job, isGuest }: Props) {
   const guest = isGuest ?? !isAuthenticated;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
-  const isNew = isPostedWithin(job.createdAt, 24);
+  const isNew = isPostedWithin(jobPostedAt(job), 24);
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
-    isPostedWithin(job.createdAt, 72);
+    isPostedWithin(jobPostedAt(job), 72);
   const canQuickApply = job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
@@ -173,7 +173,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           {job.experienceMax ?? job.experienceMin}+ yrs
         </span>
         <span className="flex items-center gap-1">
-          <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(job.createdAt)}
+          <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
         </span>
       </div>
 

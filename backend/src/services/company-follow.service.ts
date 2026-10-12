@@ -294,7 +294,7 @@ export async function listFollowedCompanyJobs(input: ListFollowedCompanyJobsInpu
           },
         },
       },
-      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),

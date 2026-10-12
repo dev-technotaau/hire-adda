@@ -62,7 +62,7 @@ import {
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_COLORS,
 } from '@/constants/enums';
-import { formatRelativeDate, formatDate, formatSalaryRange } from '@/lib/utils';
+import { formatRelativeDate, formatDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError, PaginatedData } from '@/types/api';
 import type { Job, JobApplication } from '@/types/job';
@@ -321,7 +321,7 @@ export default function AdminJobDetailPage() {
                 <Users className="h-4 w-4" /> {job._applicationCount ?? 0} applications
               </span>
               <span className="flex items-center gap-1.5">
-                <Clock className="h-4 w-4" /> Posted {formatRelativeDate(job.createdAt)}
+                <Clock className="h-4 w-4" /> Posted {formatRelativeDate(jobPostedAt(job))}
               </span>
             </div>
 

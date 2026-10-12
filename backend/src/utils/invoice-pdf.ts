@@ -141,13 +141,10 @@ export async function renderInvoicePdf(
         const pdf = await page.pdf({
           format: 'A4',
           printBackground: true,
-          // Modest page margins — the template already has its own
-          // `.page { padding: ... }` for the visual gutter, so the
-          // original 20px Puppeteer margin was redundant and pushed
-          // the footer-bottom strip onto page 2 for single-line
-          // invoices. 12px reclaims enough vertical to keep the
-          // single-page layout intact without making the content
-          // look hugged to the edges.
+          // Fallback only: Chromium lets a template's CSS `@page { margin }`
+          // override these, and every invoice template sets its own
+          // (12mm 14mm; the receipt 14mm 18mm). Fitting a document on one
+          // page is therefore up to the template's spacing, not this value.
           margin: { top: '12px', right: '12px', bottom: '12px', left: '12px' },
         });
         span.setStatus({ code: SpanStatusCode.OK });

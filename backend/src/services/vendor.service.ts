@@ -1112,9 +1112,10 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
     }
   }
 
-  let orderBy: Record<string, 'asc' | 'desc'>[] = [{ isFeatured: 'desc' }, { createdAt: 'desc' }];
-  if (args.sortBy === 'newest') orderBy = [{ createdAt: 'desc' }];
-  else if (args.sortBy === 'salary') orderBy = [{ salaryMax: 'desc' }, { createdAt: 'desc' }];
+  // "Newest" = went live most recently (publishedAt), as on every job list.
+  let orderBy: Record<string, 'asc' | 'desc'>[] = [{ isFeatured: 'desc' }, { publishedAt: 'desc' }];
+  if (args.sortBy === 'newest') orderBy = [{ publishedAt: 'desc' }];
+  else if (args.sortBy === 'salary') orderBy = [{ salaryMax: 'desc' }, { publishedAt: 'desc' }];
 
   const [rawItems, total] = await prisma.$transaction([
     prisma.jobPost.findMany({
@@ -1151,6 +1152,7 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
         applicationDeadline: true,
         expiresAt: true,
         createdAt: true,
+        publishedAt: true,
         company: {
           select: {
             id: true,

@@ -1,5 +1,10 @@
 /**
- * One-off script to recreate all Elasticsearch indices and backfill from DB.
+ * One-off script to rebuild every search index from the database.
+ *
+ * Each index is rebuilt alongside the live one and the alias switches over
+ * when it's complete, so search stays up throughout. Use it when the data
+ * needs a full refresh; a changed index layout is picked up automatically on
+ * the next deploy without it (see services/search-index-lifecycle.ts).
  *
  * Usage:
  *   cd backend
@@ -11,8 +16,9 @@ import 'dotenv/config';
 import { searchService } from '../services/search.service';
 
 async function main() {
-  console.log('Starting full reindex of all Elasticsearch indices...');
-  console.log('This will DELETE existing indices and recreate them with updated mappings.\n');
+  console.log(
+    'Rebuilding all search indices (search stays up; aliases switch when each is ready)...\n'
+  );
 
   await searchService.reindexAll();
 

@@ -4,7 +4,6 @@ import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { MATCHING_QUEUE_NAME, matchingQueue } from './matching.queue';
-import { safeJobId } from './job-id';
 import { matchingService } from '../services/matching.service';
 import { notificationService } from '../services/notification.service';
 import { prisma } from '../config/prisma';
@@ -34,6 +33,43 @@ const MATCH_COOLDOWN_MS = Number(process.env.MATCH_DIGEST_COOLDOWN_MS ?? 10 * 60
 
 /** Ceiling on how many pending matches one digest will consider. */
 const MATCH_DIGEST_MAX_ROWS = 100;
+
+/**
+ * Schedule this candidate's coalesced match digest (`notify-match-digest`).
+ *
+ * Both matching directions record pending `JobCandidateMatch` rows and then
+ * call this, so a candidate gets one cooldown and one message however the
+ * matches arrived. At most one digest is pending per candidate — later calls
+ * join it until it runs. Immediate when the candidate is outside the cooldown,
+ * otherwise scheduled for the moment it lapses.
+ *
+ * `lastSentAt` (ms) can be passed when the caller already looked it up; null
+ * means never sent.
+ */
+async function scheduleMatchDigest(userId: string, lastSentAt?: number | null): Promise<void> {
+  let last = lastSentAt;
+  if (last === undefined) {
+    const agg = await prisma.jobCandidateMatch.aggregate({
+      where: { candidateId: userId, notificationsSent: true, notifiedAt: { not: null } },
+      _max: { notifiedAt: true },
+    });
+    last = agg._max.notifiedAt?.getTime() ?? null;
+  }
+  const delay = last === null ? 0 : Math.max(0, MATCH_COOLDOWN_MS - (Date.now() - last));
+
+  await matchingQueue.add(
+    'notify-match-digest',
+    { userId },
+    {
+      delay,
+      // Deduplication rather than a fixed jobId: it's released when the digest
+      // completes OR fails. A fixed jobId stayed taken by a failed job (failed
+      // jobs are kept on this queue), silently blocking every later digest
+      // for that candidate.
+      deduplication: { id: `match-digest-${userId}` },
+    }
+  );
+}
 
 export function createMatchingWorker(): Worker<MatchingJobData> {
   const worker = new Worker<MatchingJobData>(
@@ -95,7 +131,6 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                       }
                     }
                   }
-                  const now = Date.now();
 
                   let notified = 0;
                   for (const match of matches) {
@@ -125,25 +160,14 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                         // job, but an employer bulk-posting 20 roles fires 20
                         // separate match-candidates runs, and a candidate
                         // matching all of them got 20 messages minutes apart.
-                        // Enqueue a DELAYED per-candidate digest keyed on the
-                        // candidate: BullMQ rejects a duplicate jobId, so
-                        // every job posted inside the window collapses into
-                        // the single digest already scheduled for them.
-                        // The row above is the pending-work ledger the digest
-                        // reads, so nothing is lost if the enqueue is a no-op.
-                        // Immediate if this candidate is outside the cooldown;
-                        // otherwise scheduled for the moment it lapses, so a
-                        // burst lands as one digest at the end of the window.
-                        const lastSent = lastSentByCandidate.get(match.userId);
-                        const delay =
-                          lastSent === undefined
-                            ? 0
-                            : Math.max(0, MATCH_COOLDOWN_MS - (now - lastSent));
-
-                        await matchingQueue.add(
-                          'notify-match-digest',
-                          { userId: match.userId },
-                          { jobId: safeJobId('match-digest', match.userId), delay }
+                        // Every job posted inside the window joins the one
+                        // digest already pending for the candidate (see
+                        // scheduleMatchDigest). The row above is the
+                        // pending-work ledger the digest reads, so nothing is
+                        // lost when the schedule call joins an existing one.
+                        await scheduleMatchDigest(
+                          match.userId,
+                          lastSentByCandidate.get(match.userId) ?? null
                         );
 
                         notified++;
@@ -187,7 +211,9 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                   // This loop used to call notifyJobMatch per match, so a
                   // candidate matching 100 open roles got 100 emails + 100
                   // WhatsApp templates + 100 SMS in a single burst. Now the
-                  // whole set becomes a single "top 5 + view all" message.
+                  // new matches join the candidate's coalesced digest — the
+                  // same one, and the same cooldown, as the employer-post
+                  // direction — as a single "top 5 + view all" message.
                   const relevant = matches
                     .filter((m) => m.score >= 0.5)
                     .sort((a, b) => b.score - a.score);
@@ -231,42 +257,15 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     });
                   }
 
-                  let notified = 0;
-                  try {
-                    await notificationService.notifyJobMatchDigest(
-                      userId,
-                      fresh.map((m) => ({
-                        jobId: m.jobId,
-                        title: m.title,
-                        companyName: m.companyName,
-                        // JobMatch carries no location; the digest omits it.
-                        score: m.score,
-                      }))
-                    );
-
-                    // Marked only after the send resolves, so a failed digest
-                    // is retried by the next run rather than silently dropped.
-                    await prisma.jobCandidateMatch.updateMany({
-                      where: { candidateId: userId, jobId: { in: fresh.map((m) => m.jobId) } },
-                      data: {
-                        notificationsSent: true,
-                        emailSent: true,
-                        pushSent: true,
-                        smsSent: true,
-                        whatsappSent: true,
-                        notifiedAt: new Date(),
-                      },
-                    });
-                    notified = fresh.length;
-                  } catch (error) {
-                    logger.error(`Failed to send job-match digest to user ${userId}`, error);
-                  }
+                  // The rows above are pending until the digest marks them
+                  // sent, so a failed send is retried rather than dropped.
+                  await scheduleMatchDigest(userId);
 
                   logger.info(
-                    `Sent 1 digest to user ${userId} covering ${notified} matching jobs ` +
+                    `Queued match digest for user ${userId}: ${fresh.length} new matching job(s) ` +
                       `(${relevant.length - fresh.length} already notified)`
                   );
-                  return { matchCount: matches.length, notifiedCount: notified, digests: 1 };
+                  return { matchCount: matches.length, queuedCount: fresh.length };
                 }
 
                 case 'notify-similar-jobs': {

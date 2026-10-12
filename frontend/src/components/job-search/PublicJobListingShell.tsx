@@ -361,7 +361,7 @@ export default function PublicJobListingShell({
       const next = { ...prev };
       if (value) {
         // DATE_POSTED_OPTIONS carry a DAY COUNT ('7'), but `postedAfter` goes
-        // into an Elasticsearch range on `createdAt`. Sending the raw count
+        // into an Elasticsearch range on `publishedAt`. Sending the raw count
         // made ES read it as epoch milliseconds — '7' meant 7ms after 1 Jan
         // 1970 — so the filter matched every job and silently did nothing.
         // Convert to a real ISO timestamp.

@@ -24,7 +24,7 @@ import { showToast } from '@/components/ui/Toast';
 import { useSavedJobs, useToggleSaveJob, useAppliedJobs } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
-import { formatSalaryRange, formatRelativeDate } from '@/lib/utils';
+import { formatSalaryRange, formatRelativeDate, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { PAGINATION } from '@/constants/config';
 
@@ -124,7 +124,7 @@ export default function SavedJobsPage() {
                           )}
                         </span>
                         <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> {formatRelativeDate(job.createdAt)}
+                          <Clock className="h-3 w-3" /> {formatRelativeDate(jobPostedAt(job))}
                         </span>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">

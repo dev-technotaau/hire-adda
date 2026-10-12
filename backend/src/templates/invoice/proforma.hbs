@@ -24,7 +24,9 @@
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      .page { max-width: 800px; margin: 0 auto; padding: 24px 32px; position: relative; }
+      /* Tight vertical rhythm (as in tax-invoice.hbs) so a typical proforma
+       * fits on one A4 page. */
+      .page { max-width: 800px; margin: 0 auto; padding: 16px 32px; position: relative; }
 
       .watermark {
         position: fixed;
@@ -43,8 +45,8 @@
         justify-content: space-between;
         align-items: flex-start;
         gap: 24px;
-        padding-bottom: 18px;
-        margin-bottom: 22px;
+        padding-bottom: 12px;
+        margin-bottom: 14px;
         border-bottom: 3px solid #F59E0B;
       }
       .brand { display: flex; gap: 14px; align-items: flex-start; }
@@ -65,16 +67,16 @@
       .proforma-banner {
         background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
         border: 1px solid #F59E0B;
-        padding: 14px 18px;
+        padding: 10px 16px;
         border-radius: 8px;
-        margin-bottom: 22px;
+        margin-bottom: 14px;
         font-size: 11px;
         color: #78350F;
       }
       .proforma-banner strong { color: #92400E; }
 
       .invoice-info {
-        margin-bottom: 22px;
+        margin-bottom: 14px;
         display: grid;
         grid-template-columns: repeat(4, 1fr);
         gap: 10px;
@@ -93,10 +95,10 @@
 
       .meta-grid {
         display: grid; grid-template-columns: 1fr 1fr;
-        gap: 18px; margin-bottom: 22px;
+        gap: 14px; margin-bottom: 14px;
       }
       .meta-block {
-        background: #FFFBEB; padding: 14px 16px;
+        background: #FFFBEB; padding: 10px 14px;
         border-radius: 8px; border: 1px solid #FDE68A;
       }
       .meta-block h4 {
@@ -109,17 +111,17 @@
 
       table.lines {
         width: 100%; border-collapse: collapse;
-        margin-bottom: 18px;
+        margin-bottom: 12px;
         border-radius: 6px; overflow: hidden;
         box-shadow: 0 0 0 1px #FDE68A;
       }
       table.lines thead th {
         background: #F59E0B; color: #fff;
-        padding: 10px 8px; font-size: 10px;
+        padding: 8px 6px; font-size: 10px;
         text-align: left; font-weight: 600;
       }
       table.lines tbody td {
-        padding: 10px 8px; font-size: 11px;
+        padding: 8px 6px; font-size: 11px;
         border-bottom: 1px solid #FDE68A;
         vertical-align: top;
       }
@@ -131,11 +133,11 @@
         display: grid;
         grid-template-columns: 1.2fr 1fr;
         gap: 24px;
-        margin-bottom: 18px;
+        margin-bottom: 12px;
       }
       .totals-words {
         background: #FFFBEB; border: 1px dashed #F59E0B;
-        border-radius: 6px; padding: 14px 16px;
+        border-radius: 6px; padding: 10px 14px;
         font-size: 10.5px; color: #92400E;
       }
       .totals-words .lbl {
@@ -145,19 +147,19 @@
       }
       .totals .row {
         display: flex; justify-content: space-between;
-        padding: 5px 0; font-size: 11px;
+        padding: 3px 0; font-size: 11px;
         border-bottom: 1px dotted #FDE68A;
       }
       .totals .row.tax { color: #92400E; }
       .totals .row.grand {
         border: none; border-top: 2px solid #F59E0B;
-        margin-top: 4px; padding: 12px 0 4px;
+        margin-top: 4px; padding: 8px 0 3px;
         font-size: 14px; font-weight: 800; color: #D97706;
       }
 
       .pay-instructions {
-        margin: 18px 0;
-        padding: 14px 18px;
+        margin: 12px 0;
+        padding: 10px 16px;
         background: #F0F9FF;
         border: 1px solid #BAE6FD;
         border-radius: 8px;
@@ -171,9 +173,9 @@
       }
 
       .footer {
-        margin-top: 26px; padding-top: 18px;
+        margin-top: 16px; padding-top: 12px;
         border-top: 1px solid #e5e7eb;
-        display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+        display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px;
         font-size: 10px; color: #4b5563;
       }
       .footer h5 {
@@ -182,7 +184,7 @@
         letter-spacing: 0.6px; font-weight: 700;
       }
       .footer-bottom {
-        margin-top: 18px; padding-top: 12px;
+        margin-top: 12px; padding-top: 12px;
         border-top: 1px dashed #e5e7eb;
         text-align: center; font-size: 9px; color: #9ca3af;
       }
@@ -204,10 +206,8 @@
         <div class="seller-meta">
           <div class="doc-title">Proforma Invoice</div>
           <div><strong>GSTIN:</strong> {{seller.gstin}}</div>
-          {{#if seller.pan}}<div><strong>PAN:</strong> {{seller.pan}}</div>{{/if}}
           <div style="margin-top:6px;">{{seller.line1}}{{#if seller.line2}}, {{seller.line2}}{{/if}}</div>
           <div>{{seller.city}}, {{seller.stateName}} - {{seller.pincode}}</div>
-          {{#if seller.supportEmail}}<div style="margin-top:6px;">{{seller.supportEmail}}</div>{{/if}}
         </div>
       </div>
 

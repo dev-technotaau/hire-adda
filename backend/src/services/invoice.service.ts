@@ -355,9 +355,12 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
     quantity: line.quantity,
     rateFormatted: formatINR(line.unitPricePaise, invoice.currency),
     taxableFormatted: formatINR(line.taxableAmountPaise, invoice.currency),
-    cgstFormatted: line.cgstPaise ? formatINR(line.cgstPaise, invoice.currency) : '—',
-    sgstFormatted: line.sgstPaise ? formatINR(line.sgstPaise, invoice.currency) : '—',
-    igstFormatted: line.igstPaise ? formatINR(line.igstPaise, invoice.currency) : '—',
+    // null (not '—') when there's no such tax: the templates print their own
+    // dash, and the proforma's `{{#if cgst}}…{{else if igst}}` needs a falsy
+    // value to reach the IGST branch for an inter-state buyer.
+    cgstFormatted: line.cgstPaise ? formatINR(line.cgstPaise, invoice.currency) : null,
+    sgstFormatted: line.sgstPaise ? formatINR(line.sgstPaise, invoice.currency) : null,
+    igstFormatted: line.igstPaise ? formatINR(line.igstPaise, invoice.currency) : null,
     totalFormatted: formatINR(line.totalPaise, invoice.currency),
   }));
 

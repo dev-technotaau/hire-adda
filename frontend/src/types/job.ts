@@ -156,6 +156,8 @@ export interface Job {
   directHrContact?: boolean;
   views: number;
   expiresAt: string | null;
+  /** When the job first went live; null while it's a draft or scheduled. */
+  publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   company?: JobCompany;

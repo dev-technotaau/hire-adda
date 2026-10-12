@@ -4,7 +4,7 @@ import { X, MapPin, Building2, Clock, Briefcase, GraduationCap, IndianRupee } fr
 import Modal from '@/components/ui/Modal';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
-import { formatSalaryRange, formatRelativeDate } from '@/lib/utils';
+import { formatSalaryRange, formatRelativeDate, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
 import {
   JOB_TYPE_LABELS,
@@ -130,7 +130,10 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
               label="Job Type"
               values={jobs.map((j) => (j.type ? JOB_TYPE_LABELS[j.type] : '—'))}
             />
-            <CompareRow label="Posted" values={jobs.map((j) => formatRelativeDate(j.createdAt))} />
+            <CompareRow
+              label="Posted"
+              values={jobs.map((j) => formatRelativeDate(jobPostedAt(j)))}
+            />
             <CompareRow
               label="Urgency"
               values={jobs.map((j) =>

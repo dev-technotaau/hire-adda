@@ -6,6 +6,72 @@ import { notificationService, type NotificationChannel } from './notification.se
 import logger from '../config/logger';
 import { jobAlertWhatsapp } from '../templates/whatsapp';
 import type { Prisma } from '@prisma/client';
+import { DUE_AFTER_MS, inQuietHoursFor } from './digest-policy.service';
+import type * as JobEmailTemplates from '../templates/email/job';
+
+type ActiveFrequency = Exclude<AlertFrequency, 'OFF'>;
+
+const DAY_MS = 24 * 3600_000;
+
+/**
+ * How long after its last run an alert is due again: just under the period,
+ * with the digest policy's tolerance, so an hourly cron that starts a few
+ * seconds earlier than last time can't push an alert back a whole hour.
+ */
+const DUE_AFTER: Record<ActiveFrequency, number> = {
+  INSTANT: 55 * 60_000,
+  DAILY: DUE_AFTER_MS.DAILY,
+  WEEKLY: DUE_AFTER_MS.WEEKLY,
+};
+
+/**
+ * The furthest back one alert looks for new jobs — about two periods. After a
+ * long gap (a scheduler outage, an alert paused for months) the first message
+ * covers the last stretch instead of announcing months of jobs as "new".
+ * INSTANT gets a day rather than two hours so jobs posted during the user's
+ * quiet hours still go out the next morning.
+ */
+const MAX_LOOKBACK: Record<ActiveFrequency, number> = {
+  INSTANT: DAY_MS,
+  DAILY: 2 * DAY_MS,
+  WEEKLY: 14 * DAY_MS,
+};
+
+/** Jobs listed in one alert; the count it reports covers all of them. */
+const JOBS_PER_ALERT = 5;
+/** Due alerts loaded per query. */
+const ALERT_BATCH_SIZE = 200;
+
+const ALERT_USER_SELECT = {
+  id: true,
+  firstName: true,
+  email: true,
+  isEmailVerified: true,
+  mobileNumber: true,
+  isWhatsappVerified: true,
+  whatsappNumber: true,
+} as const;
+
+type DueAlert = Prisma.JobAlertGetPayload<{
+  include: { user: { select: typeof ALERT_USER_SELECT } };
+}>;
+
+type AlertOutcome = 'sent' | 'noNewJobs' | 'quietHours' | 'skipped' | 'failed';
+
+interface AlertRun {
+  now: Date;
+  /** Quiet-hours answer per user, looked up once per run. */
+  quiet: Map<string, boolean>;
+  templates: typeof JobEmailTemplates;
+}
+
+/** What an alert reads off a search hit (same in the search and DB-fallback shapes). */
+interface AlertJob {
+  id: string;
+  title: string;
+  location?: string | null;
+  company?: { companyName?: string | null } | null;
+}
 
 interface CreateAlertData {
   name: string;
@@ -111,140 +177,212 @@ export const jobAlertService = {
     return result;
   },
 
-  async processAlerts() {
+  /**
+   * One pass over the alerts that are due (the hourly cron). Each alert is
+   * claimed in the database before anything is sent, so overlapping runs — a
+   * retry starting while a timed-out run is still finishing — can't notify
+   * twice. Stops taking new alerts at `deadline` or when `signal` aborts; the
+   * rest stay due and go out on the next run.
+   */
+  async processAlerts(opts: { deadline?: number; signal?: AbortSignal } = {}) {
     const now = new Date();
+    const deadline = opts.deadline ?? Number.POSITIVE_INFINITY;
+    const dueBefore = (frequency: ActiveFrequency) =>
+      new Date(now.getTime() - DUE_AFTER[frequency]);
+    const run: AlertRun = {
+      now,
+      quiet: new Map(),
+      templates: await import('../templates/email/job'),
+    };
+    const tally: Record<AlertOutcome, number> = {
+      sent: 0,
+      noNewJobs: 0,
+      quietHours: 0,
+      skipped: 0,
+      failed: 0,
+    };
+    let stoppedEarly = false;
+    let afterId: string | undefined;
 
-    // Find active alerts that are due for processing
-    const alerts = await prisma.jobAlert.findMany({
-      where: {
-        isActive: true,
-        frequency: { not: 'OFF' },
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            email: true,
-            isEmailVerified: true,
-            mobileNumber: true,
-            isWhatsappVerified: true,
-            whatsappNumber: true,
-          },
+    for (;;) {
+      // Only due alerts, in id order, so each is visited once per run even
+      // when it's left due (quiet hours, failures).
+      const alerts = await prisma.jobAlert.findMany({
+        where: {
+          isActive: true,
+          ...(afterId ? { id: { gt: afterId } } : {}),
+          OR: [
+            { frequency: { not: 'OFF' }, lastNotifiedAt: null },
+            { frequency: 'INSTANT', lastNotifiedAt: { lte: dueBefore('INSTANT') } },
+            { frequency: 'DAILY', lastNotifiedAt: { lte: dueBefore('DAILY') } },
+            { frequency: 'WEEKLY', lastNotifiedAt: { lte: dueBefore('WEEKLY') } },
+          ],
         },
-      },
-    });
+        orderBy: { id: 'asc' },
+        take: ALERT_BATCH_SIZE,
+        include: { user: { select: ALERT_USER_SELECT } },
+      });
 
-    for (const alert of alerts) {
-      try {
-        if (!isAlertDue(alert.frequency, alert.lastNotifiedAt, now)) continue;
-
-        const filters = alert.filters as Record<string, string>;
-        // Only search for jobs posted since last notification
-        const searchFilters: Record<string, string> = {
-          ...filters,
-          limit: '5',
-        };
-        if (alert.lastNotifiedAt) {
-          searchFilters.postedAfter = alert.lastNotifiedAt.toISOString();
+      for (const alert of alerts) {
+        if (opts.signal?.aborted || Date.now() >= deadline) {
+          stoppedEarly = true;
+          break;
         }
-
-        const result = await jobService.searchJobs(searchFilters as any);
-        const matchCount = result.pagination?.total || 0;
-
-        if (matchCount > 0) {
-          const alertTitle = `${matchCount} new job${matchCount > 1 ? 's' : ''} matching "${alert.name}"`;
-          const alertMessage = `Your job alert "${alert.name}" found ${matchCount} new matching job${matchCount > 1 ? 's' : ''}.`;
-          const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
-          let emailOptions;
-          let whatsappOptions;
-
-          const frontendUrl = process.env.FRONTEND_URL || 'https://hireadda.in';
-
-          if (alert.user.isEmailVerified && alert.user.email) {
-            channels.push('email');
-            const { jobAlert: jobAlertTemplate } = await import('../templates/email/job');
-            const jobs = (result.jobs || []).slice(0, 5).map((j: any) => ({
-              title: j.title,
-              company: j.company?.companyName || 'Unknown',
-              location: j.location || undefined,
-              link: `${frontendUrl}/candidate/jobs/${j.id}`,
-            }));
-            const tmpl = jobAlertTemplate(alert.user.firstName || 'Candidate', jobs);
-            emailOptions = {
-              to: alert.user.email,
-              subject: tmpl.subject,
-              html: tmpl.html,
-              text: tmpl.text,
-            };
-          }
-
-          const waTarget = alert.user.whatsappNumber || alert.user.mobileNumber;
-          if (alert.user.isWhatsappVerified && !waTarget) {
-            logger.warn(
-              `[processJobAlerts] WhatsApp verified but no target number for user ${alert.userId} ` +
-                `(whatsappNumber=${alert.user.whatsappNumber}, mobileNumber=${alert.user.mobileNumber})`
-            );
-          }
-          if (alert.user.isWhatsappVerified && waTarget) {
-            channels.push('whatsapp');
-            const topJob = (result.jobs || [])[0];
-            const waTmpl = jobAlertWhatsapp(
-              topJob?.title || 'New Job',
-              topJob?.company?.companyName || 'a company',
-              `${frontendUrl}/candidate/job-alerts`
-            );
-            whatsappOptions = {
-              to: waTarget,
-              ...waTmpl,
-            };
-          }
-
-          await notificationService
-            .send({
-              userId: alert.userId,
-              title: alertTitle,
-              message: alertMessage,
-              type: 'INFO',
-              category: 'job_alert',
-              link: '/candidate/job-alerts',
-              channels,
-              emailOptions,
-              whatsappOptions,
-            })
-            .catch(() => {
-              /* best effort */
-            });
-        }
-
-        // Update alert
-        await prisma.jobAlert.update({
-          where: { id: alert.id },
-          data: {
-            lastNotifiedAt: now,
-            newMatchCount: matchCount,
-          },
+        const outcome = await runAlert(alert, run).catch((error): AlertOutcome => {
+          logger.error(`Job alert ${alert.id} failed`, error);
+          return 'failed';
         });
-      } catch {
-        logger.debug(`Failed to process job alert ${alert.id}`);
+        tally[outcome]++;
       }
+      if (stoppedEarly || alerts.length < ALERT_BATCH_SIZE) break;
+      afterId = alerts[alerts.length - 1].id;
     }
+
+    const summary = { ...tally, stoppedEarly };
+    logger.info('Job alerts processed', summary);
+    return summary;
   },
 };
 
-function isAlertDue(frequency: AlertFrequency, lastNotifiedAt: Date | null, now: Date): boolean {
-  if (!lastNotifiedAt) return true;
+/** Quiet hours → claim → search → notify, for one due alert. */
+async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
+  const { now } = run;
 
-  const hoursSince = (now.getTime() - lastNotifiedAt.getTime()) / (1000 * 60 * 60);
-
-  switch (frequency) {
-    case 'INSTANT':
-      return hoursSince >= 1;
-    case 'DAILY':
-      return hoursSince >= 24;
-    case 'WEEKLY':
-      return hoursSince >= 168;
-    default:
-      return false;
+  // Quiet hours: leave it due. The first run after the window sends it, and
+  // the look-back still covers whatever was posted overnight.
+  let quiet = run.quiet.get(alert.userId);
+  if (quiet === undefined) {
+    quiet = await inQuietHoursFor(alert.userId, now);
+    run.quiet.set(alert.userId, quiet);
   }
+  if (quiet) return 'quietHours';
+
+  // Claim: move lastNotifiedAt to this run only if it still holds the value we
+  // read. If another run got there first (or the alert was just paused), this
+  // one skips it.
+  const claimed = await prisma.jobAlert.updateMany({
+    where: {
+      id: alert.id,
+      isActive: true,
+      frequency: { not: 'OFF' },
+      lastNotifiedAt: alert.lastNotifiedAt,
+    },
+    data: { lastNotifiedAt: now },
+  });
+  if (claimed.count === 0) return 'skipped';
+
+  // New = went live since the last run (or since the alert was created), never
+  // further back than MAX_LOOKBACK. Ends at `now`, where the next run starts.
+  const since = Math.max(
+    (alert.lastNotifiedAt ?? alert.createdAt).getTime(),
+    now.getTime() - MAX_LOOKBACK[alert.frequency as ActiveFrequency]
+  );
+
+  let result: Awaited<ReturnType<typeof jobService.searchJobs>>;
+  try {
+    result = await jobService.searchJobs({
+      ...(alert.filters as Record<string, unknown>),
+      postedAfter: new Date(since).toISOString(),
+      postedBefore: now.toISOString(),
+      sortBy: 'date', // the newest few, not the most boosted
+      page: 1,
+      limit: JOBS_PER_ALERT,
+    } as any);
+  } catch (error) {
+    // Nothing went out: hand the claim back so the next run retries this
+    // window instead of skipping it.
+    await prisma.jobAlert
+      .updateMany({
+        where: { id: alert.id, lastNotifiedAt: now },
+        data: { lastNotifiedAt: alert.lastNotifiedAt },
+      })
+      .catch(() => {});
+    logger.error(`Job alert ${alert.id}: search failed, will retry next run`, error);
+    return 'failed';
+  }
+
+  const total = result.pagination?.total || 0;
+  if (total === 0) return 'noNewJobs';
+  try {
+    // The alert card's "N new" badge counts every match since the user last
+    // opened the alert (opening it resets it to 0). Add to it, never
+    // overwrite: a run with nothing new must not wipe matches they haven't
+    // seen. Counted before sending, so a failed send still shows them.
+    await prisma.jobAlert.update({
+      where: { id: alert.id },
+      data: { newMatchCount: { increment: total } },
+    });
+    await notifyAlert(alert, (result.jobs || []) as AlertJob[], total, run);
+  } catch (error) {
+    // Not handed back: some channels may already have gone out, and a repeat
+    // is worse than a miss.
+    logger.error(`Job alert ${alert.id}: sending failed`, error);
+    return 'failed';
+  }
+  return 'sent';
+}
+
+/**
+ * In-app and push always; email and WhatsApp when verified. The email subject
+ * and the push / in-app title are the same headline, with the full count.
+ */
+async function notifyAlert(alert: DueAlert, jobs: AlertJob[], total: number, run: AlertRun) {
+  const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+  let emailOptions;
+  let whatsappOptions;
+
+  const frontendUrl = process.env.FRONTEND_URL || 'https://hireadda.in';
+
+  if (alert.user.isEmailVerified && alert.user.email) {
+    channels.push('email');
+    const tmpl = run.templates.jobAlert(
+      alert.user.firstName || 'Candidate',
+      jobs.slice(0, JOBS_PER_ALERT).map((j) => ({
+        title: j.title,
+        company: j.company?.companyName || 'Unknown',
+        location: j.location || undefined,
+        link: `${frontendUrl}/candidate/jobs/${j.id}`,
+      })),
+      { total, alertName: alert.name }
+    );
+    emailOptions = {
+      to: alert.user.email,
+      subject: tmpl.subject,
+      html: tmpl.html,
+      text: tmpl.text,
+    };
+  }
+
+  const waTarget = alert.user.whatsappNumber || alert.user.mobileNumber;
+  if (alert.user.isWhatsappVerified && !waTarget) {
+    logger.warn(
+      `[processJobAlerts] WhatsApp verified but no target number for user ${alert.userId} ` +
+        `(whatsappNumber=${alert.user.whatsappNumber}, mobileNumber=${alert.user.mobileNumber})`
+    );
+  }
+  if (alert.user.isWhatsappVerified && waTarget) {
+    channels.push('whatsapp');
+    const topJob = jobs[0];
+    const waTmpl = jobAlertWhatsapp(
+      topJob?.title || 'New Job',
+      topJob?.company?.companyName || 'a company',
+      `${frontendUrl}/candidate/job-alerts`
+    );
+    whatsappOptions = {
+      to: waTarget,
+      ...waTmpl,
+    };
+  }
+
+  await notificationService.send({
+    userId: alert.userId,
+    title: run.templates.jobAlertHeadline(total, alert.name),
+    message: `Your job alert "${alert.name}" found ${total} new matching job${total === 1 ? '' : 's'}.`,
+    type: 'INFO',
+    category: 'job_alert',
+    link: '/candidate/job-alerts',
+    channels,
+    emailOptions,
+    whatsappOptions,
+  });
 }
