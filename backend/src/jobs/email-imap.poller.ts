@@ -130,7 +130,11 @@ async function pollOnce(): Promise<void> {
         const uids = (await client.search({ seen: false }, { uid: true })) || [];
         if (!uids.length) continue;
         const slice = uids.slice(0, MAX_PER_MAILBOX);
-        for await (const msg of client.fetch(slice, { uid: true, source: true }, { uid: true })) {
+        // Fetched in full before processing: an IMAP command issued inside a
+        // fetch() loop (marking \Seen below) waits for the FETCH to finish,
+        // which waits for the loop, so the poll hung on its first message.
+        const messages = await client.fetchAll(slice, { uid: true, source: true }, { uid: true });
+        for (const msg of messages) {
           try {
             const raw = msg.source?.toString('utf8') ?? '';
             const parsed = await simpleParser(msg.source as Buffer);
