@@ -1,4 +1,4 @@
-import { ImapFlow } from 'imapflow';
+import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser';
 import { env } from '../config/env';
 import logger from '../config/logger';
@@ -18,6 +18,22 @@ let timer: NodeJS.Timeout | null = null;
 let idleClient: ImapFlow | null = null;
 let idleReconnectTimer: NodeJS.Timeout | null = null;
 const MAX_PER_MAILBOX = 200;
+
+/**
+ * The system mailbox. It is reached through the K8s service
+ * (mailserver-external), so TLS checks the certificate against the actual
+ * mail domain, as the SMTP transport does (services/email.service.ts).
+ */
+function mailboxConnection(): ImapFlowOptions {
+  return {
+    host: env.IMAP_HOST as string,
+    port: parseInt(env.IMAP_PORT, 10) || 993,
+    secure: env.IMAP_SECURE !== 'false',
+    servername: 'mail.hireadda.in',
+    auth: { user: env.IMAP_USER as string, pass: env.IMAP_PASS as string },
+    logger: false,
+  };
+}
 
 function imapConfigured(): boolean {
   return !!(env.IMAP_HOST && env.IMAP_USER && env.IMAP_PASS);
@@ -66,13 +82,7 @@ export async function stopEmailImapPoller(): Promise<void> {
 async function startIdle(): Promise<void> {
   if (!running || !imapConfigured() || idleClient) return;
   const mailbox = env.EMAIL_REPLIES_MAILBOX || 'INBOX';
-  const client = new ImapFlow({
-    host: env.IMAP_HOST as string,
-    port: parseInt(env.IMAP_PORT, 10) || 993,
-    secure: env.IMAP_SECURE !== 'false',
-    auth: { user: env.IMAP_USER as string, pass: env.IMAP_PASS as string },
-    logger: false,
-  });
+  const client = new ImapFlow(mailboxConnection());
   idleClient = client;
   // imapflow auto-enters IDLE while the mailbox is open; 'exists' fires on new mail.
   client.on('exists', () => {
@@ -109,13 +119,7 @@ async function pollOnce(): Promise<void> {
     new Set([env.EMAIL_BOUNCE_MAILBOX || 'INBOX', env.EMAIL_REPLIES_MAILBOX || 'INBOX'])
   );
 
-  const client = new ImapFlow({
-    host: env.IMAP_HOST as string,
-    port: parseInt(env.IMAP_PORT, 10) || 993,
-    secure: env.IMAP_SECURE !== 'false',
-    auth: { user: env.IMAP_USER as string, pass: env.IMAP_PASS as string },
-    logger: false,
-  });
+  const client = new ImapFlow(mailboxConnection());
 
   await client.connect();
   try {
