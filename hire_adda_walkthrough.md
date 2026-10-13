@@ -1056,7 +1056,7 @@ External managed services the backend integrates with: Cloudflare R2 (S3-compati
 - constructs the 26 BullMQ `Worker` objects (each of which opens one blocking Redis connection),
 - starts `startKafkaConsumer()` and `startDlqConsumer()`,
 - starts the long-running IMAP poller `startEmailImapPoller()`,
-- runs a 30-second metrics loop that publishes `waiting`/`active`/`completed`/`failed` counts for 24 queues into the `bullmq_queue_*` Prometheus gauges.
+- runs a 30-second metrics loop that publishes `waiting`/`active`/`completed`/`failed` counts for 23 queues into the `bullmq_queue_*` Prometheus gauges.
 
 If lock renewal fails, the leader stops workers and Kafka consumers, flips to standby and resumes monitoring. On shutdown it releases the lock so the standby promotes immediately.
 
@@ -1280,34 +1280,34 @@ Global BullMQ defaults come from env: `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS` (3),
 
 #### The 26 queues
 
-| Queue name                | Worker                            | Concurrency env (default)                 | Purpose                                                                                                                 |
-| :------------------------ | :-------------------------------- | :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| `email-queue`             | `email.worker.ts`                 | `BULLMQ_EMAIL_CONCURRENCY` (5)            | Transactional email via Nodemailer                                                                                      |
-| `sms-queue`               | `sms.worker.ts`                   | `BULLMQ_SMS_CONCURRENCY` (5)              | Twilio SMS                                                                                                              |
-| `fcm-queue`               | `fcm.worker.ts`                   | `BULLMQ_FCM_CONCURRENCY` (5)              | Firebase Cloud Messaging push                                                                                           |
-| `web-push-queue`          | `web-push.worker.ts`              | `BULLMQ_WEBPUSH_CONCURRENCY` (5)          | VAPID browser push                                                                                                      |
-| `in-app-queue`            | `in-app.worker.ts`                | `BULLMQ_INAPP_CONCURRENCY` (10)           | In-app notifications over Socket.IO                                                                                     |
-| `whatsapp-queue`          | `whatsapp.worker.ts`              | `BULLMQ_WHATSAPP_CONCURRENCY` (10)        | Outbound WhatsApp sends                                                                                                 |
-| `whatsapp-inbound-queue`  | `whatsapp-inbound.worker.ts`      | —                                         | Inbound WhatsApp message processing                                                                                     |
-| `whatsapp-media-queue`    | `whatsapp-media.worker.ts`        | —                                         | WhatsApp media download/upload                                                                                          |
-| `whatsapp-campaign-queue` | `whatsapp-campaign.worker.ts`     | `WHATSAPP_CAMPAIGN_CONCURRENCY`           | Campaign batch fan-out, throttled by `WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC` and batched by `WHATSAPP_CAMPAIGN_BATCH_SIZE` |
-| `email-campaign-queue`    | `email-campaign.worker.ts`        | `BULLMQ_EMAIL_CAMPAIGN_CONCURRENCY` (1)   | Bulk email campaign batches at `EMAIL_CAMPAIGN_RATE_PER_SEC` (20)                                                       |
-| `email-bulk-queue`        | `email-bulk.worker.ts`            | —                                         | Offloaded bulk contact operations (> 1000 rows) with live progress                                                      |
-| `webhook-delivery`        | `webhook.worker.ts`               | `BULLMQ_WEBHOOK_CONCURRENCY` (5)          | Outbound webhook delivery with retries                                                                                  |
-| `matching-queue`          | `matching.worker.ts`              | `BULLMQ_MATCHING_CONCURRENCY` (3)         | Job ↔ candidate scoring                                                                                                 |
-| `geocoding-queue`         | `geocoding.worker.ts`             | `BULLMQ_GEOCODING_CONCURRENCY` (1)        | Address → lat/lng for candidates, jobs, companies; 3 attempts, exponential backoff                                      |
-| `resume-parse`            | `resume-parse.worker.ts`          | `BULLMQ_RESUME_PARSE_CONCURRENCY` (2)     | Google Document AI resume extraction                                                                                    |
-| `es-reindex-queue`        | `es-reindex.worker.ts`            | `BULLMQ_ES_REINDEX_CONCURRENCY` (3)       | OpenSearch document sync                                                                                                |
-| `onboarding-drip-queue`   | `onboarding-drip.worker.ts`       | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY` (3)  | Onboarding email sequences                                                                                              |
-| `image-processing-queue`  | `image-processing.worker.ts`      | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY` (2) | Sharp resize/optimise                                                                                                   |
-| `scheduler-queue`         | `scheduler.worker.ts`             | `BULLMQ_SCHEDULER_CONCURRENCY` (2)        | The single queue that carries every repeatable cron job                                                                 |
-| `razorpay-webhook`        | `razorpay-webhook.worker.ts`      | `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY`     | Async Razorpay event processing; 5 attempts, exponential backoff from 2000 ms                                           |
-| `invoice-generation`      | `invoice-generation.worker.ts`    | `BULLMQ_INVOICE_GEN_CONCURRENCY`          | Puppeteer-rendered GST invoice PDFs; 5 attempts, backoff from 5000 ms                                                   |
-| `fraud-scan`              | `fraud-scan.worker.ts`            | `BULLMQ_FRAUD_SCAN_CONCURRENCY`           | Per-payment fraud rule evaluation; 3 attempts, backoff from 5000 ms                                                     |
-| `bigquery-billing-sync`   | `bigquery-billing-sync.worker.ts` | `BULLMQ_BIGQUERY_BILLING_CONCURRENCY`     | Billing rows → BigQuery (`BILLING_BQ_DATASET`/`BILLING_BQ_TABLE`)                                                       |
-| `payment-status-poll`     | `payment-status-poll.worker.ts`   | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY`  | Reconciles pending payments against Razorpay                                                                            |
-| `follower-notify-queue`   | `follower-notify.worker.ts`       | `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` (5)  | Notifies company followers of new jobs                                                                                  |
-| `review-aggregate-queue`  | `review-aggregate.worker.ts`      | `BULLMQ_REVIEW_AGGREGATE_CONCURRENCY` (5) | Recomputes `CompanyReviewAggregate`                                                                                     |
+| Queue name                  | Worker                            | Concurrency env (default)                 | Purpose                                                                                                                 |
+| :-------------------------- | :-------------------------------- | :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| `email-queue`               | `email.worker.ts`                 | `BULLMQ_EMAIL_CONCURRENCY` (5)            | Transactional email via Nodemailer                                                                                      |
+| `sms-queue`                 | `sms.worker.ts`                   | `BULLMQ_SMS_CONCURRENCY` (5)              | Twilio SMS                                                                                                              |
+| `fcm-queue`                 | `fcm.worker.ts`                   | `BULLMQ_FCM_CONCURRENCY` (5)              | Firebase Cloud Messaging push                                                                                           |
+| `web-push-queue`            | `web-push.worker.ts`              | `BULLMQ_WEBPUSH_CONCURRENCY` (5)          | VAPID browser push                                                                                                      |
+| `in-app-queue`              | `in-app.worker.ts`                | `BULLMQ_INAPP_CONCURRENCY` (10)           | In-app notifications over Socket.IO                                                                                     |
+| `whatsapp-queue`            | `whatsapp.worker.ts`              | `BULLMQ_WHATSAPP_CONCURRENCY` (10)        | Outbound WhatsApp sends                                                                                                 |
+| `whatsapp-inbound-queue`    | `whatsapp-inbound.worker.ts`      | —                                         | Inbound WhatsApp message processing                                                                                     |
+| `whatsapp-media-queue`      | `whatsapp-media.worker.ts`        | —                                         | WhatsApp media download/upload                                                                                          |
+| `whatsapp-campaign-queue`   | `whatsapp-campaign.worker.ts`     | `WHATSAPP_CAMPAIGN_CONCURRENCY`           | Campaign batch fan-out, throttled by `WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC` and batched by `WHATSAPP_CAMPAIGN_BATCH_SIZE` |
+| `email-campaign-queue`      | `email-campaign.worker.ts`        | `BULLMQ_EMAIL_CAMPAIGN_CONCURRENCY` (1)   | Bulk email campaign batches at `EMAIL_CAMPAIGN_RATE_PER_SEC` (20)                                                       |
+| `email-bulk-queue`          | `email-bulk.worker.ts`            | —                                         | Offloaded bulk contact operations (> 1000 rows) with live progress                                                      |
+| `webhook-delivery`          | `webhook.worker.ts`               | `BULLMQ_WEBHOOK_CONCURRENCY` (5)          | Outbound webhook delivery with retries                                                                                  |
+| `matching-queue`            | `matching.worker.ts`              | `BULLMQ_MATCHING_CONCURRENCY` (3)         | Job ↔ candidate scoring                                                                                                 |
+| `geocoding-queue`           | `geocoding.worker.ts`             | `BULLMQ_GEOCODING_CONCURRENCY` (1)        | Address → lat/lng for candidates, jobs, companies; 3 attempts, exponential backoff                                      |
+| `resume-parse`              | `resume-parse.worker.ts`          | `BULLMQ_RESUME_PARSE_CONCURRENCY` (2)     | Google Document AI resume extraction                                                                                    |
+| — (`SearchSyncQueue` table) | `search-sync.poller.ts`           | — (one poller on the worker leader)       | Live search sync: applies the database's change notes to OpenSearch every 2 s (§7.7)                                    |
+| `onboarding-drip-queue`     | `onboarding-drip.worker.ts`       | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY` (3)  | Onboarding email sequences                                                                                              |
+| `image-processing-queue`    | `image-processing.worker.ts`      | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY` (2) | Sharp resize/optimise                                                                                                   |
+| `scheduler-queue`           | `scheduler.worker.ts`             | `BULLMQ_SCHEDULER_CONCURRENCY` (2)        | The single queue that carries every repeatable cron job                                                                 |
+| `razorpay-webhook`          | `razorpay-webhook.worker.ts`      | `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY`     | Async Razorpay event processing; 5 attempts, exponential backoff from 2000 ms                                           |
+| `invoice-generation`        | `invoice-generation.worker.ts`    | `BULLMQ_INVOICE_GEN_CONCURRENCY`          | Puppeteer-rendered GST invoice PDFs; 5 attempts, backoff from 5000 ms                                                   |
+| `fraud-scan`                | `fraud-scan.worker.ts`            | `BULLMQ_FRAUD_SCAN_CONCURRENCY`           | Per-payment fraud rule evaluation; 3 attempts, backoff from 5000 ms                                                     |
+| `bigquery-billing-sync`     | `bigquery-billing-sync.worker.ts` | `BULLMQ_BIGQUERY_BILLING_CONCURRENCY`     | Billing rows → BigQuery (`BILLING_BQ_DATASET`/`BILLING_BQ_TABLE`)                                                       |
+| `payment-status-poll`       | `payment-status-poll.worker.ts`   | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY`  | Reconciles pending payments against Razorpay                                                                            |
+| `follower-notify-queue`     | `follower-notify.worker.ts`       | `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` (5)  | Notifies company followers of new jobs                                                                                  |
+| `review-aggregate-queue`    | `review-aggregate.worker.ts`      | `BULLMQ_REVIEW_AGGREGATE_CONCURRENCY` (5) | Recomputes `CompanyReviewAggregate`                                                                                     |
 
 #### Scheduled jobs
 
@@ -1338,6 +1338,7 @@ All periodic work is registered as a **repeatable job on the single `scheduler-q
 | `process-alerts`                   | `0 * * * *`    | Fire matching `JobAlert` rows                                       |
 | `sweep-expired-entitlements`       | `15 * * * *`   | Expire lapsed `Entitlement` rows                                    |
 | `expire-pending-orders`            | `15 * * * *`   | Close orders past `BILLING_ORDER_EXPIRY_MINUTES`                    |
+| `search-integrity-check`           | `17 * * * *`   | Compare each search index with the database; queue repairs          |
 | `pbac-sweep-grants`                | `25 * * * *`   | Expire timed `AdminPermissionGrant` rows                            |
 | `vendor-lead-expiry-sweep`         | `0 * * * *`    | Expire unclaimed `VendorLead` rows                                  |
 | `wa-recurring-tick`                | `0 * * * *`    | Re-run recurring WhatsApp campaigns                                 |
@@ -1370,6 +1371,7 @@ All periodic work is registered as a **repeatable job on the single `scheduler-q
 | `digest-profile-views`             | `15 11 * * *`  | Profile-view digest                                                 |
 | `sync-settlements`                 | `30 20 * * *`  | Pull Razorpay settlements                                           |
 | `sync-disputes`                    | `30 21 * * *`  | Pull Razorpay disputes                                              |
+| `search-suggestions-rebuild`       | `30 21 * * *`  | Rebuild autocomplete terms and counts with no downtime              |
 
 The six `digest-*` jobs tick daily but the per-user cadence (weekly by default) is decided by `digestPolicy.canSend`, so a daily tick is not a daily send.
 
@@ -2154,7 +2156,6 @@ Legend: **Req** = required (boot fails if absent). Where a default exists the va
 | `BULLMQ_MATCHING_CONCURRENCY`            | string, default `3`         | –   | Job↔candidate matching worker                                                                                |
 | `BULLMQ_GEOCODING_CONCURRENCY`           | string, default `1`         | –   | Geocoding worker (kept at 1 to respect Nominatim's rate policy)                                              |
 | `BULLMQ_RESUME_PARSE_CONCURRENCY`        | string, default `2`         | –   | Resume OCR/parse worker                                                                                      |
-| `BULLMQ_ES_REINDEX_CONCURRENCY`          | string, default `3`         | –   | OpenSearch reindex worker                                                                                    |
 | `BULLMQ_SCHEDULER_CONCURRENCY`           | string, default `2`         | –   | The consolidated cron scheduler worker                                                                       |
 | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY`     | string, default `3`         | –   | Onboarding drip worker                                                                                       |
 | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY`    | string, default `2`         | –   | Image transformation worker                                                                                  |
@@ -3040,7 +3041,7 @@ A failure here is recorded but does not stop boot — permissions still resolve 
 
 **3 — Cache & queue.** If `REDIS_ENABLED === 'true'` it `PING`s Redis and registers the result; otherwise everything Redis-dependent is registered `disabled` with the message `Requires Redis`. Registered here: `Redis`, `BullMQ Workers` (`Pending leader election`), `BullMQ Job Queue`, `SMS Queue`, `WhatsApp Queue`, `FCM Queue`, `In-App Queue`, `Web Push Queue`.
 
-**4 — Search, including the runtime index rebuild.** This is the phase with the largest side effect:
+**4 — Search.** The cluster is checked, then the index sync starts in the background:
 
 ```ts
 if (env.ELASTICSEARCH_URL) {
@@ -3049,15 +3050,18 @@ if (env.ELASTICSEARCH_URL) {
     const health = await elasticClient.cluster.health();
     registerService('Elasticsearch', 'connected', health.status);
 
-    // Full reindex on every startup: delete → recreate → seed suggestions → backfill from DB
-    await searchService.reindexAll();
+    // Bring the search indices up to date in the background — a no-op unless
+    // an index's layout changed, and even then built alongside the live one
+    // (search-index-lifecycle.ts). Not awaited: the server starts serving
+    // from the current indices straight away.
+    searchService.syncIndices().catch((err) => logger.error('Search index sync failed', err));
   } catch (error) {
     registerService('Elasticsearch', 'error', (error as Error).message?.slice(0, 50));
   }
 }
 ```
 
-`searchService.reindexAll()` iterates the four indices — `jobs`, `candidates`, `employers`, `suggestions` (from `ELASTIC_INDICES` in `src/constants/index.ts`) — deletes each one that exists, calls `initializeIndices()` to recreate them with their mappings and analyzers, then `backfillAll()` to repopulate from PostgreSQL (open job posts with their company relation, candidate profiles, employer profiles, and the suggestion dictionary). Search indices therefore have no independent lifecycle: **every backend restart rebuilds them from the database**, which is why the search layer can never drift from the source of truth and why no manual reindex step exists in the deployment runbook.
+The four indices — `jobs`, `candidates`, `employers`, `suggestions` (`ELASTIC_INDICES` in `src/constants/index.ts`) — are aliases over versioned indices. A restart changes nothing unless an index's settings or mappings changed; a changed index is rebuilt from PostgreSQL alongside the live one and swapped in atomically. Between rebuilds, database triggers and the worker leader's live sync keep every index in step with the database within seconds (§7.7).
 
 **5 — Authentication.** `JWT Auth` is `ready` only when `JWT_SECRET` is at least 32 characters, otherwise `error` with `Secret too short`. `Passport.js` is always `ready`. `Google OAuth` and `LinkedIn OAuth` are `connected` when both of their credentials are present, `not_configured` otherwise.
 
@@ -4758,8 +4762,8 @@ every route in the file.
    `AppError('Profile content contains prohibited terms…', 400, 'CONTENT_FLAGGED')` — the write
    never happens.
 2. **Upsert** on `userId` (create-or-update), stripping `userId` out of the update payload.
-3. **Search reindex.** `addReindexJob({ indexType: 'candidate', documentId: profile.id, action:
-'index' })` on the `es-reindex` queue, fire-and-forget with an error log.
+3. **Search.** Nothing to call: the upsert leaves a database note and the live search sync
+   re-indexes the profile within seconds (§7.7).
 4. **Completeness recompute.** Calls `getProfileCompleteness`; if the number changed it writes back
    `profileCompleteness`, and on hitting 100 fires the GA4 event `profile_completed` with
    `{ completeness: 100 }`.
@@ -5996,8 +6000,8 @@ The frontend addresses these through `frontend/src/constants/api.ts` → `API.EM
 1. **Immutable identifiers are stripped.** `id`, `userId`, `createdAt`, `updatedAt`, `logoVariants`, `coverVariants` and `imageVariants` are destructured out before the write. The seven JSON columns are re-added only when the caller actually sent them, mapping an explicit `null` to `undefined` so Prisma leaves the column alone rather than nulling it.
 2. **Slug generation is one-shot.** The row's existing `slug` is read first; only when it is absent is `buildCompanySlug()` (`backend/src/lib/slugs.ts`) called with an `isTaken` probe that excludes the caller's own row. Once assigned the slug never changes, so an indexed `/companies/{slug}` URL survives a company rename.
 3. **The `INDIVIDUAL` invariant is enforced server-side.** If the effective `accountType` (the value being written, else the stored one) is `INDIVIDUAL`, `hiringType` is forced to `DIRECT`, `contactPersonName` is auto-filled from the account's `firstName` + `lastName`, and `contactPersonDesignation` is set to `'Proprietor'`. These fields are not rendered for individuals in the UI, so nothing client-side would otherwise populate them.
-4. **Search indexing.** `searchService.indexEmployer(profile)` is fired without awaiting into the Elasticsearch `employers` index (`ELASTIC_INDICES.EMPLOYERS`, `backend/src/constants/index.ts`). The indexed document carries `slug`, `publicSearchable`, `companyName`, `companyType`, `tagline`, `logo`, `logoVariants`, `industry`, `subIndustry`, `specialties`, `companySize`, `employeeCount`, `annualRevenueRange`, `techStack`, `headquarters`, `city`, `state`, `locations`, `description`, `isVerified`, `website`, `foundedYear`, `fundingStage`, `investors`, `productsServices`, `coreValues`, `parentCompany`, `whyWorkForUs`, `careersPageUrl`, `blogUrl`, `benefits`, `numberOfOffices`, `totalFundingRaised`, `companyCulture`, `diversityStatement`, `stockTicker`, `missionStatement`, and a `location_geo` `{lat, lon}` point when both coordinates exist.
-5. **Kafka events.** `KafkaTopics.PROFILE_UPDATED` and `KafkaTopics.COMPANY_PROFILE_UPDATED` are published, keyed on the user id, both `.catch(() => {})`.
+4. **Search indexing.** The upsert leaves a database note, and the live search sync writes the company to the `employers` index (`ELASTIC_INDICES.EMPLOYERS`, `backend/src/constants/index.ts`) within seconds, along with its open jobs when a field their documents show changed (§7.7). The indexed document carries `slug`, `publicSearchable`, `companyName`, `companyType`, `tagline`, `logo`, `logoVariants`, `industry`, `subIndustry`, `specialties`, `companySize`, `employeeCount`, `annualRevenueRange`, `techStack`, `headquarters`, `city`, `state`, `locations`, `description`, `isVerified`, `website`, `foundedYear`, `fundingStage`, `investors`, `productsServices`, `coreValues`, `parentCompany`, `whyWorkForUs`, `careersPageUrl`, `blogUrl`, `benefits`, `numberOfOffices`, `totalFundingRaised`, `companyCulture`, `diversityStatement`, `stockTicker`, `missionStatement`, and a `location_geo` `{lat, lon}` point when both coordinates exist.
+5. **Kafka event.** `KafkaTopics.COMPANY_PROFILE_UPDATED` is published, keyed on the user id, `.catch(() => {})`. Only the company event: `PROFILE_UPDATED` is the candidate one.
 6. **Geocoding.** If any of `city`, `state`, `country`, `headquarters` were in the payload, a job is queued on `geocoding-queue` (`backend/src/jobs/geocoding.queue.ts`, `GEOCODING_QUEUE_NAME`) as `{ entityType: 'company', entityId, address }` with `jobId: geocode-company-<id>` for deduplication, 3 attempts and exponential backoff from 2000 ms. The worker writes `latitude`/`longitude` back onto the row.
 7. **Follower notifications.** A fixed `HIGH_SIGNAL_FIELDS` list — `awardsRecognitions`, `leadershipTeam`, `employeeTestimonials`, `officePhotos`, `companyVideoUrl`, `fundingStage`, `investors`, `productsServices`, `isVerified` — decides whether followers hear about the edit. A description tweak fires nothing. When one of those keys is present the service composes a human summary (`"<Company> just got GST-verified."`, `"… just added new awards & recognition."`, `"… updated their leadership team."`, `"… added new photos / video to their profile."`, `"… updated their funding details."`, else `"… updated their profile."`) and hands it to `notifyFollowersOfCompanyUpdate(profileId, summary)`, which throttles to once per 24 h per company.
 
@@ -7141,7 +7145,7 @@ Then the fan-out, all fire-and-forget so a failing integration never fails the p
 
 | Side effect         | Mechanism                                                                                                                                                        |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Elasticsearch index | `addReindexJob({ indexType: 'job', documentId, action: 'index' })` on the `es-reindex` queue                                                                     |
+| Elasticsearch index | None: the insert leaves a database note and the live search sync indexes the job within seconds (§7.7)                                                           |
 | Geocoding           | `addGeocodingJob({ entityType: 'job', entityId, address: location })` — fills `latitude`/`longitude` for radius search                                           |
 | Candidate matching  | `matchingQueue.add('match-candidates', { jobId })`                                                                                                               |
 | Follower fan-out    | `enqueueFollowerNotify({ companyId, jobId })` — only when `status === 'OPEN' && publicSearchable`                                                                |
@@ -7425,7 +7429,7 @@ plus +5 for a salary-band match, +8 for a skills-term match, and a geo `gauss` d
 `15-25L`, `25-50L`, `50L+`) and an `experienceRange` bucket set (`Fresher`, `1-3 years`,
 `3-5 years`, `5-8 years`, …).
 
-`searchService.indexJob` writes ~65 fields to the `jobs` index, including `slug`,
+The live search sync writes ~65 fields per job to the `jobs` index (`jobDocument`), including `slug`,
 `publicSearchable`, the denormalised `companyName`/`companyLogo`/`companyIndustry`/
 `companyIsVerified`/`companyType`/`companySize`, a `location_geo` geo-point built from
 `latitude`/`longitude`, and every enterprise field so facets and filters can operate
@@ -8225,22 +8229,22 @@ which would otherwise swallow them.
 
 ### 6.23 Background work inventory
 
-| Queue / cron name          | Queue             | Schedule or trigger                                                | Handler                               |
-| -------------------------- | ----------------- | ------------------------------------------------------------------ | ------------------------------------- |
-| `match-candidates`         | `matching-queue`  | Job created; scheduled job published                               | `matching.worker.ts`                  |
-| `match-jobs`               | `matching-queue`  | Candidate profile/resume change                                    | `matching.worker.ts`                  |
-| `notify-match-digest`      | `matching-queue`  | Delayed, keyed `match-digest:{userId}`                             | `matching.worker.ts`                  |
-| `notify-similar-jobs`      | `matching-queue`  | 24 h delay after apply or rejection, keyed `similar-jobs:{userId}` | `recurring-digests.worker.ts`         |
-| `follower-notify-queue`    | own queue         | Job created (`OPEN` + `publicSearchable`)                          | `follower-notify.worker.ts`           |
-| `check-scheduled-jobs`     | `scheduler-queue` | `*/5 * * * *`                                                      | `scheduled-publish.worker.ts`         |
-| `check-expired-jobs`       | `scheduler-queue` | `0 */6 * * *`                                                      | `job-expiration.worker.ts`            |
-| `process-alerts`           | `scheduler-queue` | `0 * * * *`                                                        | `job-alert.worker.ts`                 |
-| `flush-view-counters`      | `scheduler-queue` | `*/5 * * * *`                                                      | `view-counter-flush.worker.ts`        |
-| `send-job-recommendations` | `scheduler-queue` | `30 8 * * *`                                                       | `job-recommendation-digest.worker.ts` |
-| `send-expiration-warnings` | `scheduler-queue` | `0 9 * * *`                                                        | `expiration-warning.worker.ts`        |
-| `send-engagement-nudges`   | `scheduler-queue` | `30 9 * * *`                                                       | `job-engagement-nudge.worker.ts`      |
-| `es-reindex`               | own queue         | Job create / update / expire / close / auto-close / admin delete   | `es-reindex.worker.ts`                |
-| `geocoding`                | own queue         | Job created or location changed                                    | `geocoding.worker.ts`                 |
+| Queue / cron name          | Queue             | Schedule or trigger                                                 | Handler                               |
+| -------------------------- | ----------------- | ------------------------------------------------------------------- | ------------------------------------- |
+| `match-candidates`         | `matching-queue`  | Job created; scheduled job published                                | `matching.worker.ts`                  |
+| `match-jobs`               | `matching-queue`  | Candidate profile/resume change                                     | `matching.worker.ts`                  |
+| `notify-match-digest`      | `matching-queue`  | Delayed, keyed `match-digest:{userId}`                              | `matching.worker.ts`                  |
+| `notify-similar-jobs`      | `matching-queue`  | 24 h delay after apply or rejection, keyed `similar-jobs:{userId}`  | `recurring-digests.worker.ts`         |
+| `follower-notify-queue`    | own queue         | Job created (`OPEN` + `publicSearchable`)                           | `follower-notify.worker.ts`           |
+| `check-scheduled-jobs`     | `scheduler-queue` | `*/5 * * * *`                                                       | `scheduled-publish.worker.ts`         |
+| `check-expired-jobs`       | `scheduler-queue` | `0 */6 * * *`                                                       | `job-expiration.worker.ts`            |
+| `process-alerts`           | `scheduler-queue` | `0 * * * *`                                                         | `job-alert.worker.ts`                 |
+| `flush-view-counters`      | `scheduler-queue` | `*/5 * * * *`                                                       | `view-counter-flush.worker.ts`        |
+| `send-job-recommendations` | `scheduler-queue` | `30 8 * * *`                                                        | `job-recommendation-digest.worker.ts` |
+| `send-expiration-warnings` | `scheduler-queue` | `0 9 * * *`                                                         | `expiration-warning.worker.ts`        |
+| `send-engagement-nudges`   | `scheduler-queue` | `30 9 * * *`                                                        | `job-engagement-nudge.worker.ts`      |
+| search sync                | leader poller     | Any insert, update or delete of a job (database trigger), every 2 s | `search-sync.poller.ts`               |
+| `geocoding`                | own queue         | Job created or location changed                                     | `geocoding.worker.ts`                 |
 
 Distributed locks used by this module: `lock:job-expiration-batch` (600 s),
 `lock:job-publish:{jobId}` (300 s), `lock:job-engagement-nudge` (600 s),
@@ -8320,22 +8324,21 @@ Two special cases are handled: `.index({ document })` is rewritten to `{ body: <
 
 #### Configuration
 
-| Env var                         | Default                               | Purpose                                                 |
-| ------------------------------- | ------------------------------------- | ------------------------------------------------------- |
-| `ELASTICSEARCH_URL`             | `http://localhost:9200`               | Cluster endpoint (`node`)                               |
-| `ELASTICSEARCH_USERNAME`        | _(optional)_                          | Basic-auth user; when unset, `auth` is omitted entirely |
-| `ELASTICSEARCH_PASSWORD`        | _(optional)_                          | Basic-auth password                                     |
-| `ELASTICSEARCH_API_KEY`         | _(optional)_                          | Declared in the Zod env schema                          |
-| `BULLMQ_ES_REINDEX_CONCURRENCY` | —                                     | Worker concurrency for `es-reindex-queue`               |
-| `BULLMQ_GEOCODING_CONCURRENCY`  | `1`                                   | Worker concurrency for `geocoding-queue`                |
-| `GEOCODING_PROVIDER`            | `nominatim`                           | `nominatim` \| `google`                                 |
-| `NOMINATIM_BASE_URL`            | `https://nominatim.openstreetmap.org` | OSM geocoder base                                       |
-| `NOMINATIM_USER_AGENT`          | `HireAdda/1.0`                        | Required by OSM usage policy                            |
-| `GOOGLE_GEOCODING_API_KEY`      | _(optional)_                          | Google Geocoding provider key                           |
-| `INDEXNOW_KEY`                  | `c43d83f87126d18729b99c85048ac0f8`    | IndexNow site key (backend)                             |
-| `INDEXNOW_PING_TOKEN`           | _(frontend)_                          | Bearer token guarding `/api/indexnow-ping`              |
-| `NEXT_PUBLIC_APP_URL`           | `https://hireadda.in`                 | Canonical host used by IndexNow + sitemaps              |
-| `BACKEND_INTERNAL_URL`          | —                                     | In-cluster API base used by sitemap generators          |
+| Env var                        | Default                               | Purpose                                                 |
+| ------------------------------ | ------------------------------------- | ------------------------------------------------------- |
+| `ELASTICSEARCH_URL`            | `http://localhost:9200`               | Cluster endpoint (`node`)                               |
+| `ELASTICSEARCH_USERNAME`       | _(optional)_                          | Basic-auth user; when unset, `auth` is omitted entirely |
+| `ELASTICSEARCH_PASSWORD`       | _(optional)_                          | Basic-auth password                                     |
+| `ELASTICSEARCH_API_KEY`        | _(optional)_                          | Declared in the Zod env schema                          |
+| `BULLMQ_GEOCODING_CONCURRENCY` | `1`                                   | Worker concurrency for `geocoding-queue`                |
+| `GEOCODING_PROVIDER`           | `nominatim`                           | `nominatim` \| `google`                                 |
+| `NOMINATIM_BASE_URL`           | `https://nominatim.openstreetmap.org` | OSM geocoder base                                       |
+| `NOMINATIM_USER_AGENT`         | `HireAdda/1.0`                        | Required by OSM usage policy                            |
+| `GOOGLE_GEOCODING_API_KEY`     | _(optional)_                          | Google Geocoding provider key                           |
+| `INDEXNOW_KEY`                 | `c43d83f87126d18729b99c85048ac0f8`    | IndexNow site key (backend)                             |
+| `INDEXNOW_PING_TOKEN`          | _(frontend)_                          | Bearer token guarding `/api/indexnow-ping`              |
+| `NEXT_PUBLIC_APP_URL`          | `https://hireadda.in`                 | Canonical host used by IndexNow + sitemaps              |
+| `BACKEND_INTERNAL_URL`         | —                                     | In-cluster API base used by sitemap generators          |
 
 TLS is strict in production (`rejectUnauthorized: true`) and relaxed everywhere else.
 
@@ -8458,7 +8461,7 @@ The `suggestions` index deliberately does **not** use `INDEX_SETTINGS`. It carri
 
 ### 7.3 The `jobs` index
 
-Created by `createJobIndex()`, guarded by an `indices.exists` check so it is never clobbered when it already exists.
+Defined by `jobIndexBody()`; the concrete index is versioned behind the `jobs` alias (§7.7).
 
 #### Text and analysed fields
 
@@ -8492,7 +8495,7 @@ Created by `createJobIndex()`, guarded by an `indices.exists` check so it is nev
 
 #### Document construction
 
-`indexJob(job)` flattens a Prisma `JobPost` (with its `company` relation eager-loaded) into the ES document. Notable mappings:
+`jobDocument(job)` flattens a Prisma `JobPost` (with its `company` relation loaded through `JOB_COMPANY_SELECT`) into the ES document. Notable mappings:
 
 - `job.skillsRequired` → `skills` (the ES field is deliberately named differently from the column).
 - `job.company.companyName / logo / industry / isVerified / companyType / companySize` are denormalised onto the job document as `companyName`, `companyLogo`, `companyIndustry`, `companyIsVerified`, `companyType`, `companySize`. This is what makes the public job card renderable straight from `_source` with no join.
@@ -8500,15 +8503,13 @@ Created by `createJobIndex()`, guarded by an `indices.exists` check so it is nev
 - `location_geo` is set to `{ lat, lon }` only when both `job.latitude` and `job.longitude` are present; otherwise the field is `undefined` and simply absent from the document.
 - `slug` and `publicSearchable` are indexed for the public board. `publicSearchable` defaults to `true` via `job.publicSearchable !== false`, so a document written before the column existed still reads as public.
 
-After the `index` call, `indexJob` fires `bulkUpsertSuggestions(extractSuggestionsFromJob(job))` as a fire-and-forget promise, feeding the `suggestions` index (§7.6).
-
-`deleteJob(jobId)` issues a single `elasticClient.delete` against `jobs`.
+The same builder serves the live sync and index rebuilds (§7.7). `JOB_COMPANY_SELECT` is also the list of company fields the `CompanyProfile` database trigger watches, so a change to any of them refreshes the company's open jobs. The live sync feeds each written job's terms to the `suggestions` index (§7.6).
 
 ---
 
 ### 7.4 The `candidates` index
 
-Created by `createCandidateIndex()`. This is the largest mapping in the system — the employer CV database filters on nearly every profile attribute, so nearly every attribute is mapped.
+Defined by `candidateIndexBody()`. This is the largest mapping in the system — the employer CV database filters on nearly every profile attribute, so nearly every attribute is mapped.
 
 | Group                     | Fields                                                                                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -8549,15 +8550,13 @@ Created by `createCandidateIndex()`. This is the largest mapping in the system �
 | `testScores`              | `testName` (keyword), `score` (keyword)                                                  |
 | `awards`                  | `title`, `issuer` (text)                                                                 |
 
-`indexCandidate(profile)` composes `fullName` from `user.firstName` + `user.lastName`, lifts verification flags and `lastActiveAt` off the joined `User`, coerces the three salary `Decimal` columns through `Number()`, and sets `location_geo` only when both coordinates exist. It then fires `bulkUpsertSuggestions(extractSuggestionsFromCandidate(profile))`.
-
-`deleteCandidate(candidateId)` removes the document by `CandidateProfile.id`.
+`candidateDocument(profile)` composes `fullName` from `user.firstName` + `user.lastName`, lifts the contact and verification fields and `lastActiveAt` off the joined `User` (`CANDIDATE_USER_SELECT`), coerces the three salary `Decimal` columns through `Number()`, and sets `location_geo` only when both coordinates exist. The `User` database trigger watches the same fields except `lastActiveAt`, which changes every few minutes while someone is online, so the indexed value refreshes only when the profile is synced for another reason. The live sync feeds each written profile's terms to `suggestions`.
 
 ---
 
 ### 7.5 The `employers` index
 
-Created by `createEmployerIndex()`. Backs `/api/v1/public/companies` and the company-name typeahead.
+Defined by `employerIndexBody()`. Backs `/api/v1/public/companies` and the company-name typeahead.
 
 | Group            | Fields                                                                                                            |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -8573,7 +8572,7 @@ Created by `createEmployerIndex()`. Backs `/api/v1/public/companies` and the com
 | Links            | `website`, `careersPageUrl`, `blogUrl` (keyword)                                                                  |
 | Provenance       | `foundedYear` (integer)                                                                                           |
 
-`indexEmployer(company)` additionally writes `slug`, `publicSearchable`, `logo` and `logoVariants` into the document even though the last two are not declared in the mapping (OpenSearch dynamic-maps them). This is deliberate: the public `/companies` card renders its avatar tile straight from the ES hit, and `public-companies.service.ts` carries a DB-backed logo hydration pass for documents indexed before the field was added (§7.18). The call ends with `bulkUpsertSuggestions(extractSuggestionsFromEmployer(company))`.
+`employerDocument(company)` additionally writes `slug`, `publicSearchable`, `logo` and `logoVariants` into the document even though the last two are not declared in the mapping (OpenSearch dynamic-maps them). This is deliberate: the public `/companies` card renders its avatar tile straight from the ES hit, and `public-companies.service.ts` carries a DB-backed logo hydration pass for documents indexed before the field was added (§7.18). The live sync feeds each written company's terms to `suggestions`.
 
 ---
 
@@ -8632,7 +8631,7 @@ Document IDs are deterministic: `` `${category}:${text.toLowerCase().replace(/[\
 
 #### Seeding
 
-`seedSuggestions()` is invoked automatically on first creation of the index (fire-and-forget from `createSuggestionsIndex`), and again by `backfillSuggestions()` and `reindexAll()`. It draws from three static corpora shipped in `backend/src/data/`:
+`seedSuggestions(index)` is the first step of every `suggestions` rebuild: the nightly `search-suggestions-rebuild` job, `backfillSuggestions()`, `reindexAll()`, and any change to the index's layout (§7.7). It draws from three static corpora shipped in `backend/src/data/`:
 
 | File                  | Content                                             | Approximate size |
 | --------------------- | --------------------------------------------------- | ---------------- |
@@ -8642,11 +8641,11 @@ Document IDs are deterministic: `` `${category}:${text.toLowerCase().replace(/[\
 
 Indian cities are seeded with `region: 'IN'`; world cities carry their own `region` and `parentCategory: city.state`. Static-seed documents get `source: 'seed'` and `count: 0`, so any organically-observed value immediately outranks them.
 
-Seeding is bulk-indexed in chunks of **2,000 operations (1,000 documents)**; each chunk failure is logged and skipped rather than aborting the seed. The final count is recorded on the OpenTelemetry span `search.seedSuggestions` as `suggestions.seeded`.
+Seeding is bulk-indexed in chunks of **2,000 operations (1,000 documents)**. Failed items and chunks are counted rather than aborting the seed, and `seedSuggestions` returns the written and failed counts: a rebuild whose seed wrote nothing throws, so the current index keeps serving. The written count is recorded on the OpenTelemetry span `search.seedSuggestions` as `suggestions.seeded`, and the rebuild's log line reports the documents the new index holds.
 
 #### Self-population
 
-Every `indexJob`, `indexCandidate`, and `indexEmployer` call harvests suggestion-worthy values from the document and upserts them. `bulkUpsertSuggestions` filters out anything shorter than 2 characters, then emits an ES `update`+`upsert` pair per item:
+Every document the live sync writes (`syncJobs`, `syncCandidates`, `syncEmployers` in `search.service.ts`) has its suggestion-worthy values harvested and upserted, one bulk request per sync round. `bulkUpsertSuggestions` filters out anything shorter than 2 characters, then emits an ES `update`+`upsert` pair per item:
 
 ```ts
 { update: { _index: 'suggestions', _id: id } }
@@ -8668,80 +8667,62 @@ What each extractor harvests:
 
 The net effect: the typeahead corpus grows with the catalogue. A skill nobody has ever posted still appears (from seed); a skill posted 400 times ranks above it.
 
+Self-population only ever adds terms and raises counts: every re-sync of a row counts its terms again, and a deleted row's terms stay. The nightly `search-suggestions-rebuild` job (21:30 UTC, 03:00 IST) rebuilds the index from the seed and the current rows with no downtime, which resets both.
+
 ---
 
-### 7.7 Index lifecycle — boot, rebuild, incremental updates
+### 7.7 Index lifecycle — versions, live sync, integrity
 
-#### Boot
+#### Versioned indices behind aliases
 
-`backend/src/config/service-init.ts` performs a **full reindex on every process start** when `ELASTICSEARCH_URL` is set:
+Every reader and writer uses an alias (`jobs`, `candidates`, `employers`, `suggestions`), never a concrete index. The concrete index behind each alias is named `<alias>__<fingerprint>_<base36 time>`, and its `_meta.fingerprint` is a hash of the settings and mappings it was built with (`backend/src/services/search-index-lifecycle.ts`).
 
-```ts
-if (env.ELASTICSEARCH_URL) {
-  try {
-    const elasticClient = (await import('./elasticsearch')).default;
-    const health = await elasticClient.cluster.health();
-    registerService('Elasticsearch', 'connected', health.status);
-    // Full reindex on every startup: delete → recreate → seed suggestions → backfill from DB
-    await searchService.reindexAll();
-  } catch (error) {
-    registerService('Elasticsearch', 'error', (error as Error).message?.slice(0, 50));
-  }
-} else {
-  registerService('Elasticsearch', 'not_configured');
-}
-```
+At startup `searchService.syncIndices()` runs in the background on one instance at a time (Redis lock `lock:search-index-sync`, renewed every 30 s). An instance that finds the lock busy waits for it, up to 30 minutes, rather than skipping, so a deploy never misses a layout change because an integrity check held the lock:
 
-`reindexAll()` deletes `jobs`, `candidates`, `employers`, `suggestions` (each guarded by an `exists` check, each failure logged and skipped), calls `initializeIndices()` to recreate all four with current mappings, then `backfillAll()`.
+- an index whose fingerprint matches the code is left alone, so a restart changes nothing;
+- a changed or missing layout is built as a new index from PostgreSQL, in batches of 500 with refreshes off. Writes made meanwhile are re-applied, the alias switches over atomically, documents whose rows went away are pruned, and only the replaced index is deleted. Search keeps answering from the old index until the switch, and the log line reports how many documents the new index holds.
 
-`initializeIndices()` runs `createJobIndex` → `createCandidateIndex` → `createEmployerIndex` → `createSuggestionsIndex` in sequence; each is a no-op when the index already exists.
+While a kind is rebuilt its live sync pauses (Redis key `search-sync:paused:<alias>`, renewed with the lock), so the changes made during the build reach the new index after the switch instead of landing only in the old one.
 
-`backfillAll()` streams the whole corpus back in:
-
-- **Jobs**: `prisma.jobPost.findMany({ where: { status: OPEN }, include: { company: { select: { id, companyName, logo, industry, companyType, companySize, isVerified } } } })`, then `indexJob` per row. Individual failures are swallowed; the log line reports `Backfilled N/M jobs into ES`.
-- **Candidates**: `prisma.candidateProfile.findMany({ include: { user: { select: { firstName, lastName, isEmailVerified, isMobileVerified, isWhatsappVerified, lastActiveAt } } } })`, then `indexCandidate` per row.
-- **Employers**: `prisma.companyProfile.findMany()`, then `indexEmployer` per row.
-
-Because backfill runs through the same `index*` methods, the suggestions index is repopulated organically at the same time.
-
-`backfillIfEmpty()` is the cheaper variant — it counts documents in `jobs` and only runs `backfillAll()` when the count is zero.
-
-`backfillSuggestions()` deletes and recreates only the `suggestions` index (which re-triggers `seedSuggestions()`).
-
-A standalone operator entry point exists at `backend/src/scripts/reindex-all.ts`:
+`searchService.reindexAll()` forces a zero-downtime rebuild of all four indices; `backfillSuggestions()` forces one of `suggestions` only. The operator entry point is `backend/src/scripts/reindex-all.ts`:
 
 ```
 cd backend
 npx tsx src/scripts/reindex-all.ts
 ```
 
-It loads `dotenv/config`, calls `searchService.reindexAll()`, and exits.
+#### Live sync from the database
 
-#### Incremental updates — the `es-reindex-queue`
+Search follows the database itself rather than the code paths that write to it. Migration `20261012180000_search_sync_queue` adds the table `SearchSyncQueue` (`kind`, `entityId`, `seq`, `changedAt`: one row per document waiting) and triggers that write a note in the same transaction as every change, whoever makes it: the app, a cascade, a bulk update, a script or a manual SQL session.
 
-Per-document updates go through BullMQ rather than being written inline, so a slow cluster never blocks a mutation.
+| Table              | Notes written                                                                                                                                                                                    | Ignored                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `JobPost`          | `job`, on insert, update and delete                                                                                                                                                              | Updates that change only `views` or `updatedAt` |
+| `CandidateProfile` | `candidate`, on insert, update and delete                                                                                                                                                        | Updates that change only `updatedAt`            |
+| `CompanyProfile`   | `employer`, on insert, update and delete; plus `job` for its open jobs when a field their documents show changes (`companyName`, `logo`, `industry`, `companyType`, `companySize`, `isVerified`) | Updates that change only `updatedAt`            |
+| `User`             | `candidate` for the user's profile when a field its document shows changes (name, email, mobile and WhatsApp numbers, verification flags)                                                        | Everything else, including `lastActiveAt`       |
 
-**Queue** (`backend/src/jobs/es-reindex.queue.ts`): name `es-reindex-queue`, default job options `attempts: 3`, exponential backoff with a 2,000 ms base delay, `removeOnComplete: true`, `removeOnFail: false`. `addReindexJob({ indexType, documentId, action })` deduplicates by constructing a deterministic `jobId` via `safeJobId('reindex', indexType, documentId, action)`, and injects the current OpenTelemetry trace context into the payload.
+Deleting a user cascades to their profile, or their company and its jobs, and each cascaded row notes itself. A row noted again before it is applied keeps one note, with a new `seq`.
 
-```ts
-export interface ReindexJobData {
-  indexType: 'job' | 'candidate';
-  documentId: string;
-  action: 'index' | 'delete';
-}
-```
+On the worker leader, `jobs/search-sync.poller.ts` calls `searchService.drainSync()` every 2 seconds, backing off to once a minute after failures. Each round (`services/search-sync.ts`):
 
-**Worker** (`backend/src/jobs/es-reindex.worker.ts`): concurrency from `BULLMQ_ES_REINDEX_CONCURRENCY`, `lockDuration: 30000`. It resumes the propagated trace with `withExtractedContext(traceCtx, 'bullmq.process <name>', SpanKind.CONSUMER, …)`. On `action: 'delete'` it calls `deleteJob` or `deleteCandidate`. On `action: 'index'` it re-reads the row from Postgres (with the same `include` shape the backfill uses) and calls `indexJob` / `indexCandidate`; a missing row logs a warning and returns `{ action: 'skipped', reason: 'not_found' }`. After a successful index it invalidates the matching Redis response cache pattern — `es:search:jobs:*` or `es:search:candidates:*`.
+1. takes up to 500 notes in `seq` order, skipping kinds whose index is being rebuilt;
+2. re-reads the rows, writes the current documents of those that still qualify (open jobs; every profile and company) and removes the documents of the rest;
+3. refreshes the touched indices, then clears their response caches (`es:search:jobs:*`, `es:search:candidates:*`);
+4. deletes exactly the notes it applied. A note renewed meanwhile has a new `seq` and is applied again next round.
 
-The queue is registered on the Bull Board dashboard at `/api/v1/admin/queues` (see `routes/admin.routes.ts`), alongside `geocoding-queue` and fifteen others, so an admin can inspect and retry failed reindex jobs.
+Nothing else writes to the live indices. If OpenSearch is unreachable or answers 429/5xx, the notes stay and the round is retried. A document OpenSearch rejects outright (a mapping error, for example) is logged and dropped rather than retried forever; the row's next change tries again. Notes written while no instance is running are applied when the next leader starts.
 
-**Direct callers** of the indexing methods outside the queue:
+Metrics: `search_sync_applied_total{index,action}`, `search_sync_pending`, `search_sync_oldest_pending_seconds`.
 
-| Call site                       | Behaviour                                                                    |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| `services/auth.service.ts:66`   | `indexCandidate(profile)` on candidate registration                          |
-| `services/admin.service.ts:865` | `searchService.deleteJob(jobId).catch(() => {})` when an admin removes a job |
-| `jobs/geocoding.worker.ts`      | Re-indexes candidate / job / company after coordinates are resolved          |
+#### Integrity check and nightly suggestions rebuild
+
+Two scheduler jobs, declared in `jobs/search-upkeep.queue.ts`:
+
+| Job                          | Schedule                  | What it does                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-integrity-check`     | `17 * * * *` (hourly)     | Compares each index with the database both ways (documents whose rows are gone or no longer qualify; qualifying rows with no document) and notes them for the sync, skipping rows with a note already waiting. A find is logged as a warning and counted in `search_sync_repairs_total{index,reason}`: it means a change bypassed the triggers. |
+| `search-suggestions-rebuild` | `30 21 * * *` (03:00 IST) | Rebuilds `suggestions` from the seed and the current rows with no downtime (§7.6).                                                                                                                                                                                                                                                              |
 
 ---
 
@@ -9490,13 +9471,13 @@ export interface GeocodingJobData {
 
 `backend/src/jobs/geocoding.worker.ts` — concurrency from `BULLMQ_GEOCODING_CONCURRENCY` (default `1`), `lockDuration: 60000`, `stalledInterval: 30000`, and a BullMQ rate limiter of `{ max: 1, duration: 1100 }` that enforces the one-request-per-second policy at the queue level as well as inside the provider.
 
-Each job races `geocodingService.geocode(address)` against a 30-second timeout. On success it writes `latitude` / `longitude` back to the right table and **re-indexes the entity into OpenSearch** so the new coordinates become searchable:
+Each job races `geocodingService.geocode(address)` against a 30-second timeout. On success it writes `latitude` / `longitude` back to the right table. The write leaves a database note, so the live search sync re-indexes the entity within seconds (§7.7):
 
-| `entityType` | Postgres write                                             | Re-index                                          |
-| ------------ | ---------------------------------------------------------- | ------------------------------------------------- |
-| `candidate`  | `candidateProfile.update({ where: { userId: entityId } })` | `indexCandidate` (with `include: { user: true }`) |
-| `job`        | `jobPost.update({ where: { id: entityId } })`              | `indexJob` (with `include: { company: true }`)    |
-| `company`    | `companyProfile.update({ where: { id: entityId } })`       | `indexEmployer` (with `include: { user: true }`)  |
+| `entityType` | Postgres write                                             |
+| ------------ | ---------------------------------------------------------- |
+| `candidate`  | `candidateProfile.update({ where: { userId: entityId } })` |
+| `job`        | `jobPost.update({ where: { id: entityId } })`              |
+| `company`    | `companyProfile.update({ where: { id: entityId } })`       |
 
 A re-index failure is logged but does not fail the job — the coordinates are still persisted and the next reindex will pick them up.
 
@@ -16891,7 +16872,7 @@ Pagination: page defaults 1, limit defaults 20 and is capped at 100.
 
 #### 12.9.2 The Bull Board queue monitor
 
-`/api/v1/admin/queues` mounts `@bull-board/express` with all seventeen BullMQ queues registered as `BullMQAdapter`s: `emailQueue`, `smsQueue`, `fcmQueue`, `webPushQueue`, `inAppQueue`, `whatsappQueue`, `whatsappInboundQueue`, `whatsappMediaQueue`, `whatsappCampaignQueue`, `webhookQueue`, `matchingQueue`, `geocodingQueue`, `resumeParseQueue`, `esReindexQueue`, `schedulerQueue`, `onboardingDripQueue`, `imageProcessingQueue`.
+`/api/v1/admin/queues` mounts `@bull-board/express` with all sixteen BullMQ queues registered as `BullMQAdapter`s: `emailQueue`, `smsQueue`, `fcmQueue`, `webPushQueue`, `inAppQueue`, `whatsappQueue`, `whatsappInboundQueue`, `whatsappMediaQueue`, `whatsappCampaignQueue`, `webhookQueue`, `matchingQueue`, `geocodingQueue`, `resumeParseQueue`, `schedulerQueue`, `onboardingDripQueue`, `imageProcessingQueue`.
 
 It is `superAdminOnly` and `platform.queues` is not grantable — the queue UI can drain, retry and delete live jobs across every system.
 
@@ -19841,11 +19822,13 @@ interval and a hard limiter of `{ max: 1, duration: 1100 }` — one request ever
 Nominatim policy at the queue level as well as inside the provider. Per job it races the geocode against a
 30-second timeout, then:
 
-| `entityType` | Writes                                              | Re-indexes                              |
-| ------------ | --------------------------------------------------- | --------------------------------------- |
-| `candidate`  | `CandidateProfile.latitude/longitude` (by `userId`) | `searchService.indexCandidate(profile)` |
-| `job`        | `JobPost.latitude/longitude`                        | `searchService.indexJob(jobPost)`       |
-| `company`    | `CompanyProfile.latitude/longitude`                 | `searchService.indexEmployer(company)`  |
+| `entityType` | Writes                                              |
+| ------------ | --------------------------------------------------- |
+| `candidate`  | `CandidateProfile.latitude/longitude` (by `userId`) |
+| `job`        | `JobPost.latitude/longitude`                        |
+| `company`    | `CompanyProfile.latitude/longitude`                 |
+
+The write leaves a database note; the live search sync re-indexes the entity within seconds (§7.7).
 
 Re-indexing is wrapped in its own try/catch so an Elasticsearch failure doesn't undo the coordinate write.
 
@@ -21724,7 +21707,7 @@ if (error instanceof PermanentSmsError) {
 
 Hire Adda uses three distinct dead-letter mechanisms.
 
-**1. BullMQ's failed set as the DLQ.** Every queue that carries business-critical work sets `removeOnFail: false` (or a large retained count), so exhausted jobs persist in Redis for inspection and manual replay through Bull Board. Queues configured this way: `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `es-reindex-queue`, `onboarding-drip-queue`, `scheduler-queue`, `email-campaign-queue`, `whatsapp-campaign-queue`, and `bigquery-billing-sync` (whose comment reads `keep dead-letter for super-admin replay`).
+**1. BullMQ's failed set as the DLQ.** Every queue that carries business-critical work sets `removeOnFail: false` (or a large retained count), so exhausted jobs persist in Redis for inspection and manual replay through Bull Board. Queues configured this way: `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `onboarding-drip-queue`, `scheduler-queue`, `email-campaign-queue`, `whatsapp-campaign-queue`, and `bigquery-billing-sync` (whose comment reads `keep dead-letter for super-admin replay`).
 
 **2. A database-backed retry sweep for payment webhooks.** Razorpay webhook events are persisted as `RazorpayWebhookEvent` rows before processing. When BullMQ's 5 attempts are exhausted the row lands in `status = FAILED`. The `webhook-retry-sweep` cron (every 5 minutes) then resurrects it — up to `MAX_TOTAL_ATTEMPTS = 10` combined attempts, `SWEEP_BATCH_SIZE = 50` rows per tick — and after the cap the row is left for manual super-admin replay. Details in §16.8.32.
 
@@ -21758,13 +21741,12 @@ export function safeJobId(...parts: Array<string | number>): string {
 
 Call sites and their dedup semantics:
 
-| Producer                      | ID                                                    | Collapses                                                                                                                                   |
-| ----------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `es-reindex.queue.ts`         | `safeJobId('reindex', indexType, documentId, action)` | Repeated index/delete of the same document                                                                                                  |
-| `follower-notify.queue.ts`    | `safeJobId('follow', companyId, jobId)`               | Re-publishing the same job                                                                                                                  |
-| `invoice-generation.queue.ts` | `safeJobId('invoice', invoiceId)`                     | Duplicate PDF generation                                                                                                                    |
-| `onboarding-drip.queue.ts`    | `safeJobId('drip', userId, role, step)`               | Re-signup / capability re-activation; `role` is in the key so a `VENDOR_CONNECT` drip does not collide with the same user's `EMPLOYER` drip |
-| `matching.worker.ts`          | `safeJobId('match-digest', candidateUserId)`          | An employer bulk-posting 20 roles → one digest per candidate                                                                                |
+| Producer                      | ID                                           | Collapses                                                                                                                                   |
+| ----------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `follower-notify.queue.ts`    | `safeJobId('follow', companyId, jobId)`      | Re-publishing the same job                                                                                                                  |
+| `invoice-generation.queue.ts` | `safeJobId('invoice', invoiceId)`            | Duplicate PDF generation                                                                                                                    |
+| `onboarding-drip.queue.ts`    | `safeJobId('drip', userId, role, step)`      | Re-signup / capability re-activation; `role` is in the key so a `VENDOR_CONNECT` drip does not collide with the same user's `EMPLOYER` drip |
+| `matching.worker.ts`          | `safeJobId('match-digest', candidateUserId)` | An employer bulk-posting 20 roles → one digest per candidate                                                                                |
 
 Three id forms deliberately keep the legacy exactly-two-colon shape, each with an inline warning not to add a fourth segment: `review-aggregate.queue.ts` uses `agg:${companyId}:${window}` (a 5-second debounce window), `webhook-retry-sweep.worker.ts` uses `sweep:${row.id}:r${retryCount + 1}`, and `geocoding.queue.ts` uses the colon-free `geocode-${entityType}-${entityId}`. `whatsapp-inbound.queue.ts` passes the raw `eventRowId` as the job id, giving one job per persisted webhook event row.
 
@@ -21808,13 +21790,13 @@ export function injectTraceContext(): Record<string, string> {
 export function withExtractedContext<T>(carrier, name, kind, fn): Promise<T>; // creates a child span, records exceptions, always ends
 ```
 
-Producers attach `_traceContext: injectTraceContext()` to `job.data`; consumers open a span named `bullmq.process <job.name>` with `SpanKind.CONSUMER`. Every one of the 26 workers wraps its processor in `withExtractedContext`, and the scheduler worker wraps the entire `switch`, so each cron job gets its own named span (`bullmq.process check-expired-jobs`, `bullmq.process wa-drip-tick`, and so on).
+Producers attach `_traceContext: injectTraceContext()` to `job.data`; consumers open a span named `bullmq.process <job.name>` with `SpanKind.CONSUMER`. Every one of the 25 workers wraps its processor in `withExtractedContext`, and the scheduler worker wraps the entire `switch`, so each cron job gets its own named span (`bullmq.process check-expired-jobs`, `bullmq.process wa-drip-tick`, and so on).
 
 ---
 
 ### 16.6 Complete queue inventory
 
-Twenty-six BullMQ queues. `scheduler-queue` carries 56 distinct job names, enumerated separately in §16.8.
+Twenty-five BullMQ queues. `scheduler-queue` carries 58 distinct job names, enumerated separately in §16.8. Live search sync is not a queue (§16.7.17).
 
 | #   | Queue name                | Module                           | Trigger                                                                         | Attempts / backoff   | Concurrency (env, default)                   | Rate limiter                           | Purpose                                        |
 | --- | ------------------------- | -------------------------------- | ------------------------------------------------------------------------------- | -------------------- | -------------------------------------------- | -------------------------------------- | ---------------------------------------------- |
@@ -21833,36 +21815,35 @@ Twenty-six BullMQ queues. `scheduler-queue` carries 56 distinct job names, enume
 | 13  | `matching-queue`          | `matching.queue.ts`              | Event: job posted, profile/resume updated, Kafka consumer, resume flow child    | 3 · exp 1 s          | `BULLMQ_MATCHING_CONCURRENCY` = 3            | 5/s                                    | Candidate↔job scoring + match digests          |
 | 14  | `geocoding-queue`         | `geocoding.queue.ts`             | Event: `addGeocodingJob()` on address change                                    | 3 · exp 2 s          | `BULLMQ_GEOCODING_CONCURRENCY` = 1           | **1 per 1100 ms**                      | Address → lat/lon + ES re-index                |
 | 15  | `resume-parse`            | `resume-parse.queue.ts`          | Event: `startResumeFlow()` on resume upload                                     | 2 · exp 2 s          | `BULLMQ_RESUME_PARSE_CONCURRENCY` = 2        | —                                      | Document AI OCR + AI field extraction          |
-| 16  | `es-reindex-queue`        | `es-reindex.queue.ts`            | Event: `addReindexJob()` from job/candidate services + Kafka `ha.jobs`          | 3 · exp 2 s          | `BULLMQ_ES_REINDEX_CONCURRENCY` = 3          | —                                      | Elasticsearch index / delete + cache bust      |
-| 17  | `onboarding-drip-queue`   | `onboarding-drip.queue.ts`       | Event: `scheduleOnboardingDrip()` — 3 delayed jobs at +1d/+3d/+7d               | 3 · exp 5 s          | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY` = 3     | —                                      | Role-specific onboarding email sequence        |
-| 18  | `image-processing-queue`  | `image-processing.queue.ts`      | Event: `addImageJob()` on avatar/logo/cover upload                              | 2 · exp 5 s          | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY` = 2    | —                                      | Sharp resize → 3 WebP variants → Cloudinary    |
-| 19  | `scheduler-queue`         | `scheduler.queue.ts`             | **56 cron / on-demand job names**                                               | 3 · exp 5 s          | `BULLMQ_SCHEDULER_CONCURRENCY` = 2           | —                                      | All periodic work + on-demand data export      |
-| 20  | `razorpay-webhook`        | `razorpay-webhook.queue.ts`      | Event: `POST` webhook controller; cron `webhook-retry-sweep`                    | 5 · exp 2 s          | `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY` = 5    | 50/s                                   | Process persisted Razorpay webhook events      |
-| 21  | `invoice-generation`      | `invoice-generation.queue.ts`    | Event: invoice service via `registerInvoicePdfEnqueuer`                         | 5 · exp 5 s          | `BULLMQ_INVOICE_GEN_CONCURRENCY` = 2         | 10/s                                   | Render + upload invoice PDF                    |
-| 22  | `fraud-scan`              | `fraud-scan.queue.ts`            | Event: `payment.service` after payment recorded                                 | 3 · exp 5 s          | `BULLMQ_FRAUD_SCAN_CONCURRENCY` = 3          | 30/s                                   | Rule-based fraud scoring of a payment          |
-| 23  | `bigquery-billing-sync`   | `bigquery-billing-sync.queue.ts` | Event: `enqueueBillingBigQueryEvent()` from billing notifications               | 3 · exp 5 s          | `BULLMQ_BIGQUERY_BILLING_CONCURRENCY` = 5    | —                                      | Stream billing analytics rows into BigQuery    |
-| 24  | `payment-status-poll`     | `payment-status-poll.queue.ts`   | Event: `order.service.createOrder()` (+30 s delay), self re-enqueue, cron sweep | **1** (self-managed) | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY` = 2 | —                                      | Poll Razorpay when a webhook never lands       |
-| 25  | `follower-notify-queue`   | `follower-notify.queue.ts`       | Event: `enqueueFollowerNotify()` from `job.service.createJob`                   | 3 · exp 60 s         | `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` = 5     | —                                      | Fan out "company you follow is hiring"         |
-| 26  | `review-aggregate-queue`  | `review-aggregate.queue.ts`      | Event: review create/update/delete/vote/moderation; cron sweep                  | 3 · exp 30 s         | `BULLMQ_REVIEW_AGGREGATE_CONCURRENCY` = 5    | —                                      | Recompute `CompanyReviewAggregate`             |
+| 16  | `onboarding-drip-queue`   | `onboarding-drip.queue.ts`       | Event: `scheduleOnboardingDrip()` — 3 delayed jobs at +1d/+3d/+7d               | 3 · exp 5 s          | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY` = 3     | —                                      | Role-specific onboarding email sequence        |
+| 17  | `image-processing-queue`  | `image-processing.queue.ts`      | Event: `addImageJob()` on avatar/logo/cover upload                              | 2 · exp 5 s          | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY` = 2    | —                                      | Sharp resize → 3 WebP variants → Cloudinary    |
+| 18  | `scheduler-queue`         | `scheduler.queue.ts`             | **56 cron / on-demand job names**                                               | 3 · exp 5 s          | `BULLMQ_SCHEDULER_CONCURRENCY` = 2           | —                                      | All periodic work + on-demand data export      |
+| 19  | `razorpay-webhook`        | `razorpay-webhook.queue.ts`      | Event: `POST` webhook controller; cron `webhook-retry-sweep`                    | 5 · exp 2 s          | `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY` = 5    | 50/s                                   | Process persisted Razorpay webhook events      |
+| 20  | `invoice-generation`      | `invoice-generation.queue.ts`    | Event: invoice service via `registerInvoicePdfEnqueuer`                         | 5 · exp 5 s          | `BULLMQ_INVOICE_GEN_CONCURRENCY` = 2         | 10/s                                   | Render + upload invoice PDF                    |
+| 21  | `fraud-scan`              | `fraud-scan.queue.ts`            | Event: `payment.service` after payment recorded                                 | 3 · exp 5 s          | `BULLMQ_FRAUD_SCAN_CONCURRENCY` = 3          | 30/s                                   | Rule-based fraud scoring of a payment          |
+| 22  | `bigquery-billing-sync`   | `bigquery-billing-sync.queue.ts` | Event: `enqueueBillingBigQueryEvent()` from billing notifications               | 3 · exp 5 s          | `BULLMQ_BIGQUERY_BILLING_CONCURRENCY` = 5    | —                                      | Stream billing analytics rows into BigQuery    |
+| 23  | `payment-status-poll`     | `payment-status-poll.queue.ts`   | Event: `order.service.createOrder()` (+30 s delay), self re-enqueue, cron sweep | **1** (self-managed) | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY` = 2 | —                                      | Poll Razorpay when a webhook never lands       |
+| 24  | `follower-notify-queue`   | `follower-notify.queue.ts`       | Event: `enqueueFollowerNotify()` from `job.service.createJob`                   | 3 · exp 60 s         | `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` = 5     | —                                      | Fan out "company you follow is hiring"         |
+| 25  | `review-aggregate-queue`  | `review-aggregate.queue.ts`      | Event: review create/update/delete/vote/moderation; cron sweep                  | 3 · exp 30 s         | `BULLMQ_REVIEW_AGGREGATE_CONCURRENCY` = 5    | —                                      | Recompute `CompanyReviewAggregate`             |
 
 Retention (`removeOnComplete` / `removeOnFail`) per queue:
 
-| Queue                                                                                                                                                                                                                                                                                          | `removeOnComplete` | `removeOnFail`         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- |
-| `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `es-reindex-queue`, `onboarding-drip-queue`, `whatsapp-campaign-queue`, `email-campaign-queue` | `true`             | `false` (kept forever) |
-| `scheduler-queue`                                                                                                                                                                                                                                                                              | `true`             | `false`                |
-| `whatsapp-media-queue`                                                                                                                                                                                                                                                                         | `true`             | `500`                  |
-| `email-bulk-queue`                                                                                                                                                                                                                                                                             | `true`             | `100`                  |
-| `image-processing-queue`                                                                                                                                                                                                                                                                       | `100`              | `200`                  |
-| `fraud-scan`                                                                                                                                                                                                                                                                                   | `100`              | `500`                  |
-| `invoice-generation`                                                                                                                                                                                                                                                                           | `100`              | `500`                  |
-| `razorpay-webhook`                                                                                                                                                                                                                                                                             | `200`              | `1000`                 |
-| `bigquery-billing-sync`                                                                                                                                                                                                                                                                        | `{ count: 1000 }`  | `false`                |
-| `payment-status-poll`                                                                                                                                                                                                                                                                          | `{ count: 500 }`   | `{ count: 200 }`       |
-| `follower-notify-queue`                                                                                                                                                                                                                                                                        | `{ age: 3600 }`    | `{ age: 86400 }`       |
-| `review-aggregate-queue`                                                                                                                                                                                                                                                                       | `{ age: 3600 }`    | `{ age: 86400 }`       |
+| Queue                                                                                                                                                                                                                                                                      | `removeOnComplete` | `removeOnFail`         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- |
+| `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `onboarding-drip-queue`, `whatsapp-campaign-queue`, `email-campaign-queue` | `true`             | `false` (kept forever) |
+| `scheduler-queue`                                                                                                                                                                                                                                                          | `true`             | `false`                |
+| `whatsapp-media-queue`                                                                                                                                                                                                                                                     | `true`             | `500`                  |
+| `email-bulk-queue`                                                                                                                                                                                                                                                         | `true`             | `100`                  |
+| `image-processing-queue`                                                                                                                                                                                                                                                   | `100`              | `200`                  |
+| `fraud-scan`                                                                                                                                                                                                                                                               | `100`              | `500`                  |
+| `invoice-generation`                                                                                                                                                                                                                                                       | `100`              | `500`                  |
+| `razorpay-webhook`                                                                                                                                                                                                                                                         | `200`              | `1000`                 |
+| `bigquery-billing-sync`                                                                                                                                                                                                                                                    | `{ count: 1000 }`  | `false`                |
+| `payment-status-poll`                                                                                                                                                                                                                                                      | `{ count: 500 }`   | `{ count: 200 }`       |
+| `follower-notify-queue`                                                                                                                                                                                                                                                    | `{ age: 3600 }`    | `{ age: 86400 }`       |
+| `review-aggregate-queue`                                                                                                                                                                                                                                                   | `{ age: 3600 }`    | `{ age: 86400 }`       |
 
-**Operator surface.** Seventeen of these queues are mounted in a Bull Board dashboard at `/api/v1/admin/queues` (`backend/src/routes/admin.routes.ts`): `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `whatsapp-media-queue`, `whatsapp-campaign-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `es-reindex-queue`, `scheduler-queue`, `onboarding-drip-queue`, `image-processing-queue`. The mount is `superAdminOnly` and deliberately **not** grantable through the PBAC registry:
+**Operator surface.** Sixteen of these queues are mounted in a Bull Board dashboard at `/api/v1/admin/queues` (`backend/src/routes/admin.routes.ts`): `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `whatsapp-media-queue`, `whatsapp-campaign-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `scheduler-queue`, `onboarding-drip-queue`, `image-processing-queue`. The mount is `superAdminOnly` and deliberately **not** grantable through the PBAC registry:
 
 ```ts
 // Bull Board queue monitor dashboard. SUPER_ADMIN only and NOT grantable —
@@ -22109,7 +22090,7 @@ const MATCH_COOLDOWN_MS = Number(process.env.MATCH_DIGEST_COOLDOWN_MS ?? 10 * 60
 
 **Worker:** `createGeocodingWorker()` — concurrency **1**, `lockDuration` 60 s, `stalledInterval` 30 s, and a limiter of **`max: 1, duration: 1100`** — one request per 1.1 seconds, i.e. the provider's 1 req/sec contract plus margin. 30-second timeout.
 
-On a successful geocode it writes `latitude`/`longitude` to `candidateProfile` (by `userId`), `jobPost` (by `id`) or `companyProfile` (by `id`), then re-indexes the entity into Elasticsearch through `searchService.indexCandidate` / `indexJob` / `indexEmployer` so geo-search sees the new coordinates immediately. Each re-index is separately try/caught — a search-cluster hiccup must not undo a successful geocode. A no-result geocode returns `{ success: false, address }` and logs a warning rather than throwing.
+On a successful geocode it writes `latitude`/`longitude` to `candidateProfile` (by `userId`), `jobPost` (by `id`) or `companyProfile` (by `id`), and the write leaves a database note that the live search sync applies within seconds (§16.7.17), so a search-cluster hiccup can neither undo nor lose a successful geocode. A no-result geocode returns `{ success: false, address }` and logs a warning rather than throwing.
 
 #### 16.7.16 `resume-parse` — Document AI extraction
 
@@ -22133,17 +22114,13 @@ The error message names the four things to check: `DOCUMENT_AI_PROCESSOR_ID`, `G
 
 On success it writes `CandidateProfile.parsedResumeData` with the extracted fields plus a `_metadata` block (`confidence`, `confidenceFields`, `warnings`, `parsedAt`, `fileSize`, `mimeType`, `hasImages`) and notifies the candidate on `in_app`, `fcm` and `web_push` — with the title and copy switching between _Resume Parsed Successfully_ and _Resume Parsed - Review Needed_ depending on whether warnings were produced, and always quoting the confidence percentage.
 
-#### 16.7.17 `es-reindex-queue` — Elasticsearch synchronisation
+#### 16.7.17 Live search sync (replaced `es-reindex-queue`)
 
-**Who it serves:** everyone who searches. Keeps the search index consistent with Postgres.
+**Who it serves:** everyone who searches. Keeps the search indices consistent with Postgres.
 
-**Trigger:** `addReindexJob({ indexType, documentId, action })` from `services/job.service.ts`, `services/candidate.service.ts`, `job-expiration.worker.ts` (action `delete`), `scheduled-publish.worker.ts` (action `index`), and the Kafka consumer for `ha.jobs` events (`job.posted` → index, `job.deleted` → delete).
+Not a BullMQ queue. Database triggers write a note to the `SearchSyncQueue` table for every insert, update and delete of a job, candidate profile or company, and for changes to the user fields a candidate's document shows, in the same transaction, whoever makes the change. On the worker leader, `search-sync.poller.ts` applies the notes every 2 seconds: it re-reads each row, writes or removes its document, refreshes the touched indices and clears the matching response caches (`es:search:jobs:*`, `es:search:candidates:*`). A failed round leaves its notes for the next one, and the hourly `search-integrity-check` repairs anything that bypassed the triggers. Full detail in §7.7.
 
-**Worker:** `createEsReindexWorker()` — concurrency 3, `lockDuration` 30 s, 3 attempts with exponential backoff from 2 s.
-
-For `action: 'delete'` it calls `searchService.deleteJob` or `deleteCandidate`. For `action: 'index'` it re-reads the row from Postgres with exactly the projection the index needs — for a job, the company's `id, companyName, logo, industry, companyType, companySize, isVerified`; for a candidate, the user's `firstName, lastName, email, isEmailVerified, isMobileVerified, isWhatsappVerified, mobileNumber, whatsappNumber, lastActiveAt` — and a missing row returns `{ action: 'skipped', reason: 'not_found' }` instead of failing. After indexing it fires `invalidateCache('es:search:jobs:*')` or `invalidateCache('es:search:candidates:*')` so cached result pages do not serve stale data.
-
-This queue is the one whose enqueue bug motivated `safeJobId()` — the old colon-delimited id was rejected at enqueue time inside a swallowed `.catch()`, so "NO job update/close/expiry ever reindexed and the Kafka consumer dead-lettered every ha.jobs event".
+It replaced `es-reindex-queue`, which relied on every write path remembering to enqueue: admin user deletes cascaded to profiles, companies and jobs without telling search, and an enqueue that failed was lost.
 
 #### 16.7.18 `onboarding-drip-queue` — the welcome sequence
 
@@ -22288,64 +22265,66 @@ All periodic work runs on `scheduler-queue`. Registration happens at import time
 
 Note on time zones: cron patterns are evaluated in the container's clock (UTC in production), and several registrations document their IST intent explicitly — `send-billing-reminders` at `30 3 * * *` is "09:00 IST", `sync-settlements` at `30 20 * * *` is "02:00 IST", `sync-disputes` at `30 21 * * *` is "03:00 IST", `auto-renew-one-time-plans` at `30 0 * * *` is "06:00 IST".
 
-| #   | Job name                           | Cron           | Handler (module)                                   | What it does                                                              |
-| --- | ---------------------------------- | -------------- | -------------------------------------------------- | ------------------------------------------------------------------------- |
-| 1   | `check-expired-jobs`               | `0 */6 * * *`  | `handleJobExpiration` (`job-expiration.worker.ts`) | Flip `OPEN` jobs past `expiresAt` to `EXPIRED`, de-index, notify employer |
-| 2   | `send-engagement-nudges`           | `30 9 * * *`   | `handleJobEngagementNudge`                         | Nudge zero-application jobs and dormant employers                         |
-| 3   | `cleanup-tokens`                   | `0 3 * * *`    | `handleTokenCleanup`                               | Delete expired auth/verification tokens                                   |
-| 4   | `check-sla-breaches`               | `*/15 * * * *` | `handleSlaCheck`                                   | Auto-escalate overdue verifications, alert admins                         |
-| 5   | `process-alerts`                   | `0 * * * *`    | `handleJobAlert`                                   | Run saved candidate job alerts                                            |
-| 6   | `send-job-recommendations`         | `30 8 * * *`   | `handleJobRecommendationDigest`                    | The "Jobs for you" digest                                                 |
-| 7   | `digest-saved-jobs-closing`        | `45 8 * * *`   | `handleSavedJobsClosingDigest`                     | Saved jobs closing within 3 days                                          |
-| 8   | `digest-applications-awaiting`     | `15 9 * * *`   | `handleApplicationsAwaitingDigest`                 | Employer: unreviewed applications                                         |
-| 9   | `digest-followed-companies`        | `45 9 * * *`   | `handleFollowedCompanyJobsDigest`                  | New roles at followed companies                                           |
-| 10  | `digest-candidate-recommendations` | `15 10 * * *`  | `handleCandidateRecommendationsDigest`             | Employer: new scored candidates                                           |
-| 11  | `digest-cv-search-alerts`          | `45 10 * * *`  | `handleCvSearchAlertsDigest`                       | Employer: new hits on saved CV searches                                   |
-| 12  | `digest-profile-views`             | `15 11 * * *`  | `handleProfileViewsDigest`                         | Candidate: recruiter views this week                                      |
-| 13  | `send-profile-reminders`           | `0 10 * * 1`   | `handleProfileReminder`                            | Nudge candidates under 80% profile completeness                           |
-| 14  | `check-scheduled-jobs`             | `*/5 * * * *`  | `handleScheduledPublish`                           | Publish `DRAFT` jobs whose `scheduledPublishAt` arrived                   |
-| 15  | `send-weekly-digest`               | `0 9 * * 1`    | `handleWeeklyDigest`                               | Employer weekly hiring summary                                            |
-| 16  | `export-data`                      | on demand      | `handleDataExport`                                 | GDPR export, candidate XLSX/CSV export, resume ZIP export                 |
-| 17  | `db-backup`                        | `0 2 * * *`    | `handleDbBackup`                                   | `pg_dump` → gzip → Cloudflare R2                                          |
-| 18  | `backup-cleanup`                   | `0 4 * * 0`    | `handleBackupCleanup`                              | Delete R2 backups past retention                                          |
-| 19  | `export-cleanup`                   | `0 5 * * *`    | `handleExportCleanup`                              | Delete expired export files from R2                                       |
-| 20  | `send-expiration-warnings`         | `0 9 * * *`    | `handleExpirationWarning`                          | Warn employers 3 days before a job expires                                |
-| 21  | `send-review-reminders`            | `0 10 * * *`   | `handleReviewReminder`                             | Remind employers about 48h-unreviewed applications                        |
-| 22  | `check-stale-profiles`             | `0 10 * * 1`   | `handleStaleProfileCheck`                          | Nudge active candidates whose profile is 3+ months old                    |
-| 23  | `flush-view-counters`              | `*/5 * * * *`  | `handleViewCounterFlush`                           | Flush Redis job-view counters into Postgres                               |
-| 24  | `send-billing-reminders`           | `30 3 * * *`   | `handleBillingReminder`                            | 7d/3d/1d renewal reminders                                                |
-| 25  | `sweep-expired-entitlements`       | `15 * * * *`   | `handleEntitlementExpiry`                          | `ACTIVE → EXPIRED`, mature scheduled downgrades                           |
-| 26  | `sync-settlements`                 | `30 20 * * *`  | `handleSettlementSync`                             | Pull yesterday's Razorpay settlements                                     |
-| 27  | `sync-disputes`                    | `30 21 * * *`  | `handleDisputeSync`                                | Reconcile Razorpay disputes                                               |
-| 28  | `subscription-renewal-precheck`    | `*/30 * * * *` | `handleSubscriptionRenewal`                        | Reconcile subs, check mandates, T-1 reminder                              |
-| 29  | `payment-status-sweep`             | `*/5 * * * *`  | `handlePaymentStatusSweep`                         | Enqueue polls for un-finalised orders                                     |
-| 30  | `process-payment-retries`          | `*/10 * * * *` | `handlePaymentRetry`                               | Run due payment retries                                                   |
-| 31  | `expire-pending-orders`            | `15 * * * *`   | `handleExpirePendingOrders`                        | Expire pending orders past TTL                                            |
-| 32  | `auto-renew-one-time-plans`        | `30 0 * * *`   | `handleAutoRenewOneTimePlans`                      | Auto-renew one-time plans flagged `autoRenew`                             |
-| 33  | `webhook-retry-sweep`              | `*/5 * * * *`  | `handleWebhookRetrySweep`                          | Resurrect FAILED Razorpay webhook rows                                    |
-| 34  | `vendor-lead-expiry-sweep`         | `0 * * * *`    | `handleVendorLeadExpiry`                           | `PENDING → EXPIRED` vendor leads                                          |
-| 35  | `search-history-sweep`             | `*/30 * * * *` | `handleSearchHistorySweep`                         | TTL + per-owner cap on `SearchHistory`                                    |
-| 36  | `refresh-industry-averages`        | `0 */6 * * *`  | `handleReviewIndustryAverages`                     | Recompute per-industry rating averages                                    |
-| 37  | `sweep-review-aggregates`          | `0 */12 * * *` | `handleReviewAggregateSweep`                       | Re-enqueue aggregates older than 24h                                      |
-| 38  | `wa-sync-templates`                | `0 */6 * * *`  | `handleWaSyncTemplates`                            | Refresh template status/quality from Meta                                 |
-| 39  | `wa-run-scheduled-campaigns`       | `* * * * *`    | `handleWaScheduledCampaigns`                       | Launch WhatsApp campaigns whose `scheduledAt` arrived                     |
-| 40  | `wa-sync-channel-health`           | `*/15 * * * *` | `handleWaSyncChannelHealth`                        | Pull quality rating + messaging tier, write snapshot + gauges             |
-| 41  | `wa-prune-retention`               | `30 3 * * *`   | `handleWaPruneRetention`                           | Delete messages + R2 media + raw webhook events past retention            |
-| 42  | `wa-event-recovery`                | `*/5 * * * *`  | `handleWaEventRecovery`                            | Re-enqueue stuck inbound webhook events                                   |
-| 43  | `wa-campaign-recovery`             | `*/10 * * * *` | `handleWaCampaignRecovery`                         | Complete or re-batch stalled campaigns                                    |
-| 44  | `wa-drip-tick`                     | `*/5 * * * *`  | `handleWaDripTick`                                 | Advance due drip (SEQUENCE) recipients                                    |
-| 45  | `wa-scheduled-tick`                | `* * * * *`    | `handleWaScheduledTick`                            | Dispatch due send-later messages                                          |
-| 46  | `wa-recurring-tick`                | `0 * * * *`    | `handleWaRecurringTick`                            | Clone + relaunch recurring campaigns                                      |
-| 47  | `email-run-scheduled-campaigns`    | `* * * * *`    | `handleEmailScheduledCampaigns`                    | Launch email campaigns whose `scheduledAt` arrived                        |
-| 48  | `email-drip-tick`                  | `*/5 * * * *`  | `handleEmailDripTick`                              | Advance due email drip recipients                                         |
-| 49  | `email-scheduled-tick`             | `* * * * *`    | `handleEmailScheduledTick`                         | Dispatch due send-later inbox replies                                     |
-| 50  | `email-campaign-recovery`          | `*/10 * * * *` | `handleEmailCampaignRecovery`                      | Complete or re-batch stalled email campaigns                              |
-| 51  | `email-recurring-tick`             | `0 * * * *`    | `handleEmailRecurringTick`                         | Clone + relaunch recurring email campaigns                                |
-| 52  | `email-prune-retention`            | `45 3 * * *`   | `handleEmailPruneRetention`                        | Prune email events / send logs / clicks / raw inbound                     |
-| 53  | `email-deliverability-verify`      | `15 4 * * *`   | `handleEmailDeliverabilityVerify`                  | Verify SPF/DKIM/DMARC, advance warm-up day                                |
-| 54  | `email-bulk-cleanup`               | `*/10 * * * *` | `handleEmailBulkCleanup`                           | Sweep expired undo snapshots + old bulk-job rows                          |
-| 55  | `pbac-sweep-locks`                 | `*/10 * * * *` | `handlePbacSweepLocks`                             | Delete expired admin resource locks                                       |
-| 56  | `pbac-sweep-grants`                | `25 * * * *`   | `handlePbacSweepGrants`                            | Delete expired grants/assignments, prune activity log                     |
+| #   | Job name                           | Cron           | Handler (module)                                         | What it does                                                              |
+| --- | ---------------------------------- | -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 1   | `check-expired-jobs`               | `0 */6 * * *`  | `handleJobExpiration` (`job-expiration.worker.ts`)       | Flip `OPEN` jobs past `expiresAt` to `EXPIRED`, de-index, notify employer |
+| 2   | `send-engagement-nudges`           | `30 9 * * *`   | `handleJobEngagementNudge`                               | Nudge zero-application jobs and dormant employers                         |
+| 3   | `cleanup-tokens`                   | `0 3 * * *`    | `handleTokenCleanup`                                     | Delete expired auth/verification tokens                                   |
+| 4   | `check-sla-breaches`               | `*/15 * * * *` | `handleSlaCheck`                                         | Auto-escalate overdue verifications, alert admins                         |
+| 5   | `process-alerts`                   | `0 * * * *`    | `handleJobAlert`                                         | Run saved candidate job alerts                                            |
+| 6   | `send-job-recommendations`         | `30 8 * * *`   | `handleJobRecommendationDigest`                          | The "Jobs for you" digest                                                 |
+| 7   | `digest-saved-jobs-closing`        | `45 8 * * *`   | `handleSavedJobsClosingDigest`                           | Saved jobs closing within 3 days                                          |
+| 8   | `digest-applications-awaiting`     | `15 9 * * *`   | `handleApplicationsAwaitingDigest`                       | Employer: unreviewed applications                                         |
+| 9   | `digest-followed-companies`        | `45 9 * * *`   | `handleFollowedCompanyJobsDigest`                        | New roles at followed companies                                           |
+| 10  | `digest-candidate-recommendations` | `15 10 * * *`  | `handleCandidateRecommendationsDigest`                   | Employer: new scored candidates                                           |
+| 11  | `digest-cv-search-alerts`          | `45 10 * * *`  | `handleCvSearchAlertsDigest`                             | Employer: new hits on saved CV searches                                   |
+| 12  | `digest-profile-views`             | `15 11 * * *`  | `handleProfileViewsDigest`                               | Candidate: recruiter views this week                                      |
+| 13  | `send-profile-reminders`           | `0 10 * * 1`   | `handleProfileReminder`                                  | Nudge candidates under 80% profile completeness                           |
+| 14  | `check-scheduled-jobs`             | `*/5 * * * *`  | `handleScheduledPublish`                                 | Publish `DRAFT` jobs whose `scheduledPublishAt` arrived                   |
+| 15  | `send-weekly-digest`               | `0 9 * * 1`    | `handleWeeklyDigest`                                     | Employer weekly hiring summary                                            |
+| 16  | `export-data`                      | on demand      | `handleDataExport`                                       | GDPR export, candidate XLSX/CSV export, resume ZIP export                 |
+| 17  | `db-backup`                        | `0 2 * * *`    | `handleDbBackup`                                         | `pg_dump` → gzip → Cloudflare R2                                          |
+| 18  | `backup-cleanup`                   | `0 4 * * 0`    | `handleBackupCleanup`                                    | Delete R2 backups past retention                                          |
+| 19  | `export-cleanup`                   | `0 5 * * *`    | `handleExportCleanup`                                    | Delete expired export files from R2                                       |
+| 20  | `send-expiration-warnings`         | `0 9 * * *`    | `handleExpirationWarning`                                | Warn employers 3 days before a job expires                                |
+| 21  | `send-review-reminders`            | `0 10 * * *`   | `handleReviewReminder`                                   | Remind employers about 48h-unreviewed applications                        |
+| 22  | `check-stale-profiles`             | `0 10 * * 1`   | `handleStaleProfileCheck`                                | Nudge active candidates whose profile is 3+ months old                    |
+| 23  | `flush-view-counters`              | `*/5 * * * *`  | `handleViewCounterFlush`                                 | Flush Redis job-view counters into Postgres                               |
+| 24  | `send-billing-reminders`           | `30 3 * * *`   | `handleBillingReminder`                                  | 7d/3d/1d renewal reminders                                                |
+| 25  | `sweep-expired-entitlements`       | `15 * * * *`   | `handleEntitlementExpiry`                                | `ACTIVE → EXPIRED`, mature scheduled downgrades                           |
+| 26  | `sync-settlements`                 | `30 20 * * *`  | `handleSettlementSync`                                   | Pull yesterday's Razorpay settlements                                     |
+| 27  | `sync-disputes`                    | `30 21 * * *`  | `handleDisputeSync`                                      | Reconcile Razorpay disputes                                               |
+| 28  | `subscription-renewal-precheck`    | `*/30 * * * *` | `handleSubscriptionRenewal`                              | Reconcile subs, check mandates, T-1 reminder                              |
+| 29  | `payment-status-sweep`             | `*/5 * * * *`  | `handlePaymentStatusSweep`                               | Enqueue polls for un-finalised orders                                     |
+| 30  | `process-payment-retries`          | `*/10 * * * *` | `handlePaymentRetry`                                     | Run due payment retries                                                   |
+| 31  | `expire-pending-orders`            | `15 * * * *`   | `handleExpirePendingOrders`                              | Expire pending orders past TTL                                            |
+| 32  | `auto-renew-one-time-plans`        | `30 0 * * *`   | `handleAutoRenewOneTimePlans`                            | Auto-renew one-time plans flagged `autoRenew`                             |
+| 33  | `webhook-retry-sweep`              | `*/5 * * * *`  | `handleWebhookRetrySweep`                                | Resurrect FAILED Razorpay webhook rows                                    |
+| 34  | `vendor-lead-expiry-sweep`         | `0 * * * *`    | `handleVendorLeadExpiry`                                 | `PENDING → EXPIRED` vendor leads                                          |
+| 35  | `search-history-sweep`             | `*/30 * * * *` | `handleSearchHistorySweep`                               | TTL + per-owner cap on `SearchHistory`                                    |
+| 36  | `refresh-industry-averages`        | `0 */6 * * *`  | `handleReviewIndustryAverages`                           | Recompute per-industry rating averages                                    |
+| 37  | `sweep-review-aggregates`          | `0 */12 * * *` | `handleReviewAggregateSweep`                             | Re-enqueue aggregates older than 24h                                      |
+| 38  | `wa-sync-templates`                | `0 */6 * * *`  | `handleWaSyncTemplates`                                  | Refresh template status/quality from Meta                                 |
+| 39  | `wa-run-scheduled-campaigns`       | `* * * * *`    | `handleWaScheduledCampaigns`                             | Launch WhatsApp campaigns whose `scheduledAt` arrived                     |
+| 40  | `wa-sync-channel-health`           | `*/15 * * * *` | `handleWaSyncChannelHealth`                              | Pull quality rating + messaging tier, write snapshot + gauges             |
+| 41  | `wa-prune-retention`               | `30 3 * * *`   | `handleWaPruneRetention`                                 | Delete messages + R2 media + raw webhook events past retention            |
+| 42  | `wa-event-recovery`                | `*/5 * * * *`  | `handleWaEventRecovery`                                  | Re-enqueue stuck inbound webhook events                                   |
+| 43  | `wa-campaign-recovery`             | `*/10 * * * *` | `handleWaCampaignRecovery`                               | Complete or re-batch stalled campaigns                                    |
+| 44  | `wa-drip-tick`                     | `*/5 * * * *`  | `handleWaDripTick`                                       | Advance due drip (SEQUENCE) recipients                                    |
+| 45  | `wa-scheduled-tick`                | `* * * * *`    | `handleWaScheduledTick`                                  | Dispatch due send-later messages                                          |
+| 46  | `wa-recurring-tick`                | `0 * * * *`    | `handleWaRecurringTick`                                  | Clone + relaunch recurring campaigns                                      |
+| 47  | `email-run-scheduled-campaigns`    | `* * * * *`    | `handleEmailScheduledCampaigns`                          | Launch email campaigns whose `scheduledAt` arrived                        |
+| 48  | `email-drip-tick`                  | `*/5 * * * *`  | `handleEmailDripTick`                                    | Advance due email drip recipients                                         |
+| 49  | `email-scheduled-tick`             | `* * * * *`    | `handleEmailScheduledTick`                               | Dispatch due send-later inbox replies                                     |
+| 50  | `email-campaign-recovery`          | `*/10 * * * *` | `handleEmailCampaignRecovery`                            | Complete or re-batch stalled email campaigns                              |
+| 51  | `email-recurring-tick`             | `0 * * * *`    | `handleEmailRecurringTick`                               | Clone + relaunch recurring email campaigns                                |
+| 52  | `email-prune-retention`            | `45 3 * * *`   | `handleEmailPruneRetention`                              | Prune email events / send logs / clicks / raw inbound                     |
+| 53  | `email-deliverability-verify`      | `15 4 * * *`   | `handleEmailDeliverabilityVerify`                        | Verify SPF/DKIM/DMARC, advance warm-up day                                |
+| 54  | `email-bulk-cleanup`               | `*/10 * * * *` | `handleEmailBulkCleanup`                                 | Sweep expired undo snapshots + old bulk-job rows                          |
+| 55  | `pbac-sweep-locks`                 | `*/10 * * * *` | `handlePbacSweepLocks`                                   | Delete expired admin resource locks                                       |
+| 56  | `pbac-sweep-grants`                | `25 * * * *`   | `handlePbacSweepGrants`                                  | Delete expired grants/assignments, prune activity log                     |
+| 57  | `search-integrity-check`           | `17 * * * *`   | `handleSearchIntegrityCheck` (`search-upkeep.worker.ts`) | Compare each search index with the database both ways; queue repairs      |
+| 58  | `search-suggestions-rebuild`       | `30 21 * * *`  | `handleSearchSuggestionsRebuild`                         | Rebuild the `suggestions` index from seed + rows, no downtime             |
 
 Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `db-backup` uses `attempts: 2` with 10 s backoff; `backup-cleanup` and `export-cleanup` use `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
@@ -22730,7 +22709,6 @@ Every worker's concurrency is environment-tunable, validated by Zod in `backend/
 | `BULLMQ_MATCHING_CONCURRENCY`            | `3`     | `matching-queue`                                  |
 | `BULLMQ_GEOCODING_CONCURRENCY`           | `1`     | `geocoding-queue`                                 |
 | `BULLMQ_RESUME_PARSE_CONCURRENCY`        | `2`     | `resume-parse`                                    |
-| `BULLMQ_ES_REINDEX_CONCURRENCY`          | `3`     | `es-reindex-queue`                                |
 | `BULLMQ_SCHEDULER_CONCURRENCY`           | `2`     | `scheduler-queue`                                 |
 | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY`     | `3`     | `onboarding-drip-queue`                           |
 | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY`    | `2`     | `image-processing-queue`                          |
@@ -24429,25 +24407,24 @@ and is `SUPER_ADMIN`-only and **not grantable** — the registry marks `platform
 `superAdminOnly` because the UI can drain, retry and delete live jobs across every subsystem. It
 monitors all **17** BullMQ queues:
 
-| Queue import            | Purpose                          |
-| ----------------------- | -------------------------------- |
-| `emailQueue`            | Transactional + campaign mail    |
-| `smsQueue`              | Twilio SMS                       |
-| `fcmQueue`              | Firebase Cloud Messaging         |
-| `webPushQueue`          | W3C Web Push                     |
-| `inAppQueue`            | In-app notification fan-out      |
-| `whatsappQueue`         | Outbound WhatsApp sends          |
-| `whatsappInboundQueue`  | Inbound webhook processing       |
-| `whatsappMediaQueue`    | Media download/upload            |
-| `whatsappCampaignQueue` | Campaign batching                |
-| `webhookQueue`          | Outbound employer webhooks       |
-| `matchingQueue`         | Job↔candidate matching           |
-| `geocodingQueue`        | Location resolution              |
-| `resumeParseQueue`      | Document AI resume parsing       |
-| `esReindexQueue`        | Elasticsearch/OpenSearch reindex |
-| `schedulerQueue`        | Recurring scheduled work         |
-| `onboardingDripQueue`   | Onboarding drip sequences        |
-| `imageProcessingQueue`  | Avatar/logo/cover derivatives    |
+| Queue import            | Purpose                       |
+| ----------------------- | ----------------------------- |
+| `emailQueue`            | Transactional + campaign mail |
+| `smsQueue`              | Twilio SMS                    |
+| `fcmQueue`              | Firebase Cloud Messaging      |
+| `webPushQueue`          | W3C Web Push                  |
+| `inAppQueue`            | In-app notification fan-out   |
+| `whatsappQueue`         | Outbound WhatsApp sends       |
+| `whatsappInboundQueue`  | Inbound webhook processing    |
+| `whatsappMediaQueue`    | Media download/upload         |
+| `whatsappCampaignQueue` | Campaign batching             |
+| `webhookQueue`          | Outbound employer webhooks    |
+| `matchingQueue`         | Job↔candidate matching        |
+| `geocodingQueue`        | Location resolution           |
+| `resumeParseQueue`      | Document AI resume parsing    |
+| `schedulerQueue`        | Recurring scheduled work      |
+| `onboardingDripQueue`   | Onboarding drip sequences     |
+| `imageProcessingQueue`  | Avatar/logo/cover derivatives |
 
 #### Dashboard, users and moderation
 
@@ -31874,8 +31851,11 @@ if (env.ELASTICSEARCH_URL) {
     const health = await elasticClient.cluster.health();
     registerService('Elasticsearch', 'connected', health.status);
 
-    // Full reindex on every startup: delete → recreate → seed suggestions → backfill from DB
-    await searchService.reindexAll();
+    // Bring the search indices up to date in the background — a no-op unless
+    // an index's layout changed, and even then built alongside the live one
+    // (search-index-lifecycle.ts). Not awaited: the server starts serving
+    // from the current indices straight away.
+    searchService.syncIndices().catch((err) => logger.error('Search index sync failed', err));
   } catch (error) {
     registerService('Elasticsearch', 'error', (error as Error).message?.slice(0, 50));
   }
@@ -31895,44 +31875,25 @@ export const ELASTIC_INDICES = {
 } as const;
 ```
 
-`searchService.reindexAll()` (`backend/src/services/search.service.ts`, 3,623 lines) does
-exactly what its comment says:
+Each name is an alias over a versioned concrete index (`<alias>__<fingerprint>_<base36
+time>`). `syncIndices()` (`search-index-lifecycle.ts`) compares each index's
+`_meta.fingerprint`, a hash of its settings and mappings, with the code. A match is left
+alone, so a restart is not a reindex. A changed or missing layout is rebuilt from
+PostgreSQL alongside the live index (open jobs joined to their company, every candidate
+profile joined to its user, every company, and the suggestion seed plus counts), in
+batches of 500 with failures counted rather than fatal; changes made meanwhile are
+re-applied, the alias switches atomically, and only the replaced index is deleted.
 
-```ts
-async reindexAll() {
-  const indices = [
-    ELASTIC_INDICES.JOBS, ELASTIC_INDICES.CANDIDATES,
-    ELASTIC_INDICES.EMPLOYERS, ELASTIC_INDICES.SUGGESTIONS,
-  ];
-  for (const index of indices) {
-    const exists = await elasticClient.indices.exists({ index });
-    if (exists) { await elasticClient.indices.delete({ index }); }
-  }
-  await this.initializeIndices();
-  await this.backfillAll();
-}
-```
-
-`initializeIndices()` calls `createJobIndex()`, `createCandidateIndex()`,
-`createEmployerIndex()` and `createSuggestionsIndex()`, each of which checks
-`indices.exists` and, if absent, issues `indices.create` with the shared `INDEX_SETTINGS`
-and its own field mappings. `backfillAll()` then re-reads from PostgreSQL: every
-`JobPost` with `status: OPEN` (joined to its company for `companyName`, `logo`, `industry`,
-`companyType`, `companySize`, `isVerified`), every `CandidateProfile` (joined to `User` for
-`firstName`, `lastName`, the three verification booleans and `lastActiveAt`), and every
-`CompanyProfile` — indexing each document individually with `catch { /* skip individual
-failures */ }` so one malformed row cannot abort the whole rebuild, and logging
-`Backfilled ${n}/${total}` for each entity type.
-
-**Why rebuild rather than reconcile?** The search indices hold no authoritative data — they
-are a derived projection of PostgreSQL. Rebuilding on boot means: a mapping or analyzer
-change ships with a code deploy and takes effect immediately with no separate reindex step
-and no migration; any drift accumulated from a missed incremental update, a dropped queue
-job or a failed webhook is corrected automatically on the next restart; and a brand-new
-environment (a fresh cluster, a restored backup, a developer laptop) becomes fully
-searchable with no manual bootstrap. The cost is a warm-up window on each restart, which is
-acceptable precisely because the data is derived — a search that briefly misses a document
-degrades, whereas a missing row in Postgres would be a correctness failure.
+**Why versions and a live sync rather than a rebuild on every boot?** The indices hold no
+authoritative data (they are a derived projection of PostgreSQL), and the system used to
+rebuild them on every start. That emptied search for the length of the rebuild on every
+deploy, autoscale and crash restart, and it masked drift rather than preventing it: a
+document missed between restarts stayed wrong until the next one. Now a mapping or
+analyzer change still ships with a code deploy and takes effect with no separate step,
+because a new fingerprint triggers a rebuild; a new or emptied cluster is still rebuilt
+from Postgres on start; and between rebuilds, database triggers and the worker leader's
+live sync keep every index in step within seconds, with an hourly integrity check as the
+safety net (§7.7).
 
 The `INDEX_SETTINGS` block is where search behaviour is actually configured, and it is
 substantial:
@@ -32009,7 +31970,7 @@ relevance is reproducible across engine versions. And `number_of_shards: 1` /
 `number_of_replicas: 0` matches the single-node cluster the platform runs — a replica on a
 one-node cluster would sit permanently yellow and buy nothing.
 
-A representative mapping, from `createJobIndex()`, shows the multi-field pattern used for
+A representative mapping, from `jobIndexBody()`, shows the multi-field pattern used for
 every searchable title:
 
 ```ts
@@ -32032,15 +31993,11 @@ for autocomplete, and kept raw as a `keyword` for exact filtering, sorting and a
 (facet buckets). Free-prose fields get `job_analyzer` (stop-words + snowball stemming) but
 not synonyms, since synonym expansion over a long description dilutes precision.
 
-Two supporting mechanisms round out the search layer. `backfillIfEmpty()` exists as a
-cheaper alternative to the full rebuild — it runs `elasticClient.count({ index: 'jobs' })`
-and skips the backfill entirely if any documents are present, logging
-`ES indices already have data (N jobs), skipping backfill`. And `backfillSuggestions()`
-deletes and re-seeds only the `suggestions` index, for the admin-triggered case where the
-autocomplete vocabulary needs refreshing without disturbing the three document indices.
-Beyond boot, individual documents are kept current by `indexJob()`, `indexCandidate()`,
-`indexEmployer()` and their `delete` counterparts, called from the write paths and from the
-`es-reindex` BullMQ queue.
+Two supporting mechanisms round out the search layer. Each index is versioned behind its
+alias and rebuilt only when its layout changes (`search-index-lifecycle.ts`), so a restart
+leaves search alone; `backfillSuggestions()` rebuilds only `suggestions`, and runs nightly.
+Between rebuilds, database triggers note every change to jobs, profiles and companies, and
+the worker leader's live sync applies them within seconds (§7.7).
 
 Search itself uses Redis alongside the cluster: `search:history:<userId>` (capped at
 `SEARCH_HISTORY_MAX = 20`), the global `search:popular` set, and
@@ -51784,7 +51741,7 @@ operator's control panel for the API. Grouped by concern:
 | Rate limiting                       | `RATE_LIMIT_WINDOW_MS=900000`, `RATE_LIMIT_MAX_REQUESTS=1000`, `AUTH_RATE_LIMIT_WINDOW_MS=300000`, `AUTH_RATE_LIMIT_MAX_ATTEMPTS=10`                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Uploads                             | `UPLOAD_MAX_SIZE=5242880`, `UPLOAD_DIR=uploads`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | BullMQ defaults                     | `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS=3`, `BULLMQ_DEFAULT_JOB_OPTIONS_BACKOFF=1000`, `BULLMQ_REMOVE_ON_COMPLETE=100`, `BULLMQ_REMOVE_ON_FAIL=500`                                                                                                                                                                                                                                                                                                                                                                                          |
-| BullMQ worker concurrency (23 keys) | email 5, sms 5, fcm 5, whatsapp 10, webpush 5, inapp 10, webhook 5, matching 3, geocoding 1, resume-parse 2, es-reindex 3, scheduler 2, onboarding-drip 3, image-processing 2, razorpay-webhook 5, billing-reminder 5, billing-retry 3, invoice-gen 2, settlement-sync 1, fraud-scan 3, entitlement-expiry 2, bigquery-billing 5, payment-status-poll 2                                                                                                                                                                                   |
+| BullMQ worker concurrency (22 keys) | email 5, sms 5, fcm 5, whatsapp 10, webpush 5, inapp 10, webhook 5, matching 3, geocoding 1, resume-parse 2, scheduler 2, onboarding-drip 3, image-processing 2, razorpay-webhook 5, billing-reminder 5, billing-retry 3, invoice-gen 2, settlement-sync 1, fraud-scan 3, entitlement-expiry 2, bigquery-billing 5, payment-status-poll 2                                                                                                                                                                                                 |
 | Razorpay                            | `RAZORPAY_API_BASE_URL=https://api.razorpay.com/v1`, `RAZORPAY_DEFAULT_CURRENCY=INR`, `RAZORPAY_PAYMENT_CAPTURE_AUTO=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`, `RAZORPAY_NOTIFY_EMAIL=true`, `RAZORPAY_NOTIFY_SMS=true`                                                                                                                                                                                                                                                                                                             |
 | Billing identity / GST              | `HA_GSTIN`, `HA_LEGAL_NAME`, `HA_TRADE_NAME=Hire Adda`, the four address lines plus `HA_BILLING_STATE_CODE=03` and `HA_BILLING_PINCODE=144004`, `HA_PAN`, `HA_UDYAM_NUMBER`, `HA_HSN_SAC_CODE=998314`, `HA_GST_RATE_PERCENT=18`, `HA_GST_INCLUSIVE_PRICING=true`, `HA_INVOICE_PREFIX=HA`, `HA_FY_START_MONTH=4`, `HA_E_INVOICE_REQUIRED=false`, `HA_GST_EXPORT_WITH_LUT=true`                                                                                                                                                             |
 | Billing operations                  | `BILLING_REFUND_WINDOW_DAYS=2`, `BILLING_CUSTOM_OFFER_EXPIRY_DAYS=7`, `BILLING_AUTO_RENEW_RETRY_MAX=4`, `BILLING_GRACE_PERIOD_DAYS=3`, `BILLING_EMI_MIN_AMOUNT_PAISE=300000`, `BILLING_ORDER_EXPIRY_MINUTES=30`, `BILLING_INVOICE_PDF_RETENTION_DAYS=2555`, `BILLING_FRAUD_ENABLED=true`, `BILLING_FRAUD_MULTI_ACCOUNT_THRESHOLD=3`, `BILLING_FRAUD_VELOCITY_WINDOW_SECONDS=300`, `BILLING_FRAUD_VELOCITY_THRESHOLD=5`, `BILLING_BIGQUERY_SYNC_ENABLED=true`, `BILLING_BQ_DATASET=hire_adda_analytics`, `BILLING_BQ_TABLE=billing_events` |
@@ -54540,7 +54497,7 @@ private startMetricsCollection(): void {
 }
 ```
 
-`ALL_QUEUES` holds 24 queues: `emailQueue`, `smsQueue`, `fcmQueue`, `webPushQueue`, `inAppQueue`, `whatsappQueue`, `whatsappInboundQueue`, `whatsappMediaQueue`, `whatsappCampaignQueue`, `emailCampaignQueue`, `webhookQueue`, `matchingQueue`, `geocodingQueue`, `resumeParseQueue`, `esReindexQueue`, `onboardingDripQueue`, `imageProcessingQueue`, `schedulerQueue`, `razorpayWebhookQueue`, `invoiceGenerationQueue`, `fraudScanQueue`, `bigqueryBillingQueue`, `paymentStatusPollQueue` and `reviewAggregateQueue`. The `queue` label values are the BullMQ queue names themselves — `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `whatsapp-media-queue`, `whatsapp-campaign-queue`, `email-campaign-queue`, `email-bulk-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `es-reindex-queue`, `onboarding-drip-queue`, `image-processing-queue`, `scheduler-queue`, `razorpay-webhook`, `invoice-generation`, `fraud-scan`, `bigquery-billing-sync`, `payment-status-poll`, `review-aggregate-queue` and `follower-notify-queue`. Those exact strings are what the alert rules match on (`queue="whatsapp-campaign-queue"`, `queue="whatsapp-inbound-queue"`).
+`ALL_QUEUES` holds 23 queues: `emailQueue`, `smsQueue`, `fcmQueue`, `webPushQueue`, `inAppQueue`, `whatsappQueue`, `whatsappInboundQueue`, `whatsappMediaQueue`, `whatsappCampaignQueue`, `emailCampaignQueue`, `webhookQueue`, `matchingQueue`, `geocodingQueue`, `resumeParseQueue`, `onboardingDripQueue`, `imageProcessingQueue`, `schedulerQueue`, `razorpayWebhookQueue`, `invoiceGenerationQueue`, `fraudScanQueue`, `bigqueryBillingQueue`, `paymentStatusPollQueue` and `reviewAggregateQueue`. The `queue` label values are the BullMQ queue names themselves — `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `whatsapp-media-queue`, `whatsapp-campaign-queue`, `email-campaign-queue`, `email-bulk-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `onboarding-drip-queue`, `image-processing-queue`, `scheduler-queue`, `razorpay-webhook`, `invoice-generation`, `fraud-scan`, `bigquery-billing-sync`, `payment-status-poll`, `review-aggregate-queue` and `follower-notify-queue`. Those exact strings are what the alert rules match on (`queue="whatsapp-campaign-queue"`, `queue="whatsapp-inbound-queue"`).
 
 Because only the elected leader runs the collector, the gauges are published by exactly one replica at a time — the reason the queue-depth alerts use the raw gauge rather than a `sum()` across pods.
 
@@ -55609,7 +55566,7 @@ export function withExtractedContext<T>(
 }
 ```
 
-**Producers** attach the W3C carrier as a `_traceContext` field on the job payload — for example `emailBulkQueue.add('bulk-action', { jobId, _traceContext: injectTraceContext() })`. Producers doing this include `email.queue.ts`, `email-bulk.queue.ts`, `email-campaign.queue.ts`, `fcm.queue.ts`, `geocoding.queue.ts`, `es-reindex.queue.ts`, `image-processing.queue.ts`, `onboarding-drip.queue.ts`, `data-export.queue.ts`, `payment-status-poll.queue.ts` and `bigquery-billing-sync.queue.ts`.
+**Producers** attach the W3C carrier as a `_traceContext` field on the job payload — for example `emailBulkQueue.add('bulk-action', { jobId, _traceContext: injectTraceContext() })`. Producers doing this include `email.queue.ts`, `email-bulk.queue.ts`, `email-campaign.queue.ts`, `fcm.queue.ts`, `geocoding.queue.ts`, `image-processing.queue.ts`, `onboarding-drip.queue.ts`, `data-export.queue.ts`, `payment-status-poll.queue.ts` and `bigquery-billing-sync.queue.ts`.
 
 **Consumers** read it back and re-parent. Every worker follows the same three lines:
 
@@ -55618,7 +55575,7 @@ const traceCtx = (job.data as Record<string, any>)?._traceContext || {};
 return withExtractedContext(traceCtx, `bullmq.process ${job.name}`, SpanKind.CONSUMER, async () => { … });
 ```
 
-Twenty-six workers do this: `bigquery-billing-sync`, `email-bulk`, `email-campaign`, `email`, `es-reindex`, `fcm`, `follower-notify`, `fraud-scan`, `geocoding`, `image-processing`, `in-app`, `invoice-generation`, `matching`, `onboarding-drip`, `payment-status-poll`, `razorpay-webhook`, `resume-parse`, `review-aggregate`, `scheduler`, `sms`, `web-push`, `webhook`, `whatsapp-campaign`, `whatsapp-inbound`, `whatsapp-media` and `whatsapp`.
+Twenty-five workers do this: `bigquery-billing-sync`, `email-bulk`, `email-campaign`, `email`, `fcm`, `follower-notify`, `fraud-scan`, `geocoding`, `image-processing`, `in-app`, `invoice-generation`, `matching`, `onboarding-drip`, `payment-status-poll`, `razorpay-webhook`, `resume-parse`, `review-aggregate`, `scheduler`, `sms`, `web-push`, `webhook`, `whatsapp-campaign`, `whatsapp-inbound`, `whatsapp-media` and `whatsapp`.
 
 Kafka carries the same carrier in **message headers**. `backend/src/kafka/producer.ts` imports `injectTraceContext` and sets `headers: injectTraceContext()` on every published message (line 97); `backend/src/kafka/consumer.ts` reads `message.headers` back into a carrier object and re-parents:
 
@@ -56300,12 +56257,12 @@ with `LOCK_TTL = 30` seconds, renews every `RENEW_INTERVAL = 10_000` ms (three c
 before expiry) and has standbys poll every `MONITOR_INTERVAL = 5_000` ms. Only the leader
 constructs `Worker` objects (each of which opens a blocking Redis connection) and starts
 the Kafka consumers; the standby runs API-only and auto-promotes when the leader's lock
-expires. The manager tracks 24 queues for metrics collection:
+expires. The manager tracks 23 queues for metrics collection:
 
 `emailQueue`, `smsQueue`, `fcmQueue`, `webPushQueue`, `inAppQueue`, `whatsappQueue`,
 `whatsappInboundQueue`, `whatsappMediaQueue`, `whatsappCampaignQueue`,
 `emailCampaignQueue`, `webhookQueue`, `matchingQueue`, `geocodingQueue`,
-`resumeParseQueue`, `esReindexQueue`, `onboardingDripQueue`, `imageProcessingQueue`,
+`resumeParseQueue`, `onboardingDripQueue`, `imageProcessingQueue`,
 `schedulerQueue`, `razorpayWebhookQueue`, `invoiceGenerationQueue`, `fraudScanQueue`,
 `bigqueryBillingQueue`, `paymentStatusPollQueue`, `reviewAggregateQueue` — exported to
 Prometheus as `bullmqQueueWaiting`, `bullmqQueueActive`, `bullmqQueueCompleted` and
@@ -56318,7 +56275,7 @@ distinct queue names registered in `backend/src/jobs/*.queue.ts`:
 
 `bigquery-billing-sync`, `check-expired-jobs`, `check-scheduled-jobs`,
 `check-sla-breaches`, `cleanup-tokens`, `email-bulk-queue`, `email-campaign-queue`,
-`email-queue`, `es-reindex-queue`, `export-data`, `fcm-queue`, `fraud-scan`,
+`email-queue`, `export-data`, `fcm-queue`, `fraud-scan`,
 `geocoding-queue`, `image-processing-queue`, `in-app-queue`, `invoice-generation`,
 `matching-queue`, `onboarding-drip-queue`, `payment-status-poll`, `process-alerts`,
 `razorpay-webhook`, `resume-parse`, `scheduler-queue`, `send-engagement-nudges`,
@@ -56342,9 +56299,7 @@ with the live ConfigMap values `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS: '3'`,
 `BULLMQ_REMOVE_ON_FAIL: '500'`. Those last two are what bound Redis memory growth: at most
 100 completed and 500 failed job records are retained per queue. Individual queues may
 override — `email-queue` uses `attempts: 3`, exponential `delay: 1000`,
-`removeOnComplete: true`, `removeOnFail: false`; `es-reindex-queue` uses `delay: 2000`
-and passes an explicit `jobId` (via `safeJobId('reindex', indexType, documentId, action)`)
-so repeated enqueues for the same document collapse to one job.
+`removeOnComplete: true`, `removeOnFail: false`.
 
 Worker concurrency is entirely env-driven (ConfigMap values shown):
 
@@ -56360,8 +56315,8 @@ Worker concurrency is entirely env-driven (ConfigMap values shown):
 | `BULLMQ_MATCHING_CONCURRENCY`     | 3     | `BULLMQ_BILLING_RETRY_CONCURRENCY`       | 3                  |
 | `BULLMQ_GEOCODING_CONCURRENCY`    | 1     | `BULLMQ_INVOICE_GEN_CONCURRENCY`         | 2                  |
 | `BULLMQ_RESUME_PARSE_CONCURRENCY` | 2     | `BULLMQ_SETTLEMENT_SYNC_CONCURRENCY`     | 1                  |
-| `BULLMQ_ES_REINDEX_CONCURRENCY`   | 3     | `BULLMQ_FRAUD_SCAN_CONCURRENCY`          | 3                  |
-| `BULLMQ_SCHEDULER_CONCURRENCY`    | 2     | `BULLMQ_ENTITLEMENT_EXPIRY_CONCURRENCY`  | 2                  |
+| `BULLMQ_SCHEDULER_CONCURRENCY`    | 2     | `BULLMQ_FRAUD_SCAN_CONCURRENCY`          | 3                  |
+|                                   |       | `BULLMQ_ENTITLEMENT_EXPIRY_CONCURRENCY`  | 2                  |
 |                                   |       | `BULLMQ_BIGQUERY_BILLING_CONCURRENCY`    | 5                  |
 |                                   |       | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY` | 2                  |
 
@@ -56726,8 +56681,7 @@ dependencies at module load:
 | `handleUserRegistered`           | `user.registered`            | loads the user (`firstName`, `email`, `role`, `isEmailVerified`, `mobileNumber`, `whatsappNumber`, `isWhatsappVerified`, `companyProfile.companyName`), builds a channel list of `in_app`, `fcm`, `web_push`, adding `email` when the address is verified and `whatsapp` when a verified WhatsApp/mobile number exists, picks the `onboardingWelcomeEmployer` template for verified `EMPLOYER` accounts with a company name and `welcomeEmail` otherwise, sends the "Welcome to Hire Adda!" notification (`type: 'INFO'`, `category: 'onboarding'`), then calls `scheduleOnboardingDrip(userId, role)` for the +1d/+3d/+7d drip |
 | `handleUserLogin`                | `user.login`                 | `prisma.user.update` setting `lastActiveAt = now()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `handleJobPosted`                | `job.posted`                 | enqueues `match-candidates` on `matchingQueue` with `{ jobId, companyId }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `handleJobUpdated`               | `job.updated`                | `addReindexJob({ indexType: 'job', documentId: jobId, action: 'index' })`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `handleJobClosed`                | `job.closed`                 | `addReindexJob({ … action: 'delete' })`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| (no handler)                     | `job.updated`, `job.closed`  | No consumer action: webhooks and BigQuery only; search follows the database itself (§7.7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `handleApplicationSubmitted`     | `application.submitted`      | logs only — the multi-channel notification was already sent synchronously by `notificationService.notifyNewApplication()` in `job.service.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `handleApplicationStatusChanged` | `application.status_changed` | logs only — `notifyApplicationStatusChange()` already fired                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `handleProfileUpdated`           | `profile.updated`            | enqueues `match-jobs` on `matchingQueue` with `{ userId }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -57309,50 +57263,35 @@ Suggestion documents are categorised by `SUGGESTION_CATEGORIES`, 28 values: `ski
 `sub_industry`, `core_value`, `investor`, `product_service`, `nationality`, `country`,
 `publisher`, `erg`, `revenue_range`, `job_title`.
 
-#### 35.5.7 Boot-time index creation and full reindex
+#### 35.5.7 Index versions at boot
 
-`initializeIndices()` calls `createJobIndex()`, `createCandidateIndex()`,
-`createEmployerIndex()` and `createSuggestionsIndex()` in that order. Each first checks
-`elasticClient.indices.exists({ index })` and creates only when absent, so the function is
-safe to call repeatedly. `createSuggestionsIndex()` additionally kicks off
-`seedSuggestions()` on first creation, fire-and-forget.
+Each index's settings and mappings come from `jobIndexBody()`, `candidateIndexBody()`,
+`employerIndexBody()` and `suggestionsIndexBody()`. Readers and writers use the aliases
+`jobs`, `candidates`, `employers` and `suggestions`; behind each sits a concrete index named
+`<alias>__<fingerprint>_<base36 time>`, whose `_meta.fingerprint` hashes the layout it was
+built with (`search-index-lifecycle.ts`).
 
-The behaviour operators most need to know is what `service-init.ts` does on **every**
-backend start:
+On every backend start, `service-init.ts` starts the sync without waiting for it:
 
 ```ts
-if (env.ELASTICSEARCH_URL) {
-  const elasticClient = (await import('./elasticsearch')).default;
-  const health = await elasticClient.cluster.health();
-  registerService('Elasticsearch', 'connected', health.status);
-  // Full reindex on every startup: delete → recreate → seed suggestions → backfill from DB
-  await searchService.reindexAll();
-}
+// Bring the search indices up to date in the background — a no-op unless
+// an index's layout changed, and even then built alongside the live one
+// (search-index-lifecycle.ts). Not awaited: the server starts serving
+// from the current indices straight away.
+searchService.syncIndices().catch((err) => logger.error('Search index sync failed', err));
 ```
 
-`reindexAll()` deletes `jobs`, `candidates`, `employers` and `suggestions` (each guarded
-by an `exists` check, each failure logged and skipped), then runs `initializeIndices()`
-followed by `backfillAll()`. In other words **a backend restart wipes and rebuilds the
-entire search corpus** — a rollout restart is also a reindex, and search is degraded until
-the backfill completes.
+One instance takes the Redis lock `lock:search-index-sync`. An index whose fingerprint
+matches is left alone, so **a restart is not a reindex**. A changed or missing layout is
+built as a new index from Postgres in batches of 500 (open jobs; every profile and company;
+the suggestion seed plus counts from those rows); changes made meanwhile are re-applied,
+the alias switches atomically, documents whose rows went away are pruned, and only the
+replaced index is deleted. That kind's live sync pauses during the build and applies the
+changes made meanwhile once the new index serves (§35.5.11).
 
-`backfillAll()` rebuilds from Postgres in three passes:
-
-1. `prisma.jobPost.findMany({ where: { status: JobStatus.OPEN }, include: { company: { select: { id, companyName, logo, industry, companyType, companySize, isVerified } } } })`
-   → `indexJob` per row.
-2. `prisma.candidateProfile.findMany({ include: { user: { select: { firstName, lastName, isEmailVerified, isMobileVerified, isWhatsappVerified, lastActiveAt } } } })`
-   → `indexCandidate` per row.
-3. `prisma.companyProfile.findMany()` → `indexEmployer` per row.
-
-Each loop wraps the individual call in `try {} catch {}` so one malformed row cannot abort
-the pass, and logs `Backfilled <ok>/<total>` per entity.
-
-`backfillIfEmpty()` is the cheaper alternative: it runs `count` on the `jobs` index and
-returns immediately if the count is above zero, only calling `backfillAll()` when the
-index is empty.
-
-`backfillSuggestions()` deletes the `suggestions` index (if present) and re-runs
-`createSuggestionsIndex()`, which re-triggers the seed.
+`reindexAll()` (`scripts/reindex-all.ts`) forces a zero-downtime rebuild of all four;
+`backfillSuggestions()` forces one of `suggestions` only, and runs nightly as
+`search-suggestions-rebuild` (21:30 UTC).
 
 #### 35.5.8 Suggestion seeding
 
@@ -57595,7 +57534,7 @@ createdAt, updatedAt }`. So an existing suggestion has its popularity counter
 incremented and a new one is created with `source: 'user'` (as opposed to `'seed'`).
 Bulk flushes happen in chunks of 500 operations — 250 items — with each chunk's failure
 logged as a partial-failure warning rather than aborting.
-Three private extractors feed it from `indexJob`, `indexCandidate` and `indexEmployer`:
+Three private extractors feed it from the live sync's writers (`syncJobs`, `syncCandidates`, `syncEmployers`) and from rebuilds (`countSuggestions`):
 
 | Extractor                         | Source field                                                                                                                                          | Suggestion category                                                               |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -57655,21 +57594,22 @@ two-row dynamic-programming `levenshtein` implementation. `didYouMean(query, ind
 the engine's own term suggester, discarding suggestions that merely case-fold to an
 existing query word.
 
-#### 35.5.11 Incremental reindexing
+#### 35.5.11 Live sync
 
-Live document updates do not go through `reindexAll`. `jobs/es-reindex.queue.ts` defines
-the `es-reindex-queue` with `attempts: 3`, exponential backoff `delay: 2000`,
-`removeOnComplete: true` and `removeOnFail: false`. Its payload is
-`{ indexType: 'job' | 'candidate', documentId: string, action: 'index' | 'delete' }`, and
-each job is enqueued with an explicit deduplicating id built by
-`safeJobId('reindex', indexType, documentId, action)`. The comment in that file records a
-real production failure: the previous colon-delimited job id was rejected by BullMQ at
-enqueue time, so no job update, close or expiry ever reindexed and the Kafka consumer
-dead-lettered every `ha.jobs` event — hence `safeJobId`. Worker concurrency is
-`BULLMQ_ES_REINDEX_CONCURRENCY: '3'`.
+Live document updates follow the database, not the code paths that write to it. Migration
+`20261012180000_search_sync_queue` adds the `SearchSyncQueue` table and triggers on
+`JobPost`, `CandidateProfile`, `CompanyProfile` and `User` that note every insert, update
+and delete in the same transaction, from the app, a cascade, a bulk update, a script or a
+manual SQL session. The worker leader's `search-sync.poller.ts` applies the notes every
+2 seconds through `drainSearchSync` (`services/search-sync.ts`): it re-reads each row,
+writes the documents of rows that still qualify, removes the rest, refreshes the touched
+indices, clears the response caches, then deletes exactly the notes it applied. It is the
+only writer to the live indices. An hourly `search-integrity-check` compares every index
+with the database both ways and queues repairs. Full detail in §7.7.
 
-The service-level document operations are `indexJob`, `deleteJob`, `indexCandidate`,
-`deleteCandidate` and `indexEmployer`.
+This replaced `es-reindex-queue`, which relied on every write path remembering to enqueue:
+admin user deletes cascaded to profiles, companies and jobs without telling search, and an
+enqueue that failed was lost.
 
 #### 35.5.12 Snapshots
 
@@ -60423,7 +60363,7 @@ The Helm release name is `sealed-secrets`, which fixes the flags every future `k
 | Password & OTP policy                 | `PASSWORD_MIN_LENGTH`, `PASSWORD_MAX_LENGTH`, `PASSWORD_REQUIRE_LOWERCASE`, `PASSWORD_REQUIRE_UPPERCASE`, `PASSWORD_REQUIRE_NUMBER`, `PASSWORD_REQUIRE_SPECIAL`, `PASSWORD_RESET_EXPIRY_HOURS`, `PASSWORD_RESET_MAX_ATTEMPTS`, `OTP_LENGTH`, `OTP_EXPIRY_MINUTES`, `OTP_MAX_RESEND_ATTEMPTS`, `OTP_RESEND_COOLDOWN_SECONDS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Datastores                            | `DATABASE_URL`, `DIRECT_URL`, `DATABASE_POOL_SIZE`, `DATABASE_POOL_TIMEOUT`, `DATABASE_SSL_MODE`, `POSTGRES_PASSWORD`, `REDIS_ENABLED`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_TLS`, `REDIS_URL`, `OPENSEARCH_SNAPSHOT_REPO`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Kafka                                 | `KAFKA_BROKERS`, `KAFKA_CA_CERT`, `KAFKA_CLIENT_ID`, `KAFKA_PASSWORD`, `KAFKA_SASL_MECHANISM`, `KAFKA_USERNAME`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| BullMQ concurrency & defaults         | `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS`, `BULLMQ_DEFAULT_JOB_OPTIONS_BACKOFF`, `BULLMQ_REMOVE_ON_COMPLETE`, `BULLMQ_REMOVE_ON_FAIL`, and the per-queue concurrencies `BULLMQ_BIGQUERY_BILLING_CONCURRENCY`, `BULLMQ_BILLING_REMINDER_CONCURRENCY`, `BULLMQ_BILLING_RETRY_CONCURRENCY`, `BULLMQ_EMAIL_CONCURRENCY`, `BULLMQ_ENTITLEMENT_EXPIRY_CONCURRENCY`, `BULLMQ_ES_REINDEX_CONCURRENCY`, `BULLMQ_FCM_CONCURRENCY`, `BULLMQ_FRAUD_SCAN_CONCURRENCY`, `BULLMQ_GEOCODING_CONCURRENCY`, `BULLMQ_IMAGE_PROCESSING_CONCURRENCY`, `BULLMQ_INAPP_CONCURRENCY`, `BULLMQ_INVOICE_GEN_CONCURRENCY`, `BULLMQ_MATCHING_CONCURRENCY`, `BULLMQ_ONBOARDING_DRIP_CONCURRENCY`, `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY`, `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY`, `BULLMQ_RESUME_PARSE_CONCURRENCY`, `BULLMQ_SCHEDULER_CONCURRENCY`, `BULLMQ_SETTLEMENT_SYNC_CONCURRENCY`, `BULLMQ_SMS_CONCURRENCY`, `BULLMQ_WEBHOOK_CONCURRENCY`, `BULLMQ_WEBPUSH_CONCURRENCY`, `BULLMQ_WHATSAPP_CONCURRENCY`                                                                                                                                                                                                     |
+| BullMQ concurrency & defaults         | `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS`, `BULLMQ_DEFAULT_JOB_OPTIONS_BACKOFF`, `BULLMQ_REMOVE_ON_COMPLETE`, `BULLMQ_REMOVE_ON_FAIL`, and the per-queue concurrencies `BULLMQ_BIGQUERY_BILLING_CONCURRENCY`, `BULLMQ_BILLING_REMINDER_CONCURRENCY`, `BULLMQ_BILLING_RETRY_CONCURRENCY`, `BULLMQ_EMAIL_CONCURRENCY`, `BULLMQ_ENTITLEMENT_EXPIRY_CONCURRENCY`, `BULLMQ_FCM_CONCURRENCY`, `BULLMQ_FRAUD_SCAN_CONCURRENCY`, `BULLMQ_GEOCODING_CONCURRENCY`, `BULLMQ_IMAGE_PROCESSING_CONCURRENCY`, `BULLMQ_INAPP_CONCURRENCY`, `BULLMQ_INVOICE_GEN_CONCURRENCY`, `BULLMQ_MATCHING_CONCURRENCY`, `BULLMQ_ONBOARDING_DRIP_CONCURRENCY`, `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY`, `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY`, `BULLMQ_RESUME_PARSE_CONCURRENCY`, `BULLMQ_SCHEDULER_CONCURRENCY`, `BULLMQ_SETTLEMENT_SYNC_CONCURRENCY`, `BULLMQ_SMS_CONCURRENCY`, `BULLMQ_WEBHOOK_CONCURRENCY`, `BULLMQ_WEBPUSH_CONCURRENCY`, `BULLMQ_WHATSAPP_CONCURRENCY`                                                                                                                                                                                                                                      |
 | Billing behaviour                     | `BILLING_AUTO_RENEW_RETRY_MAX`, `BILLING_BIGQUERY_SYNC_ENABLED`, `BILLING_BQ_DATASET`, `BILLING_BQ_TABLE`, `BILLING_CUSTOM_OFFER_EXPIRY_DAYS`, `BILLING_EMI_MIN_AMOUNT_PAISE`, `BILLING_FRAUD_ENABLED`, `BILLING_FRAUD_MULTI_ACCOUNT_THRESHOLD`, `BILLING_FRAUD_VELOCITY_THRESHOLD`, `BILLING_FRAUD_VELOCITY_WINDOW_SECONDS`, `BILLING_GRACE_PERIOD_DAYS`, `BILLING_INVOICE_PDF_RETENTION_DAYS`, `BILLING_ORDER_EXPIRY_MINUTES`, `BILLING_REFUND_WINDOW_DAYS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Razorpay                              | `RAZORPAY_API_BASE_URL`, `RAZORPAY_DEFAULT_CURRENCY`, `RAZORPAY_INTERNATIONAL_ENABLED`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_NOTIFY_EMAIL`, `RAZORPAY_NOTIFY_SMS`, `RAZORPAY_PAYMENT_CAPTURE_AUTO`, `RAZORPAY_WEBHOOK_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Legal / GST / invoicing               | `HA_LEGAL_NAME`, `HA_TRADE_NAME`, `HA_CIN`, `HA_PAN`, `HA_GSTIN`, `HA_UDYAM_NUMBER`, `HA_HSN_SAC_CODE`, `HA_GST_RATE_PERCENT`, `HA_GST_INCLUSIVE_PRICING`, `HA_GST_EXPORT_WITH_LUT`, `HA_PLACE_OF_SUPPLY_DEFAULT_STATE`, `HA_FY_START_MONTH`, `HA_INVOICE_PREFIX`, `HA_E_INVOICE_API_URL`, `HA_E_INVOICE_USERNAME`, `HA_E_INVOICE_PASSWORD`, `HA_E_INVOICE_REQUIRED`, `HA_BILLING_LINE1`, `HA_BILLING_LINE2`, `HA_BILLING_CITY`, `HA_BILLING_STATE_CODE`, `HA_BILLING_STATE_NAME`, `HA_BILLING_PINCODE`, `HA_BILLING_COUNTRY`, `HA_SUPPORT_EMAIL`, `HA_SUPPORT_PHONE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -60558,7 +60498,7 @@ kubectl exec statefulset/opensearch -n hire-adda -- \
   curl -X POST "localhost:9200/_snapshot/hireadda_snapshots/snapshot_YYYYMMDD/_restore?wait_for_completion=true"
 ```
 
-— or simply restart the backend and let it reindex. (On the current cluster the backend runs as an Argo `Rollout`, so the restart is `kubectl argo rollouts restart backend -n hire-adda`, which itself wipes and rebuilds every index.)
+— or rebuild from PostgreSQL. A backend restart rebuilds any index that is missing; to rebuild all four regardless, run `node dist/scripts/reindex-all.js` in a backend pod (zero downtime). After a snapshot restore, the hourly `search-integrity-check` queues whatever changed since the snapshot; `reindex-all` catches up at once.
 
 **Scenario 4 — Redis failure.** The StatefulSet self-heals; if the PVC is corrupted, delete `pvc/redis-data-redis-0` and the StatefulSet and re-apply `infra/k8s/apps/redis/`. BullMQ resumes automatically on reconnect. RPO is N/A because Redis holds cache and queue state, not the system of record.
 

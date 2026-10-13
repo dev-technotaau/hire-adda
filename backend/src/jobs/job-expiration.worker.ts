@@ -28,25 +28,14 @@ export async function handleJobExpiration(job: Job) {
           return { expired: 0 };
         }
 
+        // Search drops them within seconds: the database notes each change
+        // (services/search-sync.ts).
         const updateResult = await prisma.jobPost.updateMany({
           where: {
             id: { in: expiredJobs.map((j) => j.id) },
           },
           data: { status: JobStatus.EXPIRED },
         });
-
-        try {
-          const { addReindexJob } = await import('./es-reindex.queue');
-          for (const expJob of expiredJobs) {
-            await addReindexJob({
-              indexType: 'job',
-              documentId: expJob.id,
-              action: 'delete',
-            }).catch(() => {});
-          }
-        } catch (error) {
-          logger.error('Failed to queue ES reindex for expired jobs:', error);
-        }
 
         try {
           const { notificationService } = await import('../services/notification.service');

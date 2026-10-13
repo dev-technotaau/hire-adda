@@ -51,26 +51,6 @@ import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
 
 const SALT_ROUNDS = 12;
 
-/**
- * Re-index a user's candidate profile in Elasticsearch after user-level
- * fields change (e.g. verification status). No-op if the user has no
- * candidate profile. Fire-and-forget — failures are logged, not thrown.
- */
-async function reindexCandidateIfExists(userId: string): Promise<void> {
-  try {
-    const profile = await prisma.candidateProfile.findUnique({
-      where: { userId },
-      include: { user: true },
-    });
-    if (profile) {
-      const { searchService } = await import('./search.service');
-      await searchService.indexCandidate(profile);
-    }
-  } catch (err) {
-    logger.error(`Failed to re-index candidate after user update (${userId})`, err);
-  }
-}
-
 function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
   const cooldown = getOtpResendCooldown();
   const maxAttempts = getOtpMaxResendAttempts();
@@ -833,7 +813,6 @@ export const verifyEmail = async (
   resetOtpAttempts(user.id).catch(() => {});
 
   logger.info(`Email verified: ${user.email}`);
-  reindexCandidateIfExists(user.id).catch(() => {});
 
   // Fire the welcome EMAIL now that email is verified — the registration-time
   // welcome skipped it because email wasn't verified yet. Fire-and-forget.
@@ -1276,7 +1255,6 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
   resetOtpAttempts(user.id).catch(() => {});
 
   logger.info(`Mobile verified: ${mobileNumber}`);
-  reindexCandidateIfExists(user.id).catch(() => {});
 
   // Fire the welcome SMS on first mobile verification (respects the SMS flag).
 };
@@ -1455,7 +1433,6 @@ export const confirmWhatsappOtp = async (
   });
   const verifiedNumber = whatsappNumber || user.mobileNumber;
   logger.info(`WhatsApp verified for ${verifiedNumber}`);
-  reindexCandidateIfExists(userId).catch(() => {});
 
   // Fire the WhatsApp welcome on FIRST verification only (not on number change).
   if (!user.isWhatsappVerified) sendWelcomeWhatsapp(userId).catch(() => {});
@@ -1563,7 +1540,6 @@ export const removeWhatsappNumber = async (userId: string): Promise<void> => {
   });
 
   logger.info(`Separate WhatsApp number removed for user ${userId}, reverted to mobile number`);
-  reindexCandidateIfExists(userId).catch(() => {});
 };
 
 // ===============================
@@ -1693,7 +1669,6 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
   }
 
   logger.info(`Email changed for user ${userId} from ${oldEmail} to ${newEmail}`);
-  reindexCandidateIfExists(userId).catch(() => {});
 };
 
 export const resendChangeEmailOtp = async (userId: string): Promise<void> => {
@@ -1841,7 +1816,6 @@ export const confirmChangeMobile = async (userId: string, otp: string): Promise<
   });
 
   logger.info(`Mobile changed for user ${userId} to ${user.pendingMobileNumber}`);
-  reindexCandidateIfExists(userId).catch(() => {});
 };
 
 export const resendChangeMobileOtp = async (userId: string): Promise<void> => {

@@ -37,6 +37,7 @@ import './review-cron.queue';
 import './whatsapp-cron.queue';
 import './email-cron.queue';
 import './admin-pbac-cron.queue';
+import './search-upkeep.queue';
 
 // Registers the recurring jobs the queue files above declared
 import { syncRecurringJobs } from './scheduler.queue';

@@ -6,6 +6,7 @@ import { redis } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { JobStatus, type Prisma } from '@prisma/client';
 import {
+  bulkWrite,
   INDEX_BATCH_SIZE,
   syncSearchIndices,
   writeInBatches,
@@ -14,6 +15,7 @@ import {
   type SyncOptions,
   type WriteResult,
 } from './search-index-lifecycle';
+import { checkSearchIntegrity, drainSearchSync } from './search-sync';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { isFeatureEnabled } from '../config/feature-flags';
 import {} from '../kafka/producer';
@@ -23,6 +25,38 @@ import { KafkaTopics } from '../kafka/topics';
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
 const ES_CACHE_PREFIX = 'es:search:';
+
+/**
+ * The company fields a job's document carries. The CompanyProfile search-sync
+ * trigger (migration 20261012180000_search_sync_queue) watches the same list,
+ * so changing any of them refreshes the company's open jobs.
+ */
+const JOB_COMPANY_SELECT = {
+  id: true,
+  companyName: true,
+  logo: true,
+  industry: true,
+  companyType: true,
+  companySize: true,
+  isVerified: true,
+} satisfies Prisma.CompanyProfileSelect;
+
+/**
+ * The user fields a candidate's document carries. The User search-sync
+ * trigger watches all of them but lastActiveAt, which changes every few
+ * minutes while someone is online.
+ */
+const CANDIDATE_USER_SELECT = {
+  firstName: true,
+  lastName: true,
+  email: true,
+  isEmailVerified: true,
+  isMobileVerified: true,
+  isWhatsappVerified: true,
+  mobileNumber: true,
+  whatsappNumber: true,
+  lastActiveAt: true,
+} satisfies Prisma.UserSelect;
 
 // ─── Static Suggestion Data (used when ES has few or no matches) ────────────
 
@@ -873,18 +907,7 @@ class SearchService {
 
   // ─── Document Indexing ──────────────────────────────────────────────
 
-  async indexJob(job: any) {
-    await (elasticClient.index as any)({
-      index: ELASTIC_INDICES.JOBS,
-      id: job.id,
-      document: this.jobDocument(job),
-    });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromJob(job)).catch(() => {});
-  }
-
-  /** A job's search document — shared by live indexing and index rebuilds. */
+  /** A job's search document — shared by live sync and index rebuilds. */
   private jobDocument(job: any) {
     // A confidential posting hides its employer, so the company never enters the
     // index: it can't be matched, highlighted, faceted (topCompanies) or returned.
@@ -984,22 +1007,7 @@ class SearchService {
     };
   }
 
-  async deleteJob(jobId: string) {
-    await (elasticClient.delete as any)({ index: ELASTIC_INDICES.JOBS, id: jobId });
-  }
-
-  async indexCandidate(profile: any) {
-    await (elasticClient.index as any)({
-      index: ELASTIC_INDICES.CANDIDATES,
-      id: profile.id,
-      document: this.candidateDocument(profile),
-    });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromCandidate(profile)).catch(() => {});
-  }
-
-  /** A candidate's search document — shared by live indexing and index rebuilds. */
+  /** A candidate's search document — shared by live sync and index rebuilds. */
   private candidateDocument(profile: any) {
     return {
       id: profile.id,
@@ -1104,22 +1112,7 @@ class SearchService {
     };
   }
 
-  async deleteCandidate(candidateId: string) {
-    await (elasticClient.delete as any)({ index: ELASTIC_INDICES.CANDIDATES, id: candidateId });
-  }
-
-  async indexEmployer(company: any) {
-    await (elasticClient.index as any)({
-      index: ELASTIC_INDICES.EMPLOYERS,
-      id: company.id,
-      document: this.employerDocument(company),
-    });
-
-    // Self-populate suggestions index (fire-and-forget)
-    this.bulkUpsertSuggestions(this.extractSuggestionsFromEmployer(company)).catch(() => {});
-  }
-
-  /** A company's search document — shared by live indexing and index rebuilds. */
+  /** A company's search document — shared by live sync and index rebuilds. */
   private employerDocument(company: any) {
     return {
       id: company.id,
@@ -3431,16 +3424,17 @@ class SearchService {
   }
 
   /**
-   * Seed the suggestions index from static seed data + world cities.
+   * Seed the suggestions index from static seed data + world cities. Returns
+   * the writes that succeeded and failed, so a rebuild can tell a failed seed
+   * from a finished one.
    */
-  async seedSuggestions(index: string = ELASTIC_INDICES.SUGGESTIONS): Promise<void> {
+  async seedSuggestions(index: string = ELASTIC_INDICES.SUGGESTIONS): Promise<WriteResult> {
     return tracer.startActiveSpan('search.seedSuggestions', async (span) => {
       try {
         logger.info('Seeding suggestions index...');
 
         // Import seed data
         const { SEED_SUGGESTIONS } = await import('../data/seed-suggestions');
-        let totalSeeded = 0;
 
         const operations: any[] = [];
         const now = new Date().toISOString();
@@ -3515,24 +3509,33 @@ class SearchService {
           logger.warn('World cities data not found, skipping international cities');
         }
 
-        // Bulk index in chunks of 2000 (1000 items)
+        // Bulk index in chunks of 2000 (1000 items). Per-item errors count as
+        // failures too: a bulk request succeeds even when its items don't.
+        const result: WriteResult = { written: 0, failed: 0 };
         for (let i = 0; i < operations.length; i += 2000) {
           const chunk = operations.slice(i, i + 2000);
           try {
-            await (elasticClient.bulk as any)({ operations: chunk });
-            totalSeeded += chunk.length / 2;
+            const r = await bulkWrite(chunk, `${index} seed`);
+            result.written += r.written;
+            result.failed += r.failed;
           } catch (err) {
+            result.failed += chunk.length / 2;
             logger.warn('Seed suggestions bulk chunk failed', err);
           }
         }
 
-        logger.info(`Seeded ${totalSeeded} suggestions into ES`);
-        span.setAttribute('suggestions.seeded', totalSeeded);
+        logger.info(
+          `Seeded ${result.written} suggestions into ES` +
+            (result.failed ? ` (${result.failed} failed)` : '')
+        );
+        span.setAttribute('suggestions.seeded', result.written);
         span.setStatus({ code: SpanStatusCode.OK });
-        span.end();
+        return result;
       } catch (error) {
         logger.error('Failed to seed suggestions', error);
         span.setStatus({ code: SpanStatusCode.ERROR });
+        throw error;
+      } finally {
         span.end();
       }
     });
@@ -3557,6 +3560,20 @@ class SearchService {
   /** Rebuild the suggestions index (re-seed and recount) with no downtime. */
   backfillSuggestions(): Promise<void> {
     return this.syncIndices({ force: [ELASTIC_INDICES.SUGGESTIONS] });
+  }
+
+  /**
+   * Apply the changes the database has noted to the live indices
+   * (search-sync.ts); returns how many. The worker leader runs it every couple
+   * of seconds (jobs/search-sync.poller.ts).
+   */
+  drainSync(): Promise<number> {
+    return drainSearchSync(this.indexKinds());
+  }
+
+  /** Compare every index with the database and queue repairs (hourly). */
+  checkIntegrity(): Promise<void> {
+    return checkSearchIntegrity(this.indexKinds());
   }
 
   private indexKinds(): IndexKind[] {
@@ -3594,6 +3611,20 @@ class SearchService {
               select: { id: true },
             })
           ),
+        sync: {
+          kind: 'job',
+          write: (index, ids) => this.syncJobs(index, ids),
+          ids: async (afterId, take) =>
+            (
+              await prisma.jobPost.findMany({
+                where: { AND: [{ status: JobStatus.OPEN }, afterIdWhere(afterId)] },
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take,
+              })
+            ).map((row) => row.id),
+          cache: `${ES_CACHE_PREFIX}jobs:*`,
+        },
       },
       {
         alias: ELASTIC_INDICES.CANDIDATES,
@@ -3612,6 +3643,20 @@ class SearchService {
               select: { id: true },
             })
           ),
+        sync: {
+          kind: 'candidate',
+          write: (index, ids) => this.syncCandidates(index, ids),
+          ids: async (afterId, take) =>
+            (
+              await prisma.candidateProfile.findMany({
+                where: afterIdWhere(afterId),
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take,
+              })
+            ).map((row) => row.id),
+          cache: `${ES_CACHE_PREFIX}candidates:*`,
+        },
       },
       {
         alias: ELASTIC_INDICES.EMPLOYERS,
@@ -3627,6 +3672,19 @@ class SearchService {
               select: { id: true },
             })
           ),
+        sync: {
+          kind: 'employer',
+          write: (index, ids) => this.syncEmployers(index, ids),
+          ids: async (afterId, take) =>
+            (
+              await prisma.companyProfile.findMany({
+                where: afterIdWhere(afterId),
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take,
+              })
+            ).map((row) => row.id),
+        },
       },
       {
         alias: ELASTIC_INDICES.SUGGESTIONS,
@@ -3634,8 +3692,17 @@ class SearchService {
         // The seed terms, then one count per open job, candidate and company:
         // what live indexing accumulates, rebuilt from scratch.
         backfill: async (index) => {
-          await this.seedSuggestions(index);
-          return this.countSuggestions(index);
+          const seeded = await this.seedSuggestions(index);
+          // Without the seed the new index would hold only the live terms:
+          // keep the current one serving instead.
+          if (seeded.written === 0 && seeded.failed > 0) {
+            throw new Error(`the suggestion seed failed (${seeded.failed} writes)`);
+          }
+          const counted = await this.countSuggestions(index);
+          return {
+            written: seeded.written + counted.written,
+            failed: seeded.failed + counted.failed,
+          };
         },
         catchUp: async (index, since) => {
           await this.countSuggestions(index, since);
@@ -3650,20 +3717,8 @@ class SearchService {
       (afterId) =>
         prisma.jobPost.findMany({
           where: { AND: [where, afterIdWhere(afterId)] },
-          // Same shape as the live path (jobs/es-reindex.worker.ts).
-          include: {
-            company: {
-              select: {
-                id: true,
-                companyName: true,
-                logo: true,
-                industry: true,
-                companyType: true,
-                companySize: true,
-                isVerified: true,
-              },
-            },
-          },
+          // Same shape as live sync (syncJobs).
+          include: { company: { select: JOB_COMPANY_SELECT } },
           orderBy: { id: 'asc' },
           take: INDEX_BATCH_SIZE,
         }),
@@ -3682,23 +3737,8 @@ class SearchService {
       (afterId) =>
         prisma.candidateProfile.findMany({
           where: { AND: [where, afterIdWhere(afterId)] },
-          // Same shape as the live path (jobs/es-reindex.worker.ts) — the
-          // document reads the user's contact and verification fields.
-          include: {
-            user: {
-              select: {
-                firstName: true,
-                lastName: true,
-                email: true,
-                isEmailVerified: true,
-                isMobileVerified: true,
-                isWhatsappVerified: true,
-                mobileNumber: true,
-                whatsappNumber: true,
-                lastActiveAt: true,
-              },
-            },
-          },
+          // Same shape as live sync (syncCandidates).
+          include: { user: { select: CANDIDATE_USER_SELECT } },
           orderBy: { id: 'asc' },
           take: INDEX_BATCH_SIZE,
         }),
@@ -3730,6 +3770,55 @@ class SearchService {
         ]),
       `${index} employers`
     );
+  }
+
+  // Live sync (search-sync.ts): the current documents of these rows, in one
+  // bulk request. Autocomplete picks up their terms, as live indexing always has.
+
+  private async syncJobs(index: string, ids: string[]): Promise<WriteResult> {
+    const jobs = await prisma.jobPost.findMany({
+      where: { id: { in: ids }, status: JobStatus.OPEN },
+      include: { company: { select: JOB_COMPANY_SELECT } },
+    });
+    const result = await bulkWrite(
+      jobs.flatMap((job) => [{ index: { _index: index, _id: job.id } }, this.jobDocument(job)]),
+      `${index} sync`
+    );
+    await this.bulkUpsertSuggestions(jobs.flatMap((job) => this.extractSuggestionsFromJob(job)));
+    return result;
+  }
+
+  private async syncCandidates(index: string, ids: string[]): Promise<WriteResult> {
+    const profiles = await prisma.candidateProfile.findMany({
+      where: { id: { in: ids } },
+      include: { user: { select: CANDIDATE_USER_SELECT } },
+    });
+    const result = await bulkWrite(
+      profiles.flatMap((profile) => [
+        { index: { _index: index, _id: profile.id } },
+        this.candidateDocument(profile),
+      ]),
+      `${index} sync`
+    );
+    await this.bulkUpsertSuggestions(
+      profiles.flatMap((profile) => this.extractSuggestionsFromCandidate(profile))
+    );
+    return result;
+  }
+
+  private async syncEmployers(index: string, ids: string[]): Promise<WriteResult> {
+    const companies = await prisma.companyProfile.findMany({ where: { id: { in: ids } } });
+    const result = await bulkWrite(
+      companies.flatMap((company) => [
+        { index: { _index: index, _id: company.id } },
+        this.employerDocument(company),
+      ]),
+      `${index} sync`
+    );
+    await this.bulkUpsertSuggestions(
+      companies.flatMap((company) => this.extractSuggestionsFromEmployer(company))
+    );
+    return result;
   }
 
   /**

@@ -70,7 +70,6 @@ const envSchema = z
     BULLMQ_MATCHING_CONCURRENCY: z.string().default('3'),
     BULLMQ_GEOCODING_CONCURRENCY: z.string().default('1'),
     BULLMQ_RESUME_PARSE_CONCURRENCY: z.string().default('2'),
-    BULLMQ_ES_REINDEX_CONCURRENCY: z.string().default('3'),
     BULLMQ_SCHEDULER_CONCURRENCY: z.string().default('2'),
     BULLMQ_ONBOARDING_DRIP_CONCURRENCY: z.string().default('3'),
     BULLMQ_IMAGE_PROCESSING_CONCURRENCY: z.string().default('2'),

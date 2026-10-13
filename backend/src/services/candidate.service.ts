@@ -11,7 +11,6 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { moderationService } from './moderation.service';
-import { addReindexJob } from '../jobs/es-reindex.queue';
 
 /**
  * How long a candidate stays "already charged" against a searcher's
@@ -82,13 +81,6 @@ export class CandidateService {
       },
       include: { user: true },
     });
-
-    // INDEXING (async via BullMQ)
-    if (profile) {
-      addReindexJob({ indexType: 'candidate', documentId: profile.id, action: 'index' }).catch(
-        (err: unknown) => logger.error('Failed to queue ES reindex for candidate', err)
-      );
-    }
 
     // Update cached completeness score
     const completeness = await this.getProfileCompleteness(userId);
@@ -173,14 +165,6 @@ export class CandidateService {
       include: { user: true },
     });
 
-    // Sync with Search (async via BullMQ)
-    if (profile) {
-      addReindexJob({ indexType: 'candidate', documentId: profile.id, action: 'index' }).catch(
-        (err: unknown) =>
-          logger.error('Failed to queue ES reindex for candidate (resume upload)', err)
-      );
-    }
-
     // GA4: track resume_uploaded
     trackEvent(getClientId(userId), { name: 'resume_uploaded' }).catch(() => {});
 
@@ -229,17 +213,6 @@ export class CandidateService {
         data: { avatar: uploadResult.secure_url },
       }),
     ]);
-
-    // Sync with Search (async via BullMQ)
-    if (candidateProfile) {
-      addReindexJob({
-        indexType: 'candidate',
-        documentId: candidateProfile.id,
-        action: 'index',
-      }).catch((err: unknown) =>
-        logger.error('Failed to queue ES reindex for candidate (image upload)', err)
-      );
-    }
 
     // Publish Kafka event
     publishEvent(KafkaTopics.AVATAR_CHANGED, userId, { userId }).catch(() => {});
@@ -355,14 +328,6 @@ export class CandidateService {
       data: updateData,
       include: { user: true },
     });
-
-    // Sync with Elasticsearch (async via BullMQ)
-    if (profile) {
-      addReindexJob({ indexType: 'candidate', documentId: profile.id, action: 'index' }).catch(
-        (err: unknown) =>
-          logger.error('Failed to queue ES reindex for candidate (resume deletion)', err)
-      );
-    }
 
     // GA4: track resume_deleted
     trackEvent(getClientId(userId), {

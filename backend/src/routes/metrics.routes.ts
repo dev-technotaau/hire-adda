@@ -57,6 +57,35 @@ export const bullmqQueueFailed = new client.Gauge({
 });
 
 // ──────────────────────────────────────────────────────────
+// Search sync (services/search-sync.ts)
+// ──────────────────────────────────────────────────────────
+
+export const searchSyncApplied = new client.Counter({
+  name: 'search_sync_applied_total',
+  help: 'Search documents written or removed by the live sync from the database',
+  labelNames: ['index', 'action'] as const,
+});
+
+export const searchSyncPending = new client.Gauge({
+  name: 'search_sync_pending',
+  help: 'Database changes waiting to reach the search indices',
+});
+
+export const searchSyncOldestPendingSeconds = new client.Gauge({
+  name: 'search_sync_oldest_pending_seconds',
+  help: 'Age of the oldest database change waiting to reach the search indices',
+});
+
+export const searchSyncRepairs = new client.Counter({
+  name: 'search_sync_repairs_total',
+  help:
+    'Out-of-step search documents found by the integrity check (stale: row gone or no longer ' +
+    'searchable; missing: searchable row without a document). Non-zero means a change bypassed ' +
+    'the database triggers.',
+  labelNames: ['index', 'reason'] as const,
+});
+
+// ──────────────────────────────────────────────────────────
 // Billing metrics (Phase 14)
 // ──────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import elasticClient from '../config/elasticsearch';
 import logger from '../config/logger';
+import { redis } from '../config/redis';
 import { acquireLock, releaseLock, renewLock } from '../utils/distributed-lock';
 
 /**
@@ -23,6 +24,10 @@ import { acquireLock, releaseLock, renewLock } from '../utils/distributed-lock';
  * One instance does the work (Redis lock); the others keep serving from the
  * current aliases.
  *
+ * Between rebuilds the live sync (search-sync.ts) keeps each index in step
+ * with the database. While a kind is rebuilt its live sync pauses; the changes
+ * made meanwhile reach the new index once it has taken over.
+ *
  * This replaced a startup that deleted and rebuilt every index on every pod
  * start — every deploy, autoscale and crash restart emptied search until the
  * rebuild finished.
@@ -36,6 +41,8 @@ export interface IndexBody {
 export interface WriteResult {
   written: number;
   failed: number;
+  /** Of `failed`, those OpenSearch was too busy or erroring to take (429, 5xx). */
+  retryable?: number;
 }
 
 export interface IndexKind {
@@ -54,6 +61,17 @@ export interface IndexKind {
    * deleted mid-build are dropped. Omit for indices not backed by rows.
    */
   keepIds?(ids: string[]): Promise<Set<string>>;
+  /** Live sync from the database (search-sync.ts). Needs `keepIds`. */
+  sync?: {
+    /** The kind the database triggers note in "SearchSyncQueue". */
+    kind: string;
+    /** Write the current documents of these rows, skipping any that don't qualify. */
+    write(index: string, ids: string[]): Promise<WriteResult>;
+    /** Qualifying ids after `afterId`, in id order (for the integrity check). */
+    ids(afterId: string | undefined, take: number): Promise<string[]>;
+    /** Search-cache keys to clear when documents change. */
+    cache?: string;
+  };
 }
 
 export interface SyncOptions {
@@ -63,6 +81,14 @@ export interface SyncOptions {
 
 const LOCK_KEY = 'lock:search-index-sync';
 const LOCK_TTL_S = 120; // renewed every 30 s while a sync runs
+/** A sync that finds the lock busy tries again this often, for this long. */
+const LOCK_RETRY_MS = 5_000;
+const SYNC_LOCK_WAIT_MS = 30 * 60_000;
+/** A rebuild's pause of live sync lapses this long after its last renewal. */
+const PAUSE_TTL_S = 120;
+const pauseKey = (alias: string) => `search-sync:paused:${alias}`;
+/** The alias this instance is rebuilding; its pause is renewed with the lock. */
+let rebuilding: string | null = null;
 /** Database rows per batch when filling an index. */
 export const INDEX_BATCH_SIZE = 500;
 /** Slack for clock differences between app instances in catch-up windows. */
@@ -123,17 +149,21 @@ async function readState(alias: string): Promise<AliasState> {
  * old per-document backfill skipped them); the first one is logged.
  */
 export async function bulkWrite(operations: unknown[], label: string): Promise<WriteResult> {
-  if (operations.length === 0) return { written: 0, failed: 0 };
+  if (operations.length === 0) return { written: 0, failed: 0, retryable: 0 };
   const res = await elasticClient.bulk({ body: operations });
-  const items: Array<Record<string, { error?: unknown }>> = res.items ?? [];
-  const failures = items.filter((item) => Object.values(item)[0]?.error);
+  const items: Array<Record<string, { error?: unknown; status?: number }>> = res.items ?? [];
+  const failures = items.map((item) => Object.values(item)[0]).filter((result) => result?.error);
   if (failures.length > 0) {
     logger.warn(
       `Search bulk (${label}): ${failures.length}/${items.length} failed — first: ` +
-        JSON.stringify(Object.values(failures[0])[0]?.error).slice(0, 300)
+        JSON.stringify(failures[0]?.error).slice(0, 300)
     );
   }
-  return { written: items.length - failures.length, failed: failures.length };
+  const retryable = failures.filter((result) => {
+    const status = result?.status ?? 0;
+    return status === 429 || status >= 500;
+  }).length;
+  return { written: items.length - failures.length, failed: failures.length, retryable };
 }
 
 /**
@@ -145,7 +175,7 @@ export async function writeInBatches<T extends { id: string }>(
   toOperations: (rows: T[]) => unknown[],
   label: string
 ): Promise<WriteResult> {
-  const total: WriteResult = { written: 0, failed: 0 };
+  const total: WriteResult = { written: 0, failed: 0, retryable: 0 };
   let afterId: string | undefined;
   for (;;) {
     const rows = await load(afterId);
@@ -153,16 +183,24 @@ export async function writeInBatches<T extends { id: string }>(
     const r = await bulkWrite(toOperations(rows), label);
     total.written += r.written;
     total.failed += r.failed;
+    total.retryable = (total.retryable ?? 0) + (r.retryable ?? 0);
     if (rows.length < INDEX_BATCH_SIZE) break;
     afterId = rows[rows.length - 1].id;
   }
   return total;
 }
 
-/** Remove documents whose rows no longer qualify (see IndexKind.keepIds). */
-async function prune(kind: IndexKind, index: string): Promise<number> {
+/**
+ * Page through every document in `index`, passing each page's ids whose rows
+ * no longer qualify (IndexKind.keepIds) to `onStale`. Returns how many there were.
+ */
+export async function scanStale(
+  kind: IndexKind,
+  index: string,
+  onStale: (ids: string[]) => Promise<unknown>
+): Promise<number> {
   if (!kind.keepIds) return 0;
-  let removed = 0;
+  let stale = 0;
   let res = await elasticClient.search({
     index,
     scroll: '2m',
@@ -175,11 +213,8 @@ async function prune(kind: IndexKind, index: string): Promise<number> {
       const keep = await kind.keepIds(ids);
       const gone = ids.filter((id) => !keep.has(id));
       if (gone.length > 0) {
-        await bulkWrite(
-          gone.map((id) => ({ delete: { _index: index, _id: id } })),
-          `${kind.alias} prune`
-        );
-        removed += gone.length;
+        await onStale(gone);
+        stale += gone.length;
       }
       res = await elasticClient.scroll({ scroll_id: res._scroll_id, scroll: '2m' });
     }
@@ -188,7 +223,17 @@ async function prune(kind: IndexKind, index: string): Promise<number> {
       await elasticClient.clearScroll({ scroll_id: res._scroll_id }).catch(() => {});
     }
   }
-  return removed;
+  return stale;
+}
+
+/** Remove documents whose rows no longer qualify (see IndexKind.keepIds). */
+function prune(kind: IndexKind, index: string): Promise<number> {
+  return scanStale(kind, index, (ids) =>
+    bulkWrite(
+      ids.map((id) => ({ delete: { _index: index, _id: id } })),
+      `${kind.alias} prune`
+    )
+  );
 }
 
 /** Concrete indices of this kind other than `keep`: abandoned or replaced builds. */
@@ -207,7 +252,27 @@ async function removeLeftovers(alias: string, keep: string | null): Promise<void
   }
 }
 
+/** The aliases whose live sync is paused by a rebuild in progress. */
+export async function pausedAliases(aliases: string[]): Promise<Set<string>> {
+  if (aliases.length === 0) return new Set();
+  const values = await redis.mget(...aliases.map(pauseKey));
+  return new Set(aliases.filter((_, i) => values[i] !== null));
+}
+
 async function build(kind: IndexKind, fingerprint: string): Promise<void> {
+  // Live sync leaves this kind's changes queued until the new index serves
+  // them (search-sync.ts), so none lands only in the index being replaced.
+  await redis.set(pauseKey(kind.alias), '1', 'EX', PAUSE_TTL_S);
+  rebuilding = kind.alias;
+  try {
+    await buildIndex(kind, fingerprint);
+  } finally {
+    rebuilding = null;
+    await redis.del(pauseKey(kind.alias)).catch(() => {});
+  }
+}
+
+async function buildIndex(kind: IndexKind, fingerprint: string): Promise<void> {
   const { alias } = kind;
   const target = `${alias}__${fingerprint}_${Date.now().toString(36)}`;
   const startedAt = Date.now();
@@ -262,9 +327,15 @@ async function build(kind: IndexKind, fingerprint: string): Promise<void> {
     if (live.current && !live.legacy) {
       await elasticClient.indices.delete({ index: live.current });
     }
+    // What the index holds. The backfill's write count can differ: suggestion
+    // terms are written more than once (the seed, then live counts).
+    const documents: number | undefined = await elasticClient
+      .count({ index: target })
+      .then((r: { count?: number }) => r.count)
+      .catch(() => undefined);
     logger.info(
-      `Search index ${alias}: switched to ${target} — ${filled.written} documents` +
-        `${filled.failed ? ` (${filled.failed} failed)` : ''}${pruned ? `, ${pruned} pruned` : ''}, ` +
+      `Search index ${alias}: switched to ${target} — ${documents ?? '?'} documents` +
+        `${filled.failed ? ` (${filled.failed} writes failed)` : ''}${pruned ? `, ${pruned} pruned` : ''}, ` +
         `${Math.round((Date.now() - startedAt) / 1000)} s` +
         (live.current ? `; replaced ${live.current}` : '')
     );
@@ -299,15 +370,11 @@ async function syncKind(kind: IndexKind, opts: SyncOptions): Promise<void> {
  * index and leave that index's current version serving.
  */
 export async function syncSearchIndices(kinds: IndexKind[], opts: SyncOptions = {}): Promise<void> {
-  const lock = await acquireLock(LOCK_KEY, LOCK_TTL_S);
-  if (!lock) {
-    logger.info('Search index sync: another instance holds the lock — skipping');
-    return;
-  }
-  const keepAlive = setInterval(() => {
-    renewLock(LOCK_KEY, lock, LOCK_TTL_S).catch(() => {});
-  }, 30_000);
-  try {
+  // Waits for the lock rather than skipping: the holder may be another
+  // instance running this same sync (everything is up to date by the time it
+  // lets go) or an integrity check, which must not make a deploy miss a
+  // layout change.
+  const ran = await withSearchIndexLock(async () => {
     for (const kind of kinds) {
       try {
         await syncKind(kind, opts);
@@ -315,6 +382,34 @@ export async function syncSearchIndices(kinds: IndexKind[], opts: SyncOptions = 
         logger.error(`Search index ${kind.alias}: sync failed — current index left serving`, err);
       }
     }
+    return true;
+  }, SYNC_LOCK_WAIT_MS);
+  if (ran === null) {
+    logger.warn(
+      `Search index sync: the index lock stayed busy for ${SYNC_LOCK_WAIT_MS / 60_000} min — skipping`
+    );
+  }
+}
+
+/**
+ * Run `fn` holding the index lock, so rebuilds and integrity checks never
+ * overlap across instances. While another instance holds the lock, waits up
+ * to `waitMs` (default: not at all), then returns null without running `fn`.
+ */
+export async function withSearchIndexLock<T>(fn: () => Promise<T>, waitMs = 0): Promise<T | null> {
+  const giveUpAt = Date.now() + waitMs;
+  let lock = await acquireLock(LOCK_KEY, LOCK_TTL_S);
+  while (!lock && Date.now() < giveUpAt) {
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+    lock = await acquireLock(LOCK_KEY, LOCK_TTL_S);
+  }
+  if (!lock) return null;
+  const keepAlive = setInterval(() => {
+    renewLock(LOCK_KEY, lock, LOCK_TTL_S).catch(() => {});
+    if (rebuilding) redis.expire(pauseKey(rebuilding), PAUSE_TTL_S).catch(() => {});
+  }, 30_000);
+  try {
+    return await fn();
   } finally {
     clearInterval(keepAlive);
     await releaseLock(LOCK_KEY, lock);

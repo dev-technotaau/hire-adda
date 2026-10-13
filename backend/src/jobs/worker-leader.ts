@@ -21,11 +21,11 @@ import { createWhatsappCampaignWorker } from './whatsapp-campaign.worker';
 import { createEmailCampaignWorker } from './email-campaign.worker';
 import { createEmailBulkWorker } from './email-bulk.worker';
 import { startEmailImapPoller, stopEmailImapPoller } from './email-imap.poller';
+import { startSearchSyncPoller, stopSearchSyncPoller } from './search-sync.poller';
 import { createWebhookWorker } from './webhook.worker';
 import { createMatchingWorker } from './matching.worker';
 import { createGeocodingWorker } from './geocoding.worker';
 import { createResumeParseWorker } from './resume-parse.worker';
-import { createEsReindexWorker } from './es-reindex.worker';
 import { createOnboardingDripWorker } from './onboarding-drip.worker';
 import { createImageProcessingWorker } from './image-processing.worker';
 import { createSchedulerWorker } from './scheduler.worker';
@@ -54,7 +54,6 @@ import { webhookQueue } from './webhook.queue';
 import { matchingQueue } from './matching.queue';
 import { geocodingQueue } from './geocoding.queue';
 import { resumeParseQueue } from './resume-parse.queue';
-import { esReindexQueue } from './es-reindex.queue';
 import { onboardingDripQueue } from './onboarding-drip.queue';
 import { imageProcessingQueue } from './image-processing.queue';
 import { schedulerQueue } from './scheduler.queue';
@@ -81,7 +80,6 @@ const ALL_QUEUES: Queue<any>[] = [
   matchingQueue,
   geocodingQueue,
   resumeParseQueue,
-  esReindexQueue,
   onboardingDripQueue,
   imageProcessingQueue,
   schedulerQueue,
@@ -163,7 +161,6 @@ class WorkerLeaderManager {
       createMatchingWorker(),
       createGeocodingWorker(),
       createResumeParseWorker(),
-      createEsReindexWorker(),
       createOnboardingDripWorker(),
       createImageProcessingWorker(),
       createSchedulerWorker(),
@@ -178,6 +175,8 @@ class WorkerLeaderManager {
     // Long-running IMAP IDLE poller (not a BullMQ Worker) — bounces + replies.
     // Best-effort and self-guarded (no-op until IMAP is configured).
     startEmailImapPoller();
+    // Applies database changes to the search indices (services/search-sync.ts).
+    startSearchSyncPoller();
     logger.info(`Worker leader elected — started ${this.workers.length} BullMQ workers`);
   }
 
@@ -276,6 +275,7 @@ class WorkerLeaderManager {
   private async stopWorkers(): Promise<void> {
     this.stopMetricsCollection();
     await stopEmailImapPoller();
+    await stopSearchSyncPoller();
     await Promise.allSettled(this.workers.map((w) => w.close()));
     this.workers = [];
     logger.info('Stopped all BullMQ workers');

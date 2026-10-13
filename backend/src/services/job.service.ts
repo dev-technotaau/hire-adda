@@ -49,7 +49,6 @@ import { firstPublishPatch } from '../utils/job-publish';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
 import { withLock } from '../utils/distributed-lock';
-import { addReindexJob } from '../jobs/es-reindex.queue';
 import redis from '../config/redis';
 import { trackJobView } from '../utils/trending';
 
@@ -228,20 +227,12 @@ export async function closeJobIfFilled(jobId: string): Promise<boolean> {
   const filled = await getFilledSeats(jobId, job.offlineHiresCount);
   if (filled < job.numberOfOpenings) return false;
 
+  // Search drops it within seconds: the database notes the change
+  // (services/search-sync.ts).
   await prisma.jobPost.update({
     where: { id: jobId },
     data: { status: JobStatus.CLOSED, closedReason: 'FILLED', closedAt: new Date() },
   });
-
-  // Drop it out of search immediately — a closed job showing in results is the
-  // same bug in a different place. Same `delete` action the expiry worker uses
-  // for the same reason.
-  try {
-    const { addReindexJob } = await import('../jobs/es-reindex.queue');
-    await addReindexJob({ indexType: 'job', documentId: jobId, action: 'delete' }).catch(() => {});
-  } catch (err) {
-    logger.error('Failed to queue reindex after auto-close', err);
-  }
 
   return true;
 }
@@ -501,11 +492,6 @@ export class JobService {
         })),
       });
     }
-
-    // INDEXING: Queue ES reindex (async via BullMQ)
-    addReindexJob({ indexType: 'job', documentId: job.id, action: 'index' }).catch((err: any) =>
-      logger.error('Failed to queue ES reindex for job', err)
-    );
 
     // Fetch full job for Cloud Talent sync + Kafka enrichment
     const jobForIndex = await prisma.jobPost.findUnique({
@@ -1780,11 +1766,6 @@ export class JobService {
       }
     }
 
-    // Re-index in ES (async via BullMQ)
-    addReindexJob({ indexType: 'job', documentId: jobId, action: 'index' }).catch((err) =>
-      logger.error('Failed to queue ES reindex for job update', err)
-    );
-
     // Fetch full job for Cloud Talent sync + Kafka enrichment
     const jobForIndex = await prisma.jobPost.findUnique({
       where: { id: jobId },
@@ -1863,11 +1844,6 @@ export class JobService {
       where: { id: jobId },
       data: { status: JobStatus.CLOSED },
     });
-
-    // Remove from ES (async via BullMQ)
-    addReindexJob({ indexType: 'job', documentId: jobId, action: 'delete' }).catch((err) =>
-      logger.error('Failed to queue ES delete for job', err)
-    );
 
     publishEvent(KafkaTopics.JOB_CLOSED, jobId, {
       jobId,

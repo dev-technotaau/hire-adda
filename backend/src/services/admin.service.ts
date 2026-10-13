@@ -898,10 +898,6 @@ export class AdminService {
         },
       }),
     ]);
-
-    // Clean up ES index (fire-and-forget)
-    const { searchService } = await import('./search.service');
-    searchService.deleteJob(jobId).catch(() => {});
   }
 
   /**
@@ -1292,7 +1288,7 @@ export class AdminService {
       };
     }
 
-    const [profile] = await prisma.$transaction([
+    await prisma.$transaction([
       prisma.companyProfile.update({
         where: { userId },
         data: update as Prisma.CompanyProfileUpdateInput,
@@ -1307,10 +1303,6 @@ export class AdminService {
         },
       }),
     ]);
-
-    // Keep the company search index in step, as the employer's own save does.
-    const { searchService } = await import('./search.service');
-    searchService.indexEmployer(profile).catch(() => {});
 
     return { success: true };
   }

@@ -49,7 +49,6 @@ import { webhookQueue } from '../jobs/webhook.queue';
 import { matchingQueue } from '../jobs/matching.queue';
 import { geocodingQueue } from '../jobs/geocoding.queue';
 import { resumeParseQueue } from '../jobs/resume-parse.queue';
-import { esReindexQueue } from '../jobs/es-reindex.queue';
 import { schedulerQueue } from '../jobs/scheduler.queue';
 import { onboardingDripQueue } from '../jobs/onboarding-drip.queue';
 import { imageProcessingQueue } from '../jobs/image-processing.queue';
@@ -73,7 +72,6 @@ createBullBoard({
     new BullMQAdapter(matchingQueue),
     new BullMQAdapter(geocodingQueue),
     new BullMQAdapter(resumeParseQueue),
-    new BullMQAdapter(esReindexQueue),
     new BullMQAdapter(schedulerQueue),
     new BullMQAdapter(onboardingDripQueue),
     new BullMQAdapter(imageProcessingQueue),

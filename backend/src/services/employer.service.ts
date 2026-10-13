@@ -3,7 +3,6 @@ import logger from '../config/logger';
 import { AppError } from '../middleware/error';
 import type { CompanyProfile } from '@prisma/client';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
-import { searchService } from './search.service';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
@@ -217,11 +216,6 @@ export class EmployerService {
         ...(companySlug && !existing?.slug ? { slug: companySlug } : {}),
       },
     });
-
-    // Index in Elasticsearch
-    searchService
-      .indexEmployer(profile)
-      .catch((err) => logger.error('Failed to index employer', err));
 
     // Publish the Kafka event for analytics/webhooks. Only the company event:
     // PROFILE_UPDATED is the candidate one — publishing it here sent employer

@@ -7,7 +7,6 @@ import type { GeocodingJobData } from './geocoding.queue';
 import { GEOCODING_QUEUE_NAME } from './geocoding.queue';
 import { geocodingService } from '../services/geocoding.service';
 import { prisma } from '../config/prisma';
-import { searchService } from '../services/search.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
 export function createGeocodingWorker(): Worker<GeocodingJobData> {
@@ -44,67 +43,27 @@ export function createGeocodingWorker(): Worker<GeocodingJobData> {
 
             const { latitude, longitude } = result;
 
+            // The coordinates reach search through the database's change notes
+            // (services/search-sync.ts).
             switch (entityType) {
-              case 'candidate': {
+              case 'candidate':
                 await prisma.candidateProfile.update({
                   where: { userId: entityId },
                   data: { latitude, longitude },
                 });
-
-                // Re-index to ES with new coordinates
-                try {
-                  const profile = await prisma.candidateProfile.findUnique({
-                    where: { userId: entityId },
-                    include: { user: true },
-                  });
-                  if (profile) {
-                    await searchService.indexCandidate(profile);
-                  }
-                } catch (e) {
-                  logger.error(`Failed to re-index candidate ${entityId} after geocoding`, e);
-                }
                 break;
-              }
-
-              case 'job': {
+              case 'job':
                 await prisma.jobPost.update({
                   where: { id: entityId },
                   data: { latitude, longitude },
                 });
-
-                try {
-                  const jobPost = await prisma.jobPost.findUnique({
-                    where: { id: entityId },
-                    include: { company: true },
-                  });
-                  if (jobPost) {
-                    await searchService.indexJob(jobPost);
-                  }
-                } catch (e) {
-                  logger.error(`Failed to re-index job ${entityId} after geocoding`, e);
-                }
                 break;
-              }
-
-              case 'company': {
+              case 'company':
                 await prisma.companyProfile.update({
                   where: { id: entityId },
                   data: { latitude, longitude },
                 });
-
-                try {
-                  const company = await prisma.companyProfile.findUnique({
-                    where: { id: entityId },
-                    include: { user: true },
-                  });
-                  if (company) {
-                    await searchService.indexEmployer(company);
-                  }
-                } catch (e) {
-                  logger.error(`Failed to re-index company ${entityId} after geocoding`, e);
-                }
                 break;
-              }
             }
 
             logger.info(`Geocoded ${entityType} ${entityId}: lat=${latitude}, lon=${longitude}`);

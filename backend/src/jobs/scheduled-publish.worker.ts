@@ -41,13 +41,6 @@ export async function handleScheduledPublish(job: Job) {
             },
           });
 
-          try {
-            const { addReindexJob } = await import('./es-reindex.queue');
-            await addReindexJob({ indexType: 'job', documentId: sj.id, action: 'index' });
-          } catch (e) {
-            logger.error(`Failed to queue ES reindex for scheduled job ${sj.id}`, e);
-          }
-
           if (sj.location) {
             import('./geocoding.queue')
               .then(({ addGeocodingJob }) =>

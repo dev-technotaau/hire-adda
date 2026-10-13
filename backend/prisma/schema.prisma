@@ -1678,6 +1678,22 @@ model SearchHistory {
   @@index([searchType, lastSeenAt])
 }
 
+/// A search document waiting to be refreshed. Database triggers on JobPost,
+/// CandidateProfile, CompanyProfile and User write one note per changed row,
+/// whoever changes it (migration 20261012180000_search_sync_queue); the worker
+/// leader applies and clears them (services/search-sync.ts). A row changed
+/// again before then keeps a single note, with a new `seq`.
+model SearchSyncQueue {
+  /// 'job', 'candidate' or 'employer'
+  kind      String
+  entityId  String
+  seq       BigInt   @default(autoincrement())
+  changedAt DateTime @default(now())
+
+  @@id([kind, entityId])
+  @@index([seq])
+}
+
 // --- Profile Views ---
 
 model ProfileView {

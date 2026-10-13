@@ -142,18 +142,6 @@ async function handleJobPosted(data: any): Promise<void> {
   logger.info(`Matching queue triggered for new job ${data.jobId}`);
 }
 
-async function handleJobUpdated(data: any): Promise<void> {
-  const { addReindexJob } = await import('../jobs/es-reindex.queue');
-  await addReindexJob({ indexType: 'job', documentId: data.jobId, action: 'index' });
-  logger.info(`Queued ES reindex for updated job ${data.jobId}`);
-}
-
-async function handleJobClosed(data: any): Promise<void> {
-  const { addReindexJob } = await import('../jobs/es-reindex.queue');
-  await addReindexJob({ indexType: 'job', documentId: data.jobId, action: 'delete' });
-  logger.info(`Queued ES delete for closed job ${data.jobId}`);
-}
-
 async function handleApplicationSubmitted(data: any): Promise<void> {
   // Notification is already sent via notificationService.notifyNewApplication()
   // in job.service.ts (multi-channel: in_app, fcm, web_push, email).
@@ -284,10 +272,9 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
       await handleJobPosted(data);
       break;
     case KafkaTopics.JOB_UPDATED:
-      await handleJobUpdated(data);
-      break;
     case KafkaTopics.JOB_CLOSED:
-      await handleJobClosed(data);
+      // Webhooks and BigQuery only (above): search follows the database
+      // itself (services/search-sync.ts).
       break;
     case KafkaTopics.APPLICATION_SUBMITTED:
       await handleApplicationSubmitted(data);
