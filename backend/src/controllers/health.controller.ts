@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express';
+import { Role } from '@prisma/client';
 import prisma from '../config/prisma';
 import { redis } from '../config/redis';
 import elasticClient from '../config/elasticsearch';
+import { fromCluster } from '../middleware/cluster-only';
 import { getConsumerLag } from '../utils/kafka-lag-monitor';
 import {
   isBrowserRequest,
@@ -11,6 +13,16 @@ import {
 } from '../utils/pretty-page';
 
 const startedAt = new Date().toISOString();
+
+/**
+ * Uptime, memory, the Node version and per-topic Kafka lag go only to callers
+ * inside the cluster and to signed-in admins (the super-admin dashboard reads
+ * the Kafka lag through the BFF). Everyone else gets the status and checks.
+ */
+function showDetails(req: Request): boolean {
+  const role = req.user?.role;
+  return fromCluster(req.ip) || role === Role.ADMIN || role === Role.SUPER_ADMIN;
+}
 
 /**
  * Send either JSON (probe / API client) or the pretty HTML page (browser),
@@ -74,17 +86,21 @@ export const checkHealth = async (req: Request, res: Response) => {
   const payload = {
     status: (allUp ? 'healthy' : 'degraded') as 'healthy' | 'degraded',
     checks,
-    system: {
-      uptime: Math.floor(process.uptime()),
-      startedAt,
-      memoryUsage: {
-        rss: `${Math.round(mem.rss / 1024 / 1024)}MB`,
-        heapUsed: `${Math.round(mem.heapUsed / 1024 / 1024)}MB`,
-        heapTotal: `${Math.round(mem.heapTotal / 1024 / 1024)}MB`,
-      },
-      nodeVersion: process.version,
-      pid: process.pid,
-    },
+    ...(showDetails(req)
+      ? {
+          system: {
+            uptime: Math.floor(process.uptime()),
+            startedAt,
+            memoryUsage: {
+              rss: `${Math.round(mem.rss / 1024 / 1024)}MB`,
+              heapUsed: `${Math.round(mem.heapUsed / 1024 / 1024)}MB`,
+              heapTotal: `${Math.round(mem.heapTotal / 1024 / 1024)}MB`,
+            },
+            nodeVersion: process.version,
+            pid: process.pid,
+          },
+        }
+      : {}),
     timestamp: new Date().toISOString(),
   };
 
@@ -155,7 +171,9 @@ export const checkReadiness = async (req: Request, res: Response) => {
     checks: {
       database: dbReady ? 'up' : 'down',
       redis: redisReady ? 'up' : 'down',
-      kafka: kafkaInfo,
+      kafka: showDetails(req)
+        ? kafkaInfo
+        : { connected: kafkaInfo.connected, healthy: kafkaInfo.healthy },
     },
     timestamp: new Date().toISOString(),
   };

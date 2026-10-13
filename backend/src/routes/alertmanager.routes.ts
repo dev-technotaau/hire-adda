@@ -1,8 +1,14 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import logger from '../config/logger';
+import { clusterOnly } from '../middleware/cluster-only';
 
 const router = Router();
+
+// Only Alertmanager calls this, from inside the cluster
+// (backend.hire-adda.svc.cluster.local:5000). api-ingress also answers the
+// public /api/v1/internal/* with a 404.
+router.use(clusterOnly());
 
 interface AlertManagerAlert {
   status: 'firing' | 'resolved';
@@ -26,7 +32,7 @@ interface AlertManagerPayload {
 }
 
 // POST /api/v1/internal/alertmanager — receives AlertManager webhook payloads
-// No authentication — only accessible from within the cluster (K8s internal service URL)
+// No other auth: clusterOnly() above admits only in-cluster callers
 router.post('/', (req: Request, res: Response) => {
   const payload = req.body as AlertManagerPayload;
 

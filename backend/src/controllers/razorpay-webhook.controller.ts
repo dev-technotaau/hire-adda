@@ -15,8 +15,8 @@ import logger from '../config/logger';
  *   - HMAC verified synchronously
  *   - Event persisted (deduped by `event.id`)
  *   - Async processing dispatched via BullMQ
- *   - Even invalid signatures get persisted (with `signatureValid=false`)
- *     so super-admin can investigate replay attempts.
+ *   - Invalid signatures keep a small row (`signatureValid=false`, no body)
+ *     so super-admin can still see the attempts.
  */
 export async function handleRazorpayWebhook(req: Request, res: Response): Promise<void> {
   const signature = req.get('x-razorpay-signature') ?? '';
@@ -40,17 +40,19 @@ export async function handleRazorpayWebhook(req: Request, res: Response): Promis
       parsed: req.body,
     });
 
-    const eventName = req.body?.event ?? 'unknown';
-
     // Always 200 — even on bad signature we've persisted the row for audit.
     if (!result.signatureValid) {
-      logger.warn('Razorpay webhook signature invalid — persisted but not enqueued', {
+      logger.warn('Razorpay webhook signature invalid — audit row kept, not enqueued', {
         eventRowId: result.id,
       });
-      billingWebhooksTotal.inc({ event: eventName, status: 'signature_invalid' });
+      // A fixed label: an unverified body's `event` is whatever the sender
+      // chose, and each new value would add a metric series.
+      billingWebhooksTotal.inc({ event: 'unverified', status: 'signature_invalid' });
       res.status(200).json({ ok: true, enqueued: false, reason: 'signature_invalid' });
       return;
     }
+
+    const eventName = req.body?.event ?? 'unknown';
 
     if (!result.duplicate) {
       await razorpayWebhookQueue

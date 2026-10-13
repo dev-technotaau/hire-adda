@@ -1,12 +1,18 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import client from 'prom-client';
+import { clusterOnly } from '../middleware/cluster-only';
 
 const router = Router();
 
-// Collect default Node.js metrics (memory, GC, event loop lag, etc.)
+// Only Prometheus reads this: it scrapes each pod from inside the cluster.
+// api-ingress also answers the public /metrics with a 404.
+router.use(clusterOnly());
+
+// Default Node.js metrics (memory, GC, event loop lag, etc.). Their names
+// already start with nodejs_ or process_, so no prefix.
 const collectDefaultMetrics = client.collectDefaultMetrics;
-collectDefaultMetrics({ prefix: 'nodejs_' });
+collectDefaultMetrics();
 
 // ── Custom Metrics ──
 

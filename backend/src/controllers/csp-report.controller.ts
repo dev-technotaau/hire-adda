@@ -1,6 +1,12 @@
 import type { Request, Response } from 'express';
 import logger from '../config/logger';
 
+// Anyone can post a report, so cap what each one puts in the logs.
+const MAX_REPORTS = 20;
+const MAX_FIELD_LENGTH = 500;
+const clip = (value: unknown): unknown =>
+  typeof value === 'string' ? value.slice(0, MAX_FIELD_LENGTH) : value;
+
 /**
  * Handle CSP violation reports from browsers.
  *
@@ -13,17 +19,17 @@ export const handleCspReport = (req: Request, res: Response): void => {
 
   // Reporting API v1 format — array of report objects
   if (Array.isArray(body)) {
-    for (const entry of body) {
+    for (const entry of body.slice(0, MAX_REPORTS)) {
       if (entry.type === 'csp-violation' && entry.body) {
         const r = entry.body;
         logger.warn('CSP Violation Report (v1)', {
-          documentUri: r.documentURL,
-          violatedDirective: r.effectiveDirective,
-          blockedUri: r.blockedURL,
-          sourceFile: r.sourceFile,
-          lineNumber: r.lineNumber,
-          columnNumber: r.columnNumber,
-          disposition: r.disposition,
+          documentUri: clip(r.documentURL),
+          violatedDirective: clip(r.effectiveDirective),
+          blockedUri: clip(r.blockedURL),
+          sourceFile: clip(r.sourceFile),
+          lineNumber: clip(r.lineNumber),
+          columnNumber: clip(r.columnNumber),
+          disposition: clip(r.disposition),
         });
       }
     }
@@ -33,12 +39,12 @@ export const handleCspReport = (req: Request, res: Response): void => {
 
     if (report) {
       logger.warn('CSP Violation Report', {
-        documentUri: report['document-uri'],
-        violatedDirective: report['violated-directive'],
-        blockedUri: report['blocked-uri'],
-        sourceFile: report['source-file'],
-        lineNumber: report['line-number'],
-        columnNumber: report['column-number'],
+        documentUri: clip(report['document-uri']),
+        violatedDirective: clip(report['violated-directive']),
+        blockedUri: clip(report['blocked-uri']),
+        sourceFile: clip(report['source-file']),
+        lineNumber: clip(report['line-number']),
+        columnNumber: clip(report['column-number']),
       });
     }
   }

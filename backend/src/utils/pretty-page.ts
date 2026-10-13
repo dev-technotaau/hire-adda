@@ -372,7 +372,8 @@ export function renderRootPage(): string {
 interface HealthData {
   status: 'healthy' | 'degraded';
   checks: Record<string, string>;
-  system: {
+  // Only for callers inside the cluster and signed-in admins.
+  system?: {
     uptime: number;
     startedAt: string;
     memoryUsage: { rss: string; heapUsed: string; heapTotal: string };
@@ -391,11 +392,31 @@ function parseMb(s: string): number {
   return m ? parseFloat(m[1]) : 0;
 }
 
+function renderSystemCards(system: NonNullable<HealthData['system']>): string {
+  const heapUsedMb = parseMb(system.memoryUsage.heapUsed);
+  const heapTotalMb = parseMb(system.memoryUsage.heapTotal);
+  const heapPct = heapTotalMb > 0 ? Math.min(100, (heapUsedMb / heapTotalMb) * 100) : 0;
+  return `
+  <div class="card">
+    <div class="card-title">Uptime</div>
+    <div class="card-value">${formatUptime(system.uptime)}</div>
+    <div class="card-sub">started ${escape(system.startedAt)}</div>
+  </div>
+  <div class="card">
+    <div class="card-title">Memory (heap)</div>
+    <div class="card-value">${escape(system.memoryUsage.heapUsed)}</div>
+    <div class="card-sub">of ${escape(system.memoryUsage.heapTotal)} allocated · RSS ${escape(system.memoryUsage.rss)}</div>
+    <div class="meter"><div class="meter-fill" style="width:${heapPct.toFixed(1)}%"></div></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Node.js</div>
+    <div class="card-value" style="font-family:var(--mono);font-size:18px">${escape(system.nodeVersion)}</div>
+    <div class="card-sub">pid ${system.pid}</div>
+  </div>`;
+}
+
 export function renderHealthPage(data: HealthData): string {
   const overallTone: StatusTone = data.status === 'healthy' ? 'ok' : 'warn';
-  const heapUsedMb = parseMb(data.system.memoryUsage.heapUsed);
-  const heapTotalMb = parseMb(data.system.memoryUsage.heapTotal);
-  const heapPct = heapTotalMb > 0 ? Math.min(100, (heapUsedMb / heapTotalMb) * 100) : 0;
 
   const checkCards = Object.entries(data.checks)
     .map(
@@ -416,23 +437,7 @@ export function renderHealthPage(data: HealthData): string {
 <div class="grid">${checkCards}</div>
 
 <h2>System</h2>
-<div class="grid">
-  <div class="card">
-    <div class="card-title">Uptime</div>
-    <div class="card-value">${formatUptime(data.system.uptime)}</div>
-    <div class="card-sub">started ${escape(data.system.startedAt)}</div>
-  </div>
-  <div class="card">
-    <div class="card-title">Memory (heap)</div>
-    <div class="card-value">${escape(data.system.memoryUsage.heapUsed)}</div>
-    <div class="card-sub">of ${escape(data.system.memoryUsage.heapTotal)} allocated · RSS ${escape(data.system.memoryUsage.rss)}</div>
-    <div class="meter"><div class="meter-fill" style="width:${heapPct.toFixed(1)}%"></div></div>
-  </div>
-  <div class="card">
-    <div class="card-title">Node.js</div>
-    <div class="card-value" style="font-family:var(--mono);font-size:18px">${escape(data.system.nodeVersion)}</div>
-    <div class="card-sub">pid ${data.system.pid}</div>
-  </div>
+<div class="grid">${data.system ? renderSystemCards(data.system) : ''}
   <div class="card">
     <div class="card-title">Checked at</div>
     <div class="card-value" style="font-size:14px;font-family:var(--mono)">${escape(data.timestamp)}</div>
@@ -493,8 +498,9 @@ interface ReadinessData {
     redis: string;
     kafka: {
       connected: boolean;
-      lag: Record<string, number> | null;
-      totalLag: number;
+      // lag and totalLag only for callers inside the cluster and signed-in admins.
+      lag?: Record<string, number> | null;
+      totalLag?: number;
       healthy: boolean;
     };
   };
@@ -535,14 +541,18 @@ export function renderReadinessPage(data: ReadinessData): string {
   </div>
   <div class="card">
     <div class="card-head"><div class="card-title">Kafka</div>${pill({ tone: kafkaTone, label: kafkaLabel })}</div>
-    <div class="card-value">${kafka.totalLag >= 0 ? kafka.totalLag.toLocaleString() : '—'}</div>
+    <div class="card-value">${kafka.totalLag !== undefined && kafka.totalLag >= 0 ? kafka.totalLag.toLocaleString() : '—'}</div>
     <div class="card-sub">total consumer lag across topics</div>
   </div>
 </div>
-
+${
+  kafka.lag === undefined
+    ? ''
+    : `
 <h2>Per-Topic Kafka Lag</h2>
 <div class="grid">${lagRows}</div>
-
+`
+}
 <h2>Raw JSON</h2>
 <div class="card">
   <pre style="margin:0;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5">${escape(JSON.stringify(data, null, 2))}</pre>

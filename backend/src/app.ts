@@ -15,11 +15,8 @@ import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger';
 import logger from './config/logger';
 import healthRoutes from './routes/health.routes';
-import metricsRoutes, {
-  httpRequestDuration,
-  httpRequestsTotal,
-  activeConnections,
-} from './routes/metrics.routes';
+import metricsRoutes from './routes/metrics.routes';
+import { httpMetrics } from './middleware/http-metrics';
 import requestId from './middleware/request-id';
 import { isBrowserRequest, renderRootPage, renderNotFoundPage } from './utils/pretty-page';
 // Audit middleware applied per-route in admin.routes.ts
@@ -47,6 +44,10 @@ import { Role } from '@prisma/client';
 import { protect } from './middleware/auth';
 import { restrictTo } from './middleware/rbac';
 import { handleCspReport } from './controllers/csp-report.controller';
+
+// Prometheus request metrics. First, so responses from everything below (the
+// WAF, rate limits, webhooks) are counted too.
+app.use(httpMetrics());
 
 // Security middleware
 app.use(requestId()); // Add request ID for tracing
@@ -105,7 +106,9 @@ app.use(
       } else if (allowedOrigins.indexOf(origin) !== -1) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        // Answer without CORS headers, so the browser keeps the response from
+        // that page. An error here turned every such request into a 500.
+        callback(null, false);
       }
     },
     credentials: true,
@@ -277,6 +280,7 @@ app.post(
   '/api/csp-report',
   express.json({
     type: ['application/csp-report', 'application/json', 'application/reports+json'],
+    limit: '32kb', // real reports are 1–2 KB each
   }),
   handleCspReport
 );
@@ -349,9 +353,9 @@ app.get('/api/config/security', (_req: Request, res: Response) => {
 
 // Internal cluster-only routes — mounted BEFORE doubleCsrfProtection because
 // AlertManager (and other in-cluster callers) can't carry a CSRF token. The
-// /api/v1/internal/* prefix is locked down at the NetworkPolicy layer (only
-// pods in `monitoring` / `hire-adda` namespaces can reach backend:5000), so
-// CSRF on top would be both impossible and redundant.
+// router's clusterOnly() guard admits only in-cluster callers; a NetworkPolicy
+// can't, since the ingress itself reaches backend:5000. api-ingress also
+// answers the public /api/v1/internal/* with a 404.
 import alertmanagerRoutesEarly from './routes/alertmanager.routes';
 apiV1Router.use('/internal/alertmanager', alertmanagerRoutesEarly);
 
@@ -362,22 +366,9 @@ apiV1Router.use(doubleCsrfProtection);
 // Health check route
 app.use('/health', healthRoutes);
 
-// Prometheus metrics endpoint (no auth — restricted by NetworkPolicy in K3s)
+// Prometheus metrics. Only callers inside the cluster get them (see
+// metrics.routes.ts); api-ingress answers the public /metrics with a 404 too.
 app.use('/metrics', metricsRoutes);
-
-// Prometheus HTTP metrics middleware
-app.use((req: Request, res: Response, next) => {
-  activeConnections.inc();
-  const end = httpRequestDuration.startTimer();
-  res.on('finish', () => {
-    const route = req.route?.path || req.path;
-    const labels = { method: req.method, route, status: String(res.statusCode) };
-    end(labels);
-    httpRequestsTotal.inc(labels);
-    activeConnections.dec();
-  });
-  next();
-});
 
 // Maintenance mode check (after health routes so probes still work)
 import { maintenanceCheck } from './middleware/maintenance';

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { prisma } from '../config/prisma';
+import { redis } from '../config/redis';
 import { env } from '../config/env';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -53,12 +54,33 @@ export function classifyWhatsappEvent(parsed: any): WaEventClass {
   return { eventType: 'unknown', wamid: null };
 }
 
+// Anyone can send a bad signature, and this route has no rate limit (Meta
+// bursts callbacks), so audit stubs for unverified requests are capped per
+// minute. wa_webhook_events_total still counts every attempt.
+const UNVERIFIED_STUBS_PER_MINUTE = 30;
+
+async function unverifiedStubAllowed(): Promise<boolean> {
+  const key = `wa:webhook:unverified:${Math.floor(Date.now() / 60_000)}`;
+  try {
+    const n = await redis.incr(key);
+    if (n === 1) await redis.expire(key, 120);
+    return n <= UNVERIFIED_STUBS_PER_MINUTE;
+  } catch {
+    return false; // can't count, so don't write
+  }
+}
+
+export type WhatsappIngestResult =
+  | { id: string; signatureOk: true; eventType: string; wamid: string | null }
+  | { id: string | null; signatureOk: false; eventType: 'unknown'; wamid: null };
+
 /**
- * Verify-before-persist: always write a row for audit, but only store the real
+ * Verify-before-persist: write a row for audit, but only store the real
  * (attacker-controlled) payload + classification when the signature verifies.
  * On a bad/unconfigured signature we persist a minimal stub (eventType
  * 'unknown', wamid null, payload {}, signatureOk false) so we never durably
- * store unverified attacker input. Returns the row id + classification; the
+ * store unverified attacker input, and at most UNVERIFIED_STUBS_PER_MINUTE of
+ * them (id null beyond that). Returns the row id + classification; the
  * Phase-1 inbound worker performs the real parse (contact/conversation/message
  * + media + status state machine) for verified events only.
  */
@@ -66,24 +88,22 @@ export async function ingestWhatsappWebhook(args: {
   rawBody: Buffer;
   signature: string | undefined;
   parsed: any;
-}): Promise<{ id: string; signatureOk: boolean; eventType: string; wamid: string | null }> {
-  const signatureOk = verifyWhatsappSignature(args.rawBody, args.signature);
+}): Promise<WhatsappIngestResult> {
+  if (!verifyWhatsappSignature(args.rawBody, args.signature)) {
+    if (!(await unverifiedStubAllowed())) {
+      return { id: null, signatureOk: false, eventType: 'unknown', wamid: null };
+    }
+    const stub = await prisma.waWebhookEvent.create({
+      data: { eventType: 'unknown', wamid: null, payload: {}, signatureOk: false },
+      select: { id: true },
+    });
+    return { id: stub.id, signatureOk: false, eventType: 'unknown', wamid: null };
+  }
 
-  // Only classify + retain the payload when the signature checks out. For
-  // unverified events we deliberately drop the body to avoid persisting
-  // attacker-controlled data; a minimal stub remains for audit.
-  const { eventType, wamid } = signatureOk
-    ? classifyWhatsappEvent(args.parsed)
-    : { eventType: 'unknown' as const, wamid: null };
-
+  const { eventType, wamid } = classifyWhatsappEvent(args.parsed);
   const row = await prisma.waWebhookEvent.create({
-    data: {
-      eventType,
-      wamid,
-      payload: signatureOk ? (args.parsed ?? {}) : {},
-      signatureOk,
-    },
+    data: { eventType, wamid, payload: args.parsed ?? {}, signatureOk: true },
     select: { id: true },
   });
-  return { id: row.id, signatureOk, eventType, wamid };
+  return { id: row.id, signatureOk: true, eventType, wamid };
 }

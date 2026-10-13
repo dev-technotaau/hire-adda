@@ -37,7 +37,8 @@ export const initSocket = (httpServer: HttpServer) => {
 
   // JWT Authentication middleware
   io.use(async (socket, next) => {
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
+    // From the handshake payload only: a ?token= in the URL lands in access logs.
+    const token = socket.handshake.auth?.token;
     if (!token || typeof token !== 'string') {
       return next(new Error('Authentication required'));
     }

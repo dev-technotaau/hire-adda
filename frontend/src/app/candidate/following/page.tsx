@@ -201,7 +201,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
             description="Click Follow on any company profile to track new jobs and updates here."
             action={
               <Link
-                href="/companies"
+                href="/candidate/companies"
                 className="bg-primary inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-hover)]"
               >
                 Browse companies
@@ -358,7 +358,7 @@ function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: numbe
         description="When companies you follow post new openings, they'll show up here."
         action={
           <Link
-            href="/companies"
+            href="/candidate/companies"
             className="bg-primary inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-hover)]"
           >
             Browse companies

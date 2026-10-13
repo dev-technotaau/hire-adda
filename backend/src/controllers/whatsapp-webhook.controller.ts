@@ -77,10 +77,13 @@ export async function handleWhatsappWebhook(req: Request, res: Response): Promis
       // Invalid/unconfigured X-Hub-Signature-256: log + drop. We MUST return a
       // 2xx — a non-2xx makes Meta retry the same payload (retry storm) and can
       // disable the webhook. Only a minimal audit stub was persisted (no
-      // attacker-controlled payload), and nothing is enqueued.
-      logger.warn('WhatsApp webhook signature invalid/unconfigured — dropped (stub persisted)', {
-        eventRowId: result.id,
-      });
+      // attacker-controlled payload, and none past the per-minute cap, which
+      // keeps this log line capped too), and nothing is enqueued.
+      if (result.id) {
+        logger.warn('WhatsApp webhook signature invalid/unconfigured — dropped (stub persisted)', {
+          eventRowId: result.id,
+        });
+      }
       res.status(200).json({ ok: false, dropped: 'invalid signature' });
       return;
     }

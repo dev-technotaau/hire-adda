@@ -68,6 +68,14 @@ function validateToken(token: string): boolean {
   return true;
 }
 
+/** Constant-time check of the BFF's shared secret (`===` leaks timing). */
+function bffSecretMatches(provided: string | undefined): boolean {
+  if (!provided || !env.BFF_SECRET) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(env.BFF_SECRET);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 /**
  * Express middleware: reject mutation requests without a valid CSRF token.
  */
@@ -75,8 +83,7 @@ export function doubleCsrfProtection(req: Request, _res: Response, next: NextFun
   if (!MUTATION_METHODS.has(req.method.toUpperCase())) return next();
 
   // BFF bypass: server-to-server calls from Next.js API routes
-  const bffSecret = req.headers['x-bff-secret'] as string | undefined;
-  if (bffSecret && env.BFF_SECRET && bffSecret === env.BFF_SECRET) return next();
+  if (bffSecretMatches(req.headers['x-bff-secret'] as string | undefined)) return next();
 
   const token = req.headers['x-csrf-token'] as string | undefined;
 

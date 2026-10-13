@@ -70,9 +70,15 @@ metadata:
       more_set_headers "X-XSS-Protection: 1; mode=block";
       more_set_headers "Referrer-Policy: strict-origin-when-cross-origin";
       more_set_headers "Permissions-Policy: camera=(), microphone=(self), geolocation=(self), interest-cohort=()";
-    # Hide server version
+    # Hide the server version. /metrics (Prometheus) and /api/v1/internal/*
+    # (Alertmanager) are only called from inside the cluster, so the public
+    # host answers them with a 404 (a regex location wins over the generated
+    # prefix location "/").
     nginx.ingress.kubernetes.io/server-snippet: |
       server_tokens off;
+      location ~* ^/(metrics|api/v1/internal)(/|$) {
+        return 404;
+      }
 spec:
   ingressClassName: nginx
   tls:

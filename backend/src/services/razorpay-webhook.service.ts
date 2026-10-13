@@ -72,26 +72,32 @@ export async function ingestWebhook(args: IngestArgs): Promise<IngestResult> {
     signature: args.signature,
   });
 
+  // An unverified request could come from anyone, so only a small audit row is
+  // kept: never its body (up to 1 MB each, enough to fill the disk) and never
+  // its claimed event id (which could collide with a real event's id).
+  const parsed: RazorpayWebhookPayload | null = signatureValid
+    ? (args.parsed ?? (JSON.parse(args.rawBody.toString('utf8')) as RazorpayWebhookPayload))
+    : null;
+
   // Razorpay webhooks now include `id` at the top level for some events.
   // For older events without an id, derive a deterministic one from the body
   // hash so we still de-duplicate on retries from Razorpay.
-  const parsed: RazorpayWebhookPayload =
-    args.parsed ?? (JSON.parse(args.rawBody.toString('utf8')) as RazorpayWebhookPayload);
-
   const payloadHash = crypto.createHash('sha256').update(args.rawBody).digest('hex');
-  const razorpayEventId = parsed.id ?? `derived:${payloadHash}`;
+  const razorpayEventId = parsed
+    ? (parsed.id ?? `derived:${payloadHash}`)
+    : `unverified:${payloadHash}`;
 
   // Try to insert; if duplicate, return existing row.
   try {
     const created = await prisma.razorpayWebhookEvent.create({
       data: {
         razorpayEventId,
-        event: parsed.event,
-        accountId: parsed.account_id ?? null,
+        event: parsed?.event ?? 'unverified',
+        accountId: parsed?.account_id ?? null,
         signatureValid,
         status: signatureValid ? RazorpayWebhookStatus.RECEIVED : RazorpayWebhookStatus.FAILED,
         errorMessage: signatureValid ? null : 'Webhook signature invalid',
-        payload: parsed as unknown as Prisma.InputJsonValue,
+        payload: (parsed ?? {}) as unknown as Prisma.InputJsonValue,
         payloadHash,
       },
     });

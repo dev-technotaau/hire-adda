@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
+import PublicLayout from '@/components/layout/PublicLayout';
 import ReviewForm from '@/components/reviews/ReviewForm';
 import { companyReviewService } from '@/services/company-review.service';
 import type { CompanyAutocompleteItem } from '@/types/review';
@@ -45,29 +46,31 @@ export default function WriteReviewForCompanyPage() {
   }, [slug]);
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-8 sm:py-12">
-      <div className="mb-6">
-        <Link
-          href={`/companies/${slug}/reviews`}
-          className="inline-flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--primary)]"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to reviews
-        </Link>
-      </div>
-      <header className="mb-8">
-        <h1 className="text-3xl font-bold text-[var(--text)]">Write a review</h1>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Share your honest experience to help other candidates make informed career decisions. Your
-          review is anonymous.
-        </p>
-      </header>
-      {loaded ? (
-        <ReviewForm initialCompany={initialCompany} />
-      ) : (
-        <div className="rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-8 text-center text-sm text-[var(--text-muted)]">
-          Loading company…
+    <PublicLayout inAppForLoggedIn>
+      <div className="under-public-header mx-auto max-w-2xl px-4 py-8 sm:py-12">
+        <div className="mb-6">
+          <Link
+            href={`/companies/${slug}/reviews`}
+            className="inline-flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--primary)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to reviews
+          </Link>
         </div>
-      )}
-    </main>
+        <header className="mb-8">
+          <h1 className="text-3xl font-bold text-[var(--text)]">Write a review</h1>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+            Share your honest experience to help other candidates make informed career decisions.
+            Your review is anonymous.
+          </p>
+        </header>
+        {loaded ? (
+          <ReviewForm initialCompany={initialCompany} />
+        ) : (
+          <div className="rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-8 text-center text-sm text-[var(--text-muted)]">
+            Loading company…
+          </div>
+        )}
+      </div>
+    </PublicLayout>
   );
 }

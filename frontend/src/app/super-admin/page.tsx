@@ -1376,7 +1376,9 @@ export default function SuperAdminDashboard() {
               {
                 label: 'Health Status',
                 value:
-                  (healthStatus as Record<string, unknown>)?.status === 'ok' ? 'Healthy' : 'Check',
+                  (healthStatus as Record<string, unknown>)?.status === 'healthy'
+                    ? 'Healthy'
+                    : 'Check',
                 icon: Activity,
                 isText: true,
               },
