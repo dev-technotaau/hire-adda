@@ -47,6 +47,13 @@ metadata:
     # across lines produces "nginx: [emerg] unexpected ... " at
     # config-reload time and takes down EVERY host this controller
     # serves until rolled back. Keep the rules verbose-on-one-line.
+    #
+    # id:1013 — the CRS never inspects PostHog's analytics cookie. Browsers
+    # send it here because PostHog sets it on .hireadda.in; its JSON keys
+    # ($sesid, $direct) tripped rule 942290 ("MongoDB injection") and blocked
+    # Google/LinkedIn sign-in with a 403. The API never reads the cookie.
+    # The name is ph_<NEXT_PUBLIC_POSTHOG_KEY>_posthog: update it if the
+    # PostHog project key changes.
     nginx.ingress.kubernetes.io/modsecurity-snippet: |
       SecRuleEngine On
       SecRequestBodyAccess On
@@ -55,6 +62,7 @@ metadata:
       SecRule REQUEST_URI "@beginsWith /socket.io/" "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_HEADERS:Upgrade "@streq websocket" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_URI "@beginsWith /api/v1/webhooks/" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecAction "id:1013,phase:1,pass,nolog,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:ph_phc_Cxzw74BcJSCxuBpQsudwLpAgUuru56ydtYzCVayt5oEs_posthog"
     # Security headers
     nginx.ingress.kubernetes.io/configuration-snippet: |
       more_set_headers "X-Frame-Options: SAMEORIGIN";
