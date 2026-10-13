@@ -43,16 +43,24 @@ import './search-upkeep.queue';
 import { syncRecurringJobs } from './scheduler.queue';
 
 /**
- * Register the declared recurring jobs and drop ones no longer declared. All
- * periodic jobs live in the single scheduler queue.
+ * Register the declared recurring jobs and delete retired ones. All periodic
+ * jobs live in the single scheduler queue.
  */
 async function registerRecurringJobs(): Promise<void> {
   try {
-    const { registered, removed } = await syncRecurringJobs();
+    const { registered, removed, unknown } = await syncRecurringJobs();
     logger.info(
       `Scheduler: ${registered} recurring job(s) registered` +
-        (removed > 0 ? `, ${removed} no longer declared removed` : '')
+        (removed > 0 ? `, ${removed} retired removed` : '')
     );
+    if (unknown.length > 0) {
+      // Usually jobs a newer version added, seen by an older pod mid-deploy. A
+      // job taken out of the code belongs in RETIRED_RECURRING_JOBS.
+      logger.info(
+        `Scheduler: left ${unknown.length} recurring job(s) this version doesn't declare: ` +
+          unknown.join(', ')
+      );
+    }
   } catch (error) {
     logger.error('Failed to register recurring jobs on scheduler-queue:', error);
   }

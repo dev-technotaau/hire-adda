@@ -39,6 +39,16 @@ type RecurringJobOptions = Pick<
 const recurringJobs = new Map<string, { pattern: string; opts?: RecurringJobOptions }>();
 
 /**
+ * Recurring jobs taken out of the code; startup deletes them from Redis. When
+ * you remove a `scheduleRecurring` call, add its name here.
+ *
+ * A scheduler that is neither declared nor listed here is left alone. During a
+ * rolling deploy it is usually a job a newer version has just added, and an
+ * older pod deleting it would leave it unscheduled until the next restart.
+ */
+const RETIRED_RECURRING_JOBS: ReadonlySet<string> = new Set<string>([]);
+
+/**
  * Declare a recurring job on the scheduler queue. The `*.queue.ts` files call
  * this when imported; `syncRecurringJobs` registers them once the app starts.
  * The job name doubles as the scheduler id, so a changed pattern replaces the
@@ -49,29 +59,39 @@ export function scheduleRecurring(name: string, pattern: string, opts?: Recurrin
 }
 
 /**
- * Make Redis match the declared recurring jobs: upsert each one, then remove
- * any scheduler (or pre-scheduler repeatable job) no longer declared.
+ * Make Redis match the declared recurring jobs: upsert each one, and delete
+ * the retired ones. Returns the schedulers this version doesn't know, which
+ * it leaves in place (see RETIRED_RECURRING_JOBS).
  *
  * It replaces a startup step that deleted every repeatable job after the
  * queue files had already registered theirs, which left no cron job scheduled
  * from 25 Feb to Oct 2026.
  */
-export async function syncRecurringJobs(): Promise<{ registered: number; removed: number }> {
+export async function syncRecurringJobs(): Promise<{
+  registered: number;
+  removed: number;
+  unknown: string[];
+}> {
   for (const [name, { pattern, opts }] of recurringJobs) {
     await schedulerQueue.upsertJobScheduler(name, { pattern }, { name, data: {}, opts });
   }
 
   let removed = 0;
+  const unknown: string[] = [];
   for (const scheduler of await schedulerQueue.getJobSchedulers()) {
     if (recurringJobs.has(scheduler.key)) continue;
+    if (!RETIRED_RECURRING_JOBS.has(scheduler.name)) {
+      unknown.push(scheduler.key);
+      continue;
+    }
     // Schedulers go by id; repeatable jobs from before them, by their key.
     const gone =
       (await schedulerQueue.removeJobScheduler(scheduler.key)) ||
       (await schedulerQueue.removeRepeatableByKey(scheduler.key));
     if (gone) {
       removed++;
-      logger.info(`Removed recurring job no longer declared: ${scheduler.name} (${scheduler.key})`);
+      logger.info(`Removed retired recurring job: ${scheduler.name} (${scheduler.key})`);
     }
   }
-  return { registered: recurringJobs.size, removed };
+  return { registered: recurringJobs.size, removed, unknown };
 }

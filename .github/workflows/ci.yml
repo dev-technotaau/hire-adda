@@ -177,6 +177,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Both images, their build layers and the scanner's copy of each don't fit
+      # in a hosted runner's free disk (the scan failed with "no space left on
+      # device"). Drop preinstalled toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Build backend image
         run: docker build -f ./infra/docker/backend.Dockerfile -t hire-adda-backend:scan ./backend
 
@@ -187,6 +195,13 @@ jobs:
           format: table
           exit-code: 0
           severity: CRITICAL,HIGH
+
+      # Room for the frontend build and its scan.
+      - name: Remove backend image
+        run: |
+          docker rmi hire-adda-backend:scan
+          docker builder prune -af
+          df -h /
 
       - name: Build frontend image
         run: docker build -f ./infra/docker/frontend.Dockerfile -t hire-adda-frontend:scan ./frontend

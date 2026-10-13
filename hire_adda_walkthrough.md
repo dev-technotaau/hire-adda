@@ -1042,7 +1042,7 @@ External managed services the backend integrates with: Cloudflare R2 (S3-compati
 
 1. `initTelemetry()` — starts the OpenTelemetry `NodeSDK` when `OTEL_ENABLED=true`, exporting OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4318/v1/traces`) as service `OTEL_SERVICE_NAME` (default `hire-adda-api`), with `@opentelemetry/instrumentation-fs` disabled to cut noise.
 2. `initializeServices()` — probes and registers every dependency, then prints a startup status dashboard.
-3. `initializeWorkers()` — registers the declared recurring jobs on `scheduler-queue` (removing any no longer declared), then runs leader election.
+3. `initializeWorkers()` — registers the declared recurring jobs on `scheduler-queue` (deleting retired ones), then runs leader election.
 4. `app.listen(PORT)` — `PORT` defaults to `5000`.
 5. `initSocket(server)` — dynamic import of `./socket`, attaching Socket.IO to the same HTTP server.
 6. Registers `SIGTERM`/`SIGINT` graceful shutdown: `server.close()` → `closeAllWorkers()` → `closeAllImap()` → `closeAllWatchers()` → `shutdownServices()` → `process.exit(0)`, with a hard 10 000 ms force-exit timer.
@@ -1311,7 +1311,7 @@ Global BullMQ defaults come from env: `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS` (3),
 
 #### Scheduled jobs
 
-All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. Each `*.queue.ts` declares its jobs with `scheduleRecurring(name, pattern, opts)`; `initializeWorkers()` then calls `syncRecurringJobs()`, which upserts one BullMQ job scheduler per job (the name is its id, so a re-timed job updates in place) and removes any scheduler no longer declared.
+All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. Each `*.queue.ts` declares its jobs with `scheduleRecurring(name, pattern, opts)`; `initializeWorkers()` then calls `syncRecurringJobs()`, which upserts one BullMQ job scheduler per job (the name is its id, so a re-timed job updates in place) and deletes those listed as retired (`RETIRED_RECURRING_JOBS`). A scheduler the running version doesn't know is left alone: mid-deploy it is usually a job a newer version just added.
 
 | Job name                           | Cron           | What it does                                                        |
 | :--------------------------------- | :------------- | :------------------------------------------------------------------ |
@@ -21635,7 +21635,7 @@ The lock primitives live in `backend/src/utils/distributed-lock.ts`:
 `backend/src/server.ts` calls `initializeWorkers()` after `initializeServices()` and before `app.listen()`. `backend/src/jobs/index.ts` then:
 
 1. **Imports all 33 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `backup.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `view-counter-flush.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
-2. **Registers the recurring jobs** — `syncRecurringJobs()` upserts a BullMQ job scheduler per declared job (its id is the job name, so a changed pattern updates it in place) and removes any scheduler no longer declared, so an old cron pattern can't survive a deploy as a ghost schedule. (Until Oct 2026 this step deleted every repeatable job after the modules had registered theirs, which left no cron job scheduled from 25 Feb.)
+2. **Registers the recurring jobs** — `syncRecurringJobs()` upserts a BullMQ job scheduler per declared job (its id is the job name, so a changed pattern updates it in place) and deletes the jobs listed in `RETIRED_RECURRING_JOBS`. It leaves alone any scheduler it doesn't declare: during a rolling deploy that is usually a job a newer version just added, and older pods used to delete those until a newer pod restarted. (Until Oct 2026 this step deleted every repeatable job after the modules had registered theirs, which left no cron job scheduled from 25 Feb.)
 3. **Runs the election** — `workerLeader.tryBecomeLeader()`, then logs either `This instance is the BullMQ worker leader` or `This instance is in standby mode (another instance is the worker leader)`.
 
 #### 16.3.2 What the leader starts
@@ -56326,8 +56326,9 @@ settlement API both dislike parallel callers.
 
 `jobs/index.ts` imports 34 periodic queue modules for their side effect of declaring
 `scheduleRecurring(name, pattern)`. At boot `syncRecurringJobs()` upserts one job scheduler
-per name (idempotent on every replica) and removes any no longer declared, so a changed cron
-expression never leaves an orphaned schedule behind in Redis.
+per name (idempotent on every replica), so a changed cron expression updates in place, and
+deletes the jobs listed in `RETIRED_RECURRING_JOBS`. Schedulers it doesn't declare are left
+alone, so an older pod mid-deploy can't delete a job a newer version just added.
 
 #### 35.3.11 View counters and the flush cycle
 
