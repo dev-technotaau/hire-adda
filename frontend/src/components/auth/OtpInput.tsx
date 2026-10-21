@@ -7,7 +7,8 @@ interface OtpInputProps {
   length?: number;
   value: string;
   onChange: (value: string) => void;
-  onComplete?: () => void;
+  /** Gets the complete code: the parent's state still holds the value before the last digit. */
+  onComplete?: (value: string) => void;
   error?: string;
   disabled?: boolean;
   autoFocus?: boolean;
@@ -39,17 +40,17 @@ export default function OtpInput({
       inputRefs.current[index + 1]?.focus();
     }
 
-    // Auto-submit when last digit is entered
+    // Auto-submit when last digit is entered. Pass the code itself: the
+    // handler from this render still sees the value before this digit.
     if (digit && newValue.length === length && onComplete) {
-      // Defer so parent state updates from onChange settle first
-      setTimeout(onComplete, 0);
+      setTimeout(() => onComplete(newValue), 0);
     }
   };
 
   const handleKeyDown = (index: number, e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && value.length === length && onComplete) {
       e.preventDefault();
-      onComplete();
+      onComplete(value);
       return;
     }
     if (e.key === 'Backspace' && !digits[index] && index > 0) {
@@ -74,7 +75,7 @@ export default function OtpInput({
 
     // Auto-submit on paste if complete
     if (pasted.length === length && onComplete) {
-      setTimeout(onComplete, 0);
+      setTimeout(() => onComplete(pasted), 0);
     }
   };
 

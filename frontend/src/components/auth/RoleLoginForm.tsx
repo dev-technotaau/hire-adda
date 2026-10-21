@@ -137,12 +137,15 @@ export default function RoleLoginForm({
     if (valid) setStep('password');
   };
 
-  const onSubmit = async (data: LoginFormData) => {
+  // `code`: the MFA code when the code box auto-submits, since this render's
+  // `mfaCode` state is still missing its last digit. (react-hook-form passes
+  // its submit event in this slot, hence `unknown`.)
+  const onSubmit = async (data: LoginFormData, code?: unknown) => {
     setIsLoading(true);
     try {
       const loginData = {
         ...data,
-        ...(mfaRequired && { mfaCode, trustDevice }),
+        ...(mfaRequired && { mfaCode: typeof code === 'string' ? code : mfaCode, trustDevice }),
         trustDeviceToken: getTrustedDeviceToken(),
       };
       const res = await login(loginData, turnstileToken || undefined);
@@ -175,16 +178,17 @@ export default function RoleLoginForm({
     }
   };
 
-  const handleMfaSubmit = () => {
+  const handleMfaSubmit = (completedCode?: string) => {
+    const code = completedCode ?? mfaCode;
     // For passkey MFA flow
     if (passkeyMfaRequired && passkeyMfaToken) {
-      handlePasskeyMfaVerify();
+      handlePasskeyMfaVerify(code);
       return;
     }
     // For password MFA flow: backup codes are 8-9 chars, TOTP is 6
     const minLength = useBackupCode ? 8 : 6;
-    if (mfaCode.length >= minLength) {
-      handleSubmit(onSubmit)();
+    if (code.length >= minLength) {
+      handleSubmit((data) => onSubmit(data, code))();
     }
   };
 
@@ -228,11 +232,11 @@ export default function RoleLoginForm({
     }
   };
 
-  const handlePasskeyMfaVerify = async () => {
-    if (!passkeyMfaToken || !mfaCode) return;
+  const handlePasskeyMfaVerify = async (code: string = mfaCode) => {
+    if (!passkeyMfaToken || !code) return;
     setIsLoading(true);
     try {
-      const verifyRes = await webauthnService.verifyMfa(passkeyMfaToken, mfaCode);
+      const verifyRes = await webauthnService.verifyMfa(passkeyMfaToken, code);
       const authData = verifyRes.data;
       if (!authData) throw new Error('Authentication failed');
 

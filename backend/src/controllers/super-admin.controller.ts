@@ -311,7 +311,9 @@ async function verifyTargetIsAdmin(userId: string): Promise<{ id: string; email:
 export const setupAdminMfa = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const target = await verifyTargetIsAdmin(req.params.id as string);
-    const result = await generateMfaSecret(target.id, target.email);
+    const result = await generateMfaSecret(target.id, target.email, {
+      regenerate: req.body?.regenerate === true,
+    });
     res
       .status(200)
       .json({ status: 'success', data: { qrCodeUrl: result.qrCodeUrl, secret: result.secret } });

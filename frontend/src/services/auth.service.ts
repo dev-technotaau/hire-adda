@@ -194,8 +194,12 @@ export const authService = {
     return res.data;
   },
 
-  async mfaSetup(): Promise<ApiResponse<MfaSetupResponse>> {
-    const res = await api.post(API.AUTH.MFA_SETUP);
+  /**
+   * Returns the pending setup's secret while that setup is under 30 minutes
+   * old; `regenerate` issues a new one, which invalidates any QR already scanned.
+   */
+  async mfaSetup(options?: { regenerate?: boolean }): Promise<ApiResponse<MfaSetupResponse>> {
+    const res = await api.post(API.AUTH.MFA_SETUP, options ?? {});
     return res.data;
   },
 

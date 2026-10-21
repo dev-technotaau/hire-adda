@@ -32,12 +32,16 @@ export default function SuperAdminMfaSetup() {
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [continueLoading, setContinueLoading] = useState(false);
 
-  const handleSetup = async () => {
+  // The server returns the same secret for 30 minutes, so coming back to this
+  // screen keeps the QR code already scanned; `regenerate` replaces it.
+  const handleSetup = async (regenerate = false) => {
     setSetupLoading(true);
     try {
-      const res = await authService.mfaSetup();
+      const res = await authService.mfaSetup(regenerate ? { regenerate: true } : undefined);
       setMfaSetup(res.data);
+      setVerifyCode('');
       setStep('setup');
+      if (regenerate) showToast.success('New code generated. Scan this one.');
     } catch (err) {
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to initialize MFA setup');
@@ -46,18 +50,21 @@ export default function SuperAdminMfaSetup() {
     }
   };
 
-  const handleEnable = async () => {
+  // `completedCode` comes from the code box's auto-submit: this render's
+  // `verifyCode` state is still missing the last digit.
+  const handleEnable = async (completedCode?: string) => {
+    const code = completedCode ?? verifyCode;
     if (!enablePassword) {
       showToast.error('Please enter your password');
       return;
     }
-    if (!verifyCode || verifyCode.length !== 6) {
+    if (!code || code.length !== 6) {
       showToast.error('Please enter the 6-digit verification code');
       return;
     }
     setEnableLoading(true);
     try {
-      const res = await authService.mfaEnable({ token: verifyCode, password: enablePassword });
+      const res = await authService.mfaEnable({ token: code, password: enablePassword });
       setBackupCodes(res.data?.backupCodes ?? []);
       setStep('backup-codes');
       showToast.success('MFA enabled successfully!');
@@ -125,7 +132,7 @@ export default function SuperAdminMfaSetup() {
                 <Button
                   fullWidth
                   isLoading={setupLoading}
-                  onClick={handleSetup}
+                  onClick={() => void handleSetup()}
                   tooltip="Begin MFA setup"
                 >
                   Set Up MFA
@@ -139,6 +146,11 @@ export default function SuperAdminMfaSetup() {
                 <p className="text-sm text-[var(--text-secondary)]">
                   Scan the QR code below with your authenticator app, then enter the 6-digit
                   verification code.
+                </p>
+                <p className="rounded-lg bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-muted)]">
+                  Scanned a code for this account before? Remove that entry from your authenticator
+                  app: only the code shown here works. It stays the same for 30 minutes, even if you
+                  sign out and back in.
                 </p>
 
                 <div className="flex justify-center">
@@ -188,12 +200,21 @@ export default function SuperAdminMfaSetup() {
                 <Button
                   fullWidth
                   isLoading={enableLoading}
-                  onClick={handleEnable}
+                  onClick={() => void handleEnable()}
                   disabled={!enablePassword || verifyCode.length !== 6}
                   tooltip="Verify code and enable MFA"
                 >
                   Verify &amp; Enable
                 </Button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSetup(true)}
+                  disabled={setupLoading}
+                  className="w-full cursor-pointer text-center text-xs text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Generate a new code instead
+                </button>
               </div>
             )}
 

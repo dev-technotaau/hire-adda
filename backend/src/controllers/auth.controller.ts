@@ -342,7 +342,9 @@ export const mfaSetup = async (req: Request, res: Response, next: NextFunction):
       throw new AppError('Not authorized', 401);
     }
 
-    const result = await mfaService.generateMfaSecret(req.user.id, req.user.email);
+    const result = await mfaService.generateMfaSecret(req.user.id, req.user.email, {
+      regenerate: req.body?.regenerate === true,
+    });
 
     res.status(200).json({
       status: 'success',

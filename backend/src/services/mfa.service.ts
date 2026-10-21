@@ -1,6 +1,7 @@
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import prisma from '../config/prisma';
+import redis from '../config/redis';
 import { env, getOtpLength, getOtpExpiryMinutes } from '../config/env';
 import {
   generateBackupCodes,
@@ -24,25 +25,55 @@ import { twoFactorDisabled } from '../templates/email/security';
 
 const TRUSTED_DEVICE_DAYS = 30;
 
+// A setup that was started but not finished keeps its secret this long, so
+// opening the setup screen again (after signing back in, say) shows the QR
+// code the user already scanned instead of silently replacing it.
+const PENDING_SETUP_SECONDS = 30 * 60;
+const pendingSetupKey = (userId: string) => `mfa:setup:${userId}`;
+
 /**
- * Generate a new MFA secret for a user.
+ * Generate a new MFA secret for a user, or return the pending one while its
+ * setup is under PENDING_SETUP_SECONDS old (`regenerate` forces a new one).
  * Guards against calling when MFA is already enabled.
  */
 export const generateMfaSecret = async (
   userId: string,
-  email: string
+  email: string,
+  options: { regenerate?: boolean } = {}
 ): Promise<{ secret: string; qrCodeUrl: string }> => {
   // Guard: prevent re-setup when MFA is already enabled
   const existing = await prisma.user.findUnique({
     where: { id: userId },
-    select: { mfaEnabled: true },
+    select: { mfaEnabled: true, mfaSecret: true },
   });
   if (existing?.mfaEnabled) {
     throw new AppError('MFA is already enabled. Disable it first to reconfigure.', 400);
   }
 
+  const label = `${env.MFA_ISSUER}:${email}`;
+
+  if (!options.regenerate && existing?.mfaSecret) {
+    const pending = await redis.exists(pendingSetupKey(userId)).catch(() => 0);
+    if (pending) {
+      try {
+        const pendingSecret = decryptField(existing.mfaSecret);
+        // The exact otpauth URL generateSecret builds below, so the QR matches
+        // the one already scanned: speakeasy 2.0.0 URL-encodes the name there
+        // and ignores `issuer`.
+        const otpauthUrl = speakeasy.otpauthURL({
+          secret: pendingSecret,
+          encoding: 'base32',
+          label: encodeURIComponent(label),
+        });
+        return { secret: pendingSecret, qrCodeUrl: await QRCode.toDataURL(otpauthUrl) };
+      } catch {
+        // Unreadable pending secret: fall through and issue a new one.
+      }
+    }
+  }
+
   const secret = speakeasy.generateSecret({
-    name: `${env.MFA_ISSUER}:${email}`,
+    name: label,
     issuer: env.MFA_ISSUER,
     length: 32,
   });
@@ -55,6 +86,8 @@ export const generateMfaSecret = async (
       mfaEnabled: false,
     },
   });
+
+  await redis.set(pendingSetupKey(userId), '1', 'EX', PENDING_SETUP_SECONDS).catch(() => {});
 
   const qrCodeUrl = await QRCode.toDataURL(secret.otpauth_url!);
 
@@ -127,6 +160,7 @@ export const enableMfa = async (
       mfaBackupCodes: hashedCodes,
     },
   });
+  await redis.del(pendingSetupKey(userId)).catch(() => {});
 
   logger.info(`MFA enabled for user ${userId}`);
 

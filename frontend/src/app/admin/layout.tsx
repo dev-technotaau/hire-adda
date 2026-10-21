@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import AdminMfaGate from '@/components/auth/AdminMfaGate';
 
 export const metadata: Metadata = {
   title: {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <AdminMfaGate>{children}</AdminMfaGate>;
 }

@@ -1,6 +1,6 @@
 # External Jobs — Free Routes Implementation Scope
 
-12 October 2026 · status: scope, not yet implemented · basis: code at commit `3823e46c` plus the live search sync · builds on `external-jobs-integration-scope.md` (6 Oct 2026, called "the master scope" below)
+12 October 2026, updated 21 October 2026 with the owner's engine requirements (§3.0, §3.13–§3.18) · status: scope, not yet implemented · basis: code at commit `3823e46c` plus the live search sync · builds on `external-jobs-integration-scope.md` (6 Oct 2026, called "the master scope" below)
 
 **What this document is.** The implementation scope for every route that brings third-party jobs onto Hire Adda without paying for data. It covers the routes themselves, the shared platform they need, a task-level delivery plan with estimates, and the decisions the owner still has to make. Shared design that the master scope already settled is summarised here and cited as "master §x"; read the master section for the full detail.
 
@@ -27,56 +27,62 @@ Free means **no data fee**. Every route below still costs engineering time, coun
 
 **Reachable volume (I).** R1 reaches about 45k–200k India jobs without any partnership, mostly metro white-collar roles; Workday is the largest single pool (30k–150k). R2 and R3 grow with approvals and sales effort. R4 is not published by the partners and is measured on a trial feed (Jobg8 states "India 250k+", R). R5 is hundreds to low thousands. "Reachable" is not "licensed": most R1 volume runs without a licence until employers consent (master §3.1). The week-1 census (task 0.14) replaces these ranges with measured numbers.
 
+**How the routes live in the engine.** Each route above is a `JobRoute` record, and each provider or partner under it is a `JobSource` with a chosen extraction medium (§3.0, §3.3). R1–R6 are seeded. The super-admin can add more routes and sources, pause or resume a whole route or a single source, and decide how and when each source's jobs are fetched, updated, expired and removed (§3.13).
+
 ### 0.3 Not in this scope
 
-| Excluded                                                                              | Why                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Naukri, Indeed, LinkedIn, Apna, foundit, Shine and every other job board              | No outbound feed or API; their terms ban scraping and republishing; Naukri and LinkedIn have won in court (master §0, §2). Never, by any route (D1, rule L2)                    |
-| Paid data vendors: Fantastic.jobs, TheirStack, LinkUp                                 | Not free, and not allowed on public pages without a licence that warrants per-job provenance (master §3.4, D8)                                                                  |
-| HTML scraping of employers' careers sites                                             | See §9.2: terms and robots vary per site, copyright stays with the employer, IT Act s.43/66 exposure, and scrapers break constantly. A JSON-LD-only crawler is scoped instead   |
-| Blue-collar boards (Apna, Job Hai, WorkIndia, Quikr), staffing deals, Darwinbox, Keka | Business development, not a free technical route. Connectors are built per deal (master 3.7). ONDC is the exception: free to join, so it is scoped as a gated route (§6.5, D24) |
-| Remotive's free remote-jobs API                                                       | Remote-only jobs, mostly outside India, and its terms bar passing them to Google Jobs (master §2 row 29)                                                                        |
-| Pushing Hire Adda's own jobs out to Indeed or Jobsora                                 | Distribution, not ingestion (master 3.6). Separate scope                                                                                                                        |
-| Google Cloud Talent for external jobs                                                 | Paid; off by default (D10). The recommendation blend (1.17) keeps external jobs visible without it                                                                              |
+| Excluded                                                                              | Why                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Naukri, Indeed, LinkedIn, Apna, foundit, Shine and every other job board              | No outbound feed or API; their terms ban scraping and republishing; Naukri and LinkedIn have won in court (master §0, §2). Never, by any route (D1, rule L2)                                                                                                            |
+| Paid data vendors: Fantastic.jobs, TheirStack, LinkUp                                 | Not free, and not allowed on public pages without a licence that warrants per-job provenance (master §3.4, D8)                                                                                                                                                          |
+| HTML scraping of employers' careers sites                                             | See §9.2: terms and robots vary per site, copyright stays with the employer, IT Act s.43/66 exposure, and scrapers break constantly. A JSON-LD-only crawler is scoped instead. Careers pages are read through the structured source behind them, never their HTML (D25) |
+| Blue-collar boards (Apna, Job Hai, WorkIndia, Quikr), staffing deals, Darwinbox, Keka | Business development, not a free technical route. Connectors are built per deal (master 3.7). ONDC is the exception: free to join, so it is scoped as a gated route (§6.5, D24)                                                                                         |
+| Remotive's free remote-jobs API                                                       | Remote-only jobs, mostly outside India, and its terms bar passing them to Google Jobs (master §2 row 29)                                                                                                                                                                |
+| Pushing Hire Adda's own jobs out to Indeed or Jobsora                                 | Distribution, not ingestion (master 3.6). Separate scope                                                                                                                                                                                                                |
+| Google Cloud Talent for external jobs                                                 | Paid; off by default (D10). The recommendation blend (1.17) keeps external jobs visible without it                                                                                                                                                                      |
 
 ### 0.4 Effort and timeline
 
-| Phase                                | Engineer-days (ed)                                                      | Delivers                                                                                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 — remaining platform prerequisites | **9.5**                                                                 | The items not already closed by commits `1b6db601`–`3823e46c` (§2), plus the week-1 inventory census                                                    |
-| 1 — first live jobs                  | **83.5**                                                                | R1 (Workable, Lever, Ashby, SmartRecruiters), R3 (pull feeds and push API), the shared platform, super-admin v1, the employer notice system             |
-| 2 — partners, aggregators, volume    | **35** (32 without D20)                                                 | R1 Greenhouse, R2 partner feeds, R4 aggregators, super-admin v2, the SEO ramp; Personio, Breezy, BambooHR and Teamtailor if D20                         |
-| 3 — breadth                          | **25** (17 without D21–D23)                                             | R1 Workday, R2 per-employer feeds and "Connect your ATS", R5 government notices; the custom careers-site crawler and consent-key connectors if approved |
-| **Total**                            | **153 ed** (142 core); **about 184 ed with 20% contingency** (170 core) |                                                                                                                                                         |
+| Phase                                | Engineer-days (ed)                                                      | Delivers                                                                                                                                                                                                                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0 — remaining platform prerequisites | **9.5**                                                                 | The items not already closed by commits `1b6db601`–`3823e46c` (§2), plus the week-1 inventory census                                                                                                                                                                                 |
+| 1 — first live jobs                  | **108**                                                                 | R1 (Workable, Lever, Ashby, SmartRecruiters), R3 (pull feeds and push API), the shared platform, the engine console (routes, sources, mediums and schedules, the data warehouse, change notifications, engine controls, employer notices, deduplication), the employer notice system |
+| 2 — partners, aggregators, volume    | **37.5** (34.5 without D20)                                             | R1 Greenhouse, R2 partner feeds, R4 aggregators, super-admin v2, the full analytics page, the SEO ramp; Personio, Breezy, BambooHR and Teamtailor if D20                                                                                                                             |
+| 3 — breadth                          | **23** (15 without D21–D23)                                             | R1 Workday, R2 per-employer feeds and "Connect your ATS", R5 government notices; the custom careers-site crawler and consent-key connectors if approved. The public company claim moved to a future scope (D27)                                                                      |
+| **Total**                            | **178 ed** (167 core); **about 214 ed with 20% contingency** (200 core) |                                                                                                                                                                                                                                                                                      |
 
-With two engineers (10 ed a week) starting Monday 19 October 2026, and half-capacity weeks for Diwali and the year end, the **first jobs go live hidden from search engines in about week 9 (mid-December 2026)**. Phase 1 completes in about week 10, Phase 2 in late January 2027, and Phase 3 in about mid-February 2027. Go-live is also gated by counsel's written opinion (D13), which engineering cannot speed up.
+With two engineers (10 ed a week) starting Monday 19 October 2026, and half-capacity weeks for Diwali and the year end, the **first jobs go live hidden from search engines in about week 12 (early January 2027)**. Phase 1 completes in about week 14 (late January), Phase 2 in mid-February 2027, and Phase 3 in early March 2027. The engine console the owner specified on 21 October (§3.0, §3.13–§3.18) adds about 25 ed, most of it needed before go-live, which moves go-live by about three weeks. Go-live is also gated by counsel's written opinion (D13), which engineering cannot speed up.
 
 ### 0.5 Decisions needed
 
 The master scope's decisions still apply; the ones this scope depends on are listed with the master's recommendation. D20–D24 are new.
 
-| #       | Decision                                                           | Recommendation                                                                                                                                                |
-| ------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1      | Scrape Naukri, Indeed, LinkedIn or Apna?                           | Never                                                                                                                                                         |
-| D2      | How much attribution to show                                       | One small source chip on cards; "Apply on {X}" on the detail page                                                                                             |
-| D3      | Companies behind external jobs                                     | Unclaimed company profiles plus a "Claim this page" flow                                                                                                      |
-| D4      | Guests clicking out to apply                                       | No login required for external jobs                                                                                                                           |
-| D5      | Ranking                                                            | Native employers first; external jobs weighted 0.6 by default                                                                                                 |
-| D6      | Search-engine indexing                                             | Hidden at launch; then only consenting employers and partner or licensed feeds, ramped daily. Public-API jobs stay `NOINDEX` or canonical                     |
-| D7      | Workday                                                            | Employer consent, plus a sitemap and JSON-LD crawl only if counsel clears it. Never the CXS JSON API                                                          |
-| D9      | Notifications for external jobs                                    | Digests only; never per-job WhatsApp                                                                                                                          |
-| D11     | Careerjet's live API, which needs each visitor's IP address        | No; use its XML publisher feed                                                                                                                                |
-| D12     | Government notices                                                 | Yes, in Phase 3                                                                                                                                               |
-| D13     | Counsel sign-off before go-live                                    | Required: a written opinion on description copyright and the public ATS API terms                                                                             |
-| D14     | Infrastructure                                                     | A separate `ingest-worker` Deployment; upgrade the VPS if the capacity baseline (0.12) finds too little headroom                                              |
-| D15–D16 | Launch cap; retention                                              | 25k active external jobs at launch; purge descriptions 30 days after close                                                                                    |
-| D18     | Operations owner                                                   | Name the daily review-queue owner and the cover for the 3-hour takedown SLA before go-live                                                                    |
-| D19     | Launch segment                                                     | Re-weight the homepage role tiles to live supply; run the staffing and blue-collar track in parallel                                                          |
-| **D20** | Add Personio, Breezy, BambooHR and Teamtailor public feeds (§9.1)? | **Yes, Phase 2**, under exactly the R1 conditions. About 3 ed for four small connectors                                                                       |
-| **D21** | A crawler for custom-built careers sites (§9.2)?                   | **Yes, but JSON-LD only, allow-listed domains, consent-first**, Phase 3. No HTML scraping                                                                     |
-| **D22** | Oracle Recruiting Cloud (§9.3)?                                    | **Consent only**: list an Oracle-hosted employer only after it authorises us. Never anonymous use of its API                                                  |
-| **D23** | Recruitee and JazzHR (§9.4)?                                       | **Yes, through "Connect your ATS"**, with the employer's own key, Phase 3                                                                                     |
-| **D24** | Join the ONDC Work Opportunities network (§6.5)?                   | **Apply in week 1; build only once ONDC confirms in writing that network jobs may be shown on Hire Adda's own pages and in search.** Not estimated until then |
+| #       | Decision                                                           | Recommendation                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1      | Scrape Naukri, Indeed, LinkedIn or Apna?                           | Never                                                                                                                                                                                                                                                                                                                                                                                           |
+| D2      | How much attribution to show                                       | One small source chip on cards; "Apply on {X}" on the detail page                                                                                                                                                                                                                                                                                                                               |
+| D3      | Companies behind external jobs                                     | Unclaimed company profiles, created automatically when a job is published (§3.18). The claim flow is a future scope (D27)                                                                                                                                                                                                                                                                       |
+| D4      | Guests clicking out to apply                                       | No login required for external jobs                                                                                                                                                                                                                                                                                                                                                             |
+| D5      | Ranking                                                            | Native employers first; external jobs weighted 0.6 by default                                                                                                                                                                                                                                                                                                                                   |
+| D6      | Search-engine indexing                                             | Hidden at launch; then only consenting employers and partner or licensed feeds, ramped daily. Public-API jobs stay `NOINDEX` or canonical                                                                                                                                                                                                                                                       |
+| D7      | Workday                                                            | Employer consent, plus a sitemap and JSON-LD crawl only if counsel clears it. Never the CXS JSON API                                                                                                                                                                                                                                                                                            |
+| D9      | Notifications for external jobs                                    | Digests only; never per-job WhatsApp                                                                                                                                                                                                                                                                                                                                                            |
+| D11     | Careerjet's live API, which needs each visitor's IP address        | No; use its XML publisher feed                                                                                                                                                                                                                                                                                                                                                                  |
+| D12     | Government notices                                                 | Yes, in Phase 3                                                                                                                                                                                                                                                                                                                                                                                 |
+| D13     | Counsel sign-off before go-live                                    | Required: a written opinion on description copyright and the public ATS API terms                                                                                                                                                                                                                                                                                                               |
+| D14     | Infrastructure                                                     | A separate `ingest-worker` Deployment; upgrade the VPS if the capacity baseline (0.12) finds too little headroom                                                                                                                                                                                                                                                                                |
+| D15–D16 | Launch cap; retention                                              | 25k active external jobs at launch; purge descriptions 30 days after close                                                                                                                                                                                                                                                                                                                      |
+| D18     | Operations owner                                                   | Name the daily review-queue owner and the cover for the 3-hour takedown SLA before go-live                                                                                                                                                                                                                                                                                                      |
+| D19     | Launch segment                                                     | Re-weight the homepage role tiles to live supply; run the staffing and blue-collar track in parallel                                                                                                                                                                                                                                                                                            |
+| **D20** | Add Personio, Breezy, BambooHR and Teamtailor public feeds (§9.1)? | **Yes, Phase 2**, under exactly the R1 conditions. About 3 ed for four small connectors                                                                                                                                                                                                                                                                                                         |
+| **D21** | A crawler for custom-built careers sites (§9.2)?                   | **Yes, but JSON-LD only, allow-listed domains, consent-first**, Phase 3. No HTML scraping                                                                                                                                                                                                                                                                                                       |
+| **D22** | Oracle Recruiting Cloud (§9.3)?                                    | **Consent only**: list an Oracle-hosted employer only after it authorises us. Never anonymous use of its API                                                                                                                                                                                                                                                                                    |
+| **D23** | Recruitee and JazzHR (§9.4)?                                       | **Yes, through "Connect your ATS"**, with the employer's own key, Phase 3                                                                                                                                                                                                                                                                                                                       |
+| **D24** | Join the ONDC Work Opportunities network (§6.5)?                   | **Apply in week 1; build only once ONDC confirms in writing that network jobs may be shown on Hire Adda's own pages and in search.** Not estimated until then                                                                                                                                                                                                                                   |
+| **D25** | How are employers' careers pages read (§3.3)?                      | **Decided by the owner (21 Oct): without HTML scraping.** Careers pages hosted on an ATS are read through its public API or feed (§4, §9.1); Workday and custom-built sites through their sitemap and the schema.org `JobPosting` JSON-LD they publish for Google (§4.6, §9.2); consenting employers through a feed, the push API or "Connect your ATS". The engine has no HTML-scraping medium |
+| **D26** | Do changes to live jobs need approval?                             | **Decided by the owner (21 Oct): no.** Updates from the source apply automatically; the super-admin is notified and can revert, lock or hide (§3.15). A run that would change or close an unusual share of a source's jobs is still held for confirmation                                                                                                                                       |
+| **D27** | Company claim system                                               | **Decided by the owner (21 Oct): a future scope.** External jobs auto-create unclaimed company profiles now (§3.18). Phase 1 keeps registration safe (the slug fix; a matching company is flagged to the super-admin, who can merge it); the public "Claim this page" and self-serve claims move out of this plan                                                                               |
+| **D28** | Publish mode for a route or source the super-admin adds            | **Decided by the owner (21 Oct): `REVIEW_FIRST`** until the super-admin switches it: its records wait in the warehouse to be published by hand (§3.13–§3.14). Seeded R1 and R3 sources start in `AUTO_PUBLISH` once their dry run passes                                                                                                                                                        |
 
 ---
 
@@ -129,14 +135,54 @@ The master scope listed 14 Phase 0 prerequisites. Commits `1b6db601` to `3823e46
 
 ## 3. Shared platform
 
-Everything in this section is built once and used by every route. It condenses master §6–§10.
+Everything in this section is built once and used by every route. It condenses master §6–§10. §3.0 and §3.13–§3.18 add the engine console the owner specified on 21 October 2026, which goes beyond master §9.
+
+### 3.0 The engine at a glance
+
+The owner's model: each route holds sources, each source has a medium that fetches, updates, expires and removes its jobs on schedules, everything fetched lands in a warehouse, moderation decides what may go live, publishing decides what goes live and with which fields, and the engine keeps every live job in step with its source until it closes. The super-admin controls every step.
+
+```text
+JobRoute  (R1–R6 seeded, or added by the super-admin)          ← add, remove, pause, resume
+ └─ JobSource  (Workable, Lever, a staffing firm's feed, …)     ← add with any medium, remove, pause, resume
+     ├─ JobSourceBoard  (one employer account on the provider)  ← notice, opt-out, consent
+     └─ medium + operations: discover · fetch new · refresh ·   ← each: on/off, auto or manual, recurring or
+        check expiry · remove                                      one-time schedule, rate, quantity, re-run
+              │
+              ▼
+     Warehouse: every fetched record, raw and normalised,       ← browse, edit, publish, hold, reject, bulk
+     with a version for each change
+              │
+              ▼
+     Moderation: validate · dedupe · scam rules · quality       ← quarantine and duplicate review
+              │
+              ▼
+     Publish: per publish mode and field policy                 ← what to post, which fields
+              │
+              ▼
+     Live job (company profile created if needed)
+     → search, pages, digests
+              │
+              ▼
+     Lifecycle: updates applied automatically (super-admin      ← change feed, revert, lock, hide;
+     notified) · expiry · reopen · close · purge · retention       kill switches
+```
+
+| Stage                 | What happens                                                                                                                                                                     | Super-admin control                                                                                       | Section                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Route                 | Groups sources by how, and under what right, jobs arrive. Carries defaults for its sources: legal basis, publish mode, schedules, caps, surfaces, SEO mode                       | Add, edit, remove; pause and resume everything under it                                                   | §3.13                      |
+| Source                | One provider or partner under a route, with a medium, credentials, licence and policies; multi-board providers have boards                                                       | Add on any medium (generic mediums need no code), edit, remove, pause, resume, test, dry run, run now     | §3.13, master §9.2         |
+| Medium and operations | How data is taken (API, XML, RSS, sitemap and JSON-LD, push, file import, manual; no HTML scraping, D25) and five operations: discover, fetch new, refresh, check expiry, remove | Per operation: on/off, auto or manual, recurring or one-time schedule, run window, rate, quantity, re-run | §3.3, §3.13                |
+| Warehouse             | Every fetched item is stored as a record, with its raw and normalised versions, before anything is published                                                                     | Browse, filter, edit, publish, hold, reject, purge; bulk on everything                                    | §3.14                      |
+| Moderation            | Validation, deduplication, scam rules, quality and content minimums                                                                                                              | Quarantine and duplicate review; rules                                                                    | §3.11, §3.16               |
+| Publish               | Turns records into live jobs per the publish mode, the field publish policy and the caps                                                                                         | Publish mode per route and source; field policy; caps                                                     | §3.14                      |
+| Live and lifecycle    | Search, pages and digests; updates applied automatically; expiry, reopen, close, purge, retention                                                                                | Change feed with revert and lock; hide; kill switches; the engine's start, pause, resume and stop         | §3.13, §3.15, master §9.14 |
 
 ### 3.1 Runtime and code layout
 
 - **`ingest-worker` Deployment**: the backend image with its own entrypoint (`dist/ingest-worker.js`), 1 replica, 256 Mi / 250m requested, 1 Gi / 1 CPU limit. It processes only the `ingest-*` queues, so bulk XML parsing and liveness checks stay out of the API pods. Scaling it to zero is a hard kill switch (master §6.1).
 - **Deploy wiring**: add its manifest to the CD tag-bump list (`.github/workflows/cd.yml:213-235`) and to the ArgoCD app. On boot it refuses to start until the expected migration is in `_prisma_migrations`.
-- **Queues**: `ingest-dispatch` (every minute, decides which sources and boards are due), `ingest-sync` (one job per source or board run), `ingest-items` (batches of 200), `ingest-reconcile`, `ingest-liveness`, `ingest-notice`. All join `ALL_QUEUES` and Bull Board. There is no `ingest-index` queue: the live search sync indexes every job the ingest writes.
-- **Code**: `backend/src/ingest/{connectors,http,pipeline,persist,reconcile,policy}`, the super-admin router `routes/super-admin-job-sources.routes.ts`, screens under `frontend/src/app/super-admin/job-sources/*`, the apply resolver `frontend/src/lib/job-apply.ts`, the redirect `frontend/src/app/go/job/[id]/route.ts`.
+- **Queues**: `ingest-dispatch` (every minute, decides which source operations, boards and one-time runs are due, and respects the engine state; §3.13), `ingest-sync` (one job per source or board run), `ingest-items` (batches of 200), `ingest-reconcile`, `ingest-liveness`, `ingest-notice`. All join `ALL_QUEUES` and Bull Board. There is no `ingest-index` queue: the live search sync indexes every job the ingest writes.
+- **Code**: `backend/src/ingest/{connectors,mediums,http,pipeline,warehouse,persist,reconcile,policy,scheduler,notify}`, the super-admin router `routes/super-admin-external-jobs.routes.ts`, screens under `frontend/src/app/super-admin/external-jobs/*`, the apply resolver `frontend/src/lib/job-apply.ts`, the redirect `frontend/src/app/go/job/[id]/route.ts`.
 
 ### 3.2 Data model
 
@@ -147,12 +193,33 @@ One migration (task 1.1) adds the master §7.2 model, trimmed to free sources:
 - **New models**: `JobSource`, `JobSourceBoard`, `ExternalJobLink`, `JobIngestRun`, `JobIngestIssue`, `JobMappingRule`, `IngestBlocklist`, `CompanyAlias`, `JobOutboundClick`, `ExternalApplication`, `JobReport`, `JobSourceDailyStat`.
 - **`JobSourceKind`** for this scope: `WORKABLE_FEED`, `LEVER`, `ASHBY`, `ASHBY_PARTNER_FEED`, `SMARTRECRUITERS`, `GREENHOUSE`, `WORKDAY_SITEMAP`, `ICIMS_FEED`, `XML_FEED`, `JSONLD`, `PUSH_API`, `ADZUNA`, `JOOBLE`, `EDITORIAL`; plus `PERSONIO`, `BREEZY`, `BAMBOOHR`, `TEAMTAILOR` if D20, and `RECRUITEE`, `JAZZHR`, `ORACLE_RECRUITING` if D22–D23. The master's `FANTASTIC_JOBS` and `THEIRSTACK` kinds are dropped.
 - **`JobSourceLegalBasis`**: `PUBLISHER_AGREEMENT`, `PARTNER_PROGRAMME`, `EMPLOYER_CONSENT`, `PUBLIC_CAREERS_API`, `OFFICIAL_NOTICE`.
+- **Added for the engine console (21 Oct, §3.13–§3.18)**:
+  - `JobRoute` (seeded R1–R6; defaults; state), with `JobSource.routeId`.
+  - `JobSource.medium` (§3.3) and `JobSource.publishMode` (`AUTO_PUBLISH`, `REVIEW_FIRST`, `MANUAL`). `kind` stays as the adapter preset for named providers.
+  - `JobSourceOperation`: one row per source and operation, holding on/off, mode, recurring schedule, run window, rate and quantity limits, and next run. `JobScheduledRun` holds one-time runs and re-runs.
+  - The warehouse: `ExternalJobLink` keeps its raw and normalised payloads in every state and gains `HELD` and `REJECTED` states; `ExternalJobLinkVersion` holds one row per change.
+  - `JobFieldPolicy` (which fields a route or source publishes), `JobDuplicateCluster`, `EmployerNotice` with `EmployerNoticeEvent`, and `IngestChangeEvent` (the change feed).
+  - The engine state (`RUNNING`, `PAUSED`, `STOPPED`) sits in `SystemConfig` `ingest.global`.
 
 The migration is additive, so the CD `migrate` job can run it before the new image rolls out. Making `CompanyProfile.userId` nullable needs the audit in master 1.1 (36 backend and 6 frontend references; both slug `isTaken` checks).
 
 ### 3.3 Connector contract
 
 Every source implements master §6.2's `SourceConnector`: a config schema, capabilities (`snapshot: complete | delta | query`, `expirySignal: explicit | absence | none`, `fullDescription`, `multiBoard`, `clickUrlIsTracking`), and streaming `fetch`, with optional `listBoards` and `checkLiveness`. A new source is either a new adapter (a format nothing reads yet) or a new `JobSource` row on an existing adapter. Every Indeed-style XML feed, for example, is an `XML_FEED` row with its own field mapping.
+
+**Mediums (owner's requirement, 21 Oct).** Each source records its **medium**: how its data is taken. The super-admin picks the medium when adding a source (§3.13). The named providers in the table after this one (Workable, Lever, Ashby and the others) are presets of these mediums, with their endpoints and mappings built in. The generic mediums take a field map, so the super-admin can add a new source on them without code; only a new protocol needs a new adapter.
+
+| Medium           | How data arrives                                                                                                                              | Change and expiry signal                           | Added without code?          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------- |
+| `JSON_API`       | Calls a JSON endpoint: URL template, auth (none, key, or OAuth client credentials), paging (page, offset or cursor), and a JSONPath field map | Absence for complete snapshots; mapped date fields | Yes                          |
+| `XML_FEED`       | Reads an XML feed (Indeed-style, HR Open or custom) through an XPath field map                                                                | Absence; `expirationdate`                          | Yes                          |
+| `RSS_ATOM`       | Reads an RSS or Atom feed with an item field map                                                                                              | Absence within the feed's window; `pubDate`        | Yes                          |
+| `SITEMAP_JSONLD` | Walks a sitemap and reads each job page's schema.org `JobPosting` JSON-LD                                                                     | `lastmod`; `validThrough`; absence                 | Yes, per allow-listed domain |
+| `PUSH_API`       | The sender posts jobs to Hire Adda (§6.2)                                                                                                     | Explicit create, update and close                  | Yes (issue a partner key)    |
+| `FILE_IMPORT`    | A CSV, XLSX or JSON file uploaded in the console, or fetched from a URL on a schedule, through a column map                                   | Absence for complete files, or a status column     | Yes                          |
+| `MANUAL`         | Jobs entered in the console: government notices, one-off listings                                                                             | Explicit last date                                 | Yes                          |
+
+There is no HTML-scraping medium (D25). An employer's careers page is read through the structured source behind it: the ATS's public API or feed, a sitemap with JSON-LD, or a feed the employer sends. Every medium goes through the same outbound HTTP client (robots, crawler identity, per-host rate limits; task 1.2) and the same pipeline.
 
 | Kind                                                      | Snapshot              | Expiry signal                      | Full description            | Multi-board   | Tracking click URL |
 | --------------------------------------------------------- | --------------------- | ---------------------------------- | --------------------------- | ------------- | ------------------ |
@@ -173,7 +240,7 @@ A `query`-snapshot source can never close jobs by absence; it relies on TTL and 
 
 ### 3.4 Pipeline
 
-As master §6.3: **fetch** (streaming, conditional GET, robots, per-host rate limit, size cap) → **parse** (streaming XML or JSON; cheap country and category filters counted, not stored) → **normalise** (titles; gazetteer location mapping; salary and experience parsing that never guesses; enum mapping rules; HTML sanitising; PII scrub) → **enrich** (skills, company resolution, logo re-hosting only when allowed) → **validate** (title, company, location, HTTPS apply URL not deny-listed, age ≤ `maxAgeDays`, India; aggregator items must name their original source) → **dedupe** (within a source by external ID; across sources and against native jobs by fingerprint, canonical apply URL and simhash) → **moderate** (non-throwing moderation, India scam rules; quarantine or reject) → **admit / upsert** (caps; content hash; locked fields) → **index** (no step of its own: each `JobPost` write leaves a database note and the live search sync indexes the job within seconds, `backend/src/services/search-sync.ts`) → **reconcile** after complete runs (absence counting, close rule, mass-drop guard, reopen, TTL, staleness fuse) → **fan-out** per the side-effect policy (§3.6).
+As master §6.3, with the warehouse, publish and notify stages the owner's model adds: **fetch** (streaming, conditional GET, robots, per-host rate limit, size cap) → **parse** (streaming XML or JSON; cheap country and category filters counted, not stored) → **normalise** (titles; gazetteer location mapping; salary and experience parsing that never guesses; enum mapping rules; HTML sanitising; PII scrub) → **enrich** (skills, company resolution, logo re-hosting only when allowed) → **warehouse** (each item becomes or updates its `ExternalJobLink` record, keeping the raw and normalised payloads and a version for each change; §3.14) → **validate** (title, company, location, HTTPS apply URL not deny-listed, age ≤ `maxAgeDays`, India; aggregator items must name their original source) → **dedupe** (within a source by external ID; across sources and against native jobs by fingerprint, canonical apply URL and simhash; §3.16) → **moderate** (non-throwing moderation, India scam rules; quarantine or reject) → **publish** (the publish mode decides whether the record goes live now or waits for the super-admin; then caps, the field publish policy, content hash and locked fields; §3.14) → **index** (no step of its own: each `JobPost` write leaves a database note and the live search sync indexes the job within seconds, `backend/src/services/search-sync.ts`) → **reconcile** after complete runs (absence counting, close rule, mass-drop guard, reopen, TTL, staleness fuse) → **notify** (each automatic change to a live job goes to the super-admin's change feed and notifications; §3.15) → **fan-out** per the side-effect policy (§3.6).
 
 ### 3.5 Dates: "listed" versus "posted"
 
@@ -211,6 +278,20 @@ Needed by R1 and R6, which run without a licence. Board states: `CANDIDATE` → 
 - **Opt-out**: takes effect within 24 hours; purges the board's jobs (404, IndexNow deletion, descriptions dropped) and adds an `EMPLOYER_OPT_OUT` blocklist entry for the company domain across every source.
 - **Public channels**: `/bot` explains the crawler and has an opt-out form; `/employers/feeds` documents inbound feeds and the push API.
 - **Volume**: the first notices must go out at least 7 days before go-live.
+- **Records**: every notice is an `EmployerNotice` (board, company, recipient, template version, and when it was sent, delivered, bounced, opted out of or consented to) with an `EmployerNoticeEvent` log. Resends, contact changes and manual decisions are new events.
+- **Employer notices page** (super-admin, §3.10): every board's notice, opt-out and consent status in one list, filterable by status, route, source and company. On each row, the super-admin can:
+  - preview the email exactly as it was sent;
+  - resend it, or change the contact and resend;
+  - record a manual opt-out or opt-in, with a reason and the evidence (for example a forwarded email);
+  - extend or cut short the notice period;
+  - act in bulk: resend, or export.
+
+  Opt-outs and consents that arrive through the `/bot` form, the email links or the `takedown@` mailbox all land here, with the 24-hour opt-out SLA timer.
+
+- **The notice email template** is a system template in the existing email template store (`EmailTemplate` with versions, preview and lint; `backend/src/routes/super-admin-email.routes.ts:130-182`), linked from the Employer notices page.
+  - The super-admin can see it there, rendered for any board.
+  - Only the super-admin can edit it, and every edit creates a new version.
+  - A version is used for sending only after it is marked counsel-approved, and each notice records which version it went out with.
 
 ### 3.8 Search, SEO and pages
 
@@ -229,13 +310,38 @@ Needed by R1 and R6, which run without a licence. Board states: `CANDIDATE` → 
 
 ### 3.10 Super-admin control centre
 
-**v1 for go-live (task 1.12, 11 ed)**: a new `job_sources` permission domain with MFA and audit; source list and detail with every policy section (schedule, caps, filters, mapping, expiry, ranking, surfaces, SEO mode, attribution); boards with approval and notice status; run history and issues; a Source filter plus hide, pin and blocklist on the jobs list; kill switches; quarantine approve and reject; a minimal mapping-rule editor with the top unmapped values; a seeded mapping-rule set shipped as a migration.
+**Its own sidebar group (owner's requirement).** The engine gets a new top-level group, **External Jobs**, in the admin console sidebar (`frontend/src/components/layout/Sidebar.tsx`, alongside WhatsApp and Email), rather than master §9.1's sub-group inside Content & Moderation.
 
-**v2 (task 2.7, 9 ed)**: overview and health; mapping editor with preview; duplicate, company-match and quarantine review queues; companies, rules and opt-outs; ranking and surface UI with preview; global settings; analytics; bulk actions.
+- Pages live under `/super-admin/external-jobs/*`, behind an `external_jobs` permission domain (master §9.16's `job_sources` keys, renamed and extended for the pages below), with MFA and audit.
+- Each page appears only to admins who hold its permission. The master switch, hide-all, purge and credential edits are super-admin only.
+
+| Page                  | Route                        | What it does                                                                                                                                                  | Spec                     |
+| --------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Overview              | `/super-admin/external-jobs` | Engine state with start, pause, resume and stop; KPIs; a health light per route and source; today's runs; queues needing attention                            | §3.13, master §9.1       |
+| Routes                | `/routes`, `/routes/[id]`    | Seeded R1–R6 and any route the super-admin adds; route defaults; pause and resume a route and everything under it                                             | §3.13                    |
+| Sources               | `/sources`, `/sources/[id]`  | Add (pick the route and medium), edit, remove, pause, resume, test, dry run, run now; every policy tab of master §9.1; boards with approval and notice status | §3.13, master §9.1–§9.11 |
+| Schedules             | `/schedules`                 | Every operation of every source on one calendar: recurring and one-time runs, run windows, rate and quantity limits, next run; re-run a failed run            | §3.13                    |
+| Runs and logs         | `/runs`, `/runs/[id]`        | Run history, issues by code, retries; confirm or ignore a suspect run                                                                                         | master §9.15             |
+| Warehouse             | `/warehouse`                 | Every fetched record (new, updated, removed, published, held, rejected) with its versions; publish, hold, edit, choose fields; bulk operations on everything  | §3.14                    |
+| Review                | `/review`                    | Quarantine, unmapped values, company matches                                                                                                                  | master §9.13             |
+| Duplicates            | `/duplicates`                | Duplicate clusters: swap the canonical copy, split, merge, "not a duplicate"                                                                                  | §3.16                    |
+| Live jobs             | `/jobs`                      | Published external jobs: hide, pin, lock, override, re-check, blocklist; bulk                                                                                 | master §9.12             |
+| Change feed           | `/changes`                   | Automatic updates to live jobs, newest first; revert, lock or hide from each entry                                                                            | §3.15                    |
+| Employer notices      | `/notices`                   | Notice, opt-out and consent status per board; resend; manual opt-in and opt-out; the notice email template                                                    | §3.7                     |
+| Companies             | `/companies`                 | Auto-created company profiles: merge, aliases, hide; registrations that match one                                                                             | §3.18                    |
+| Rules                 | `/rules`                     | Mapping rules, filters, blocklists                                                                                                                            | master §9.5–§9.6         |
+| Reports and takedowns | `/reports`                   | Job reports and takedowns with SLA timers                                                                                                                     | master §9.13             |
+| Analytics             | `/analytics`                 | The full analytics page                                                                                                                                       | §3.17                    |
+| Settings              | `/settings`                  | Global caps, ranking, SEO ramp, quiet hours, notification preferences, defaults for new routes and sources                                                    | master §9.1              |
+
+**What ships when.**
+
+- **Phase 1, for go-live** (tasks 1.12 and 1.23–1.31): Overview, Routes, Sources, Schedules, Runs, Warehouse, Review, Duplicates, Live jobs, Change feed, Employer notices, Reports, and Rules with a minimal mapping editor (the top unmapped values, and a seeded rule set shipped as a migration).
+- **Phase 2**: task 2.7 completes the policy editors with previews (mapping, ranking and surfaces), plus Companies and Settings in full. The full Analytics page is task 2.17.
 
 ### 3.11 Quality and trust
 
-- **Dedupe** across sources and against native jobs; the native copy always wins.
+- **Dedupe** across sources and against native jobs; the native copy always wins (§3.16).
 - **Scam rules** for Indian job-scam patterns: any fee or deposit asked of the candidate rejects the job; WhatsApp-only contact, implausible pay and similar signals quarantine it (master §10.2).
 - **Minimum content**: jobs below the description and field minimums are not admitted (master §10.5).
 - **Dead links**: a sampler checks a share of active direct-employer URLs daily (task 1.21), then a scheduled liveness checker (2.6). Candidate "Report this job" with verified-account counting and rate limits; enough reports auto-hide a job pending review.
@@ -244,6 +350,194 @@ Needed by R1 and R6, which run without a licence. Board states: `CANDIDATE` → 
 ### 3.12 Observability and service levels
 
 Metrics per source (`job_ingest_items_total`, `job_ingest_active_jobs`, run durations, reject codes), alerts for SLA-at-risk, quarantine backlog, global outage and notification volume, and a Grafana dashboard (task 1.13). Targets: hourly sources listed and removed within 75 minutes (p95) of the change at the source; bulk feeds within one polling cycle plus 15 minutes; government notices expire at 23:59 IST on the official last date.
+
+### 3.13 Engine controls: routes, sources, operations and schedules
+
+**Routes (`JobRoute`).**
+
+- R1–R6 are seeded with the legal basis, defaults and sources of §4–§9.
+- The super-admin can add a route and set its defaults for the sources under it: legal basis, publish mode, schedules, caps, surfaces and SEO mode. Routes can be edited, and removed once they have no sources. A route whose sources still have live jobs must have those sources purged or moved first.
+- **Pause and resume a whole route.** Every source, board and operation under it stops at the next dispatch. Jobs stay live until the staleness fuse soft-hides them, as with a source pause (master §9.14). Resume restarts the schedules.
+
+**Sources (`JobSource`).**
+
+- **Add** a source under any route. The super-admin:
+  - picks the medium (§3.3);
+  - fills in the connection: endpoint, credentials, and the field map for a generic medium;
+  - records the legal basis and licence, which are required. The form refuses hosts on the job-board deny-list (L2);
+  - sets the policies.
+
+  Then **test the connection** and **dry run** before the first live run. The source takes its route's publish mode (D28).
+
+- **Remove** a source once it is paused, choosing whether to purge its jobs or let them expire.
+- **Pause, resume, hide and purge** work as in master §9.14, and now also apply per route and per operation.
+
+**Operations.** Each source runs up to five operations, each with its own `JobSourceOperation` row:
+
+| Operation      | What it does                                                                                                                             | Default                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `DISCOVER`     | Finds new boards on a multi-board provider (R1), or new feeds from a partner                                                             | Weekly for multi-board sources; off otherwise                          |
+| `FETCH_NEW`    | Adds jobs the warehouse has not seen                                                                                                     | Hourly for boards; each feed's own cadence                             |
+| `REFRESH`      | Re-reads known jobs and applies their changes (§3.15)                                                                                    | Part of `FETCH_NEW` for complete snapshots; separate for query sources |
+| `CHECK_EXPIRY` | Closes jobs by absence, TTL, deadline or liveness check                                                                                  | After each complete run; liveness daily                                |
+| `REMOVE`       | Removes jobs the source withdrew, or that an opt-out or a lapsed licence covers: closes them, then purges them on the retention schedule | On the event, plus a daily sweep                                       |
+
+For each operation the super-admin sets:
+
+- **On or off**, and the **mode**: `AUTO` (runs on its schedule) or `MANUAL` (runs only when someone presses Run).
+- **Schedule**: either recurring (an interval, or a cron expression in IST) or **one-time** (a date and time, stored as a `JobScheduledRun`). Optionally a run window, and a "pause until" date.
+- **Rate**: requests per minute per host, and how many boards run in parallel. The HTTP client's per-host limits and robots rules still cap it.
+- **Quantity**: maximum items per run and per day, on top of the source caps (master §9.4).
+- **Re-run**: re-run a failed or partial run from its run page, or schedule the re-run. Transient errors retry with backoff automatically.
+- **On resume**: whether missed runs collapse into one immediate run (the default) or are skipped.
+
+**Publish modes: automatic or manual.** Set per route and overridable per source:
+
+- `AUTO_PUBLISH`: records that pass moderation go live, subject to the caps.
+- `REVIEW_FIRST`: records wait in the warehouse until the super-admin publishes them, singly or in bulk.
+- `MANUAL`: nothing runs on a schedule; the super-admin runs operations by hand and publishes from the warehouse.
+
+Changes to jobs that are already live apply automatically in every mode (D26, §3.15).
+
+**Quantity, quality and governance** are set per route as defaults, and a source can tighten them but never loosen a licence restriction:
+
+- **Quantity**: caps (master §9.4) and the per-run limits above.
+- **Quality**: filters, minimum content and a minimum quality score to publish (master §9.5, §10.5).
+- **Governance**: licence permissions, the field publish policy (§3.14), PII scrubbing and retention (§1, §3.14).
+
+**Engine state.** `SystemConfig` `ingest.global.state`, set from the Overview page:
+
+- **`RUNNING`**: normal operation.
+- **`PAUSED`**: the dispatcher starts nothing new, and runs in progress finish. Live jobs stay live until their staleness fuse soft-hides them. **Resume** applies each operation's missed-run rule.
+- **`STOPPED`**: runs in progress are cancelled at the next batch boundary and nothing starts. Live jobs stay up unless the super-admin also presses **Hide all external jobs** (master §9.14). The super-admin restarts the engine from Overview.
+
+The Firebase code flag and scaling `ingest-worker` to zero (master §9.14) remain as the engineering-level switches.
+
+### 3.14 Data warehouse
+
+Every item a medium fetches becomes, or updates, a warehouse record before anything is published. The record is the master's `ExternalJobLink`, extended:
+
+- It keeps the latest raw item and the normalised job in every state, not only while staged. The master dropped `stagedPayload` after 14 days; retention is now as below.
+- **`ExternalJobLinkVersion`** stores one row per change:
+  - what arrived: new, updated, or removed at the source;
+  - the field-level diff;
+  - the run;
+  - what the engine did with it: published, applied to the live job, held or rejected.
+- **States**: the master's `STAGED`, `QUARANTINED`, `ACTIVE` (published), `HIDDEN_TEMP`, `DUPLICATE`, `SUPPRESSED`, `CLOSED` and `PURGED`, plus two new ones:
+  - **`HELD`**: the super-admin chose not to publish for now;
+  - **`REJECTED`**: never publish. This is remembered, so later runs don't bring the record back.
+
+**On the Warehouse page the super-admin can:**
+
+- **Browse and filter** every record by route, source, board, company, city, category, state, change type (new, updated, removed), date, quality and duplicate status.
+- **Open a record**: its raw item, its normalised job, the version history with diffs, the moderation and dedupe decisions, and the live job if published.
+- **Publish, hold, reject or restore.** Any field can be edited before publishing; edited fields are locked, so syncs never overwrite them.
+- **Choose what goes into the post.** The field publish policy (`JobFieldPolicy`) per route or source decides which fields appear on the public job, within what the licence permits: for example the full description or a snippet with a link, salary, logo, skills and experience. A single record can override the policy.
+- **Bulk operations** on any selection, or on everything matching a filter, using the email module's select-all-across-filter model:
+  - publish, hold or reject;
+  - edit a field;
+  - re-run moderation, or re-check liveness;
+  - move records to a different company;
+  - close, or purge;
+  - export to CSV or XLSX.
+
+  Large selections run as background jobs with progress, like the email module's bulk queue.
+
+**Publishing** creates or updates the `JobPost` through the ingest persist path (§3.6), applies the field policy, and auto-creates the company if needed (§3.18). Caps still apply (master §9.4): records over a cap stay `STAGED` and are re-evaluated every hour.
+
+**Retention.** Raw items are dropped 30 days after a record is rejected or purged, and 30 days after a job closes (D16). The record itself and its version summaries stay, for analytics and the opt-out blocklist. Records from an opted-out board are purged at once.
+
+### 3.15 Automatic updates and super-admin notifications
+
+Updates apply without approval (D26). When a refresh or a complete run finds a change to a live job, the persist path writes it straight away, unless the field is locked. Each applied change is recorded as an `IngestChangeEvent`: the job, the source, the fields changed with their before and after values, and the run. These events drive:
+
+- **The change feed** (`/super-admin/external-jobs/changes`): every automatic change, newest first, filterable by route, source, company and kind of change (title, salary, location, description, expiry, closed, reopened). Each entry offers:
+  - **Revert**: restores the previous values and locks those fields;
+  - **Lock**: keeps the new values and stops future syncs changing them;
+  - **Hide**, and **Open job**.
+- **Notifications**:
+  - an in-app notification to super-admins for notable changes: a title, salary, location or company changed; a job reopened; a source closing more than its usual share in one run. These are batched, so a busy run sends one notification rather than hundreds;
+  - a daily email digest of all automatic changes, grouped by route and source.
+
+  Each super-admin chooses in Settings which kinds of change notify them.
+
+- **Unusual runs are held.** A run that would change or close more than a set share of a source's live jobs is marked `SUSPECT` (master §6.4) and applies only after a super-admin confirms it. This is the one exception to applying without approval: it catches a broken feed or mapping before it rewrites hundreds of jobs.
+
+### 3.16 Deduplication
+
+Only one copy of a job is ever public (master §10.1). The checks run in the pipeline's dedupe stage, before publishing:
+
+| Check               | Key                                                                                                                                | Strength             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Within a source     | `(sourceId, externalId)`, unique                                                                                                   | Exact                |
+| ATS identity        | `(ats, board, jobId)` parsed from the apply or source URL, for example `jobs.lever.co/{site}/{id}`                                 | Exact across sources |
+| Canonical apply URL | Host lower-cased; tracking parameters and the trailing slash removed                                                               | Strong               |
+| Fingerprint         | Resolved company + normalised title + canonical city, with posting dates within ±14 days                                           | Medium               |
+| Near-duplicate      | Description simhash within Hamming distance 3, same company                                                                        | Medium               |
+| Template spam       | The same simhash across more than 5 different companies                                                                            | Quarantine           |
+| Against native jobs | An external job whose company is a registered employer's is suppressed; a native consultancy job that matches an external one wins | Policy               |
+
+**Which copy wins**, highest first:
+
+1. Native job.
+2. Employer-consented feed or push.
+3. ATS partner feed.
+4. ATS public endpoint.
+5. Careers-site connector.
+6. Aggregator.
+
+Ties go to the longer description, then the earlier first sighting. Losing copies become `DUPLICATE`. If the winner closes while a losing copy is still live, the losing copy is promoted automatically.
+
+**Clusters and review.** Duplicates are grouped into a `JobDuplicateCluster`: the canonical record, its members, the check that matched, and a confidence score.
+
+- Exact matches are resolved automatically.
+- Medium-strength matches are applied, and listed for review.
+- On the Duplicates page the super-admin can swap the canonical copy, split a cluster, merge two clusters, or mark a pair "not a duplicate". That decision is remembered by fingerprint, so the pair is never clustered again.
+
+Each source's duplicate rate appears in Analytics (§3.17).
+
+### 3.17 Analytics
+
+A full analytics page at `/super-admin/external-jobs/analytics`, built on the nightly `JobSourceDailyStat` rollups (task 2.13) plus live counters for today.
+
+- **Filters on every view**: date range, route, source, board, medium, city and category.
+- **Comparison** against the previous period.
+- **Export** to CSV or XLSX.
+- **A weekly report**, which can be emailed to super-admins.
+
+| Section                  | What it shows                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine overview          | Live external jobs (total, by route and by source, over time); jobs added, updated, closed and purged per day; the external share of all live jobs; engine uptime and pauses |
+| Pipeline funnel          | Fetched → parsed → normalised → validated → deduplicated → moderated → published, with drop-offs and reject reasons by code, per source                                      |
+| Freshness and timeliness | List and remove lag (p50 and p95) against the §3.12 targets; average age of live jobs; stale and soft-hidden counts                                                          |
+| Runs and mediums         | Runs per source and operation; success, partial, suspect and failure rates; durations; items per run; HTTP errors and circuit openings; late or skipped runs                 |
+| Warehouse                | Records by state; the held and review-first backlog and its age; publish and reject decisions                                                                                |
+| Quality and trust        | Quality-score distribution; quarantine volume and outcomes; scam-rule hits; dead-link rate; reports and takedown SLA performance                                             |
+| Deduplication            | Duplicate rate per source; cluster counts; which sources win most; reviewer overrides                                                                                        |
+| Employer notices         | Notices sent, delivered and bounced; opt-out and consent rates; time to consent; boards in each status                                                                       |
+| Candidate engagement     | Views, apply clicks, click-through, unique clickers, saves, "applied elsewhere" answers, alerts and digests that included external jobs; external compared with native       |
+| Companies                | Company profiles created; jobs per company; registrations that matched one                                                                                                   |
+| Revenue and cost         | Valid paid clicks and estimated revenue per aggregator (CPC); any fetch cost a source charges                                                                                |
+| Breakdowns               | City, category, experience band and job type; top companies and titles                                                                                                       |
+
+### 3.18 Company profiles for external jobs
+
+When a record is published and its company does not resolve to an existing profile, the engine creates one (master §7.4).
+
+- **Resolution comes first**, in this order: an existing alias for the board or company; the employer's registrable domain from its careers or apply URL; an exact match on the normalised name. Fuzzy matches go to the Review page instead of creating a profile.
+- **Creation**: `CompanyProfile {origin: EXTERNAL, claimStatus: UNCLAIMED, userId: null}` with the name and domain, plus whatever the source provides and its licence allows: logo (re-hosted), website, industry, size and headquarters city. The slug comes from `buildCompanySlug`, and aliases are recorded so later jobs attach to the same profile.
+- **Display**: the company page lists the company's external jobs with an "Unclaimed" note.
+  - It is `noindex`, and out of the directory and the sitemaps, until the SEO ramp reaches it.
+  - It is excluded from the verified-companies count, the featured ranking and the vendor board.
+  - It shows no reviews unless the setting allows them (master §7.4).
+- **No user, so no notifications.** An unclaimed company has no user, so no employer email, nudge or digest is ever sent to it.
+- **Registered employers**: a job whose company resolves to a registered employer's company is suppressed and recorded as a sales lead (master §7.4). It attaches to that company only if the employer opts in.
+- **Claims are a future scope (D27).** Phase 1 still has to keep registration working once unclaimed profiles exist:
+  - the slug-collision fix (task 1.1);
+  - at onboarding, a company that matches on domain or name is flagged to the super-admin rather than starting a claim;
+  - the super-admin can merge the unclaimed profile into the employer's own from the Companies page, moving its aliases, boards and follows (task 1.16).
+
+  The public "Claim this page" flow and self-serve claims move to the future company claim scope.
 
 ---
 
@@ -357,12 +651,12 @@ Each is set up per employer: the employer creates the feed in its ATS and gives 
 
 ### 5.3 Employer consent flows
 
-| Flow                                    | Who                                                            | Result                                                                                                                                                                                | Task     |
-| --------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Consent link in the pre-listing notice  | Any employer behind an R1 or R6 board                          | Board switches to `EMPLOYER_CONSENT`; jobs become indexable under the ramp                                                                                                            | 1.14     |
-| Registration meets an unclaimed company | An employer signing up whose company already has external jobs | Matched by `primaryDomain` or normalised name at onboarding; minimal claim (work email on the domain plus admin approval); "merge unclaimed into owned"                               | 1.16     |
-| Public "Claim this page"                | Anyone from the company                                        | GST or CIN verification; the company becomes `OWNED`                                                                                                                                  | 3.3      |
-| "Connect your ATS"                      | Registered employers                                           | The employer picks its ATS and supplies a board slug, feed URL or key; synced jobs attach to its company as read-only, `EMPLOYER_CONSENT`. Recruitee and JazzHR keys join here if D23 | 3.3, 3.9 |
+| Flow                                    | Who                                                            | Result                                                                                                                                                                                                           | Task     |
+| --------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Consent link in the pre-listing notice  | Any employer behind an R1 or R6 board                          | Board switches to `EMPLOYER_CONSENT`; jobs become indexable under the ramp                                                                                                                                       | 1.14     |
+| Registration meets an unclaimed company | An employer signing up whose company already has external jobs | Matched by `primaryDomain` or normalised name at onboarding and flagged to the super-admin, who can merge the unclaimed profile into the employer's own (§3.18). No self-serve claim until the claim scope (D27) | 1.16     |
+| Public "Claim this page"                | Anyone from the company                                        | Moved to the future company claim scope (D27)                                                                                                                                                                    | —        |
+| "Connect your ATS"                      | Registered employers                                           | The employer picks its ATS and supplies a board slug, feed URL or key; synced jobs attach to its company as read-only, `EMPLOYER_CONSENT`. Recruitee and JazzHR keys join here if D23                            | 3.3, 3.9 |
 
 ---
 
@@ -494,7 +788,7 @@ Darwinbox has no public API, and its marketplace lists Naukri, LinkedIn and Inde
 
 ## 10. Delivery plan
 
-**Assumptions** (as master §13): two engineers who know the codebase (10 ed a week); ed covers implementation, unit tests, `tsc`/`eslint` and review; legal and business-development lead time and festival leave excluded; 20% contingency shown separately; start Monday 19 October 2026. Task numbers reuse the master's where the task is unchanged; new tasks are 2.15–2.16 and 3.8–3.9.
+**Assumptions** (as master §13): two engineers who know the codebase (10 ed a week); ed covers implementation, unit tests, `tsc`/`eslint` and review; legal and business-development lead time and festival leave excluded; 20% contingency shown separately; start Monday 19 October 2026. Task numbers reuse the master's where the task is unchanged; new tasks are 1.23–1.31 and 2.17 (the owner's engine requirements of 21 October), 2.15–2.16 and 3.8–3.9.
 
 ### Phase 0 — remaining prerequisites (9.5 ed, weeks 1–2)
 
@@ -512,7 +806,7 @@ Master items 0.1, 0.3, 0.5, 0.7 and 0.13 are done (§2).
 | 0.12 | Capacity baseline; 30-day `KafkaEvent` purge; OpenSearch replica decision; backup CronJob deadline and PVC at the planning ceiling | 1    | Yes                  |
 | 0.14 | **Inventory census** (§4.7)                                                                                                        | 2    | **Gates the plan**   |
 
-### Phase 1 — first live jobs (83.5 ed, weeks 2–10)
+### Phase 1 — first live jobs (108 ed, weeks 2–14)
 
 Sources: Workable, Lever, Ashby and SmartRecruiters boards under the R1 restrictions; pull feeds; the push API.
 
@@ -529,23 +823,50 @@ Sources: Workable, Lever, Ashby and SmartRecruiters boards under the R1 restrict
 | 1.9  | Search document fields and mapping, including the **`postedAt` field and the listed-versus-posted split (§3.5)**; native-first ranking; `alertEligible` and `surfaces`; external jobs out of `findMatchingJobs`; side-effect policy across employer workers, Kafka, GA4, the vendor board and counters. 0.5 ed more than the master: since `3823e46c`, freshness, filters and sort key on `publishedAt` and must move to `postedAt` | 5   | Yes                                                                         |
 | 1.10 | Frontend: shared apply resolver for the job cards and detail views; source chip; call-to-action copy; closed banner; hide misleading badges; real posted date (`jobPostedAt` prefers `sourcePostedAt`); unclaimed banner; JSON-LD per `seoMode`; `noindex`                                                                                                                                                                          | 7   | Yes (5 ed)                                                                  |
 | 1.11 | `/go/job` redirect, click log, closed-job page, bot filter, analytics                                                                                                                                                                                                                                                                                                                                                               | 2.5 | Yes                                                                         |
-| 1.12 | Super-admin v1 (§3.10)                                                                                                                                                                                                                                                                                                                                                                                                              | 11  | Yes (7 ed)                                                                  |
+| 1.12 | Super-admin v1: the External Jobs sidebar group and console shell, the `external_jobs` permission domain, and the master §9 screens Phase 1 needs (Sources with every policy tab, boards, runs, review, live jobs, kill switches, the minimal mapping editor) (§3.10). The new engine pages are 1.23–1.31                                                                                                                           | 11  | Yes (7 ed)                                                                  |
 | 1.13 | Metrics, alert rules, Grafana dashboard                                                                                                                                                                                                                                                                                                                                                                                             | 2   | Partly (1 ed)                                                               |
 | 1.14 | `/bot` page and opt-out form; pre-listing notice with opt-out and consent links (§3.7); `/employers/feeds` page; "Report this job"; takedown queue with SLA timers                                                                                                                                                                                                                                                                  | 4   | Yes                                                                         |
 | 1.15 | Dry runs on every source, staged go-live (10% → 100%), runbook                                                                                                                                                                                                                                                                                                                                                                      | 2   | Yes                                                                         |
-| 1.16 | Registration meets an unclaimed company (§5.3)                                                                                                                                                                                                                                                                                                                                                                                      | 2.5 | Yes                                                                         |
+| 1.16 | Registration meets an unclaimed company (§3.18): the onboarding match is flagged to the super-admin, who can merge the unclaimed profile into the employer's own. The claim flow itself is a future scope (D27)                                                                                                                                                                                                                     | 1.5 | Yes                                                                         |
 | 1.17 | Recommendation blend so external jobs appear without Cloud Talent                                                                                                                                                                                                                                                                                                                                                                   | 1.5 | Within the phase                                                            |
 | 1.18 | Multi-pod cache invalidation; lower `s-maxage` on external job pages or purge the CDN on close                                                                                                                                                                                                                                                                                                                                      | 1.5 | Partly (0.5 ed)                                                             |
 | 1.19 | Saved-search `newCount` from an OpenSearch count; review Prisma paths that scan `JobPost`                                                                                                                                                                                                                                                                                                                                           | 1   | Yes                                                                         |
 | 1.20 | SEO launch safety (§3.8)                                                                                                                                                                                                                                                                                                                                                                                                            | 1.5 | Yes                                                                         |
 | 1.21 | Dead-link sampler and report-driven auto-hide                                                                                                                                                                                                                                                                                                                                                                                       | 1.5 | Yes                                                                         |
 | 1.22 | Push API (§6.2)                                                                                                                                                                                                                                                                                                                                                                                                                     | 3   | Within the phase                                                            |
+| 1.23 | **New (owner, 21 Oct).** Routes: the `JobRoute` model with R1–R6 seeded, route defaults, add and remove, and pause and resume cascading to every source, board and operation under the route (§3.13)                                                                                                                                                                                                                                | 1.5 | Yes                                                                         |
+| 1.24 | **New (owner).** Generic mediums: `JSON_API` (endpoint, auth, paging, JSONPath field map), `RSS_ATOM`, `FILE_IMPORT` (CSV, XLSX or JSON upload, or fetched from a URL) and `MANUAL` entry, with a field-map editor and a test-fetch preview (§3.3)                                                                                                                                                                                  | 5   | Within the phase                                                            |
+| 1.25 | **New (owner).** Operation scheduler: `JobSourceOperation` and `JobScheduledRun`; per-operation recurring (interval or cron) and one-time runs; run windows; rate and quantity limits per run and per day; re-run and retry; the missed-run rule on resume; the Schedules page (§3.13)                                                                                                                                              | 3   | Yes (2 ed)                                                                  |
+| 1.26 | **New (owner).** Data warehouse: `ExternalJobLink` payloads kept in every state, `ExternalJobLinkVersion`, the `HELD` and `REJECTED` states, the field publish policy with per-record overrides, publish, hold and reject, the diff viewer, bulk operations across a filter as background jobs, retention; the Warehouse page (§3.14)                                                                                               | 7   | Yes                                                                         |
+| 1.27 | **New (owner).** Publish modes (`AUTO_PUBLISH`, `REVIEW_FIRST`, `MANUAL`) per route and source; `IngestChangeEvent`; the change feed with revert and lock; batched in-app notifications and the daily digest email; notification preferences; mass-change runs held as `SUSPECT` (§3.13, §3.15)                                                                                                                                     | 3   | Yes                                                                         |
+| 1.28 | **New (owner).** Engine state `RUNNING`, `PAUSED`, `STOPPED` with start, pause, resume and stop on the Overview page, and the cancel-at-batch-boundary and missed-run semantics (§3.13)                                                                                                                                                                                                                                             | 1   | Yes                                                                         |
+| 1.29 | **New (owner).** Employer notices console: `EmployerNotice` and its event log; the status list with filters; resend, contact change, manual opt-in and opt-out with evidence, notice-period changes, bulk resend and export; the notice email as a versioned, counsel-approved system template with preview (§3.7)                                                                                                                  | 2.5 | Yes                                                                         |
+| 1.30 | **New (owner), moved forward from 2.7.** Deduplication clusters: `JobDuplicateCluster`; automatic resolution of exact matches; the Duplicates page with swap, split, merge and "not a duplicate" remembered by fingerprint; automatic promotion when the winner closes (§3.16)                                                                                                                                                      | 2   | Yes                                                                         |
+| 1.31 | **New (owner).** The External Jobs sidebar group: every page, shown by permission (§3.10)                                                                                                                                                                                                                                                                                                                                           | 0.5 | Yes                                                                         |
 
-- **Go-live subset**: about 69 ed of Phase 1 (the master's 68.5 plus the 0.5 added to 1.9), plus 6.5 ed of blocking Phase 0 work and the census, is roughly 75.5 ed. That puts the **first jobs live (`noindex`) in about week 9**, mid-December 2026. The first employer notices go out at least 7 days earlier.
+- **Go-live subset**: about 87.5 ed of Phase 1, plus 6.5 ed of blocking Phase 0 work and the census, is roughly 94 ed. The 87.5 is:
+  - the master's 68.5;
+  - plus the 0.5 added to 1.9;
+  - plus 18.5 for the owner's engine requirements (1.23, 2 ed of 1.25, 1.26–1.31, less the 1 ed taken off 1.16).
+
+  That puts the **first jobs live (`noindex`) in about week 12**, early January 2027. The first employer notices go out at least 7 days earlier.
+
 - **Dependencies**: counsel's written opinion (engage in week 1); decisions D2–D5, D9, D13, D14, D18, D19.
-- **Exit criteria**: at least 5,000 fresh India jobs live (or the census threshold); p95 list and remove SLAs met for 7 days; sampled dead-link rate under 3%; no notifications to unclaimed companies; no WhatsApp volume anomaly; indexable sitemap URLs unchanged by go-live; opt-out tested end to end; counsel's sign-off recorded; operations owner named.
+- **Exit criteria**:
+  - at least 5,000 fresh India jobs live (or the census threshold);
+  - p95 list and remove SLAs met for 7 days;
+  - sampled dead-link rate under 3%;
+  - no notifications to unclaimed companies;
+  - no WhatsApp volume anomaly;
+  - indexable sitemap URLs unchanged by go-live;
+  - opt-out tested end to end;
+  - the engine's start, pause, resume and stop, and route and source pause and resume, tested end to end;
+  - every published job traceable to its warehouse record and versions;
+  - automatic updates visible in the change feed and the daily digest;
+  - counsel's sign-off recorded;
+  - operations owner named.
 
-### Phase 2 — partners, aggregators, volume (35 ed, weeks 10–14)
+### Phase 2 — partners, aggregators, volume (37.5 ed, weeks 14–17)
 
 | #    | Item                                                                                                                                                                                                                                      | ed  |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
@@ -553,7 +874,7 @@ Sources: Workable, Lever, Ashby and SmartRecruiters boards under the R1 restrict
 | 2.3  | Generic aggregator XML connector (Jobg8, Talent.com, Careerjet, WhatJobs): original-source enforcement, attribution templates, CPC-safe clicks                                                                                            | 3.5 |
 | 2.4  | Adzuna and Jooble connectors, if licensed                                                                                                                                                                                                 | 2   |
 | 2.6  | Scheduled liveness checker                                                                                                                                                                                                                | 1   |
-| 2.7  | Super-admin v2 (§3.10)                                                                                                                                                                                                                    | 9   |
+| 2.7  | Super-admin v2 (§3.10): policy editors with previews (mapping, ranking and surfaces), plus Companies and Settings in full. Duplicate review moved to 1.30, warehouse bulk actions to 1.26, analytics to 2.17                              | 7.5 |
 | 2.8  | Candidate features: "Applied elsewhere" tab and return prompt; saved-jobs closed state; compare, map and share fixes; "Easy apply on Hire Adda" filter; fix the `limit=500` bug for applied jobs                                          | 4   |
 | 2.9  | SEO ramp: promotion job (consented and partner-feed jobs only), IndexNow batch queue on add and remove, Google Indexing API within the default quota, per-source sitemap inclusion, preset and collection support, feed syndication flags | 3   |
 | 2.10 | Notifications: external jobs in alerts through `digestPolicy`; daily match digest; daily follower batch                                                                                                                                   | 2.5 |
@@ -561,40 +882,41 @@ Sources: Workable, Lever, Ashby and SmartRecruiters boards under the R1 restrict
 | 2.13 | Kafka run-summary events and BigQuery source fields; daily stat rollups                                                                                                                                                                   | 1.5 |
 | 2.15 | **New.** Partner-programme variants: `ASHBY_PARTNER_FEED` adapter; per-board consent on Lever and Workable                                                                                                                                | 2   |
 | 2.16 | **New, if D20.** Personio, Breezy, BambooHR and Teamtailor connectors (§9.1)                                                                                                                                                              | 3   |
+| 2.17 | **New (owner, 21 Oct).** The full analytics page (§3.17) on top of the 2.13 rollups: every section, the filters, period comparison, CSV and XLSX export, the weekly emailed report                                                        | 4   |
 
 Dropped from the master's Phase 2: 2.2 (data-vendor connector), 2.11 (Cloud Talent) and 2.14 (spend budgets), none of which is free. Master 2.5 (push API) is already in Phase 1 as 1.22. **Exit criteria**: at least 25,000 live jobs; bulk-feed removal within one cycle plus 15 minutes; indexing ramp started for consented and partner-feed jobs with no manual action; click-through at least 12%; dead-link rate under 1.5%.
 
-### Phase 3 — breadth (25 ed, weeks 14–17, to mid-February 2027)
+### Phase 3 — breadth (23 ed, weeks 17–20, to early March 2027)
 
 | #   | Item                                                                                                                             | ed  |
 | --- | -------------------------------------------------------------------------------------------------------------------------------- | --- |
 | 3.1 | Workday through sitemap and JSON-LD, per D7 (§4.6)                                                                               | 4   |
 | 3.2 | SuccessFactors, Zoho and iCIMS per-employer feeds; iCIMS OAuth (§5.2)                                                            | 3   |
-| 3.3 | Public "Claim this page" with GST or CIN verification; "Connect your ATS" for registered employers (§5.3)                        | 4   |
+| 3.3 | "Connect your ATS" for registered employers (§5.3). The public "Claim this page" moved to the future company claim scope (D27)   | 2   |
 | 3.4 | Government notices (§8)                                                                                                          | 6   |
 | 3.8 | **New, if D21.** JSON-LD-only careers-site crawler with the per-domain allow-list, robots and terms record, consent-first (§9.2) | 5   |
 | 3.9 | **New, if D22–D23.** Consent-key connectors: Recruitee, JazzHR, Oracle Recruiting Cloud (§9.3, §9.4)                             | 3   |
 
-Dropped from the master's Phase 3: 3.5 (TheirStack or LinkUp — paid), 3.6 (pushing our jobs out — distribution), 3.7 (Darwinbox and Keka — per deal). Not estimated until their answers arrive: ONDC (§6.5, D24) and any Broadbean-specific mapping (§6.4). **Exit criteria**: at least 60,000 live jobs (depends on approvals and consents); government notices expiring exactly on their last dates; at least one employer converted through the claim flow.
+Dropped from the master's Phase 3: 3.5 (TheirStack or LinkUp — paid), 3.6 (pushing our jobs out — distribution), 3.7 (Darwinbox and Keka — per deal). Not estimated until their answers arrive: ONDC (§6.5, D24) and any Broadbean-specific mapping (§6.4). **Exit criteria**: at least 60,000 live jobs (depends on approvals and consents); government notices expiring exactly on their last dates; at least one employer connected through "Connect your ATS".
 
 ### Totals
 
 | Phase         | ed                                                                  |
 | ------------- | ------------------------------------------------------------------- |
 | 0 (remaining) | 9.5                                                                 |
-| 1             | 83.5                                                                |
-| 2             | 35 (32 without D20)                                                 |
-| 3             | 25 (17 without D21–D23)                                             |
-| **Total**     | **153 ed (142 core); about 184 ed with 20% contingency (170 core)** |
+| 1             | 108                                                                 |
+| 2             | 37.5 (34.5 without D20)                                             |
+| 3             | 23 (15 without D21–D23)                                             |
+| **Total**     | **178 ed (167 core); about 214 ed with 20% contingency (200 core)** |
 
-| Milestone                                    | Timing (start 19 Oct 2026)                                                             |
-| -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Census result; go/no-go on 5,000 jobs        | End of week 2 (30 Oct)                                                                 |
-| First jobs live, hidden from search engines  | About week 9 (mid-December 2026, with half-capacity weeks for Diwali and the year end) |
-| Phase 1 complete                             | About week 10                                                                          |
-| Phase 2 complete                             | Late January 2027                                                                      |
-| SEO ramp begins (consented and partner jobs) | Late January 2027, after two weeks of dead-link data under 3%                          |
-| Phase 3                                      | About week 17 (mid-February 2027), partly paced by approvals and consents              |
+| Milestone                                    | Timing (start 19 Oct 2026)                                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Census result; go/no-go on 5,000 jobs        | End of week 2 (30 Oct)                                                                             |
+| First jobs live, hidden from search engines  | About week 12 (early January 2027, with half-capacity weeks for Diwali and the year end)           |
+| Phase 1 complete                             | About week 14 (late January 2027)                                                                  |
+| Phase 2 complete                             | About week 17 (mid-February 2027)                                                                  |
+| SEO ramp begins (consented and partner jobs) | Mid-February 2027, once the promotion job (2.9) ships and two weeks of dead-link data are under 3% |
+| Phase 3                                      | About week 20 (early March 2027), partly paced by approvals and consents                           |
 
 ---
 
@@ -606,19 +928,22 @@ From master §1.2, unchanged: active external jobs ≥ 5,000 at Phase 1 exit and
 
 ## 12. Risks
 
-| Risk                                                                   | Likelihood                                             | Impact | Mitigation                                                                                                                                                         |
-| ---------------------------------------------------------------------- | ------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| An employer or ATS vendor objects to listing from a public careers API | Medium                                                 | Medium | Notice and opt-out before listing; `NOINDEX`; per-board kill switch and purge; counsel's opinion before go-live; move each board to consent or a partner programme |
-| The census finds fewer than 5,000 reachable jobs                       | Medium                                                 | High   | Decision gate in week 2: lower the threshold, bring R2/R3 forward, or add §9 connectors earlier                                                                    |
-| Partner-programme approvals or aggregator contracts arrive late        | High                                                   | Medium | Phase 1 depends on neither; file every application in week 1                                                                                                       |
-| Stale or closed jobs frustrate candidates                              | Medium                                                 | High   | Hourly polling, absence-based closing, click-time interception, dead-link sampling, report-driven auto-hide                                                        |
-| Scam postings slip through                                             | Low–medium                                             | High   | Scam rules, quarantine, reports with verified-account counting, 3-hour takedown SLA                                                                                |
-| External jobs crowd out native employers                               | Medium                                                 | Medium | Native-first ranking, 0.6 weight, weekly page-1 audit, per-source surface controls                                                                                 |
-| Notification flood from volume                                         | Low once 0.8 closes (most of it shipped in `3823e46c`) | High   | Side-effect policy: no per-job events or matching for external jobs; digests only (D9); daily caps on match digests and alert WhatsApp (0.8)                       |
-| Aggregators pass through copied board jobs                             | Medium                                                 | High   | Original-source field required, no-competitor warranty, deny-list on declared sources                                                                              |
-| Single-VPS capacity                                                    | Medium                                                 | Medium | Separate ingest worker with its own limits; capacity baseline (0.12); 25k launch cap (D15)                                                                         |
-| An ATS changes or blocks its public API                                | Medium                                                 | Medium | Circuit breakers; per-source health alerts; jobs soft-hidden, not deleted, on outages (staleness fuse)                                                             |
-| Search-engine penalty                                                  | Low                                                    | High   | Hidden at launch; ramp only consented and licensed full-text jobs; no fabricated signals                                                                           |
+| Risk                                                                                                        | Likelihood                                             | Impact | Mitigation                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An employer or ATS vendor objects to listing from a public careers API                                      | Medium                                                 | Medium | Notice and opt-out before listing; `NOINDEX`; per-board kill switch and purge; counsel's opinion before go-live; move each board to consent or a partner programme                                                                                                          |
+| The census finds fewer than 5,000 reachable jobs                                                            | Medium                                                 | High   | Decision gate in week 2: lower the threshold, bring R2/R3 forward, or add §9 connectors earlier                                                                                                                                                                             |
+| Partner-programme approvals or aggregator contracts arrive late                                             | High                                                   | Medium | Phase 1 depends on neither; file every application in week 1                                                                                                                                                                                                                |
+| Stale or closed jobs frustrate candidates                                                                   | Medium                                                 | High   | Hourly polling, absence-based closing, click-time interception, dead-link sampling, report-driven auto-hide                                                                                                                                                                 |
+| Scam postings slip through                                                                                  | Low–medium                                             | High   | Scam rules, quarantine, reports with verified-account counting, 3-hour takedown SLA                                                                                                                                                                                         |
+| External jobs crowd out native employers                                                                    | Medium                                                 | Medium | Native-first ranking, 0.6 weight, weekly page-1 audit, per-source surface controls                                                                                                                                                                                          |
+| Notification flood from volume                                                                              | Low once 0.8 closes (most of it shipped in `3823e46c`) | High   | Side-effect policy: no per-job events or matching for external jobs; digests only (D9); daily caps on match digests and alert WhatsApp (0.8)                                                                                                                                |
+| Aggregators pass through copied board jobs                                                                  | Medium                                                 | High   | Original-source field required, no-competitor warranty, deny-list on declared sources                                                                                                                                                                                       |
+| Single-VPS capacity                                                                                         | Medium                                                 | Medium | Separate ingest worker with its own limits; capacity baseline (0.12); 25k launch cap (D15)                                                                                                                                                                                  |
+| An ATS changes or blocks its public API                                                                     | Medium                                                 | Medium | Circuit breakers; per-source health alerts; jobs soft-hidden, not deleted, on outages (staleness fuse)                                                                                                                                                                      |
+| Search-engine penalty                                                                                       | Low                                                    | High   | Hidden at launch; ramp only consented and licensed full-text jobs; no fabricated signals                                                                                                                                                                                    |
+| A super-admin adds a source that breaks the ground rules (a job board's feed, a site that forbids crawling) | Low                                                    | High   | A legal basis and licence are required to create a source; the job-board deny-list blocks those hosts as sources, apply URLs and declared origins; robots checks on every fetch; no HTML-scraping medium exists (D25); new routes and sources start in `REVIEW_FIRST` (D28) |
+| Automatic updates damage live jobs (a broken mapping, a glitch at the source)                               | Medium                                                 | Medium | The change feed and daily digest; one-click revert and lock; runs that change or close an unusual share of jobs held as `SUSPECT` until confirmed (§3.15)                                                                                                                   |
+| The warehouse grows without bound                                                                           | Medium                                                 | Low    | Raw items dropped on the retention schedule; versions keep diffs only; the capacity baseline (0.12) includes the warehouse (§3.14)                                                                                                                                          |
 
 ---
 
@@ -682,3 +1007,5 @@ From master §1.2, unchanged: active external jobs ≥ 5,000 at Phase 1 exit and
 | Super-admin control centre in full            | §9             |
 | Dedupe, scam rules, PII, dead links           | §10            |
 | Capacity and cost                             | §11            |
+
+The owner's engine requirements of 21 October go beyond the master and are specified only in this document: the engine flow (§3.0), mediums (§3.3), engine controls, operations and schedules (§3.13), the data warehouse (§3.14), automatic updates and notifications (§3.15), the employer notices console (§3.7), deduplication clusters (§3.16), the full analytics page (§3.17), company profiles with claims deferred (§3.18), and the External Jobs sidebar group (§3.10).
