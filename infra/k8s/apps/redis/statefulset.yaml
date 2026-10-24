@@ -111,6 +111,11 @@ spec:
           env:
             - name: REDIS_ADDR
               value: 'redis://localhost:6379'
+            # One OS thread for Go: with one per node CPU, each scrape burst
+            # ran on several cores at once and was CFS-throttled (~45% of
+            # periods even at 200m) while averaging ~0.001 cores.
+            - name: GOMAXPROCS
+              value: '1'
             - name: REDIS_PASSWORD
               valueFrom:
                 configMapKeyRef:

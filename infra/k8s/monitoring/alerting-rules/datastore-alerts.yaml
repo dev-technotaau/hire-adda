@@ -37,6 +37,7 @@ spec:
           for: 2m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'PostgreSQL is not accepting connections'

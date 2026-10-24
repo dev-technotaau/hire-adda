@@ -301,4 +301,8 @@ data:
 
   # ── Logging ──
   LOG_LEVEL: 'info'
-  LOG_AGGREGATION_URL: 'http://loki.logging.svc.cluster.local:3100/loki/api/v1/push'
+  # No LOG_AGGREGATION_URL: fluent-bit already ships every pod's stdout to Loki
+  # and OpenSearch, with a disk buffer and retries. It pointed winston's plain
+  # HTTP transport at Loki's push API, which only stores {"streams": ...}
+  # payloads: ~9,000 POSTs an hour were accepted (204) and stored nothing,
+  # and a Loki-format transport would only have stored every line twice.

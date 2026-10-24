@@ -134,6 +134,7 @@ spec:
           for: 2m
           labels:
             severity: critical
+            page: 'true'
             team: backend
           annotations:
             summary: 'API error budget burning fast — 14.4x rate'
@@ -151,6 +152,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            page: 'true'
             team: backend
           annotations:
             summary: 'API error budget burning — 6x rate over 6 hours'

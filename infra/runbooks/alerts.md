@@ -7,7 +7,9 @@ entry says what the alert means, where to look first and the usual fix.
 - **Where alerts go.** Alertmanager routes `critical` to Slack `#alerts-critical`,
   Discord, the backend webhook and email, repeating every hour; `warning` goes to
   Slack `#alerts`, Discord and the backend webhook every 12 hours; `info` is
-  never notified. See `infra/k8s/monitoring/kube-prometheus-values.yaml`.
+  never notified. Alerts labelled `page: 'true'` also page the on-call person
+  through PagerDuty (see the end of this page). See
+  `infra/k8s/monitoring/kube-prometheus-values.yaml`.
 - **Where to look.** Dashboards are at grafana.hireadda.in, in the "Hire Adda"
   folder (Platform Health covers probes, certificates, Argo, backups, Postgres,
   jobs and the telemetry pipeline). Logs are in Grafana (Loki, 7 days) and on
@@ -566,14 +568,32 @@ on logs.hireadda.in, where the API server keeps them for only an hour. Search
 `{kubernetes_container_name="event-exporter"} |= "Warning"` in Grafana, or
 `event_type:Warning` on logs.hireadda.in.
 
-## Not yet connected
+## Paging and the dead man's switch
 
-Alertmanager's Watchdog alert is a dead man's switch, and critical alerts
-should page a person. Both need accounts that only the owner can create:
+**Paging (PagerDuty).** Rules labelled `page: 'true'` also go to PagerDuty (the
+`pagerduty` receiver), which calls, texts or pushes until someone acknowledges,
+and escalates per the PagerDuty escalation policy. Alertmanager's resolve
+closes the incident. The labelled rules are the "users are affected now"
+ones: PublicEndpointDown, InternalEndpointDown, DatabaseDown,
+PostgresUnreachable, RedisDown, MailServicePortDown, DNSResolutionFailing,
+SLOBudgetBurnFast, SLOBudgetBurnMedium, CertificateExpiryCritical,
+TLSCertificateExpiryCritical and IngestJobReportSlaAtRisk. To page on another
+alert, add `page: 'true'` to its labels. Paging is in addition to Slack,
+Discord, email and the webhook, never instead of them.
 
-- **Dead man's switch:** a healthchecks.io check (free) that expects a ping
-  every few minutes.
-- **Paging:** a PagerDuty service (free plan) with an Events API v2
-  integration.
+**Dead man's switch (healthchecks.io).** Prometheus's Watchdog alert always
+fires, and Alertmanager posts it to the healthchecks.io check every ~5 minutes
+(the `heartbeat` receiver). If the node, Prometheus or Alertmanager dies, the
+pings stop and healthchecks.io alerts by itself, which nothing inside the
+cluster can do. Keep the check's period at 5 minutes with a 10-minute grace,
+and send its alerts to PagerDuty as well as email.
 
-Until both are set up, routing stays as described at the top of this page.
+Both credentials live in the `alertmanager-paging` SealedSecret
+(`infra/k8s/security/sealed-secrets/alertmanager-secrets.yaml`): the PagerDuty
+Events API v2 routing key and the healthchecks.io ping URL.
+
+### Watchdog
+
+Always firing on purpose; it feeds the dead man's switch above. If
+healthchecks.io reports it missing, Prometheus or Alertmanager (or the whole
+node) is down: `kubectl -n monitoring get pods`, then the node itself.

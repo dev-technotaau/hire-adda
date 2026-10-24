@@ -78,6 +78,7 @@ spec:
           for: 1m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'PostgreSQL is down'
@@ -91,6 +92,7 @@ spec:
           for: 1m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'Redis is down'
@@ -466,6 +468,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            page: 'true'
             team: backend
           annotations:
             summary: '{{ $value }} job reports are close to their deadline'

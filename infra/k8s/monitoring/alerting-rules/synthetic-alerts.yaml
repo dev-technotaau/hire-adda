@@ -38,6 +38,7 @@ spec:
           for: 3m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: '{{ $labels.instance }} is down for users'
@@ -51,6 +52,7 @@ spec:
           for: 3m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: '{{ $labels.instance }} does not answer inside the cluster'
@@ -89,6 +91,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'Mail service {{ $labels.instance }} is down'
@@ -101,6 +104,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'Public DNS lookup of {{ $labels.record }} failing at {{ $labels.instance }}'
@@ -127,6 +131,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'The certificate served at {{ $labels.instance }} expires in {{ $value | humanizeDuration }}'

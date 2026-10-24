@@ -48,6 +48,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            page: 'true'
             team: infra
           annotations:
             summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}'

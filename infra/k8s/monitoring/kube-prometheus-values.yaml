@@ -68,6 +68,9 @@ alertmanager:
     secrets:
       - alertmanager-slack
       - alertmanager-smtp
+      # PagerDuty routing key + healthchecks.io ping URL (receivers 'pagerduty'
+      # and 'heartbeat' below).
+      - alertmanager-paging
     resources:
       requests:
         memory: '32Mi'
@@ -96,19 +99,36 @@ alertmanager:
       repeat_interval: 12h
       receiver: 'default'
       routes:
-        # Watchdog always fires (a dead man's switch for an external heartbeat
-        # service, none is set up) and InfoInhibitor only exists to mute info
-        # alerts; both posted to Slack/Discord every 4h. The chart's own default
-        # routes them to 'null' too.
+        # Dead man's switch: Watchdog always fires, so healthchecks.io gets a
+        # ping every ~5 minutes for as long as Prometheus, Alertmanager and the
+        # node are working, and alerts when the pings stop. That is the one
+        # failure no channel here can report: a dead VPS sends nothing.
+        - receiver: 'heartbeat'
+          matchers:
+            - alertname = "Watchdog"
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 5m
+        # InfoInhibitor only exists to mute info alerts.
         - receiver: 'null'
           matchers:
-            - alertname =~ "Watchdog|InfoInhibitor"
+            - alertname = "InfoInhibitor"
         # Info alerts (CPUThrottlingHigh and the like) are for dashboards and
         # Grafana's alert list, never a notification. InfoInhibitor already
         # muted most of them; this makes it explicit.
         - receiver: 'null'
           matchers:
             - severity = "info"
+        # Wake a person: rules labelled page="true" (users affected now: the
+        # sites or API down, Postgres/Redis down, mail ports, DNS, fast SLO
+        # burn, certificates about to expire, the 3h job-report SLA) also go to
+        # PagerDuty. continue: they still reach Slack, Discord, email and the
+        # webhook through the routes below, exactly as before.
+        - receiver: 'pagerduty'
+          matchers:
+            - page = "true"
+          repeat_interval: 1h
+          continue: true
         - match:
             severity: critical
           receiver: 'critical'
@@ -145,6 +165,28 @@ alertmanager:
         equal: ['namespace', 'pod']
     receivers:
       - name: 'null'
+      # healthchecks.io takes the webhook POST as a ping. Watchdog never
+      # resolves, so there is nothing to send on resolve.
+      - name: 'heartbeat'
+        webhook_configs:
+          - url_file: '/etc/alertmanager/secrets/alertmanager-paging/healthchecks-url'
+            send_resolved: false
+      # PagerDuty Events API v2. Alertmanager's dedup key (the alert group)
+      # keeps one incident per group, and the resolve closes it.
+      - name: 'pagerduty'
+        pagerduty_configs:
+          - routing_key_file: '/etc/alertmanager/secrets/alertmanager-paging/pagerduty-routing-key'
+            send_resolved: true
+            severity: '{{ if .CommonLabels.severity }}{{ .CommonLabels.severity }}{{ else }}critical{{ end }}'
+            description: '{{ .CommonLabels.alertname }}: {{ (index .Alerts 0).Annotations.summary }}'
+            client: 'Hire Adda Alertmanager'
+            client_url: 'https://grafana.hireadda.in/alerting/list'
+            details:
+              summary: '{{ (index .Alerts 0).Annotations.summary }}'
+              description: '{{ (index .Alerts 0).Annotations.description }}'
+              runbook: '{{ (index .Alerts 0).Annotations.runbook_url }}'
+              firing: '{{ template "pagerduty.default.instances" .Alerts.Firing }}'
+              num_firing: '{{ .Alerts.Firing | len }}'
       - name: 'default'
         webhook_configs:
           - url: 'http://backend.hire-adda.svc.cluster.local:5000/api/v1/internal/alertmanager'
