@@ -66,3 +66,31 @@ metadata:
     pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/audit: baseline
     pod-security.kubernetes.io/warn: baseline
+---
+# Created by their own Helm charts (ingress-nginx, cert-manager, Argo
+# Rollouts); listed here for the label only. Prometheus loads ServiceMonitors
+# and PodMonitors only from namespaces labelled part-of=hire-adda, so without
+# it the ingress-nginx chart's ServiceMonitor was ignored: no edge metrics, an
+# empty nginx-ingress dashboard and frontend canary checks that read nothing
+# (until Oct 2026). NetworkPolicies select namespaces by
+# kubernetes.io/metadata.name, so the label grants no network access.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingress-nginx
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cert-manager
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argo-rollouts
+  labels:
+    app.kubernetes.io/part-of: hire-adda

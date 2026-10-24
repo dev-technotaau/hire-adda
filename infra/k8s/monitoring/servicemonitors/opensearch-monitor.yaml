@@ -10,10 +10,10 @@ metadata:
   namespace: monitoring
   labels:
     app: opensearch
-    # Deliberately not kube-prometheus-stack, so Prometheus ignores this:
-    # opensearch-policy doesn't admit the monitoring namespace on 9200, so
-    # every scrape would fail and trip TargetDown.
-    release: kube-prometheus
+    # Was `release: kube-prometheus` (ignored by Prometheus) while
+    # opensearch-policy kept the monitoring namespace off 9200; the policy
+    # admits Prometheus since Oct 2026.
+    release: kube-prometheus-stack
 spec:
   namespaceSelector:
     matchNames:

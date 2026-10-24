@@ -194,6 +194,12 @@ write_state() {
 }
 
 # ── Grafana Annotations ──
+# Deploy markers on the dashboards. The admin login comes from the Grafana
+# container's own environment (GF_SECURITY_ADMIN_USER/PASSWORD, set from the
+# grafana-admin-credentials Secret) and is used inside the container, so it
+# never reaches this host. Until Oct 2026 this called a Deployment that
+# doesn't exist (kube-prometheus-grafana) as admin:admin, so no marker was
+# ever written.
 grafana_annotate() {
   local text="$1"
   local tags="$2"
@@ -204,11 +210,35 @@ grafana_annotate() {
   fi
 
   # Best-effort: don't fail deploy if Grafana is unavailable
-  $KUBECTL exec -n monitoring deploy/kube-prometheus-grafana -c grafana -- \
-    wget -q -O /dev/null --post-data="{\"text\":\"$text\",\"tags\":[$tags]}" \
-    --header='Content-Type: application/json' \
-    --header='Authorization: Basic YWRtaW46YWRtaW4=' \
-    'http://localhost:3000/api/annotations' 2>/dev/null || true
+  $KUBECTL exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana -- sh -c '
+    auth=$(printf "%s:%s" "$GF_SECURITY_ADMIN_USER" "$GF_SECURITY_ADMIN_PASSWORD" | busybox base64 -w 0)
+    wget -q -O /dev/null --post-data="$1" \
+      --header="Content-Type: application/json" \
+      --header="Authorization: Basic $auth" \
+      http://localhost:3000/api/annotations' _ "{\"text\":\"$text\",\"tags\":[$tags]}" 2>/dev/null || true
+}
+
+# ── Grafana Dashboards ──
+# Each JSON file in k8s/monitoring/grafana-dashboards becomes a ConfigMap
+# (tb-dashboard-<file>) that Grafana's sidecar loads into the "Hire Adda"
+# folder. Argo CD skips these files (they aren't Kubernetes objects) and they
+# used to be applied by hand, so a dashboard change only went live when
+# someone remembered. The folder is an annotation: label values can't hold
+# a space.
+apply_grafana_dashboards() {
+  local dir="$1" f name
+  for f in "$dir"/*.json; do
+    [[ -f "$f" ]] || continue
+    name="tb-dashboard-$(basename "$f" .json)"
+    if ! $KUBECTL create configmap "$name" -n monitoring --from-file="$f" \
+      --dry-run=client -o yaml | $KUBECTL apply -f - >/dev/null; then
+      log_warn "Grafana dashboard $name was not applied"
+      continue
+    fi
+    $KUBECTL label configmap "$name" -n monitoring grafana_dashboard=1 --overwrite >/dev/null || true
+    $KUBECTL annotate configmap "$name" -n monitoring grafana_folder="Hire Adda" --overwrite >/dev/null || true
+  done
+  log_info "Grafana dashboards synced from k8s/monitoring/grafana-dashboards"
 }
 
 # ── Prisma Migrations ──
@@ -943,6 +973,9 @@ ensure_required_resources() {
     if [[ -d "${monitoring_dir}/servicemonitors" ]]; then
       log_info "Applying Prometheus ServiceMonitors..."
       $KUBECTL apply -f "${monitoring_dir}/servicemonitors/" 2>&1 | sed 's/^/  /'
+    fi
+    if [[ -d "${monitoring_dir}/grafana-dashboards" ]]; then
+      apply_grafana_dashboards "${monitoring_dir}/grafana-dashboards"
     fi
   fi
 

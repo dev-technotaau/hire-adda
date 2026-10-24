@@ -52,7 +52,7 @@
       }
     },
     {
-      "title": "Error Budget Remaining",
+      "title": "Error Budget Remaining (28 days)",
       "type": "gauge",
       "gridPos": { "h": 6, "w": 6, "x": 6, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
@@ -224,7 +224,7 @@
       }
     },
     {
-      "title": "Error Budget Burn",
+      "title": "Error Budget Remaining Over Time (28 days)",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
@@ -350,7 +350,21 @@
   "refresh": "1m",
   "schemaVersion": 39,
   "tags": ["slo", "hire-adda"],
-  "templating": { "list": [] },
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "text": "Prometheus", "value": "prometheus" },
+        "hide": 0,
+        "refresh": 1,
+        "regex": "",
+        "options": []
+      }
+    ]
+  },
   "time": { "from": "now-24h", "to": "now" },
   "timepicker": {},
   "timezone": "",

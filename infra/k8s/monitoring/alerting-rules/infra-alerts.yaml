@@ -24,6 +24,7 @@ spec:
           annotations:
             summary: 'CPU usage above 85% for 10 minutes'
             description: 'Current CPU usage: {{ $value | humanize }}%'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highcpuusage'
 
         # ── Memory ──
         # This node normally runs at 88-92%, so a 90% critical held for ~56% of
@@ -39,6 +40,7 @@ spec:
           annotations:
             summary: 'Node memory usage above 95%'
             description: 'Available memory: {{ $value | humanizePercentage }} used'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highnodememory'
 
         # ── Disk ──
         - alert: DiskSpaceLow
@@ -50,6 +52,8 @@ spec:
             team: infra
           annotations:
             summary: 'Disk space below 10% on root filesystem'
+            description: 'Only {{ $value | humanizePercentage }} of the root filesystem is free; the kubelet starts evicting pods as it runs out. Prune unused images with: sudo k3s crictl rmi --prune'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#diskspacelow'
 
         - alert: DiskSpaceWarning
           expr: |
@@ -60,6 +64,8 @@ spec:
             team: infra
           annotations:
             summary: 'Disk space below 20% on root filesystem'
+            description: 'Only {{ $value | humanizePercentage }} of the root filesystem is free. Old deploy images add 3-5 GB a day; prune them with: sudo k3s crictl rmi --prune'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#diskspacewarning'
 
         # ── Disk I/O ──
         - alert: HighDiskIOUtil
@@ -71,6 +77,8 @@ spec:
             team: infra
           annotations:
             summary: 'Disk I/O utilization above 90%'
+            description: 'Device {{ $labels.device }} has been busy over 90% of the time for 10 minutes; Postgres, OpenSearch and logging slow down.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highdiskioutil'
 
         # ── Network ──
         - alert: NetworkErrors
@@ -82,6 +90,8 @@ spec:
             team: infra
           annotations:
             summary: 'Network errors detected'
+            description: 'Interface {{ $labels.device }} reports {{ $value | humanize }} errors/s.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#networkerrors'
 
         # ── System Load ──
         - alert: HighSystemLoad
@@ -93,3 +103,5 @@ spec:
             team: infra
           annotations:
             summary: 'System load average (15m) is high'
+            description: 'The 15-minute load average is {{ $value | humanize }}x the number of CPUs.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highsystemload'

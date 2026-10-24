@@ -1,0 +1,82 @@
+# ============================================================
+# Datastore Alert Rules
+# PostgreSQL, via postgres-exporter (apps/postgres-exporter). Container
+# readiness (DatabaseDown, OpenSearchDown, RedisDown) is in app-alerts.yaml;
+# these watch what readiness can't see. OpenSearch cluster health is in
+# logging/fluent-bit-values.yaml (OpenSearchClusterNotGreen).
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hire-adda-datastore-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  groups:
+    - name: hire-adda.datastores
+      rules:
+        - alert: PostgresExporterDown
+          expr: |
+            (max(up{job="postgres-exporter"}) == 0) or absent(up{job="postgres-exporter"})
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'postgres-exporter is down: no database metrics'
+            description: 'The Postgres alerts below are blind until it is back. Start with: kubectl -n hire-adda logs deploy/postgres-exporter'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgresexporterdown'
+
+        # The container can be Ready while refusing connections (full
+        # max_connections, a stuck recovery, a changed password).
+        - alert: PostgresUnreachable
+          expr: |
+            max(pg_up) == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'PostgreSQL is not accepting connections'
+            description: 'postgres-exporter cannot connect to postgres:5432. The API and the ingest worker fail every database call.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgresunreachable'
+
+        - alert: PostgresTooManyConnections
+          expr: |
+            sum(pg_stat_database_numbackends)
+            /
+            max(pg_settings_max_connections) > 0.8
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'PostgreSQL is at {{ $value | humanizePercentage }} of max_connections'
+            description: 'New connections are refused at 100%. Look for a leak, or too many pods each holding a Prisma pool.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgrestoomanyconnections'
+
+        - alert: PostgresDeadlocks
+          expr: |
+            sum by (datname) (increase(pg_stat_database_deadlocks{datname!~"template.*"}[10m])) > 0
+          for: 0m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $value | humanize }} deadlocks in {{ $labels.datname }} in 10 minutes'
+            description: 'Postgres aborted transactions that waited on each other. The postgres-0 log names both statements.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgresdeadlocks'
+
+        - alert: PostgresLongRunningTransaction
+          expr: |
+            max by (datname, state) (pg_stat_activity_max_tx_duration{datname!~"template.*",state=~"active|idle in transaction"}) > 300
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'A transaction in {{ $labels.datname }} has been open for {{ $value | humanizeDuration }}'
+            description: 'Long transactions ({{ $labels.state }}) hold locks and stop vacuum. Find it in pg_stat_activity and end it if it is stuck.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgreslongrunningtransaction'

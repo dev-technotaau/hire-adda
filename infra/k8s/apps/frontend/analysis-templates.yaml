@@ -3,6 +3,19 @@
 # Prometheus-based canary validation (error rate, latency, resources)
 # All metrics use inconclusiveLimit to handle zero-traffic scenarios
 # ============================================================
+# The nginx_ingress_controller_* series only exist since ingress-nginx was
+# scraped (Oct 2026); before that every check here read `or vector(...)`.
+# So that real data can't abort a canary on noise:
+#   - latency and comparisons need at least 20 requests in the 2m window
+#     (one cold server render at night is not a regression);
+#   - `>= 0` drops the NaN of 0/0 and histogram_quantile on no data, which
+#     `or vector(...)` alone lets through as a failing value;
+#   - the stable error ratio has a 1% floor, so a canary with a stray 5xx
+#     isn't measured against an exact zero;
+#   - the backend Service is `exported_service`: Prometheus keeps `service`
+#     for the scraped Service (ingress-nginx-controller-metrics), so
+#     `service="frontend-canary"` never matched and both comparisons always
+#     read `or vector(1)`.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -35,7 +48,11 @@ spec:
         prometheus:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
-            (histogram_quantile(0.95, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le)) >= 0)
+            (
+              histogram_quantile(0.95, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le))
+              and on ()
+              sum(increase(nginx_ingress_controller_requests{host="hireadda.in"}[2m])) >= 20
+            ) >= 0
             or vector(0)
       successCondition: result[0] < 3
     - name: latency-p99
@@ -47,7 +64,11 @@ spec:
         prometheus:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
-            (histogram_quantile(0.99, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le)) >= 0)
+            (
+              histogram_quantile(0.99, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le))
+              and on ()
+              sum(increase(nginx_ingress_controller_requests{host="hireadda.in"}[2m])) >= 20
+            ) >= 0
             or vector(0)
       successCondition: result[0] < 5
     - name: cpu-saturation
@@ -99,13 +120,22 @@ spec:
           query: |
             (
               (
-                sum(rate(nginx_ingress_controller_requests{host="hireadda.in",service="frontend-canary",status=~"5.."}[2m]))
-                / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",service="frontend-canary"}[2m]))
-              ) / (
-                sum(rate(nginx_ingress_controller_requests{host="hireadda.in",service="frontend",status=~"5.."}[2m]))
-                / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",service="frontend"}[2m]))
+                (
+                  (sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary",status=~"5.."}[2m])) or vector(0))
+                  / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m]))
+                )
+                / clamp_min(
+                  (
+                    (sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend",status=~"5.."}[2m])) or vector(0))
+                    / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend"}[2m]))
+                  ),
+                  0.01
+                )
               )
-            ) or vector(1)
+              and on ()
+              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m])) >= 20
+            ) >= 0
+            or vector(1)
       successCondition: result[0] <= 1.5
     - name: canary-vs-stable-latency
       count: 3
@@ -117,12 +147,19 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              histogram_quantile(0.95,
-                sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",service="frontend-canary"}[2m])) by (le)
+              (
+                histogram_quantile(0.95,
+                  sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",exported_service="frontend-canary"}[2m])) by (le)
+                )
+                /
+                histogram_quantile(0.95,
+                  sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",exported_service="frontend"}[2m])) by (le)
+                )
               )
-              /
-              histogram_quantile(0.95,
-                sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",service="frontend"}[2m])) by (le)
-              )
-            ) or vector(1)
+              and on ()
+              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m])) >= 20
+              and on ()
+              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend"}[2m])) >= 20
+            ) >= 0
+            or vector(1)
       successCondition: result[0] <= 3.0

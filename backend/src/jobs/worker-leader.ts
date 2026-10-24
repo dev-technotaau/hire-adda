@@ -7,7 +7,9 @@ import {
   bullmqQueueActive,
   bullmqQueueCompleted,
   bullmqQueueFailed,
+  bullmqQueueDelayed,
 } from '../routes/metrics.routes';
+import { instrumentWorkers } from '../utils/queue-metrics';
 
 import { createEmailWorker } from './email.worker';
 import { createSmsWorker } from './sms.worker';
@@ -176,6 +178,7 @@ class WorkerLeaderManager {
       createFollowerNotifyWorker(),
       createReviewAggregateWorker(),
     ];
+    instrumentWorkers(this.workers);
     // Long-running IMAP IDLE poller (not a BullMQ Worker) — bounces + replies.
     // Best-effort and self-guarded (no-op until IMAP is configured).
     startEmailImapPoller();
@@ -197,7 +200,9 @@ class WorkerLeaderManager {
         ]);
       await ensureEngineSeeds();
       await registerHousekeeping();
-      this.workers.push(...createIngestWorkers());
+      const ingestWorkers = createIngestWorkers();
+      instrumentWorkers(ingestWorkers);
+      this.workers.push(...ingestWorkers);
       logger.info('Ingest workers started inline (INGEST_WORKER_INLINE)');
     } catch (error) {
       logger.error('Failed to start the inline ingest workers:', error);
@@ -231,11 +236,18 @@ class WorkerLeaderManager {
     this.metricsTimer = setInterval(async () => {
       for (const queue of ALL_QUEUES) {
         try {
-          const counts = await queue.getJobCounts('waiting', 'active', 'completed', 'failed');
+          const counts = await queue.getJobCounts(
+            'waiting',
+            'active',
+            'completed',
+            'failed',
+            'delayed'
+          );
           bullmqQueueWaiting.set({ queue: queue.name }, counts.waiting);
           bullmqQueueActive.set({ queue: queue.name }, counts.active);
           bullmqQueueCompleted.set({ queue: queue.name }, counts.completed);
           bullmqQueueFailed.set({ queue: queue.name }, counts.failed);
+          bullmqQueueDelayed.set({ queue: queue.name }, counts.delayed);
         } catch {
           // Skip — queue may be temporarily unavailable
         }

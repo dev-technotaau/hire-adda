@@ -37,6 +37,16 @@ data:
         wal:
           path: /var/tempo/wal
 
+    # Small, frequent blocks keep the ingester's working set bounded. The pod
+    # itself was the problem (Oct 2026): every Tempo module runs in this one
+    # binary, and at a 256Mi limit it was OOMKilled 2,200+ times in a week
+    # with a 4 MB WAL, so the collector's Tempo exports all failed.
+    ingester:
+      max_block_duration: 5m
+      max_block_bytes: 52428800
+      trace_idle_period: 10s
+      flush_check_period: 10s
+
     compactor:
       compaction:
         block_retention: 168h
@@ -52,8 +62,16 @@ data:
           - url: http://kube-prometheus-stack-prometheus.monitoring:9090/api/v1/write
             send_exemplars: true
 
+    # Caps per tenant (there is one), so a trace storm is refused
+    # (tempo_discarded_spans_total, alerted) instead of growing the heap.
     overrides:
       defaults:
+        ingestion:
+          rate_limit_bytes: 5000000
+          burst_size_bytes: 10000000
+          max_traces_per_user: 5000
+        global:
+          max_bytes_per_trace: 2000000
         metrics_generator:
           processors: [service-graphs, span-metrics]
 ---
@@ -100,13 +118,20 @@ spec:
             - name: otlp-grpc
               containerPort: 4317
               protocol: TCP
+          env:
+            # Go collects harder near this soft limit instead of growing into
+            # the container limit and being OOMKilled.
+            - name: GOMEMLIMIT
+              value: '800MiB'
+          # Was 128Mi/256Mi, below what the single binary needs (see the
+          # ingester note above); the 250m CPU limit was throttled 94% of the time.
           resources:
             requests:
-              memory: '128Mi'
-              cpu: '50m'
+              memory: '384Mi'
+              cpu: '100m'
             limits:
-              memory: '256Mi'
-              cpu: '250m'
+              memory: '1Gi'
+              cpu: '1000m'
           livenessProbe:
             httpGet:
               path: /ready

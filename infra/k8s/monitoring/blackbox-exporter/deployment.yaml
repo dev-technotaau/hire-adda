@@ -1,0 +1,207 @@
+# ============================================================
+# Prometheus Blackbox Exporter — Deployment + Service + ConfigMap
+# Synthetic probes: HTTP(S) through Cloudflare and inside the cluster, the
+# mail server's SMTP/IMAP ports with their TLS, and public DNS. What gets
+# probed is in monitoring/probes/; alerts in alerting-rules/synthetic-alerts.yaml.
+# The monitoring namespace has no NetworkPolicy, so it can reach all of them;
+# backend and frontend admit it on their ports.
+# ============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blackbox-exporter-config
+  namespace: monitoring
+  labels:
+    app: blackbox-exporter
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: hire-adda
+data:
+  blackbox.yml: |
+    modules:
+      # 2xx after redirects. The User-Agent names the probe in access logs.
+      http_2xx:
+        prober: http
+        timeout: 10s
+        http:
+          method: GET
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          follow_redirects: true
+          headers:
+            User-Agent: 'HireAdda-Synthetics/1.0 (blackbox-exporter)'
+
+      # Behind HTTP basic auth (logs.hireadda.in): up means "asks for a login".
+      http_401:
+        prober: http
+        timeout: 10s
+        http:
+          method: GET
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          follow_redirects: false
+          valid_status_codes: [401]
+          headers:
+            User-Agent: 'HireAdda-Synthetics/1.0 (blackbox-exporter)'
+
+      # SMTP on 25 and 587: greeting, STARTTLS (so the certificate is checked
+      # too), then a clean QUIT. No AUTH is attempted. '^220 ' waits for the
+      # final greeting line: on port 25 postscreen first sends a "220-" line
+      # and treats a client that talks before the end of the greeting as a
+      # spambot (PREGREET).
+      smtp_starttls:
+        prober: tcp
+        timeout: 15s
+        tcp:
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          query_response:
+            - expect: '^220 '
+            - send: 'EHLO probe.hireadda.in'
+            - expect: '^250[ -]STARTTLS'
+            - send: 'STARTTLS'
+            - expect: '^220 '
+            - starttls: true
+            - send: 'EHLO probe.hireadda.in'
+            - expect: '^250 '
+            - send: 'QUIT'
+
+      # SMTPS on 465 (implicit TLS)
+      smtps:
+        prober: tcp
+        timeout: 15s
+        tcp:
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          tls: true
+          query_response:
+            - expect: '^220 '
+            - send: 'QUIT'
+
+      # IMAPS on 993 (implicit TLS)
+      imaps:
+        prober: tcp
+        timeout: 15s
+        tcp:
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          tls: true
+          query_response:
+            - expect: '^\* OK'
+            - send: 'a1 LOGOUT'
+
+      # Public DNS, asked of the resolver given as the probe target.
+      dns_hireadda_a:
+        prober: dns
+        timeout: 5s
+        dns:
+          query_name: 'hireadda.in'
+          query_type: 'A'
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          valid_rcodes: [NOERROR]
+          validate_answer_rrs:
+            fail_if_none_matches_regexp:
+              - '.*\tIN\tA\t.*'
+
+      dns_hireadda_mx:
+        prober: dns
+        timeout: 5s
+        dns:
+          query_name: 'hireadda.in'
+          query_type: 'MX'
+          preferred_ip_protocol: ip4
+          ip_protocol_fallback: false
+          valid_rcodes: [NOERROR]
+          validate_answer_rrs:
+            fail_if_none_matches_regexp:
+              - '.*\tIN\tMX\t.*mail\.hireadda\.in\.$'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blackbox-exporter
+  namespace: monitoring
+  labels:
+    app: blackbox-exporter
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: blackbox-exporter
+  template:
+    metadata:
+      labels:
+        app: blackbox-exporter
+    spec:
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: blackbox-exporter
+          image: quay.io/prometheus/blackbox-exporter:v0.28.0
+          args:
+            - --config.file=/etc/blackbox/blackbox.yml
+          ports:
+            - name: http
+              containerPort: 9115
+              protocol: TCP
+          resources:
+            requests:
+              memory: '32Mi'
+              cpu: '10m'
+            limits:
+              memory: '64Mi'
+              cpu: '200m'
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: 9115
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /-/healthy
+              port: 9115
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/blackbox
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: blackbox-exporter-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blackbox-exporter
+  namespace: monitoring
+  labels:
+    app: blackbox-exporter
+    app.kubernetes.io/name: blackbox-exporter
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 9115
+      targetPort: 9115
+      protocol: TCP
+  selector:
+    app: blackbox-exporter

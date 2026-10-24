@@ -25,6 +25,7 @@ spec:
           annotations:
             summary: 'High error rate (>5% of requests returning 5xx)'
             description: '{{ $value | humanizePercentage }} of requests are failing in the last 5 minutes.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#higherrorrate'
 
         # ── High Latency ──
         - alert: HighLatency
@@ -39,6 +40,7 @@ spec:
           annotations:
             summary: 'High API latency (p95 > 2s)'
             description: '95th percentile latency is {{ $value }}s.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highlatency'
 
         # ── Pod Issues ──
         # 3+ restarts in 15m. `rate(...) > 0` paged critical on any single restart.
@@ -52,6 +54,7 @@ spec:
           annotations:
             summary: 'Pod {{ $labels.pod }} is crash-looping'
             description: 'Pod {{ $labels.pod }} in {{ $labels.namespace }} has restarted {{ $value | humanize }} times in the last 15 minutes.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#podcrashlooping'
 
         # Finished CronJob pods are never Ready, so they're excluded.
         - alert: PodNotReady
@@ -65,6 +68,8 @@ spec:
             team: infra
           annotations:
             summary: 'Pod {{ $labels.pod }} is not ready'
+            description: 'Pod {{ $labels.pod }} in {{ $labels.namespace }} has not been Ready for 5 minutes. Start with: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#podnotready'
 
         # ── Database ──
         - alert: DatabaseDown
@@ -76,6 +81,8 @@ spec:
             team: infra
           annotations:
             summary: 'PostgreSQL is down'
+            description: 'The postgres container in hire-adda is not ready. Every API call that reads or writes the database fails until it is back.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#databasedown'
 
         # ── Redis ──
         - alert: RedisDown
@@ -87,6 +94,8 @@ spec:
             team: infra
           annotations:
             summary: 'Redis is down'
+            description: 'The redis container is not ready. Sessions, caching, rate limits and every BullMQ queue depend on it.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#redisdown'
 
         - alert: RedisHighMemory
           expr: |
@@ -97,6 +106,8 @@ spec:
             team: infra
           annotations:
             summary: 'Redis memory usage above 90%'
+            description: 'Redis is using {{ $value | humanizePercentage }} of its maxmemory. Past the limit it evicts keys or refuses writes.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#redishighmemory'
 
         # ── OpenSearch ──
         - alert: OpenSearchDown
@@ -108,6 +119,8 @@ spec:
             team: infra
           annotations:
             summary: 'OpenSearch is down'
+            description: 'An OpenSearch container is not ready. Search degrades, and logs stop reaching logs.hireadda.in.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#opensearchdown'
 
         # ── BullMQ Queues ──
         - alert: BullMQQueueBacklog
@@ -119,6 +132,8 @@ spec:
             team: backend
           annotations:
             summary: 'BullMQ queue {{ $labels.queue }} has {{ $value }} waiting jobs'
+            description: 'Jobs are arriving faster than the workers finish them. Check the worker-leader backend pod and the queue in Bull Board (/api/v1/admin/queues).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqqueuebacklog'
 
         # ── Resource Pressure ──
         # Limits come from kube-state-metrics: the chart drops cAdvisor's
@@ -134,6 +149,8 @@ spec:
             team: infra
           annotations:
             summary: 'Container {{ $labels.container }} memory usage above 90%'
+            description: 'Container {{ $labels.container }} in {{ $labels.pod }} is at {{ $value | humanizePercentage }} of its memory limit and will be OOMKilled if it keeps growing.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highmemoryusage'
 
         # ── Kafka ──
         # `or vector(0)`: with every broker down, count() returns nothing.
@@ -147,6 +164,7 @@ spec:
           annotations:
             summary: 'Kafka cluster has fewer than 2 ready brokers'
             description: 'Only {{ $value }} Kafka brokers are ready. KRaft requires both nodes for quorum.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkabrokerdown'
 
         # Each broker's kafka_exporter sidecar reports the same cluster-wide
         # numbers; `max by (topic, partition)` counts each partition once.
@@ -160,6 +178,7 @@ spec:
           annotations:
             summary: 'Kafka consumer lag exceeds 10,000 messages'
             description: 'Consumer group hire-adda-backend-group has {{ $value }} messages of lag.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkaconsumerlaghigh'
 
         - alert: KafkaUnderReplicatedPartitions
           expr: |
@@ -170,16 +189,76 @@ spec:
             team: infra
           annotations:
             summary: 'Kafka has under-replicated partitions'
+            description: 'Partition {{ $labels.partition }} of {{ $labels.topic }} has fewer in-sync replicas than configured: a broker is down or lagging.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkaunderreplicatedpartitions'
 
+        # kafka_exporter has no controller metric (that one is JMX-only, so the
+        # old `kafka_controller_kafkacontroller_activecontrollercount` never
+        # existed). Without an active controller partitions lose their leader:
+        # the exporter then skips their leader series, and their ISR is empty.
         - alert: KafkaNoActiveController
           expr: |
-            kafka_controller_kafkacontroller_activecontrollercount != 1
+            (
+              sum(max by (topic) (kafka_topic_partitions))
+              - (count(max by (topic, partition) (kafka_topic_partition_leader)) or vector(0))
+            ) > 0
+            or
+            count(max by (topic, partition) (kafka_topic_partition_in_sync_replica) == 0) > 0
           for: 1m
           labels:
             severity: critical
             team: infra
           annotations:
             summary: 'Kafka has no active controller'
+            description: '{{ $value }} Kafka partitions have no leader. With KRaft that means the controller quorum is lost or a broker is down; producers and consumers of those partitions stall.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkanoactivecontroller'
+
+        # ── BullMQ job outcomes ──
+        # Counted by the workers themselves (bullmq_jobs_total), on the worker
+        # leader and in the ingest worker; a failed attempt that will be
+        # retried counts too.
+        - alert: BullMQJobFailures
+          expr: |
+            sum by (queue) (increase(bullmq_jobs_total{namespace="hire-adda",status="failed"}[15m])) > 20
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'BullMQ queue {{ $labels.queue }} had {{ $value | humanize }} failed jobs in 15 minutes'
+            description: 'Jobs on {{ $labels.queue }} keep failing. The failed jobs and their stack traces are in Bull Board (/api/v1/admin/queues).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqjobfailures'
+
+        # A stalled job lost its worker mid-run (crash, event-loop block or a
+        # Redis hiccup) and BullMQ handed it out again.
+        - alert: BullMQStalledJobs
+          expr: |
+            sum by (queue) (increase(bullmq_jobs_total{namespace="hire-adda",status="stalled"}[15m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'BullMQ queue {{ $labels.queue }} has stalled jobs'
+            description: '{{ $value | humanize }} jobs on {{ $labels.queue }} stalled in 15 minutes: a worker died or blocked its event loop mid-job.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqstalledjobs'
+
+        # ── Node.js heap ──
+        # The frontend died of "JavaScript heap out of memory" every ~6h in
+        # Oct 2026 (exit 139); this warns while there is time to act.
+        - alert: NodeHeapNearLimit
+          expr: |
+            max by (namespace, pod) (nodejs_heap_size_used_bytes{namespace="hire-adda"})
+            / on (namespace, pod)
+            max by (namespace, pod) (nodejs_heap_size_limit_bytes{namespace="hire-adda"}) > 0.9
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Pod {{ $labels.pod }} has used {{ $value | humanizePercentage }} of its JavaScript heap'
+            description: 'Past the V8 heap limit Node exits with "JavaScript heap out of memory" (exit 139). Check for a leak, or raise the memory limit (the heap limit follows it).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#nodeheapnearlimit'
 
     - name: hire-adda.whatsapp
       rules:
@@ -199,6 +278,7 @@ spec:
           annotations:
             summary: 'No WhatsApp webhook accepted in over 30 minutes'
             description: 'The last signed WhatsApp webhook was {{ $value | humanizeDuration }} ago — Meta delivery may be broken or the webhook disabled.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappwebhooksilent'
 
         # ── Outbound send-failure spike ──
         - alert: WhatsAppSendFailureSpike
@@ -211,6 +291,7 @@ spec:
           annotations:
             summary: 'WhatsApp outbound send failures are elevated'
             description: '{{ $value }} send failures/sec over the last 10 minutes — check Meta error codes + channel quality.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappsendfailurespike'
 
         # ── Channel quality dropped to RED ──
         - alert: WhatsAppQualityRed
@@ -223,6 +304,7 @@ spec:
           annotations:
             summary: 'WhatsApp channel quality rating is RED'
             description: 'Meta has flagged the channel quality as RED — messaging limits may be reduced and the number risks restriction.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappqualityred'
 
         # ── Campaign queue backlog ──
         - alert: WhatsAppCampaignQueueBacklog
@@ -235,6 +317,7 @@ spec:
           annotations:
             summary: 'WhatsApp campaign queue has {{ $value }} waiting jobs'
             description: 'The whatsapp-campaign-queue backlog has exceeded 5,000 waiting jobs for 15 minutes.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappcampaignqueuebacklog'
 
         # ── Inbound queue backlog ──
         - alert: WhatsAppInboundQueueBacklog
@@ -247,6 +330,7 @@ spec:
           annotations:
             summary: 'WhatsApp inbound queue has {{ $value }} waiting jobs'
             description: 'The whatsapp-inbound-queue backlog has exceeded 2,000 waiting jobs for 10 minutes — webhook processing is falling behind.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappinboundqueuebacklog'
 
     # ── External jobs engine (external-jobs-free-routes-scope.md §3.12, task 1.13) ──
     # Engine series come from the ingest worker (app="ingest-worker"); the API
@@ -266,6 +350,7 @@ spec:
           annotations:
             summary: 'The ingest worker has no running pod'
             description: 'External jobs stop updating and the staleness fuse will soon soft-hide them. Check `kubectl -n hire-adda logs deploy/ingest-worker`.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestworkerdown'
 
         # No success in 3 fetch cadences while the engine is running.
         - alert: IngestSourceSilent
@@ -283,6 +368,7 @@ spec:
           annotations:
             summary: 'Source {{ $labels.source }} has not had a successful run in 3 cadences'
             description: 'Its jobs go stale and the staleness fuse will soft-hide them. See External Jobs > Sources > {{ $labels.source }} > Runs.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestsourcesilent'
 
         - alert: IngestSourceErrorRate
           expr: |
@@ -298,6 +384,7 @@ spec:
           annotations:
             summary: 'More than 10% of runs fail for source {{ $labels.source }}'
             description: '{{ $value | humanizePercentage }} of the last 30 minutes of runs failed. The run issues name the cause.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestsourceerrorrate'
 
         # A run that would close or change too many jobs is held, not applied.
         - alert: IngestMassDropSuspected
@@ -310,6 +397,7 @@ spec:
           annotations:
             summary: 'A run of {{ $labels.source }} was held as suspect'
             description: 'It would have closed or changed too many live jobs. Review it in External Jobs > Runs (apply or discard).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestmassdropsuspected'
 
         - alert: IngestCircuitOpen
           expr: |
@@ -321,6 +409,7 @@ spec:
           annotations:
             summary: 'Circuit {{ $labels.target }} has been open for over an hour'
             description: 'The host or source keeps answering 403/429 or a challenge page. Check its robots.txt and terms before resuming.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestcircuitopen'
 
         - alert: IngestDeadLinkRate
           expr: |
@@ -332,6 +421,7 @@ spec:
           annotations:
             summary: 'Dead apply links above 3% for source {{ $labels.source }}'
             description: '{{ $value | humanizePercentage }} of the sampled live jobs had a dead apply link in the last daily sample.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestdeadlinkrate'
 
         - alert: IngestQuarantineSpike
           expr: |
@@ -343,6 +433,7 @@ spec:
           annotations:
             summary: 'More than 50 jobs from {{ $labels.source }} quarantined in an hour'
             description: 'A scam wave, or a source format change tripping the rules. See External Jobs > Review.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestquarantinespike'
 
         - alert: IngestQuarantineBacklog
           expr: |
@@ -354,6 +445,7 @@ spec:
           annotations:
             summary: '{{ $value }} quarantined external jobs waiting for over a day'
             description: 'Decide them in External Jobs > Review.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestquarantinebacklog'
 
         # Too many sources would be fused at once: presumed to be our side.
         - alert: IngestGlobalOutage
@@ -366,6 +458,7 @@ spec:
           annotations:
             summary: 'The external jobs outage guard is holding the staleness fuse back'
             description: 'Several sources went quiet together: check the ingest worker, Redis and Postgres before any source.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestglobaloutage'
 
         - alert: IngestJobReportSlaAtRisk
           expr: |
@@ -377,6 +470,7 @@ spec:
           annotations:
             summary: '{{ $value }} job reports are close to their deadline'
             description: 'Rights-holder takedowns have a 3-hour SLA. Decide them in External Jobs > Reports.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestjobreportslaatrisk'
 
         - alert: IngestOptOutSlaAtRisk
           expr: |
@@ -388,6 +482,7 @@ spec:
           annotations:
             summary: '{{ $value }} employer opt-out requests are close to their deadline'
             description: 'Opt-outs must take effect within 24 hours. Decide them in External Jobs > Employer notices > Requests.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestoptoutslaatrisk'
 
         # Per-account abuse is caught in code (the super-admins hear of it once
         # a day); this catches a wave across accounts.
@@ -401,6 +496,7 @@ spec:
           annotations:
             summary: '{{ $value | humanize }} job reports in an hour'
             description: 'A scam wave on a source, or abusive reporting. See External Jobs > Reports.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#jobreportspike'
 
         # Email and WhatsApp sends per hour against the same hour a day earlier
         # (plus a floor), so external jobs never turn into a notification flood.
@@ -419,3 +515,4 @@ spec:
           annotations:
             summary: 'Email and WhatsApp notifications are running at over 3x yesterday'
             description: '{{ $value | humanize }} sent in the last hour. Check the alert and digest workers, and the categories in notifications_dispatched_total.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#notificationvolumeanomaly'

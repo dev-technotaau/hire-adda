@@ -1,6 +1,7 @@
 # ============================================================
 # PostgreSQL — Network Policy
-# Only backend can connect. No external egress.
+# Only backend can connect (plus the ingest worker, db-backup and the
+# metrics exporter below). No external egress.
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -19,6 +20,14 @@ spec:
         - podSelector:
             matchLabels:
               app: backend
+      ports:
+        - port: 5432
+          protocol: TCP
+    # postgres-exporter (apps/postgres-exporter), read-only statistics queries
+    - from:
+        - podSelector:
+            matchLabels:
+              app: postgres-exporter
       ports:
         - port: 5432
           protocol: TCP

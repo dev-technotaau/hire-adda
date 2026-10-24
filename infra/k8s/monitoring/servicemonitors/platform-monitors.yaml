@@ -1,0 +1,99 @@
+# ============================================================
+# Platform components — ServiceMonitors + PodMonitors
+# cert-manager, Velero, Argo CD and Argo Rollouts are installed by their
+# own Helm charts outside Argo CD, with their monitors switched off. These
+# live in the monitoring namespace (which Prometheus watches) and reach into
+# the components' namespaces, none of which has a NetworkPolicy.
+# Alerts: alerting-rules/platform-alerts.yaml.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cert-manager-monitor
+  namespace: monitoring
+  labels:
+    app: cert-manager
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - cert-manager
+  # The controller only: it owns the certificate metrics.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/component: controller
+  endpoints:
+    - port: tcp-prometheus-servicemonitor
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: velero-monitor
+  namespace: monitoring
+  labels:
+    app: velero
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - velero
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: velero
+      app.kubernetes.io/instance: velero
+  endpoints:
+    - port: http-monitoring
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s
+---
+# The Argo CD chart has no metrics Services enabled; every component pod
+# names its metrics port `metrics` (controller 8082, server 8083,
+# repo-server 8084, applicationset 8080, notifications 9001).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-monitor
+  namespace: monitoring
+  labels:
+    app: argocd
+    release: kube-prometheus-stack
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - argocd
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: argocd
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argo-rollouts-monitor
+  namespace: monitoring
+  labels:
+    app: argo-rollouts
+    release: kube-prometheus-stack
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - argo-rollouts
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argo-rollouts
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

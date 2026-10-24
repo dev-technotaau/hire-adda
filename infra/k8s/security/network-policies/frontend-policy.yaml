@@ -1,7 +1,8 @@
 # ============================================================
 # Frontend — Network Policy
-# Allows: ingress from ingress-nginx + nginx reverse proxy
-# Allows: egress to nginx (BFF), DNS, external CDN
+# Allows: ingress from ingress-nginx + nginx reverse proxy + Prometheus
+#         and the blackbox exporter (monitoring)
+# Allows: egress to nginx (BFF), the OTel collector, DNS, external CDN
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -32,6 +33,23 @@ spec:
       ports:
         - port: 3000
           protocol: TCP
+    # From Prometheus (/api/metrics) and the blackbox exporter's internal probe
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: blackbox-exporter
+      ports:
+        - port: 3000
+          protocol: TCP
   egress:
     # To nginx (BFF calls via BACKEND_INTERNAL_URL http://nginx:80/api/v1)
     - to:
@@ -40,6 +58,19 @@ spec:
               app: nginx
       ports:
         - port: 80
+          protocol: TCP
+    # Server-side traces to the OTel collector (OTEL_EXPORTER_OTLP_ENDPOINT).
+    # Until Oct 2026 this rule was missing, so the frontend's server spans
+    # could not reach the collector.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: otel-collector
+      ports:
+        - port: 4318
           protocol: TCP
     # DNS
     - to: []

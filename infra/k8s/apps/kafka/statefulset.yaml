@@ -140,13 +140,15 @@ spec:
             - name: metrics
               containerPort: 9308
               protocol: TCP
+          # A scrape walks every topic and consumer group in one burst; at a
+          # 50m limit that was CPU-throttled 34-40% of the time (Oct 2026).
           resources:
             requests:
               memory: '24Mi'
               cpu: '15m'
             limits:
               memory: '64Mi'
-              cpu: '50m'
+              cpu: '200m'
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

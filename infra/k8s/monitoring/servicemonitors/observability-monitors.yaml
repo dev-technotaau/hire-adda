@@ -1,0 +1,92 @@
+# ============================================================
+# Observability pipeline — ServiceMonitors
+# The tracing and logging backends report on themselves, so a broken
+# pipeline raises an alert (alerting-rules/observability-alerts.yaml)
+# instead of silently dropping data. Each job is named after its Service.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tempo-monitor
+  namespace: monitoring
+  labels:
+    app: tempo
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app: tempo
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: otel-collector-monitor
+  namespace: monitoring
+  labels:
+    app: otel-collector
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app: otel-collector
+  endpoints:
+    # The collector's own telemetry (service.telemetry.metrics, :8888).
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: loki-monitor
+  namespace: monitoring
+  labels:
+    app: loki
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - logging
+  selector:
+    matchLabels:
+      app: loki
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: blackbox-exporter-monitor
+  namespace: monitoring
+  labels:
+    app: blackbox-exporter
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app: blackbox-exporter
+  endpoints:
+    # The exporter's own metrics (config reloads, probe counts). The probe
+    # results come from the Probe objects in monitoring/probes/.
+    - port: http
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s

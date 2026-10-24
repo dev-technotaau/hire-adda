@@ -1,14 +1,16 @@
 # ============================================================
 # Grafana Dashboard ConfigMaps — Provisioning Reference
 # ============================================================
-# Dashboard ConfigMaps are created by Ansible (03-post-install.yml)
-# from the JSON files in this directory. The Grafana sidecar watches
-# for ConfigMaps with label grafana_dashboard: "1" and imports them.
+# Every deploy syncs the JSON files in this directory into ConfigMaps
+# (infra/scripts/deploy-k8s.sh, apply_grafana_dashboards): one per file,
+# named tb-dashboard-<file>, labelled grafana_dashboard=1 and annotated
+# grafana_folder="Hire Adda". The Grafana sidecar watches for that label
+# and loads them into the "Hire Adda" folder.
 #
 # ArgoCD excludes *.json files (not K8s resources) and this file
 # is just a reference — not applied as a K8s resource.
 #
-# Dashboard JSON source files (8 total):
+# Dashboard JSON source files (9 total):
 #   1. hire-adda-overview.json — HTTP rates, latency, errors, queues
 #   2. node-resources.json — CPU, memory, disk, network
 #   3. redis-dashboard.json — Memory, hit rate, ops/s, evictions
@@ -19,15 +21,19 @@
 #   8. external-jobs.json — the external jobs engine: runs, items, sources,
 #      list/remove lag, circuits, dead links, review queues, apply clicks,
 #      reports, notification volume (task 1.13)
+#   9. platform-health.json — synthetic probes, certificates, Argo CD and
+#      Rollouts, Velero, PostgreSQL, BullMQ jobs, Node.js heaps, and the
+#      tracing/logging pipeline
 #
-# Manual provisioning (if not using Ansible):
+# Manual provisioning (the same as the deploy step), from this directory:
 #   for f in *.json; do
 #     name="tb-dashboard-$(basename "$f" .json)"
 #     kubectl create configmap "$name" \
 #       --namespace monitoring \
 #       --from-file="$f" \
 #       --dry-run=client -o yaml | kubectl apply -f -
-#     kubectl label configmap "$name" -n monitoring \
-#       grafana_dashboard="1" grafana_folder="Hire Adda" --overwrite
+#     kubectl label configmap "$name" -n monitoring grafana_dashboard=1 --overwrite
+#     kubectl annotate configmap "$name" -n monitoring grafana_folder="Hire Adda" --overwrite
 #   done
+# The folder must be an annotation: a label value can't contain a space.
 # ============================================================

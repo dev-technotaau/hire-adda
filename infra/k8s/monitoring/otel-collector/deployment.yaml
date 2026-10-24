@@ -33,11 +33,42 @@ data:
     processors:
       memory_limiter:
         check_interval: 5s
-        limit_mib: 100
-        spike_limit_mib: 25
+        limit_mib: 200
+        spike_limit_mib: 50
       batch:
         timeout: 5s
         send_batch_size: 1024
+
+      # Honeycomb is a third party, so spans lose what identifies a person
+      # before they leave the cluster: credentials and cookies, client IPs,
+      # user ids, query strings (tokens and emails ride in them), Redis
+      # commands (their keys hold session and refresh tokens), and any email
+      # address or phone number left in a value. Tempo keeps the full span.
+      transform/scrub:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              - delete_matching_keys(attributes, "^http\\.(request|response)\\.header\\..*")
+              - delete_matching_keys(attributes, "^(enduser|user|session)\\..*")
+              - delete_key(attributes, "client.address")
+              - delete_key(attributes, "http.client_ip")
+              - delete_key(attributes, "net.peer.ip")
+              - delete_key(attributes, "net.sock.peer.addr")
+              - delete_key(attributes, "network.peer.address")
+              - delete_key(attributes, "url.query")
+              - replace_pattern(attributes["url.full"], "\\?.*", "")
+              - replace_pattern(attributes["http.url"], "\\?.*", "")
+              - replace_pattern(attributes["http.target"], "\\?.*", "")
+              - delete_key(attributes, "db.statement") where attributes["db.system"] == "redis"
+              - delete_key(attributes, "db.query.text") where attributes["db.system"] == "redis"
+              - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email]")
+              - replace_all_patterns(attributes, "value", "\\b(?:\\+?\\d{1,3}[\\s-]?)?(?:\\d{10}|\\d{5}[\\s-]\\d{5}|\\d{3}[\\s-]\\d{3}[\\s-]\\d{4})\\b", "[phone]")
+              - replace_pattern(name, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email]")
+          - context: spanevent
+            statements:
+              - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email]")
+              - replace_all_patterns(attributes, "value", "\\b(?:\\+?\\d{1,3}[\\s-]?)?(?:\\d{10}|\\d{5}[\\s-]\\d{5}|\\d{3}[\\s-]\\d{3}[\\s-]\\d{4})\\b", "[phone]")
 
     exporters:
       # Local Grafana Tempo
@@ -50,13 +81,26 @@ data:
         headers:
           x-honeycomb-team: ${env:HONEYCOMB_API_KEY}
 
+    connectors:
+      # One OTLP intake fanned out to two pipelines, so the scrubbing above
+      # applies to Honeycomb only.
+      forward:
+
     service:
       extensions: [health_check]
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
-          exporters: [otlphttp/tempo, otlphttp/honeycomb]
+          processors: [memory_limiter]
+          exporters: [forward]
+        traces/tempo:
+          receivers: [forward]
+          processors: [batch]
+          exporters: [otlphttp/tempo]
+        traces/honeycomb:
+          receivers: [forward]
+          processors: [transform/scrub, batch]
+          exporters: [otlphttp/honeycomb]
 
       telemetry:
         logs:
@@ -115,13 +159,14 @@ spec:
                   name: otel-secrets
                   key: HONEYCOMB_API_KEY
                   optional: true
+          # Room for the second pipeline and the memory_limiter's 200 MiB.
           resources:
             requests:
-              memory: '64Mi'
+              memory: '128Mi'
               cpu: '50m'
             limits:
-              memory: '128Mi'
-              cpu: '150m'
+              memory: '256Mi'
+              cpu: '300m'
           livenessProbe:
             httpGet:
               path: /

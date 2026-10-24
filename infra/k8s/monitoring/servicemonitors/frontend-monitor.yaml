@@ -1,0 +1,33 @@
+# ============================================================
+# Frontend (Next.js server) — ServiceMonitor
+# Scrapes /api/metrics (frontend/src/app/api/metrics/route.ts): Node.js
+# process, heap, GC and event-loop metrics. Request rates and latencies come
+# from ingress-nginx. The route answers only direct, in-cluster requests.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: frontend-monitor
+  namespace: monitoring
+  labels:
+    app: frontend
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - hire-adda
+  # Only the stable `frontend` Service: frontend-canary and frontend-preview
+  # (role label) select the same pods outside a rollout.
+  selector:
+    matchLabels:
+      app: frontend
+    matchExpressions:
+      - key: role
+        operator: DoesNotExist
+  targetLabels:
+    - app
+  endpoints:
+    - port: http
+      path: /api/metrics
+      interval: 30s
+      scrapeTimeout: 10s

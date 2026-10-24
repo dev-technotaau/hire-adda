@@ -116,13 +116,15 @@ spec:
                 configMapKeyRef:
                   name: backend-config
                   key: REDIS_PASSWORD
+          # At a 50m limit each scrape was CPU-throttled (87% of periods, Oct
+          # 2026), which kept CPUThrottlingHigh firing.
           resources:
             requests:
               memory: '16Mi'
               cpu: '10m'
             limits:
               memory: '32Mi'
-              cpu: '50m'
+              cpu: '200m'
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

@@ -1,0 +1,25 @@
+# ============================================================
+# PostgreSQL — ServiceMonitor (via postgres-exporter)
+# The exporter runs in hire-adda (apps/postgres-exporter) next to the
+# database. Alerts: alerting-rules/datastore-alerts.yaml.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: postgres-exporter-monitor
+  namespace: monitoring
+  labels:
+    app: postgres-exporter
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - hire-adda
+  selector:
+    matchLabels:
+      app: postgres-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

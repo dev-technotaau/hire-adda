@@ -15,22 +15,28 @@
 # ── Prometheus ──
 prometheus:
   prometheusSpec:
-    retention: 15d
-    retentionSize: '15GB'
+    # 30 days so the SLO's 28-day error budget (prometheus-rules/slo-rules.yaml)
+    # has its whole window. ~0.4 GB/day in Oct 2026; the size cap leaves the
+    # 20Gi volume room for the WAL.
+    retention: 30d
+    retentionSize: '18GB'
     scrapeInterval: 30s
     evaluationInterval: 30s
     # Accept remote_write from Tempo metrics generator
     enableRemoteWriteReceiver: true
     # At a 512Mi limit Prometheus was OOM-killed ~2x/day (365 restarts by Oct
     # 2026) holding ~150k head series, about half of them duplicate kubelet
-    # scrapes (see kubelet below). 1Gi covers WAL replay and compaction spikes.
+    # scrapes (see kubelet below). It then peaked at ~810Mi of 1Gi; the Oct
+    # 2026 scrape additions (ingress-nginx, OpenSearch, Postgres, Argo,
+    # cert-manager, Velero, Tempo, Loki, probes) need the headroom, and the
+    # 500m CPU limit was throttling it.
     resources:
       requests:
-        memory: '512Mi'
+        memory: '768Mi'
         cpu: '100m'
       limits:
-        memory: '1Gi'
-        cpu: '500m'
+        memory: '2Gi'
+        cpu: '1000m'
     storageSpec:
       volumeClaimTemplate:
         spec:
@@ -67,7 +73,7 @@ alertmanager:
         memory: '32Mi'
         cpu: '10m'
       limits:
-        memory: '64Mi'
+        memory: '128Mi'
         cpu: '100m'
     storage:
       volumeClaimTemplate:
@@ -81,11 +87,13 @@ alertmanager:
   config:
     global:
       resolve_timeout: 5m
+    # Repeats: warnings every 12h (was 4h: 111 notifications a week, most
+    # of them the same few warnings), critical every hour.
     route:
       group_by: ['alertname', 'namespace']
       group_wait: 30s
       group_interval: 5m
-      repeat_interval: 4h
+      repeat_interval: 12h
       receiver: 'default'
       routes:
         # Watchdog always fires (a dead man's switch for an external heartbeat
@@ -95,10 +103,46 @@ alertmanager:
         - receiver: 'null'
           matchers:
             - alertname =~ "Watchdog|InfoInhibitor"
+        # Info alerts (CPUThrottlingHigh and the like) are for dashboards and
+        # Grafana's alert list, never a notification. InfoInhibitor already
+        # muted most of them; this makes it explicit.
+        - receiver: 'null'
+          matchers:
+            - severity = "info"
         - match:
             severity: critical
           receiver: 'critical'
           repeat_interval: 1h
+    # The chart's four defaults (kept: a values list replaces, not merges),
+    # plus our own alerts muting the chart's generic twins for the same pod.
+    inhibit_rules:
+      - source_matchers:
+          - severity = "critical"
+        target_matchers:
+          - severity =~ "warning|info"
+        equal: ['namespace', 'alertname']
+      - source_matchers:
+          - severity = "warning"
+        target_matchers:
+          - severity = "info"
+        equal: ['namespace', 'alertname']
+      - source_matchers:
+          - alertname = "InfoInhibitor"
+        target_matchers:
+          - severity = "info"
+        equal: ['namespace']
+      - target_matchers:
+          - alertname = "InfoInhibitor"
+      - source_matchers:
+          - alertname = "PodCrashLooping"
+        target_matchers:
+          - alertname = "KubePodCrashLooping"
+        equal: ['namespace', 'pod']
+      - source_matchers:
+          - alertname = "PodNotReady"
+        target_matchers:
+          - alertname = "KubePodNotReady"
+        equal: ['namespace', 'pod']
     receivers:
       - name: 'null'
       - name: 'default'
@@ -152,29 +196,24 @@ grafana:
     existingSecret: grafana-admin-credentials
     userKey: admin-user
     passwordKey: admin-password
+  # Peaked at ~227Mi of a 256Mi limit (Oct 2026), before the Alertmanager
+  # datasource and the new dashboards.
   resources:
     requests:
-      memory: '128Mi'
+      memory: '192Mi'
       cpu: '50m'
     limits:
-      memory: '256Mi'
+      memory: '512Mi'
       cpu: '250m'
   persistence:
     enabled: true
     storageClassName: local-path
     size: 5Gi
+  # grafana.hireadda.in is served by hire-adda/grafana-ingress
+  # (ingress/ingress.yaml, through the nginx proxy). This chart ingress claimed
+  # the same host; ingress-nginx served the older one, so it only duplicated it.
   ingress:
-    enabled: true
-    ingressClassName: nginx
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-prod
-      nginx.ingress.kubernetes.io/ssl-redirect: 'true'
-    hosts:
-      - grafana.hireadda.in
-    tls:
-      - secretName: grafana-tls
-        hosts:
-          - grafana.hireadda.in
+    enabled: false
   # Sidecar for loading dashboards from ConfigMaps
   sidecar:
     dashboards:
@@ -195,29 +234,54 @@ grafana:
       defaultDatasourceEnabled: false
       alertmanager:
         enabled: false
-  # Data sources (Prometheus + Tempo + Loki — matches Docker Compose)
+  # Data sources (Prometheus + Tempo + Loki + Alertmanager). The links
+  # between them go by uid: until Oct 2026 Prometheus and Tempo had none (so
+  # Grafana gave them random ones), and the Loki → Tempo trace link, Tempo's
+  # service map and its traces → metrics/logs links all pointed nowhere.
   datasources:
     datasources.yaml:
       apiVersion: 1
+      # Grafana can't give a provisioned datasource a new uid in place: it
+      # looks the datasource up by the new uid, fails with "data source not
+      # found", and the pod never starts (Oct 2026). Deleting these two by name
+      # first lets the entries below recreate them; on later starts they are
+      # recreated identically, same uids.
+      deleteDatasources:
+        - name: Prometheus
+          orgId: 1
+        - name: Tempo
+          orgId: 1
       datasources:
         - name: Prometheus
           type: prometheus
+          uid: prometheus
           url: http://kube-prometheus-stack-prometheus.monitoring:9090
           access: proxy
           isDefault: true
+          jsonData:
+            timeInterval: 30s
         - name: Tempo
           type: tempo
+          uid: tempo
           url: http://tempo.monitoring:3200
           access: proxy
           jsonData:
             tracesToMetrics:
               datasourceUid: prometheus
-            tracesToLogs:
+            # A span's logs: the hire-adda lines carrying its trace id
+            # (backend logs have a traceId field since Oct 2026).
+            tracesToLogsV2:
               datasourceUid: loki
+              spanStartTimeShift: '-5m'
+              spanEndTimeShift: '5m'
+              customQuery: true
+              query: '{kubernetes_namespace_name="hire-adda"} |= "$${__trace.traceId}"'
             serviceMap:
               datasourceUid: prometheus
             nodeGraph:
               enabled: true
+            lokiSearch:
+              datasourceUid: loki
         - name: Loki
           type: loki
           uid: loki
@@ -229,6 +293,15 @@ grafana:
                 matcherRegex: '"traceId":"(\w+)"'
                 name: TraceID
                 url: '$${__value.raw}'
+        # Alerts and silences in Grafana (Alerting → Alert rules / Silences).
+        - name: Alertmanager
+          type: alertmanager
+          uid: alertmanager
+          url: http://kube-prometheus-stack-alertmanager.monitoring:9093
+          access: proxy
+          jsonData:
+            implementation: prometheus
+            handleGrafanaManagedAlerts: false
 
 # ── Node Exporter ──
 nodeExporter:

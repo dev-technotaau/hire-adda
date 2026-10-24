@@ -3,8 +3,19 @@
 # Defines availability and latency SLIs, error budget tracking,
 # and multi-window burn rate alerts for the backend API.
 # ============================================================
-# SLO Target: 99.5% availability (0.5% error budget over 30 days)
+# SLO Target: 99.5% availability (0.5% error budget over 28 days)
+# Latency objective: 95% of requests answered within 500 ms
 # ============================================================
+# How the SLIs handle the edges:
+#   - No 5xx series yet (fresh pods) counts as 0 errors. Before Oct 2026 the
+#     ratio was `1 - sum(5xx)/sum(all)`, which is empty when no 5xx series
+#     exist, so every SLI, the burn-rate alerts and the SLO dashboard were blank.
+#   - No traffic in a window counts as fully available, and the page-level
+#     alerts need a minimum number of requests, so a handful of errors at
+#     night can't page. A backend that is down entirely is caught by the
+#     synthetic probes (synthetic-alerts.yaml), not by these ratios.
+#   - Windows of 30m and longer are built from the 5m recordings, which is
+#     cheap. The 28-day budget needs Prometheus's 30-day retention.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -19,87 +30,178 @@ spec:
     - name: slo-recording-rules
       interval: 30s
       rules:
+        # Request and 5xx rates of the backend API (per second, 5m window)
+        - record: sli:http_requests:rate5m
+          expr: |
+            sum(rate(http_requests_total{namespace="hire-adda",app="backend"}[5m]))
+        - record: sli:http_errors:rate5m
+          expr: |
+            sum(rate(http_requests_total{namespace="hire-adda",app="backend",status=~"5.."}[5m]))
+            or vector(0)
+
         # Backend API Availability SLI (5-minute rate)
         # Ratio of non-5xx requests to total requests
         - record: sli:http_availability:ratio_rate5m
           expr: |
-            1 - (
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend",status=~"5.."}[5m]))
-              /
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend"}[5m]))
-            )
+            1 - ((sli:http_errors:rate5m / sli:http_requests:rate5m) >= 0 or vector(0))
+
+        # 30-minute rate — pairs with 6h for the medium burn
+        - record: sli:http_availability:ratio_rate30m
+          expr: |
+            1 - ((sum_over_time(sli:http_errors:rate5m[30m]) / sum_over_time(sli:http_requests:rate5m[30m])) >= 0 or vector(0))
 
         # Backend API Availability SLI (1-hour rate — for burn rate)
         - record: sli:http_availability:ratio_rate1h
           expr: |
-            1 - (
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend",status=~"5.."}[1h]))
-              /
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend"}[1h]))
-            )
+            1 - ((sum_over_time(sli:http_errors:rate5m[1h]) / sum_over_time(sli:http_requests:rate5m[1h])) >= 0 or vector(0))
+
+        # 2-hour rate — pairs with 1d for the slow burn
+        - record: sli:http_availability:ratio_rate2h
+          expr: |
+            1 - ((sum_over_time(sli:http_errors:rate5m[2h]) / sum_over_time(sli:http_requests:rate5m[2h])) >= 0 or vector(0))
 
         # Backend API Availability SLI (6-hour rate — for slow burn)
         - record: sli:http_availability:ratio_rate6h
           expr: |
-            1 - (
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend",status=~"5.."}[6h]))
-              /
-              sum(rate(http_requests_total{namespace="hire-adda",app="backend"}[6h]))
-            )
+            1 - ((sum_over_time(sli:http_errors:rate5m[6h]) / sum_over_time(sli:http_requests:rate5m[6h])) >= 0 or vector(0))
+
+        # Requests seen in the last hour, so the page-level alerts can ignore
+        # windows with too little traffic to mean anything. Each 30s sample of
+        # a per-second rate stands for 30s of requests.
+        - record: sli:http_requests:count1h
+          expr: |
+            sum_over_time(sli:http_requests:rate5m[1h]) * 30
 
         # Backend API Latency SLI — ratio of requests under 500ms
         - record: sli:http_latency:ratio_rate5m
           expr: |
-            sum(rate(http_request_duration_seconds_bucket{namespace="hire-adda",app="backend",le="0.5"}[5m]))
-            /
-            sum(rate(http_request_duration_seconds_count{namespace="hire-adda",app="backend"}[5m]))
+            (
+              sum(rate(http_request_duration_seconds_bucket{namespace="hire-adda",app="backend",le="0.5"}[5m]))
+              /
+              sum(rate(http_request_duration_seconds_count{namespace="hire-adda",app="backend"}[5m]))
+            ) >= 0
+            or vector(1)
 
-        # Error budget remaining (30-day window, target 99.5%)
+        - record: sli:http_latency:ratio_rate1h
+          expr: |
+            avg_over_time(sli:http_latency:ratio_rate5m[1h])
+
+    # Long windows, evaluated less often: they only move slowly.
+    - name: slo-recording-rules-long
+      interval: 1m
+      rules:
+        - record: sli:http_availability:ratio_rate1d
+          expr: |
+            1 - ((sum_over_time(sli:http_errors:rate5m[1d]) / sum_over_time(sli:http_requests:rate5m[1d])) >= 0 or vector(0))
+
+        - record: sli:http_availability:ratio_rate3d
+          expr: |
+            1 - ((sum_over_time(sli:http_errors:rate5m[3d]) / sum_over_time(sli:http_requests:rate5m[3d])) >= 0 or vector(0))
+
+        - record: sli:http_availability:ratio_rate28d
+          expr: |
+            1 - ((sum_over_time(sli:http_errors:rate5m[28d]) / sum_over_time(sli:http_requests:rate5m[28d])) >= 0 or vector(0))
+
+        # Requests in the longer windows (see sli:http_requests:count1h)
+        - record: sli:http_requests:count1d
+          expr: |
+            sum_over_time(sli:http_requests:rate5m[1d]) * 30
+        - record: sli:http_requests:count28d
+          expr: |
+            sum_over_time(sli:http_requests:rate5m[28d]) * 30
+
+        # Error budget remaining (28-day window, target 99.5%). Was a 30-day
+        # average of the 5m ratio, longer than the 15 days Prometheus kept.
         - record: slo:error_budget_remaining:ratio
           expr: |
-            1 - (
-              (1 - avg_over_time(sli:http_availability:ratio_rate5m[30d]))
-              /
-              (1 - 0.995)
-            )
+            1 - ((1 - sli:http_availability:ratio_rate28d) / (1 - 0.995))
 
     # ── Burn Rate Alerts ───────────────────────────────────────
+    # Multi-window, multi-burn-rate (Google SRE workbook, ch. 5): each alert
+    # needs a long window (is the budget really burning?) and a short one
+    # (is it still burning now?), so it fires fast and resets fast.
     - name: slo-burn-rate-alerts
       rules:
-        # Fast burn: 14.4x budget consumption (burns 2% of 30-day budget in 1 hour)
+        # Fast burn: 14.4x budget consumption (burns 2% of the 28-day budget in 1 hour)
         # Uses 5m + 1h windows for fast detection with noise filtering
         - alert: SLOBudgetBurnFast
           expr: |
             (1 - sli:http_availability:ratio_rate5m) > (14.4 * 0.005)
             and
             (1 - sli:http_availability:ratio_rate1h) > (14.4 * 0.005)
+            and on ()
+            sli:http_requests:count1h > 100
           for: 2m
           labels:
             severity: critical
+            team: backend
           annotations:
             summary: 'API error budget burning fast — 14.4x rate'
-            description: 'At current error rate, 30-day error budget will be exhausted in ~2 hours.'
+            description: '{{ $value | humanizePercentage }} of API requests failed in the last 5 minutes, and over 7.2% in the last hour. At this rate the 28-day error budget is gone in about 2 days.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetburnfast'
 
-        # Slow burn: 3x budget consumption (burns 10% of 30-day budget in 1 day)
-        # Uses 1h + 6h windows for slow degradation detection
-        - alert: SLOBudgetBurnSlow
+        # Medium burn: 6x over 6h (5% of the budget in 6 hours), checked against 30m
+        - alert: SLOBudgetBurnMedium
           expr: |
-            (1 - sli:http_availability:ratio_rate1h) > (3 * 0.005)
+            (1 - sli:http_availability:ratio_rate30m) > (6 * 0.005)
             and
-            (1 - sli:http_availability:ratio_rate6h) > (3 * 0.005)
+            (1 - sli:http_availability:ratio_rate6h) > (6 * 0.005)
+            and on ()
+            sli:http_requests:count1h > 100
           for: 15m
           labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'API error budget burning — 6x rate over 6 hours'
+            description: 'Over 3% of API requests have failed for the last 6 hours. At this rate the 28-day error budget is gone in under 5 days.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetburnmedium'
+
+        # Slow burn: 3x budget consumption (10% of the budget in a day)
+        # Uses 2h + 1d windows for slow degradation detection
+        - alert: SLOBudgetBurnSlow
+          expr: |
+            (1 - sli:http_availability:ratio_rate2h) > (3 * 0.005)
+            and
+            (1 - sli:http_availability:ratio_rate1d) > (3 * 0.005)
+            and on ()
+            sli:http_requests:count1d > 1000
+          for: 1h
+          labels:
             severity: warning
+            team: backend
           annotations:
             summary: 'API error budget burning slowly — 3x rate'
-            description: 'At current error rate, 30-day error budget will be exhausted in ~10 days.'
+            description: 'Over 1.5% of API requests have failed for the last day. At this rate the 28-day error budget is gone in about 9 days.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetburnslow'
 
-        # Budget exhausted: error budget is at or below 0%
+        # Budget exhausted: error budget is at or below 0%. Below ~10k requests
+        # in 28 days a few errors would "exhaust" it, so it waits for traffic.
         - alert: SLOBudgetExhausted
-          expr: slo:error_budget_remaining:ratio <= 0
+          expr: |
+            slo:error_budget_remaining:ratio <= 0
+            and on ()
+            sli:http_requests:count28d > 10000
           for: 5m
           labels:
             severity: critical
+            team: backend
           annotations:
             summary: 'API error budget exhausted'
-            description: 'The 30-day error budget for 99.5% availability SLO is fully consumed.'
+            description: 'The 28-day error budget for the 99.5% availability SLO is fully consumed. Freeze risky releases until it recovers.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetexhausted'
+
+        # Latency objective: 95% of requests within 500 ms, over an hour with traffic
+        - alert: SLOLatencyDegraded
+          expr: |
+            sli:http_latency:ratio_rate1h < 0.95
+            and on ()
+            sli:http_requests:count1h > 100
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Fewer than 95% of API requests finish within 500 ms'
+            description: '{{ $value | humanizePercentage }} of API requests finished within 500 ms over the last hour (objective 95%).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slolatencydegraded'

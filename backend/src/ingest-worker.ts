@@ -7,6 +7,7 @@ import { prisma } from './config/prisma';
 import { redis } from './config/redis';
 import { acquireLock, releaseLock } from './utils/distributed-lock';
 import { ensureDefaultMetrics } from './utils/default-metrics';
+import { instrumentWorkers } from './utils/queue-metrics';
 
 /**
  * The ingest-worker Deployment's entrypoint (dist/ingest-worker.js; free §3.1)
@@ -104,6 +105,7 @@ async function main(): Promise<void> {
   await abortStuckRuns().catch(() => 0);
   const registered = await registerHousekeeping();
   workers = createIngestWorkers();
+  instrumentWorkers(workers);
   ready = true;
   logger.info(
     `Ingest worker started: ${workers.length} workers, ${registered} housekeeping jobs; ${await engineSummary()}`

@@ -1,0 +1,564 @@
+# Alert runbook
+
+Every Prometheus alert we define links here through its `runbook_url` (the
+chart's own alerts link to runbooks.prometheus-operator.dev instead). Each
+entry says what the alert means, where to look first and the usual fix.
+
+- **Where alerts go.** Alertmanager routes `critical` to Slack `#alerts-critical`,
+  Discord, the backend webhook and email, repeating every hour; `warning` goes to
+  Slack `#alerts`, Discord and the backend webhook every 12 hours; `info` is
+  never notified. See `infra/k8s/monitoring/kube-prometheus-values.yaml`.
+- **Where to look.** Dashboards are at grafana.hireadda.in, in the "Hire Adda"
+  folder (Platform Health covers probes, certificates, Argo, backups, Postgres,
+  jobs and the telemetry pipeline). Logs are in Grafana (Loki, 7 days) and on
+  logs.hireadda.in (OpenSearch, 30 days). Traces are in Grafana (Tempo, 7 days)
+  and Honeycomb.
+- **Commands.** Run them on the node as the deploy user, where `kubectl` means
+  `sudo k3s kubectl`.
+- **Silencing.** In Grafana, go to Alerting → Silences (Alertmanager data source)
+  and always set an end time and a comment.
+
+---
+
+## API and pods
+
+### HighErrorRate
+
+More than 5% of backend requests return 5xx. Open the Hire Adda Overview
+dashboard's error panel to find the route. Then check
+`kubectl -n hire-adda logs deploy/backend --since=15m | grep -i error` and the
+latest Sentry issues. If a deploy just went out, roll it back with
+`infra/scripts/deploy-k8s.sh --rollback`.
+
+### HighLatency
+
+Backend p95 latency is above 2s. Compare per-route latency on the overview
+dashboard, then check Postgres (PostgresLongRunningTransaction, connections),
+Redis and OpenSearch. Use Tempo, filtered on service `hire-adda-api`, to see
+which call is slow.
+
+### PodCrashLooping
+
+A hire-adda pod restarted 3+ times in 15 minutes. Run
+`kubectl -n hire-adda describe pod <pod>` (look at Last State) and then
+`kubectl -n hire-adda logs <pod> --previous`. OOMKilled means raising its
+memory limit or fixing a leak. A config error at startup usually comes from a
+missing secret or a schema mismatch.
+
+### PodNotReady
+
+A pod has been unready for 5 minutes. `describe pod` shows the failing probe
+and the events. The event exporter also keeps older events in the logs (see
+the Kubernetes events section below).
+
+### DatabaseDown
+
+The postgres container is not ready. Run
+`kubectl -n hire-adda describe pod postgres-0` and
+`kubectl -n hire-adda logs postgres-0`. The usual causes are a full volume
+(check `df` on the node) or a crash during recovery. Do not delete the PVC.
+
+### RedisDown
+
+The redis container is not ready. Sessions, rate limits and every BullMQ queue
+stop. Read `kubectl -n hire-adda logs redis-0`. The ingest worker exits by
+design when Redis drops and restarts once it is back.
+
+### RedisHighMemory
+
+Redis is above 90% of its maxmemory. Find the big keys with
+`redis-cli --bigkeys` (in redis-0, with the password from backend-config).
+BullMQ's completed/failed retention is a common culprit.
+
+### OpenSearchDown
+
+An OpenSearch container is not ready. Search degrades, and logs stop reaching
+logs.hireadda.in (fluent-bit buffers up to 1 GB). Run
+`kubectl -n hire-adda logs opensearch-0`, check the heap and disk on the
+OpenSearch dashboard, and see OpenSearchClusterNotGreen.
+
+### BullMQQueueBacklog
+
+A queue has had over 1,000 waiting jobs for 10 minutes. Check which backend
+pod is the worker leader (its log says "Worker leader elected") and whether its
+workers are running. Bull Board at `/api/v1/admin/queues` shows the queue.
+Platform Health shows waiting/delayed counts and job durations.
+
+### BullMQJobFailures
+
+Over 20 jobs failed on one queue in 15 minutes. Bull Board lists the failed
+jobs with stack traces. Look for a common cause, e.g. an external API down or
+bad data, and fix that before retrying them.
+
+### BullMQStalledJobs
+
+A job lost its worker mid-run (the process crashed or blocked its event loop),
+and BullMQ handed it out again. Check the leader pod's restarts and event-loop
+lag (Platform Health → Node.js runtime). Long synchronous work in a job is the
+usual cause.
+
+### NodeHeapNearLimit
+
+A Node.js pod has used over 90% of its V8 heap for 10 minutes. Next comes
+"JavaScript heap out of memory" (exit 139). In the short term, restart the pod
+or raise its memory limit (the heap limit follows it). Then find the leak with
+a heap snapshot.
+
+### HighMemoryUsage
+
+A container is above 90% of its memory limit. Decide whether it is growth (a
+leak) or a limit set too low (the 7-day max working set in Grafana's
+Kubernetes / Compute Resources dashboards). Raise the limit in its manifest,
+not by hand.
+
+## Kafka
+
+### KafkaBrokerDown
+
+Fewer than 2 brokers are ready. KRaft needs both for quorum. Run
+`kubectl -n hire-adda describe pod kafka-0 kafka-1` and read the broker logs.
+
+### KafkaConsumerLagHigh
+
+The backend consumer group is over 10,000 messages behind. Check that the
+worker leader's Kafka consumer is running (its log) and look for errors in
+`kafka/consumer`.
+
+### KafkaUnderReplicatedPartitions
+
+A partition has fewer in-sync replicas than configured. A broker is down or
+lagging: see KafkaBrokerDown and both brokers' disk usage.
+
+### KafkaNoActiveController
+
+Partitions have no leader. That means a lost controller quorum or a broker
+outage, and producers and consumers of those partitions stall. Restore both
+brokers. If one won't start, read its log before touching its volume.
+
+## WhatsApp
+
+### WhatsAppWebhookSilent
+
+No signed webhook from Meta in 30 minutes while messages were being sent. Check
+the webhook subscription in Meta's App Dashboard and the
+`/api/v1/webhooks/whatsapp` logs. The WAF exempts `/api/v1/webhooks/` (rule id 1012).
+
+### WhatsAppSendFailureSpike
+
+Outbound sends are failing at over 0.5/s. Meta's error codes are in the
+WhatsApp audit log. Rate limits (130429) and template problems are the usual
+causes.
+
+### WhatsAppQualityRed
+
+Meta flagged the number's quality as RED. Pause campaigns and review recent
+templates and opt-outs in WhatsApp Manager.
+
+### WhatsAppCampaignQueueBacklog
+
+Over 5,000 campaign jobs waiting. Check the campaign worker on the leader pod
+and Meta's rate limits.
+
+### WhatsAppInboundQueueBacklog
+
+Over 2,000 inbound jobs waiting, so webhook processing is behind. Check the
+inbound worker's errors and the database.
+
+## External jobs engine
+
+### IngestWorkerDown
+
+The ingest worker has no running pod. Run
+`kubectl -n hire-adda logs deploy/ingest-worker --previous`. It waits for its
+migration and exits when Redis drops; a crash loop shows the cause in the
+log. Runbook: `infra/EXTERNAL-JOBS-RUNBOOK.md`.
+
+### IngestSourceSilent
+
+A source has had no successful run in 3 cadences. Go to External Jobs →
+Sources → the source → Runs for the error. Its jobs go stale and the staleness
+fuse will hide them.
+
+### IngestSourceErrorRate
+
+Over 10% of a source's runs fail. The run issues name the cause (HTTP status,
+parse errors).
+
+### IngestMassDropSuspected
+
+A run would have closed or changed too many live jobs, so it was held. Review
+it in External Jobs → Runs (apply or discard).
+
+### IngestCircuitOpen
+
+A host keeps answering 403/429 or a challenge page. Check its robots.txt and
+terms before resuming.
+
+### IngestDeadLinkRate
+
+Over 3% of sampled live jobs have dead apply links. Look at the source's
+recent changes. The dead-link sampler's results are on the external jobs
+dashboard.
+
+### IngestQuarantineSpike
+
+Over 50 jobs from one source quarantined in an hour. That is a scam wave or a
+source format change; see External Jobs → Review.
+
+### IngestQuarantineBacklog
+
+Over 200 quarantined jobs waiting for a day. Decide them in External Jobs →
+Review.
+
+### IngestGlobalOutage
+
+Several sources went quiet together, so the guard is holding the staleness
+fuse back. Check the ingest worker, Redis and Postgres before any single
+source.
+
+### IngestJobReportSlaAtRisk
+
+Job reports are close to their 3-hour SLA. Decide them in External Jobs →
+Reports.
+
+### IngestOptOutSlaAtRisk
+
+Employer opt-outs are close to their 24-hour SLA. Decide them in External
+Jobs → Employer notices → Requests.
+
+### JobReportSpike
+
+Over 30 job reports in an hour, which points to a scam wave or abusive
+reporting. See External Jobs → Reports.
+
+### NotificationVolumeAnomaly
+
+Email and WhatsApp sends are over 3x the same hour yesterday. Check the alert
+and digest workers and the `notifications_dispatched_total` categories.
+
+## SLOs (backend API: 99.5% availability over 28 days, 95% of requests under 500 ms)
+
+### SLOBudgetBurnFast
+
+Over 7.2% of requests are failing, both now and over the last hour. At this
+rate the 28-day budget is gone in about 2 days. Treat it like HighErrorRate.
+Roll back if a deploy caused it.
+
+### SLOBudgetBurnMedium
+
+Over 3% of requests have failed for 6 hours. Find the failing routes
+(overview dashboard) and fix or roll back.
+
+### SLOBudgetBurnSlow
+
+Over 1.5% of requests have failed for a day. That is a persistent problem
+worth a ticket: find the routes with errors.
+
+### SLOBudgetExhausted
+
+The 28-day error budget is used up. Freeze risky releases until it recovers,
+and review the incidents that consumed it on the SLO dashboard.
+
+### SLOLatencyDegraded
+
+Fewer than 95% of requests finished within 500 ms over the last hour. See
+HighLatency.
+
+## Datastores
+
+### PostgresExporterDown
+
+postgres-exporter is down, so there are no database metrics. Run
+`kubectl -n hire-adda logs deploy/postgres-exporter`. It logs in as `postgres`
+with the password from postgres-secrets. A changed password or the
+postgres-exporter NetworkPolicy are the usual causes.
+
+### PostgresUnreachable
+
+The exporter cannot connect to Postgres, so the API fails every database call.
+See DatabaseDown, and check max_connections (PostgresTooManyConnections).
+
+### PostgresTooManyConnections
+
+Over 80% of max_connections are in use. Count the connections by client in
+`pg_stat_activity` (read-only query) and look for a leak or too many replicas,
+each with its own Prisma pool.
+
+### PostgresDeadlocks
+
+Postgres aborted deadlocked transactions. The postgres-0 log names both
+statements. Fix the lock order in the code path involved.
+
+### PostgresLongRunningTransaction
+
+A transaction has been open for over 5 minutes. Find it in `pg_stat_activity`
+and end it with `pg_terminate_backend` if it is stuck. Long transactions block
+vacuum and hold locks.
+
+### OpenSearchClusterNotGreen
+
+The cluster status is yellow (replicas unassigned) or red (primaries
+missing). Run `_cluster/health` and `_cluster/allocation/explain` from inside
+opensearch-0. A full disk (the watermarks) is the usual cause.
+
+## Node
+
+### HighCPUUsage
+
+The node is above 85% CPU for 10 minutes. Find the pods using it (Kubernetes /
+Compute Resources / Cluster dashboard).
+
+### HighNodeMemory
+
+The node is above 95% memory, and OOM kills are close. Find the biggest
+working sets and check for leaks. The node normally runs at 88-92%.
+
+### DiskSpaceLow
+
+Under 10% of the root filesystem is free. Prune unused images:
+`sudo k3s crictl rmi --prune` (frees old deploy images, typically tens of GB).
+Then check the PVCs under `/var/lib/rancher/k3s/storage`.
+
+### DiskSpaceWarning
+
+Under 20% free. Prune images as for DiskSpaceLow before it gets worse.
+
+### HighDiskIOUtil
+
+A disk has been busy over 90% of the time for 10 minutes. Look for backup jobs,
+OpenSearch merges or Prometheus compaction running at the same time.
+
+### NetworkErrors
+
+An interface reports errors. Check `ip -s link` on the node; persistent errors
+are a provider issue.
+
+### HighSystemLoad
+
+The 15-minute load is over 2x the CPU count. Look for CPU-heavy pods or I/O
+wait (HighDiskIOUtil).
+
+## Tracing and logging pipeline
+
+### TracingBackendDown
+
+Tempo is down, so new traces are not stored (Honeycomb still gets them). Run
+`kubectl -n monitoring describe pod tempo-0` and read its log. OOMKilled means
+the limits in `infra/k8s/monitoring/tempo/statefulset.yaml` are too low; that
+is what happened for a week in Oct 2026 at 256Mi.
+
+### TempoDiscardingSpans
+
+Tempo is refusing spans. The `reason` label names the cap that was hit
+(`rate_limited`, `live_traces_exceeded`, `trace_too_large`). Raise it in the
+overrides of the Tempo config if the traffic is legitimate.
+
+### TempoFlushFailing
+
+Tempo cannot write blocks to its volume. Check that tempo-data isn't full and
+read the log.
+
+### TempoCompactionFailing
+
+Tempo compaction is failing, so old blocks are not deleted. Read the log; a
+corrupt block may need deleting from the volume.
+
+### OtelCollectorDown
+
+The OpenTelemetry collector is down, so backend, frontend and browser traces
+have nowhere to go. Run `kubectl -n monitoring logs deploy/otel-collector`;
+a config error shows at startup.
+
+### OtelExporterFailing
+
+The collector cannot deliver to `otlphttp/tempo` (see TracingBackendDown) or
+`otlphttp/honeycomb` (the API key in the otel-secrets Secret, or the Honeycomb
+quota).
+
+### OtelExporterQueueFull
+
+A send queue is over 80% full because the destination is slower than the
+incoming spans. Fix the destination first; spans are dropped once the queue
+is full.
+
+### OtelReceiverRefusing
+
+The collector is refusing spans, usually through its memory_limiter (200 MiB).
+Raise its memory, or find what floods it.
+
+### LokiDown
+
+Loki is down, so Grafana cannot show logs. fluent-bit buffers up to 1 GB, and
+logs.hireadda.in (OpenSearch) still has the logs. Run
+`kubectl -n logging logs loki-0`.
+
+### LokiRequestErrors
+
+Over 5% of Loki requests fail. The loki-0 log names the route (push or query)
+and the error.
+
+### LokiDiscardingSamples
+
+Loki refuses lines; the `reason` label says why (rate limits, `too_far_behind`,
+`line_too_long`). The limits are in `infra/k8s/logging/loki/statefulset.yaml`.
+
+### FluentBitNoOutputRecords
+
+An output shipped nothing for 15 minutes. Check that output's destination
+(Loki or OpenSearch) and the fluent-bit log in the logging namespace.
+
+### FluentBitOutputErrors
+
+Persistent output errors. The fluent-bit log names the destination and the
+reason, e.g. a mapping conflict in OpenSearch or Loki limits.
+
+### FluentBitInputDropping
+
+An input is over its buffer limit and paused, so log lines wait in the
+container log files and are lost if those rotate first. The outputs are
+usually stuck (see the two alerts above). Otherwise raise Mem_Buf_Limit /
+storage limits in `fluent-bit-values.yaml`.
+
+### FluentBitOutputDroppedRecords
+
+An output gave up on records after its retries, so those lines are lost. Fix
+the destination; see FluentBitOutputErrors.
+
+## Platform
+
+### CertificateNotReady
+
+cert-manager could not issue or renew a certificate. Run
+`kubectl -n <ns> describe certificate <name>`, then look at its CertificateRequest
+and Order. DNS-01 (Cloudflare API token) and HTTP-01 (the ACME solver
+NetworkPolicy) are the usual suspects.
+
+### CertificateExpiringSoon
+
+A certificate expires in under 14 days, which means renewal has been failing
+for over two weeks. See CertificateNotReady.
+
+### CertificateExpiryCritical
+
+A certificate expires in under 3 days. If cert-manager still can't renew it,
+fix the issuer now. The mail certificate also has to reach the host (mail-tls
+CronJob).
+
+### IngressCertificateExpiringSoon
+
+The certificate ingress-nginx serves for a host expires in under 14 days. That
+is the origin certificate behind Cloudflare. See CertificateNotReady for its
+Certificate.
+
+### CertManagerDown
+
+cert-manager is down, so nothing renews. Run
+`kubectl -n cert-manager get pods` and read the logs.
+
+### ArgoCDAppOutOfSync
+
+The cluster has not matched main for 30 minutes. Open the app on
+argocd.hireadda.in to see the failing resource. It is usually a manifest that
+won't apply (schema, admission webhook) or a field changed by hand.
+
+### ArgoCDAppUnhealthy
+
+An Argo CD application is Degraded or Missing. Its resource tree shows which
+resource.
+
+### RolloutDegraded
+
+A Rollout is Degraded, usually a canary that failed analysis and was aborted.
+Run `kubectl argo rollouts get rollout <name> -n hire-adda`; the AnalysisRun
+says which check failed. The stable version keeps serving. Fix the cause and
+deploy again.
+
+### VeleroBackupFailed
+
+A Velero backup failed or partially failed. Run `velero backup get` and
+`velero backup logs <name>` (in the velero namespace). R2 credentials and
+node-agent problems are the usual causes.
+
+### VeleroNoRecentBackup
+
+No successful backup of a schedule for over 26 hours. Check the schedule
+(`velero schedule get`) and the last backup's status.
+
+## Synthetic probes
+
+### BlackboxExporterDown
+
+The blackbox exporter is unreachable, so every synthetic probe is blind. Run
+`kubectl -n monitoring get pods -l app=blackbox-exporter` and read its log.
+
+### PublicEndpointDown
+
+A public URL fails through Cloudflare. Compare it with the internal probe of
+the same app (Platform Health → Probe results):
+
+- **Internal passes:** the edge is the problem. Check Cloudflare status, the
+  ingress-nginx pods and the origin certificate.
+- **Internal fails too:** the app is down. See InternalEndpointDown.
+
+### InternalEndpointDown
+
+The app's Service doesn't answer inside the cluster. Check its pods (ready?
+restarting?) and recent deploys.
+
+### ConsoleEndpointDown
+
+Grafana, the logs UI or webmail is unreachable. The nginx pod proxies all
+three: check it, then the backend for each (Grafana, OpenSearch Dashboards,
+Roundcube).
+
+### EndpointSlow
+
+A probe has averaged over 5 seconds. Compare the public and internal probes to
+find where the time goes.
+
+### MailServicePortDown
+
+A port on mail.hireadda.in (25, 465, 587 or 993) fails to connect or to
+complete TLS. docker-mailserver runs on the host, outside Kubernetes. Run
+`sudo docker ps` there to find the mailserver container, read its
+`docker logs`, and check its certificate
+(see TLSCertificateExpiringSoon). Never restart the mail server without
+need.
+
+### DNSResolutionFailing
+
+The A or MX record of hireadda.in fails to resolve through 1.1.1.1. Check the
+zone in Cloudflare.
+
+### TLSCertificateExpiringSoon
+
+The certificate a client is handed expires in under 14 days. For the mail
+ports this is the cert-manager certificate copied to the host by the
+`mail-tls` CronJob, so check that job's last run if cert-manager itself
+renewed.
+
+### TLSCertificateExpiryCritical
+
+Under 3 days left. Fix it now (see above).
+
+---
+
+## Kubernetes events
+
+The event exporter (`infra/k8s/logging/event-exporter`) writes every
+Kubernetes event to the logs. They are kept for 7 days in Grafana and 30 days
+on logs.hireadda.in, where the API server keeps them for only an hour. Search
+`{kubernetes_container_name="event-exporter"} |= "Warning"` in Grafana, or
+`event_type:Warning` on logs.hireadda.in.
+
+## Not yet connected
+
+Alertmanager's Watchdog alert is a dead man's switch, and critical alerts
+should page a person. Both need accounts that only the owner can create:
+
+- **Dead man's switch:** a healthchecks.io check (free) that expects a ping
+  every few minutes.
+- **Paging:** a PagerDuty service (free plan) with an Events API v2
+  integration.
+
+Until both are set up, routing stays as described at the top of this page.

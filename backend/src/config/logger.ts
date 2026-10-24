@@ -1,5 +1,6 @@
 import winston from 'winston';
 import path from 'path';
+import { isSpanContextValid, trace, TraceFlags } from '@opentelemetry/api';
 
 const logDir = path.join(process.cwd(), 'logs');
 const isProduction = process.env.NODE_ENV === 'production';
@@ -30,6 +31,18 @@ const piiRedact = winston.format((info) => {
   return info;
 });
 
+// The active span's ids, so Grafana links a log line in Loki to its trace in
+// Tempo (the Loki datasource's derived field matches "traceId":"…"). Sampled
+// spans only: an unsampled trace is never exported, so its id leads nowhere.
+const traceContext = winston.format((info) => {
+  const ctx = trace.getActiveSpan()?.spanContext();
+  if (ctx && isSpanContextValid(ctx) && (ctx.traceFlags & TraceFlags.SAMPLED) !== 0) {
+    info.traceId = ctx.traceId;
+    info.spanId = ctx.spanId;
+  }
+  return info;
+});
+
 // Human-readable format for development console
 const devFormat = winston.format.combine(
   piiRedact(),
@@ -44,6 +57,7 @@ const devFormat = winston.format.combine(
 // Structured JSON format for production (ELK / CloudWatch / Datadog compatible)
 const prodFormat = winston.format.combine(
   piiRedact(),
+  traceContext(),
   winston.format.timestamp({ format: 'YYYY-MM-DDTHH:mm:ss.SSSZ' }),
   winston.format.errors({ stack: true }),
   winston.format.json()
@@ -52,6 +66,7 @@ const prodFormat = winston.format.combine(
 // File format — always JSON for parsing
 const fileFormat = winston.format.combine(
   piiRedact(),
+  traceContext(),
   winston.format.timestamp({ format: 'YYYY-MM-DDTHH:mm:ss.SSSZ' }),
   winston.format.errors({ stack: true }),
   winston.format.json()
@@ -59,7 +74,9 @@ const fileFormat = winston.format.combine(
 
 const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
-  defaultMeta: { service: 'hire-adda-api' },
+  // The ingest worker sets OTEL_SERVICE_NAME=hire-adda-ingest-worker, so its
+  // lines are told apart from the API's.
+  defaultMeta: { service: process.env.OTEL_SERVICE_NAME || 'hire-adda-api' },
   transports: [
     // Console — human-readable in dev, JSON in prod
     new winston.transports.Console({

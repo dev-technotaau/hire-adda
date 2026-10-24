@@ -72,6 +72,11 @@ spec:
             # The engine runs here, never inside the API.
             - name: INGEST_WORKER_INLINE
               value: 'false'
+            # Overrides backend-config's hire-adda-api, so the worker's traces
+            # and logs are told apart from the API's (Tempo service name,
+            # `service` field in Loki and OpenSearch).
+            - name: OTEL_SERVICE_NAME
+              value: 'hire-adda-ingest-worker'
           resources:
             requests:
               memory: '384Mi'

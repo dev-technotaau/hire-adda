@@ -1,0 +1,134 @@
+# ============================================================
+# Synthetic (black-box) Alert Rules
+# The blackbox exporter (monitoring/blackbox-exporter) probes what users and
+# mail servers see: the public sites through Cloudflare, the apps from inside
+# the cluster, the mail server's ports and public DNS. Probes are in
+# monitoring/probes/. The `group` label says which side a probe watches.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hire-adda-synthetic-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  groups:
+    - name: hire-adda.synthetic
+      rules:
+        # A probe that can't run says nothing about its target, so this
+        # comes first: every probe alert below is blind while it fires.
+        - alert: BlackboxExporterDown
+          expr: |
+            max by (job) (up{job=~"blackbox-.+"}) == 0
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The blackbox exporter is unreachable for {{ $labels.job }}'
+            description: 'Synthetic probes are not running, so outages of the sites and the mail server go unnoticed. Start with: kubectl -n monitoring get pods -l app=blackbox-exporter'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#blackboxexporterdown'
+
+        # What users reach: hireadda.in, www, api through Cloudflare.
+        - alert: PublicEndpointDown
+          expr: |
+            max by (instance) (probe_success{job="blackbox-http",group="public"}) == 0
+          for: 3m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: '{{ $labels.instance }} is down for users'
+            description: 'The probe through Cloudflare has failed for 3 minutes. If the matching internal probe still passes, the fault is in Cloudflare, ingress-nginx or TLS rather than the app.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#publicendpointdown'
+
+        # The apps' own Services, bypassing Cloudflare and the ingress.
+        - alert: InternalEndpointDown
+          expr: |
+            max by (instance) (probe_success{job="blackbox-http",group="internal"}) == 0
+          for: 3m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: '{{ $labels.instance }} does not answer inside the cluster'
+            description: 'The Service has no healthy pod answering. Check the pods behind it and their recent restarts.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#internalendpointdown'
+
+        # Grafana, logs and webmail.
+        - alert: ConsoleEndpointDown
+          expr: |
+            max by (instance) (probe_success{job="blackbox-http",group="console"}) == 0
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: '{{ $labels.instance }} is unreachable'
+            description: 'An operator console (Grafana, the logs UI or webmail) is down. Customers are not affected.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#consoleendpointdown'
+
+        - alert: EndpointSlow
+          expr: |
+            avg_over_time(probe_duration_seconds{job="blackbox-http",group=~"public|internal"}[10m]) > 5
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: '{{ $labels.instance }} takes {{ $value | humanize }}s to answer'
+            description: 'The probe has averaged over 5 seconds for 25 minutes. Compare the public and internal probes to see whether the time goes in the edge or in the app.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#endpointslow'
+
+        # SMTP (25, 587 STARTTLS), SMTPS 465 and IMAPS 993 on mail.hireadda.in.
+        - alert: MailServicePortDown
+          expr: |
+            max by (instance) (probe_success{job="blackbox-mail"}) == 0
+          for: 5m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'Mail service {{ $labels.instance }} is down'
+            description: 'docker-mailserver on the host is not answering this port (or its TLS handshake fails). Inbound mail queues at the sender, and app emails stop going out.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#mailserviceportdown'
+
+        - alert: DNSResolutionFailing
+          expr: |
+            max by (instance, record) (probe_success{job="blackbox-dns"}) == 0
+          for: 5m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'Public DNS lookup of {{ $labels.record }} failing at {{ $labels.instance }}'
+            description: 'Resolving the record through a public resolver fails or returns nothing. Check the zone in Cloudflare.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#dnsresolutionfailing'
+
+        # Covers what a browser or mail client is handed: Cloudflare's edge
+        # certificate on the proxied hosts, our own on the mail ports.
+        - alert: TLSCertificateExpiringSoon
+          expr: |
+            (min by (instance) (probe_ssl_earliest_cert_expiry) - time()) < 14 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The certificate served at {{ $labels.instance }} expires in {{ $value | humanizeDuration }}'
+            description: 'For the mail ports this is the cert-manager certificate copied to the host by the mail-tls CronJob: check that job if cert-manager itself renewed.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tlscertificateexpiringsoon'
+
+        - alert: TLSCertificateExpiryCritical
+          expr: |
+            (min by (instance) (probe_ssl_earliest_cert_expiry) - time()) < 3 * 86400
+          for: 15m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'The certificate served at {{ $labels.instance }} expires in {{ $value | humanizeDuration }}'
+            description: 'Clients start rejecting connections when it expires.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tlscertificateexpirycritical'

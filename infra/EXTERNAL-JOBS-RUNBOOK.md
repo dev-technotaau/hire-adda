@@ -40,13 +40,16 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 
 - [ ] **Deploy.** CD applied the migration before the image. `kubectl -n hire-adda get deploy ingest-worker` shows 1/1 ready, and its log says `Ingest worker started: … workers`.
 - [ ] **Census employers.** On its first start the worker imports the census list as discovery seeds, once: its log says `Census employers imported as discovery seeds (2026-10-22): … added`, and Boards → Discovery seeds shows them with origin `census` (see Board discovery).
-- [ ] **Grafana dashboard.** Create its ConfigMap (Ansible does this too):
+- [x] **Grafana dashboard** (created 24 Oct 2026; "Hire Adda — External Jobs" in Grafana's Hire Adda folder). CD doesn't apply dashboards, only Ansible's post-install does, so to recreate or update it by hand:
   ```bash
-  cd infra/k8s/monitoring/grafana-dashboards
-  kubectl create configmap tb-dashboard-external-jobs -n monitoring \
-    --from-file=external-jobs.json --dry-run=client -o yaml | kubectl apply -f -
-  kubectl label configmap tb-dashboard-external-jobs -n monitoring \
-    grafana_dashboard="1" grafana_folder="Hire Adda" --overwrite
+  cd /root/hire_adda/infra/k8s/monitoring/grafana-dashboards   # synced by CD
+  sudo k3s kubectl create configmap tb-dashboard-external-jobs -n monitoring \
+    --from-file=external-jobs.json --dry-run=client -o yaml | sudo k3s kubectl apply -f -
+  sudo k3s kubectl label configmap tb-dashboard-external-jobs -n monitoring \
+    grafana_dashboard="1" --overwrite
+  # The folder is an annotation: a label value can't contain a space
+  sudo k3s kubectl annotate configmap tb-dashboard-external-jobs -n monitoring \
+    grafana_folder="Hire Adda" --overwrite
   ```
 - [x] **Mail aliases** (added 23 Oct 2026). `takedown@hireadda.in` (takedowns, 3-hour SLA) and `bot@hireadda.in` (the crawler's `From` address) reach the polled system inbox, `support@hireadda.in`. `infra/mail/setup.sh` creates them on a rebuild. To re-add them by hand:
   ```bash

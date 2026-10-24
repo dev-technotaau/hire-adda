@@ -62,6 +62,12 @@ export const bullmqQueueFailed = new client.Gauge({
   labelNames: ['queue'] as const,
 });
 
+export const bullmqQueueDelayed = new client.Gauge({
+  name: 'bullmq_queue_delayed',
+  help: 'Number of delayed jobs (scheduled or waiting out a retry backoff) in BullMQ queue',
+  labelNames: ['queue'] as const,
+});
+
 // ──────────────────────────────────────────────────────────
 // Search sync (services/search-sync.ts)
 // ──────────────────────────────────────────────────────────

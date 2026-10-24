@@ -1,0 +1,102 @@
+# ============================================================
+# PostgreSQL Exporter — Deployment + Service
+# Connections, transactions, deadlocks, cache hits, database size and
+# long-running transactions for Prometheus (ServiceMonitor in
+# monitoring/servicemonitors/postgres-exporter-monitor.yaml, alerts in
+# monitoring/alerting-rules/datastore-alerts.yaml).
+# A separate pod, so adding it didn't restart postgres-0. It logs in as the
+# postgres user with the password from postgres-secrets, passed as its own
+# variable (never in a connection string).
+# NetworkPolicy: security/network-policies/postgres-exporter-policy.yaml.
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-exporter
+  namespace: hire-adda
+  labels:
+    app: postgres-exporter
+    tier: monitoring
+    app.kubernetes.io/name: postgres-exporter
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: postgres-exporter
+  template:
+    metadata:
+      labels:
+        app: postgres-exporter
+        tier: monitoring
+    spec:
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres-exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.19.1
+          ports:
+            - name: metrics
+              containerPort: 9187
+              protocol: TCP
+          env:
+            - name: DATA_SOURCE_URI
+              value: 'postgres.hire-adda.svc.cluster.local:5432/hireadda?sslmode=disable'
+            - name: DATA_SOURCE_USER
+              value: 'postgres'
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: POSTGRES_PASSWORD
+          resources:
+            requests:
+              memory: '32Mi'
+              cpu: '10m'
+            limits:
+              memory: '96Mi'
+              cpu: '200m'
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 9187
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 9187
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-exporter
+  namespace: hire-adda
+  labels:
+    app: postgres-exporter
+    app.kubernetes.io/name: postgres-exporter
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: 9187
+      targetPort: 9187
+      protocol: TCP
+  selector:
+    app: postgres-exporter

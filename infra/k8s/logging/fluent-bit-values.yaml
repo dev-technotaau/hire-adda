@@ -47,6 +47,7 @@ prometheusRule:
       annotations:
         summary: 'fluent-bit output {{ $labels.name }} has emitted 0 records for 15m'
         description: 'Logs are not being shipped to {{ $labels.name }}. Check connectivity and credentials.'
+        runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#fluentbitnooutputrecords'
     - alert: FluentBitOutputErrors
       expr: |
         sum(rate(fluentbit_output_errors_total[10m])) by (name) > 0.5
@@ -55,14 +56,31 @@ prometheusRule:
       annotations:
         summary: 'fluent-bit output {{ $labels.name }} > 0.5 err/s'
         description: 'Persistent output errors. Inspect fluent-bit logs.'
+        runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#fluentbitoutputerrors'
+    # fluent-bit has no fluentbit_input_records_dropped_total (this alert
+    # watched it until Oct 2026, so it could never fire). An input over its
+    # Mem_Buf_Limit pauses: the tail stops reading and falls behind.
     - alert: FluentBitInputDropping
       expr: |
-        sum(rate(fluentbit_input_records_dropped_total[10m])) > 0
+        max by (name) (fluentbit_input_storage_overlimit) > 0
+        or
+        max by (name) (fluentbit_input_ingestion_paused) > 0
       for: 5m
       labels: { severity: critical, component: logging }
       annotations:
-        summary: 'fluent-bit dropping records — buffer pressure'
-        description: 'Increase storage.max_chunks_up / Mem_Buf_Limit or scale receivers.'
+        summary: 'fluent-bit input {{ $labels.name }} is over its buffer limit — buffer pressure'
+        description: 'The input is paused, so new log lines wait in the container log files (and are lost if those rotate first). Increase storage.max_chunks_up / Mem_Buf_Limit or scale receivers.'
+        runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#fluentbitinputdropping'
+    # Records an output gave up on after its retries: those log lines are lost.
+    - alert: FluentBitOutputDroppedRecords
+      expr: |
+        sum by (name) (rate(fluentbit_output_dropped_records_total[10m])) > 0
+      for: 5m
+      labels: { severity: warning, component: logging }
+      annotations:
+        summary: 'fluent-bit output {{ $labels.name }} is dropping records'
+        description: '{{ $value | humanize }} records/s are discarded after Retry_Limit retries. The destination (Loki or OpenSearch) is refusing or unreachable.'
+        runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#fluentbitoutputdroppedrecords'
     - alert: OpenSearchClusterNotGreen
       expr: |
         opensearch_cluster_status{cluster="hireadda"} != 0
@@ -71,6 +89,7 @@ prometheusRule:
       annotations:
         summary: 'OpenSearch cluster status is not green'
         description: 'Investigate shard allocation / node health.'
+        runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#opensearchclusternotgreen'
 
 config:
   service: |

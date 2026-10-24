@@ -1,0 +1,148 @@
+# ============================================================
+# Platform Alert Rules
+# Certificates (cert-manager + the ingress controller), GitOps (Argo CD),
+# progressive delivery (Argo Rollouts) and backups (Velero).
+# Scraped by servicemonitors/platform-monitors.yaml.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hire-adda-platform-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  groups:
+    - name: hire-adda.platform
+      rules:
+        # ── Certificates ──
+        - alert: CertificateNotReady
+          expr: |
+            max by (namespace, name) (certmanager_certificate_ready_status{condition="False"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} is not ready'
+            description: 'cert-manager could not issue or renew it. Start with: kubectl -n {{ $labels.namespace }} describe certificate {{ $labels.name }}'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#certificatenotready'
+
+        # cert-manager renews 30 days ahead, so 14 days left means renewals failed.
+        - alert: CertificateExpiringSoon
+          expr: |
+            (min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time()) < 14 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}'
+            description: 'cert-manager renews 30 days before expiry, so renewal has been failing for over two weeks.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#certificateexpiringsoon'
+
+        - alert: CertificateExpiryCritical
+          expr: |
+            (min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time()) < 3 * 86400
+          for: 15m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}'
+            description: 'Browsers and mail clients reject it once it expires. Renew it by hand if cert-manager still cannot.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#certificateexpirycritical'
+
+        # What the ingress controller is actually serving, whoever issued it.
+        # host "_" is the controller's self-signed fallback, not a real site.
+        - alert: IngressCertificateExpiringSoon
+          expr: |
+            (min by (host) (nginx_ingress_controller_ssl_expire_time_seconds{host!="_"}) - time()) < 14 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The certificate ingress-nginx serves for {{ $labels.host }} expires in {{ $value | humanizeDuration }}'
+            description: 'The origin certificate behind Cloudflare is about to lapse. Once it does, Cloudflare in Full (strict) mode answers with error 526.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingresscertificateexpiringsoon'
+
+        - alert: CertManagerDown
+          expr: |
+            (max(up{job="cert-manager"}) == 0) or absent(up{job="cert-manager"})
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'cert-manager is down: certificates will not renew'
+            description: 'Nothing renews the TLS certificates (sites and mail) while it is down.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#certmanagerdown'
+
+        # ── Argo CD ──
+        - alert: ArgoCDAppOutOfSync
+          expr: |
+            max by (name) (argocd_app_info{sync_status!="Synced"}) == 1
+          for: 30m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Argo CD application {{ $labels.name }} is out of sync'
+            description: 'The cluster has not matched main for 30 minutes: a failing sync, a manual change that self-heal cannot undo, or a manifest Argo CD cannot apply. See argocd.hireadda.in.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#argocdappoutofsync'
+
+        - alert: ArgoCDAppUnhealthy
+          expr: |
+            max by (name, health_status) (argocd_app_info{health_status!~"Healthy|Progressing|Suspended"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Argo CD application {{ $labels.name }} is {{ $labels.health_status }}'
+            description: 'One of its resources is degraded or missing. The application view on argocd.hireadda.in shows which.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#argocdappunhealthy'
+
+        # ── Argo Rollouts ──
+        # An aborted canary leaves the Rollout Degraded until the next deploy.
+        - alert: RolloutDegraded
+          expr: |
+            max by (namespace, name) (rollout_info{phase="Degraded"}) == 1
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Rollout {{ $labels.namespace }}/{{ $labels.name }} is Degraded'
+            description: 'Usually a canary that failed its analysis and was aborted; the stable version keeps serving. Start with: kubectl argo rollouts get rollout {{ $labels.name }} -n {{ $labels.namespace }}'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#rolloutdegraded'
+
+        # ── Velero ──
+        - alert: VeleroBackupFailed
+          expr: |
+            sum by (schedule) (increase(velero_backup_failure_total[1h])) > 0
+            or
+            sum by (schedule) (increase(velero_backup_partial_failure_total[1h])) > 0
+          for: 0m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'A Velero backup of schedule {{ $labels.schedule }} failed'
+            description: 'Start with: velero backup get, then velero backup logs <name>.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#velerobackupfailed'
+
+        # The schedules run daily.
+        - alert: VeleroNoRecentBackup
+          expr: |
+            time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > 26 * 3600
+          for: 1h
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'No successful Velero backup of {{ $labels.schedule }} for {{ $value | humanizeDuration }}'
+            description: 'The daily cluster backup has stopped succeeding; the last good one is getting old.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#veleronorecentbackup'

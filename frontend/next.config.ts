@@ -21,6 +21,9 @@ const STATIC_ASSET_CACHE = 'public, max-age=86400, stale-while-revalidate=604800
 const nextConfig: NextConfig = {
   reactCompiler: true,
   output: 'standalone',
+  // Loaded from node_modules at runtime rather than bundled: prom-client
+  // (app/api/metrics) reads Node internals such as cluster and perf_hooks.
+  serverExternalPackages: ['prom-client'],
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'res.cloudinary.com' },

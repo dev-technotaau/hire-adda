@@ -1,0 +1,159 @@
+# ============================================================
+# Observability pipeline Alert Rules
+# Tracing (Tempo + OTel collector) and logging (Loki). The log shipper
+# (fluent-bit) has its rules in logging/fluent-bit-values.yaml.
+# Until Oct 2026 nothing watched these: Tempo crash-looped for a week and
+# every span sent to it was dropped without an alert.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hire-adda-observability-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  groups:
+    - name: hire-adda.observability
+      rules:
+        # ── Tempo ──
+        # A crash-looping pod drops out of its Service's endpoints, so its
+        # target vanishes rather than reporting up == 0: absent() covers that.
+        - alert: TracingBackendDown
+          expr: |
+            (max(up{job="tempo"}) == 0) or absent(up{job="tempo"})
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Tempo is down: new traces are being dropped'
+            description: 'The OTel collector cannot deliver spans to Tempo, so Grafana has no traces from this point on (Honeycomb still gets them). Start with: kubectl -n monitoring describe pod tempo-0'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tracingbackenddown'
+
+        - alert: TempoDiscardingSpans
+          expr: |
+            sum by (reason) (rate(tempo_discarded_spans_total[10m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Tempo is refusing spans ({{ $labels.reason }})'
+            description: '{{ $value | humanize }} spans/s are discarded. rate_limited or live_traces_exceeded mean the ingestion caps in tempo/statefulset.yaml are too low for the traffic.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tempodiscardingspans'
+
+        - alert: TempoFlushFailing
+          expr: |
+            sum(increase(tempo_ingester_failed_flushes_total[15m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Tempo cannot write trace blocks to disk'
+            description: 'Traces stay in memory until they are flushed; a full or broken tempo-data volume loses them. Check the PVC and the pod log.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tempoflushfailing'
+
+        - alert: TempoCompactionFailing
+          expr: |
+            sum(increase(tempodb_compaction_errors_total[1h])) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Tempo compaction is failing'
+            description: 'Without compaction old blocks are not merged or deleted, so the tempo-data volume fills up past the 7-day retention.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#tempocompactionfailing'
+
+        # ── OTel collector ──
+        - alert: OtelCollectorDown
+          expr: |
+            (max(up{job="otel-collector"}) == 0) or absent(up{job="otel-collector"})
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The OpenTelemetry collector is down'
+            description: 'Backend, frontend and browser traces have nowhere to go; Tempo and Honeycomb both stop receiving them.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#otelcollectordown'
+
+        - alert: OtelExporterFailing
+          expr: |
+            sum by (exporter) (rate(otelcol_exporter_send_failed_spans_total[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The OTel collector cannot deliver spans to {{ $labels.exporter }}'
+            description: '{{ $value | humanize }} spans/s fail to export. otlphttp/tempo: Tempo is down or refusing. otlphttp/honeycomb: the API key in otel-secrets or the Honeycomb quota.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#otelexporterfailing'
+
+        - alert: OtelExporterQueueFull
+          expr: |
+            max by (exporter) (otelcol_exporter_queue_size / otelcol_exporter_queue_capacity) > 0.8
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The {{ $labels.exporter }} send queue is {{ $value | humanizePercentage }} full'
+            description: 'The destination is slower than the incoming spans; once the queue is full new spans are dropped.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#otelexporterqueuefull'
+
+        - alert: OtelReceiverRefusing
+          expr: |
+            sum by (receiver) (rate(otelcol_receiver_refused_spans_total[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The OTel collector is refusing spans on {{ $labels.receiver }}'
+            description: 'Usually the memory_limiter: the collector is near its 200 MiB budget. Raise its memory, or find what floods it with spans.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#otelreceiverrefusing'
+
+        # ── Loki ──
+        - alert: LokiDown
+          expr: |
+            (max(up{job="loki"}) == 0) or absent(up{job="loki"})
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Loki is down: Grafana cannot show logs'
+            description: 'fluent-bit buffers up to 1 GB on disk while Loki is away; logs.hireadda.in (OpenSearch) still has them.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#lokidown'
+
+        - alert: LokiRequestErrors
+          expr: |
+            (
+              sum(rate(loki_request_duration_seconds_count{status_code=~"5.."}[10m]))
+              /
+              sum(rate(loki_request_duration_seconds_count[10m]))
+            ) > 0.05
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: '{{ $value | humanizePercentage }} of Loki requests fail'
+            description: 'Pushes from fluent-bit or queries from Grafana are failing. The loki-0 log names the route and the error.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#lokirequesterrors'
+
+        - alert: LokiDiscardingSamples
+          expr: |
+            sum by (reason) (rate(loki_discarded_samples_total[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Loki is dropping log lines ({{ $labels.reason }})'
+            description: '{{ $value | humanize }} lines/s are refused, e.g. rate_limited, per_stream_rate_limit, too_far_behind or line_too_long. The limits are in logging/loki/statefulset.yaml.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#lokidiscardingsamples'

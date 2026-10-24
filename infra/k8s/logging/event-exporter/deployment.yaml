@@ -1,0 +1,157 @@
+# ============================================================
+# Kubernetes Event Exporter — events into the log stores
+# The API server keeps events for an hour, so an OOMKill, a failed mount or
+# an image-pull error at night was gone by morning. This prints each event as
+# one JSON line on stdout; fluent-bit ships it like any other container log to
+# Loki (7 days) and OpenSearch (30 days).
+# Find them with {kubernetes_container_name="event-exporter"} in Grafana, or
+# event_type:Warning on logs.hireadda.in. Fields are prefixed event_ so they
+# can't clash with the apps' own log fields in the shared OpenSearch index.
+# ============================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: event-exporter
+  namespace: logging
+  labels:
+    app: event-exporter
+    app.kubernetes.io/name: event-exporter
+    app.kubernetes.io/part-of: hire-adda
+---
+# Read-only: events, plus the built-in `view` role so the exporter can read
+# the labels of the object an event is about (no Secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: event-exporter-view
+  labels:
+    app: event-exporter
+    app.kubernetes.io/part-of: hire-adda
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: event-exporter
+    namespace: logging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: event-exporter-events
+  labels:
+    app: event-exporter
+    app.kubernetes.io/part-of: hire-adda
+rules:
+  - apiGroups: ['', 'events.k8s.io']
+    resources: ['events']
+    verbs: ['get', 'list', 'watch']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: event-exporter-events
+  labels:
+    app: event-exporter
+    app.kubernetes.io/part-of: hire-adda
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: event-exporter-events
+subjects:
+  - kind: ServiceAccount
+    name: event-exporter
+    namespace: logging
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: event-exporter-config
+  namespace: logging
+  labels:
+    app: event-exporter
+    app.kubernetes.io/name: event-exporter
+    app.kubernetes.io/part-of: hire-adda
+data:
+  config.yaml: |
+    logLevel: error
+    logFormat: json
+    # Events older than this when the exporter (re)starts are skipped, so a
+    # restart doesn't replay the last hour.
+    maxEventAgeSeconds: 60
+    route:
+      routes:
+        - match:
+            - receiver: stdout
+    receivers:
+      - name: stdout
+        stdout:
+          deDot: true
+          layout:
+            level: '{{ if eq .Type "Warning" }}warning{{ else }}info{{ end }}'
+            message: '{{ .Message }}'
+            event_type: '{{ .Type }}'
+            event_reason: '{{ .Reason }}'
+            event_kind: '{{ .InvolvedObject.Kind }}'
+            event_object: '{{ .InvolvedObject.Name }}'
+            event_namespace: '{{ .InvolvedObject.Namespace }}'
+            event_component: '{{ .Source.Component }}'
+            event_count: '{{ .Count }}'
+            event_first_seen: '{{ .FirstTimestamp }}'
+            event_last_seen: '{{ .LastTimestamp }}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: event-exporter
+  namespace: logging
+  labels:
+    app: event-exporter
+    app.kubernetes.io/name: event-exporter
+    app.kubernetes.io/component: logging
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: event-exporter
+  template:
+    metadata:
+      labels:
+        app: event-exporter
+    spec:
+      serviceAccountName: event-exporter
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: event-exporter
+          image: ghcr.io/resmoio/kubernetes-event-exporter:v1.7
+          args:
+            - -conf=/data/config.yaml
+          resources:
+            requests:
+              memory: '32Mi'
+              cpu: '10m'
+            limits:
+              memory: '128Mi'
+              cpu: '100m'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: event-exporter-config
