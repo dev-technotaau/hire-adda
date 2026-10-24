@@ -265,8 +265,10 @@ and review the incidents that consumed it on the SLO dashboard.
 
 ### SLOLatencyDegraded
 
-Fewer than 95% of requests finished within 500 ms over the last hour. See
-HighLatency.
+Fewer than 95% of requests finished within 500 ms, both over the last hour
+and the last 5 minutes, with 300+ requests in the hour. A burst of first calls
+on freshly restarted pods (cold start) is the usual one-off cause; if it
+persists, see HighLatency.
 
 ## Datastores
 

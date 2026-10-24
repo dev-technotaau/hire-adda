@@ -193,12 +193,17 @@ spec:
             description: 'The 28-day error budget for the 99.5% availability SLO is fully consumed. Freeze risky releases until it recovers.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetexhausted'
 
-        # Latency objective: 95% of requests within 500 ms, over an hour with traffic
+        # Latency objective: 95% of requests within 500 ms. The last 5 minutes
+        # must miss it as well as the hour, so it clears as soon as latency
+        # recovers, and the hour needs 300+ requests: at 173, one admin
+        # session's first calls on freshly restarted pods tripped it (24 Oct).
         - alert: SLOLatencyDegraded
           expr: |
             sli:http_latency:ratio_rate1h < 0.95
             and on ()
-            sli:http_requests:count1h > 100
+            sli:http_latency:ratio_rate5m < 0.95
+            and on ()
+            sli:http_requests:count1h > 300
           for: 15m
           labels:
             severity: warning
