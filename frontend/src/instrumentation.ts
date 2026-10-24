@@ -4,8 +4,10 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('../sentry.server.config');
 
-    // Initialize OpenTelemetry for server-side distributed tracing
-    if (process.env.OTEL_ENABLED === 'true') {
+    // Initialize OpenTelemetry for server-side distributed tracing. With Sentry
+    // initialized above, its tracer provider already exports over OTLP
+    // (sentry.server.config.ts), and this SDK could not register its own.
+    if (process.env.OTEL_ENABLED === 'true' && !Sentry.getClient()) {
       const { NodeSDK } = await import('@opentelemetry/sdk-node');
       const { OTLPTraceExporter } = await import('@opentelemetry/exporter-trace-otlp-http');
       const { getNodeAutoInstrumentations } =

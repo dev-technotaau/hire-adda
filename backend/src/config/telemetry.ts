@@ -1,6 +1,7 @@
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import * as Sentry from '@sentry/node';
 import {
   SEMRESATTRS_DEPLOYMENT_ENVIRONMENT,
   SEMRESATTRS_SERVICE_NAME,
@@ -14,6 +15,15 @@ let sdk: NodeSDK | undefined;
 export const initTelemetry = () => {
   if (!isEnabled) {
     console.log('OpenTelemetry is disabled. Set OTEL_ENABLED=true to enable.');
+    return;
+  }
+
+  // In the API, Sentry (instrument.ts) already owns the tracer provider and
+  // exports over OTLP; this SDK could not register its own provider, and its
+  // instrumentations would only duplicate Sentry's. The ingest worker runs
+  // without Sentry and uses the SDK below.
+  if (Sentry.getClient()) {
+    console.info("OpenTelemetry: spans export through Sentry's tracer provider");
     return;
   }
 

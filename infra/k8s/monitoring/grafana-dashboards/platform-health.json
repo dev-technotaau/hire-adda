@@ -1991,7 +1991,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (receiver) (rate(otelcol_receiver_accepted_spans_total[5m]))",
+          "expr": "sum by (receiver) (rate(otelcol_receiver_accepted_spans[5m]))",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -2000,7 +2000,7 @@
           "legendFormat": "accepted {{receiver}}"
         },
         {
-          "expr": "sum by (receiver) (rate(otelcol_receiver_refused_spans_total[5m]))",
+          "expr": "sum by (receiver) (rate(otelcol_receiver_refused_spans[5m]))",
           "refId": "B",
           "datasource": {
             "type": "prometheus",
@@ -2051,7 +2051,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (exporter) (rate(otelcol_exporter_sent_spans_total[5m]))",
+          "expr": "sum by (exporter) (rate(otelcol_exporter_sent_spans[5m]))",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -2060,7 +2060,7 @@
           "legendFormat": "sent {{exporter}}"
         },
         {
-          "expr": "sum by (exporter) (rate(otelcol_exporter_send_failed_spans_total[5m]))",
+          "expr": "sum by (exporter) (rate(otelcol_exporter_send_failed_spans[5m]))",
           "refId": "B",
           "datasource": {
             "type": "prometheus",

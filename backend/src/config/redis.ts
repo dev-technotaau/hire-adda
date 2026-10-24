@@ -6,6 +6,13 @@ import logger from './logger';
 // Check if Redis is enabled (optional for development)
 const isRedisEnabled = env.REDIS_ENABLED !== 'false';
 
+// Reconnect for as long as Redis is away, backing off to 5s. This used to give
+// up after 3 attempts (~1.2s), so any Redis restart longer than that left the
+// shared client closed for good: every pod reported not-ready and the API was
+// down until its pods were restarted (11 minutes on 2026-10-24). Redis being
+// unreachable in development is what REDIS_ENABLED=false is for.
+const retryStrategy = (times: number): number => Math.min(times * 200, 5000);
+
 // Build Redis configuration from environment variables
 const buildRedisConfig = (): RedisOptions => {
   // If full URL is provided, use it
@@ -13,10 +20,7 @@ const buildRedisConfig = (): RedisOptions => {
     return {
       maxRetriesPerRequest: null, // Required for BullMQ
       lazyConnect: true, // Don't connect immediately
-      retryStrategy: (times) => {
-        if (times > 3) return null; // Stop retrying after 3 attempts
-        return Math.min(times * 200, 2000);
-      },
+      retryStrategy,
     };
   }
 
@@ -25,10 +29,7 @@ const buildRedisConfig = (): RedisOptions => {
     port: parseInt(env.REDIS_PORT, 10),
     maxRetriesPerRequest: null, // Required for BullMQ
     lazyConnect: true, // Don't connect immediately
-    retryStrategy: (times) => {
-      if (times > 3) return null; // Stop retrying after 3 attempts
-      return Math.min(times * 200, 2000);
-    },
+    retryStrategy,
   };
 
   // Add password if provided

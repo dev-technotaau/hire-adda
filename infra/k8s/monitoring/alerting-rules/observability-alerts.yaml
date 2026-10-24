@@ -83,7 +83,7 @@ spec:
 
         - alert: OtelExporterFailing
           expr: |
-            sum by (exporter) (rate(otelcol_exporter_send_failed_spans_total[10m])) > 0
+            sum by (exporter) (rate(otelcol_exporter_send_failed_spans[10m])) > 0
           for: 15m
           labels:
             severity: warning
@@ -95,7 +95,9 @@ spec:
 
         - alert: OtelExporterQueueFull
           expr: |
-            max by (exporter) (otelcol_exporter_queue_size / otelcol_exporter_queue_capacity) > 0.8
+            # queue_size carries a data_type label that queue_capacity lacks.
+            max by (exporter) (otelcol_exporter_queue_size)
+            / max by (exporter) (otelcol_exporter_queue_capacity) > 0.8
           for: 10m
           labels:
             severity: warning
@@ -107,7 +109,7 @@ spec:
 
         - alert: OtelReceiverRefusing
           expr: |
-            sum by (receiver) (rate(otelcol_receiver_refused_spans_total[10m])) > 0
+            sum by (receiver) (rate(otelcol_receiver_refused_spans[10m])) > 0
           for: 15m
           labels:
             severity: warning

@@ -1,5 +1,7 @@
 {
-  "annotations": { "list": [] },
+  "annotations": {
+    "list": []
+  },
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -8,26 +10,61 @@
     {
       "title": "Cluster Health",
       "type": "stat",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
       "fieldConfig": {
         "defaults": {
           "mappings": [
-            { "options": { "0": { "text": "GREEN" } }, "type": "value" },
-            { "options": { "1": { "text": "YELLOW" } }, "type": "value" },
-            { "options": { "2": { "text": "RED" } }, "type": "value" }
+            {
+              "options": {
+                "0": {
+                  "text": "GREEN"
+                }
+              },
+              "type": "value"
+            },
+            {
+              "options": {
+                "1": {
+                  "text": "YELLOW"
+                }
+              },
+              "type": "value"
+            },
+            {
+              "options": {
+                "2": {
+                  "text": "RED"
+                }
+              },
+              "type": "value"
+            }
           ],
           "thresholds": {
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 2 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
             ]
           }
         }
       },
       "targets": [
         {
-          "expr": "opensearch_cluster_status{namespace=\"hire-adda\"}",
+          "expr": "max(opensearch_cluster_status{namespace=\"hire-adda\"})",
           "legendFormat": "Status"
         }
       ]
@@ -35,10 +72,15 @@
     {
       "title": "Active Shards",
       "type": "stat",
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
       "targets": [
         {
-          "expr": "opensearch_cluster_shards_active{namespace=\"hire-adda\"}",
+          "expr": "max(opensearch_cluster_shards_number{namespace=\"hire-adda\",type=\"active\"})",
           "legendFormat": "Active"
         }
       ]
@@ -46,10 +88,15 @@
     {
       "title": "Documents Count",
       "type": "stat",
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
       "targets": [
         {
-          "expr": "sum(opensearch_indices_docs_total{namespace=\"hire-adda\"})",
+          "expr": "sum(max by (index) (opensearch_index_doc_number{namespace=\"hire-adda\",context=\"primaries\"}))",
           "legendFormat": "Documents"
         }
       ]
@@ -57,9 +104,16 @@
     {
       "title": "Store Size",
       "type": "stat",
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
       "fieldConfig": {
-        "defaults": { "unit": "bytes" }
+        "defaults": {
+          "unit": "bytes"
+        }
       },
       "targets": [
         {
@@ -71,112 +125,163 @@
     {
       "title": "Index Size Over Time",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
       "fieldConfig": {
-        "defaults": { "unit": "bytes" }
+        "defaults": {
+          "unit": "bytes"
+        }
       },
       "targets": [
         {
           "expr": "opensearch_indices_store_size_bytes{namespace=\"hire-adda\"}",
-          "legendFormat": "Total Store"
+          "legendFormat": "Store {{node}}"
         }
       ]
     },
     {
       "title": "Document Indexing Rate",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
       "fieldConfig": {
-        "defaults": { "unit": "ops" }
+        "defaults": {
+          "unit": "ops"
+        }
       },
       "targets": [
         {
-          "expr": "rate(opensearch_indices_indexing_index_total{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "Index Rate"
+          "expr": "sum by (node) (rate(opensearch_indices_indexing_index_count{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "Index rate {{node}}"
         },
         {
-          "expr": "rate(opensearch_indices_indexing_delete_total{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "Delete Rate"
+          "expr": "sum by (node) (rate(opensearch_indices_indexing_delete_count{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "Delete rate {{node}}"
         }
       ]
     },
     {
       "title": "Search Query Rate",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
       "fieldConfig": {
-        "defaults": { "unit": "ops" }
+        "defaults": {
+          "unit": "ops"
+        }
       },
       "targets": [
         {
-          "expr": "rate(opensearch_indices_search_query_total{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "Queries/s"
+          "expr": "sum by (node) (rate(opensearch_indices_search_query_count{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "Queries/s {{node}}"
         },
         {
-          "expr": "rate(opensearch_indices_search_fetch_total{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "Fetches/s"
+          "expr": "sum by (node) (rate(opensearch_indices_search_fetch_count{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "Fetches/s {{node}}"
         }
       ]
     },
     {
       "title": "Search Latency",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
       "fieldConfig": {
-        "defaults": { "unit": "ms" }
+        "defaults": {
+          "unit": "ms"
+        }
       },
       "targets": [
         {
-          "expr": "rate(opensearch_indices_search_query_time_seconds{namespace=\"hire-adda\"}[5m]) / rate(opensearch_indices_search_query_total{namespace=\"hire-adda\"}[5m]) * 1000",
-          "legendFormat": "Avg Query Time"
+          "expr": "sum by (node) (rate(opensearch_indices_search_query_time_seconds{namespace=\"hire-adda\"}[5m])) / sum by (node) (rate(opensearch_indices_search_query_count{namespace=\"hire-adda\"}[5m])) * 1000",
+          "legendFormat": "Avg query time {{node}}"
         },
         {
-          "expr": "rate(opensearch_indices_search_fetch_time_seconds{namespace=\"hire-adda\"}[5m]) / rate(opensearch_indices_search_fetch_total{namespace=\"hire-adda\"}[5m]) * 1000",
-          "legendFormat": "Avg Fetch Time"
+          "expr": "sum by (node) (rate(opensearch_indices_search_fetch_time_seconds{namespace=\"hire-adda\"}[5m])) / sum by (node) (rate(opensearch_indices_search_fetch_count{namespace=\"hire-adda\"}[5m])) * 1000",
+          "legendFormat": "Avg fetch time {{node}}"
         }
       ]
     },
     {
       "title": "JVM Heap Usage",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
       "fieldConfig": {
-        "defaults": { "unit": "bytes" }
+        "defaults": {
+          "unit": "bytes"
+        }
       },
       "targets": [
         {
           "expr": "opensearch_jvm_mem_heap_used_bytes{namespace=\"hire-adda\"}",
-          "legendFormat": "Heap Used"
+          "legendFormat": "Heap used {{node}}"
         },
         {
           "expr": "opensearch_jvm_mem_heap_max_bytes{namespace=\"hire-adda\"}",
-          "legendFormat": "Heap Max"
+          "legendFormat": "Heap max {{node}}"
         }
       ]
     },
     {
       "title": "GC Activity",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
       "fieldConfig": {
-        "defaults": { "unit": "s" }
+        "defaults": {
+          "unit": "s"
+        }
       },
       "targets": [
         {
-          "expr": "rate(opensearch_jvm_gc_collection_seconds_sum{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "GC Time {{gc}}"
+          "expr": "sum by (node, gc) (rate(opensearch_jvm_gc_collection_time_seconds{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "GC time {{node}} {{gc}}"
         },
         {
-          "expr": "rate(opensearch_jvm_gc_collection_seconds_count{namespace=\"hire-adda\"}[5m])",
-          "legendFormat": "GC Count {{gc}}"
+          "expr": "sum by (node, gc) (rate(opensearch_jvm_gc_collection_count{namespace=\"hire-adda\"}[5m]))",
+          "legendFormat": "GC count {{node}} {{gc}}"
         }
       ]
     }
   ],
   "schemaVersion": 39,
-  "tags": ["opensearch", "search", "hire-adda"],
-  "templating": { "list": [] },
-  "time": { "from": "now-6h", "to": "now" },
+  "tags": [
+    "opensearch",
+    "search",
+    "hire-adda"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "title": "OpenSearch",
   "uid": "tb-opensearch"
 }

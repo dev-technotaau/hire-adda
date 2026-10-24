@@ -80,3 +80,31 @@ spec:
             summary: 'A transaction in {{ $labels.datname }} has been open for {{ $value | humanizeDuration }}'
             description: 'Long transactions ({{ $labels.state }}) hold locks and stop vacuum. Find it in pg_stat_activity and end it if it is stuck.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgreslongrunningtransaction'
+
+        # ── OpenSearch (search and the 30-day log store) ──
+        # At the 85% low watermark OpenSearch stops placing new shards on the
+        # node, so tomorrow's log index can't be created; at the 95% flood
+        # stage it makes indices read-only and fluent-bit's writes fail.
+        - alert: OpenSearchDiskSpaceLow
+          expr: |
+            max by (node) (1 - opensearch_fs_total_available_bytes / opensearch_fs_total_total_bytes) > 0.85
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'OpenSearch node {{ $labels.node }} disk is {{ $value | humanizePercentage }} full'
+            description: 'Past 85% no new shards go to the node (the next daily log index fails); past 95% indices turn read-only. Check the ISM policy (30 days) and the volume.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#opensearchdiskspacelow'
+
+        - alert: OpenSearchJvmHeapHigh
+          expr: |
+            max by (node) (opensearch_jvm_mem_heap_used_percent) > 90
+          for: 15m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'OpenSearch node {{ $labels.node }} heap at {{ $value | humanize }}%'
+            description: 'Sustained heap pressure means long GC pauses and circuit-breaker rejections (search and log ingestion errors).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#opensearchjvmheaphigh'

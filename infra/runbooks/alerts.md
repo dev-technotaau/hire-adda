@@ -12,7 +12,9 @@ entry says what the alert means, where to look first and the usual fix.
   folder (Platform Health covers probes, certificates, Argo, backups, Postgres,
   jobs and the telemetry pipeline). Logs are in Grafana (Loki, 7 days) and on
   logs.hireadda.in (OpenSearch, 30 days). Traces are in Grafana (Tempo, 7 days)
-  and Honeycomb.
+  and Honeycomb. The API and the frontend server export the traces Sentry
+  samples (10% in production) and the ingest worker all of its own; a log line
+  that has a `traceId` links straight to its trace.
 - **Commands.** Run them on the node as the deploy user, where `kubectl` means
   `sudo k3s kubectl`.
 - **Silencing.** In Grafana, go to Alerting → Silences (Alertmanager data source)
@@ -294,6 +296,19 @@ statements. Fix the lock order in the code path involved.
 A transaction has been open for over 5 minutes. Find it in `pg_stat_activity`
 and end it with `pg_terminate_backend` if it is stuck. Long transactions block
 vacuum and hold locks.
+
+### OpenSearchDiskSpaceLow
+
+An OpenSearch node's disk is over 85% full. Past that low watermark it stops
+placing new shards, so the next daily log index can't be created; at 95% it
+makes indices read-only. Check that the ISM policy is deleting log indices
+after 30 days, then look at the biggest indices with `_cat/indices?s=store.size:desc`.
+
+### OpenSearchJvmHeapHigh
+
+A node's JVM heap has stayed over 90% for 15 minutes, so expect long GC pauses
+and circuit-breaker rejections. Look for heavy aggregations or a mapping
+explosion in the log indices (the OpenSearch dashboard shows heap and GC).
 
 ### OpenSearchClusterNotGreen
 

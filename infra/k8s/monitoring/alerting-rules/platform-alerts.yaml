@@ -134,15 +134,18 @@ spec:
             description: 'Start with: velero backup get, then velero backup logs <name>.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#velerobackupfailed'
 
-        # The schedules run daily.
+        # Each schedule against its own cadence (backup/backup-schedule.yaml):
+        # daily-full-backup runs every day, the weekly-* ones on Sundays.
         - alert: VeleroNoRecentBackup
           expr: |
-            time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > 26 * 3600
+            (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule=~"daily-.+"}) > 26 * 3600)
+            or
+            (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule=~"weekly-.+"}) > 8 * 86400)
           for: 1h
           labels:
             severity: warning
             team: infra
           annotations:
             summary: 'No successful Velero backup of {{ $labels.schedule }} for {{ $value | humanizeDuration }}'
-            description: 'The daily cluster backup has stopped succeeding; the last good one is getting old.'
+            description: 'The schedule has missed its last run (daily schedules after 26 hours, weekly ones after 8 days); the last good backup is getting old.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#veleronorecentbackup'
