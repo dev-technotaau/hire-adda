@@ -37,7 +37,7 @@
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 8 },
       "targets": [
         {
-          "expr": "sum(rate(http_requests_total{namespace=\"hire-adda\",status=~\"5..\"}[5m])) / sum(rate(http_requests_total{namespace=\"hire-adda\"}[5m])) * 100",
+          "expr": "(sum(rate(http_requests_total{namespace=\"hire-adda\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace=\"hire-adda\"}[5m])) * 100",
           "legendFormat": "Error %"
         }
       ],
