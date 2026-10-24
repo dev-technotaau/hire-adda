@@ -111,9 +111,8 @@ spec:
           env:
             - name: REDIS_ADDR
               value: 'redis://localhost:6379'
-            # One OS thread for Go: with one per node CPU, each scrape burst
-            # ran on several cores at once and was CFS-throttled (~45% of
-            # periods even at 200m) while averaging ~0.001 cores.
+            # One OS thread for Go, so a scrape burst can't spread over all the
+            # node's cores within one CFS period.
             - name: GOMAXPROCS
               value: '1'
             - name: REDIS_PASSWORD
@@ -121,15 +120,16 @@ spec:
                 configMapKeyRef:
                   name: backend-config
                   key: REDIS_PASSWORD
-          # At a 50m limit each scrape was CPU-throttled (87% of periods, Oct
-          # 2026), which kept CPUThrottlingHigh firing.
+          # Each scrape is a ~30ms CPU burst. A 50m or 200m limit (5 or 20ms per
+          # 100ms CFS period) throttled 87% / ~40% of the periods it ran in
+          # (Oct 2026) while it averaged ~0.001 cores; 500m fits the burst.
           resources:
             requests:
               memory: '16Mi'
               cpu: '10m'
             limits:
               memory: '32Mi'
-              cpu: '200m'
+              cpu: '500m'
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
