@@ -19,6 +19,14 @@ RUN npm ci
 # Copy source code
 COPY . .
 
+# Raise the V8 old-space limit for the build. `npm run build` (tsc) OOM'd
+# here with "JavaScript heap out of memory" (exit 134) once the external jobs
+# engine and its Prisma models joined the program: Node's default limit, taken
+# from the runner's memory, is below what type-checking it now needs. Set as
+# ENV (after COPY, so the npm ci layer stays cached) to cover every node
+# invocation of the build.
+ENV NODE_OPTIONS=--max-old-space-size=6144
+
 # Build TypeScript (Sentry token mounted as secret, not baked into layer)
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
     SENTRY_AUTH_TOKEN=$(cat /run/secrets/SENTRY_AUTH_TOKEN 2>/dev/null) \

@@ -77,7 +77,10 @@ ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
 # Set as ENV, not inline, so it also covers any other node invocation in this
 # stage. Not set in package.json: `NODE_OPTIONS=... next build` is POSIX-only
 # syntax and would break local Windows builds (cross-env is not a dependency).
-ENV NODE_OPTIONS=--max-old-space-size=4096
+# Raised from 4096 (24 Oct 2026) for headroom as the app grew: the external
+# jobs console and the company claim pages added about 40 routes, and the
+# backend build in the same CD run had just outgrown its default limit.
+ENV NODE_OPTIONS=--max-old-space-size=6144
 
 # Sentry token mounted as secret, not baked into layer
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \

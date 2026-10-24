@@ -15,6 +15,10 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
+    # The type-aware lint and tsc outgrew Node's default heap on the runner
+    # ("JavaScript heap out of memory", exit 134); every step gets headroom.
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
     strategy:
       matrix:
         node-version: [20.x, 22.x]
@@ -64,6 +68,9 @@ jobs:
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
+    # Same headroom as the backend job: lint, tsc and next build grow with the app.
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
     strategy:
       matrix:
         node-version: [20.x, 22.x]
