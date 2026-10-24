@@ -7,7 +7,8 @@
  *
  * Used by proxy.ts (a valid session: redirect at once) and by the pages at
  * app/settings and app/profile (an expired session: resolve once it's
- * refreshed).
+ * refreshed). The `?tab=` values must match the tab keys of each role's
+ * settings page.
  */
 
 const SETTINGS: Record<string, string> = {

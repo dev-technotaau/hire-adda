@@ -91,7 +91,13 @@ function readPlace(place: unknown, countries: string[], places: string[]): void 
       if (s) places.push(s);
     }
     const name = str(obj.name);
-    if (name && obj !== address) places.push(name);
+    if (name) {
+      // A Country (the usual shape of applicantLocationRequirements) is named,
+      // not addressed; a typed area's or a Place's name is location text.
+      const types = asArray(obj['@type'] as string | string[] | undefined);
+      if (types.some((t) => typeof t === 'string' && /^country$/i.test(t))) countries.push(name);
+      else if (obj !== address || types.length > 0) places.push(name);
+    }
   }
 }
 

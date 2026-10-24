@@ -242,6 +242,8 @@ describe('claim emails', () => {
       reference: 'CLM-ABCDEFGH',
       reason: 'GSTIN <img src=x onerror=alert(1)> does not match',
     });
-    expect(rejected.html).not.toContain('<img');
+    // The layout's own logo is an <img>: look for the injected one
+    expect(rejected.html).not.toContain('<img src=x');
+    expect(rejected.html).toContain('&#60;img src=x onerror=alert(1)&#62;');
   });
 });

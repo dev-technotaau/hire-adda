@@ -3197,11 +3197,7 @@
     { "name": "Seagram", "scope": "GLOBAL" },
     { "name": "D.M.G. Grupo Holding", "scope": "GLOBAL" },
     { "name": "East Asiatic Company", "scope": "GLOBAL" },
-    {
-      "name": "Crédit Lyonnais",
-      "website": "https://web.archive.org/*/http://www.creditlyonnais.fr",
-      "scope": "GLOBAL"
-    },
+    { "name": "Crédit Lyonnais", "website": "http://www.creditlyonnais.fr", "scope": "GLOBAL" },
     { "name": "PSA Group", "website": "http://www.groupe-psa.com", "scope": "GLOBAL" },
     { "name": "AEG", "scope": "GLOBAL" },
     { "name": "Cassella", "scope": "GLOBAL" },
@@ -4989,7 +4985,7 @@
     { "name": "Ocado", "website": "https://ocadogroup.com", "scope": "GLOBAL" },
     { "name": "Orange", "website": "http://www.orange.co.uk", "scope": "GLOBAL" },
     { "name": "PartyGaming", "scope": "GLOBAL" },
-    { "name": "P&O", "scope": "GLOBAL" },
+    { "name": "P&O", "website": "http://www.pogroup.com", "scope": "GLOBAL" },
     { "name": "P&O Cruises", "website": "https://www.pocruises.com", "scope": "GLOBAL" },
     { "name": "Pennon Group", "website": "https://pennon-group.co.uk", "scope": "GLOBAL" },
     { "name": "Persimmon", "website": "https://www.persimmonhomes.com", "scope": "GLOBAL" },
