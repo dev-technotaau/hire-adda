@@ -1,0 +1,28 @@
+# ============================================================
+# External jobs engine — ServiceMonitor
+# Scrapes the ingest worker's metrics port (job_ingest_* series, task 1.13).
+# The API pods export the same metric names, but only the worker sets them.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ingest-worker-monitor
+  namespace: monitoring
+  labels:
+    app: ingest-worker
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - hire-adda
+  selector:
+    matchLabels:
+      app: ingest-worker
+  # Puts app="ingest-worker" on every series; the alert rules select on it.
+  targetLabels:
+    - app
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

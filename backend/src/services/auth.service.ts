@@ -454,13 +454,8 @@ export const login = async (
   // A one-time server write had no disconnect cleanup, so it could leave
   // a permanent "online" ghost if the browser tracker never started.
 
-  // Post-login security checks: device fingerprint, geolocation anomaly (fire-and-forget)
-  void import('../services/device-security.service')
-    .then(({ postLoginChecks }) => {
-      const fingerprint = (data as Record<string, unknown>).deviceFingerprint as string | undefined;
-      return postLoginChecks(user.id, ipAddress || '', userAgent || '', fingerprint);
-    })
-    .catch(() => {});
+  // Device and location checks run in the controller (runSignInChecks), which
+  // has the request's device ID.
 
   return {
     user: {

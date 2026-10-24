@@ -16,15 +16,10 @@ import {
   AlertCircle,
   UserCheck,
   UserX,
-  Calendar,
   ChevronRight,
   Sparkles,
   WandSparkles,
   Copy,
-  Shield,
-  Accessibility,
-  Globe,
-  FileText,
   CheckCircle,
 } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
@@ -43,14 +38,13 @@ import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { useRecommendedCandidates } from '@/hooks/use-recommendations';
 import { ROUTES } from '@/constants/routes';
-import { QUERY_KEYS, PAGINATION } from '@/constants/config';
+import { QUERY_KEYS } from '@/constants/config';
 import {
   JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
   WORK_MODE_LABELS,
   SHIFT_TYPE_LABELS,
   EXPERIENCE_LEVEL_LABELS,
-  SALARY_TYPE_LABELS,
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_COLORS,
   FUNCTIONAL_AREA_LABELS,
@@ -74,6 +68,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   CLOSED: 'neutral',
   DRAFT: 'warning',
   EXPIRED: 'error',
+  PAUSED: 'warning',
 };
 
 const statusColorMap: Record<string, BadgeVariant> = {
@@ -171,6 +166,8 @@ export default function JobDetailPage() {
   });
 
   const job = jobData?.data;
+  // Synced from the employer's ATS ("Connect your ATS"): edited and closed there.
+  const synced = job?.origin === 'EXTERNAL';
   const applications = applicationsData?.data?.items || [];
   const applicationsPagination = applicationsData?.data;
 
@@ -292,6 +289,7 @@ export default function JobDetailPage() {
                 </p>
               ) : null}
               <div className="mt-2 flex flex-wrap gap-1.5">
+                {synced && <Badge variant="info">Synced from your ATS</Badge>}
                 {job.isConfidential && <Badge variant="warning">Confidential</Badge>}
                 {job.scheduledPublishAt && job.status === 'DRAFT' && (
                   <Badge variant="info">Scheduled: {formatDate(job.scheduledPublishAt)}</Badge>
@@ -343,41 +341,58 @@ export default function JobDetailPage() {
                   Clone
                 </Button>
               </Tooltip>
-              <Tooltip
-                content={
-                  job.status === 'CLOSED' || job.status === 'EXPIRED'
-                    ? 'Cannot edit a closed or expired job'
-                    : 'Edit job details'
-                }
-              >
-                <Link href={ROUTES.EMPLOYER.JOB_EDIT(job.id)}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Pencil className="h-4 w-4" />}
-                    disabled={job.status === 'CLOSED' || job.status === 'EXPIRED'}
+              {synced ? (
+                <Tooltip content="This job syncs from your applicant tracking system: edit or close it there">
+                  <span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Pencil className="h-4 w-4" />}
+                      disabled
+                    >
+                      Edit in your ATS
+                    </Button>
+                  </span>
+                </Tooltip>
+              ) : (
+                <>
+                  <Tooltip
+                    content={
+                      job.status === 'CLOSED' || job.status === 'EXPIRED'
+                        ? 'Cannot edit a closed or expired job'
+                        : 'Edit job details'
+                    }
                   >
-                    Edit
-                  </Button>
-                </Link>
-              </Tooltip>
-              <Tooltip
-                content={
-                  job.status !== 'OPEN'
-                    ? 'Only open jobs can be deactivated'
-                    : 'Close this job listing'
-                }
-              >
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  leftIcon={<Power className="h-4 w-4" />}
-                  onClick={() => setShowDeactivateModal(true)}
-                  disabled={job.status !== 'OPEN'}
-                >
-                  Deactivate
-                </Button>
-              </Tooltip>
+                    <Link href={ROUTES.EMPLOYER.JOB_EDIT(job.id)}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Pencil className="h-4 w-4" />}
+                        disabled={job.status === 'CLOSED' || job.status === 'EXPIRED'}
+                      >
+                        Edit
+                      </Button>
+                    </Link>
+                  </Tooltip>
+                  <Tooltip
+                    content={
+                      job.status !== 'OPEN'
+                        ? 'Only open jobs can be deactivated'
+                        : 'Close this job listing'
+                    }
+                  >
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      leftIcon={<Power className="h-4 w-4" />}
+                      onClick={() => setShowDeactivateModal(true)}
+                      disabled={job.status !== 'OPEN'}
+                    >
+                      Deactivate
+                    </Button>
+                  </Tooltip>
+                </>
+              )}
             </div>
           </div>
         </Card>
@@ -456,15 +471,17 @@ export default function JobDetailPage() {
                     this job to stop receiving new applications.
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Power className="h-4 w-4" />}
-                  onClick={() => setShowDeactivateModal(true)}
-                  className="shrink-0"
-                >
-                  Close Job
-                </Button>
+                {!synced && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Power className="h-4 w-4" />}
+                    onClick={() => setShowDeactivateModal(true)}
+                    className="shrink-0"
+                  >
+                    Close Job
+                  </Button>
+                )}
               </div>
             </Card>
           )}

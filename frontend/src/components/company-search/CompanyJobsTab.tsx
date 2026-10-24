@@ -297,6 +297,7 @@ export default function CompanyJobsTab({
                   },
                 }}
                 isGuest={isGuest}
+                applySurface="company_page"
               />
             </li>
           ))}

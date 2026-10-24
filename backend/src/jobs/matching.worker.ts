@@ -6,6 +6,7 @@ import logger from '../config/logger';
 import { MATCHING_QUEUE_NAME, matchingQueue } from './matching.queue';
 import { matchingService } from '../services/matching.service';
 import { notificationService } from '../services/notification.service';
+import { digestPolicy, DUE_AFTER_MS } from '../services/digest-policy.service';
 import { prisma } from '../config/prisma';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
@@ -15,6 +16,8 @@ interface MatchCandidatesData {
 
 interface MatchJobsData {
   userId: string;
+  /** Set on a digest the policy held back and rescheduled (see 'notify-match-digest'). */
+  held?: boolean;
 }
 
 type MatchingJobData = MatchCandidatesData | MatchJobsData;
@@ -35,27 +38,36 @@ const MATCH_COOLDOWN_MS = Number(process.env.MATCH_DIGEST_COOLDOWN_MS ?? 10 * 60
 const MATCH_DIGEST_MAX_ROWS = 100;
 
 /**
+ * When this candidate last got a match digest (ms), or null. Only the digest
+ * marks its rows `pushSent`; the weekly recommendation digest and the clearing
+ * of unsendable rows set `notificationsSent` alone.
+ */
+async function lastMatchDigestAt(userId: string): Promise<number | null> {
+  const agg = await prisma.jobCandidateMatch.aggregate({
+    where: { candidateId: userId, pushSent: true, notifiedAt: { not: null } },
+    _max: { notifiedAt: true },
+  });
+  return agg._max.notifiedAt?.getTime() ?? null;
+}
+
+/**
  * Schedule this candidate's coalesced match digest (`notify-match-digest`).
  *
  * Both matching directions record pending `JobCandidateMatch` rows and then
- * call this, so a candidate gets one cooldown and one message however the
- * matches arrived. At most one digest is pending per candidate — later calls
- * join it until it runs. Immediate when the candidate is outside the cooldown,
- * otherwise scheduled for the moment it lapses.
+ * call this, so a candidate gets one message however the matches arrived. At
+ * most one digest is pending per candidate — later calls join it until it
+ * runs. The first match after a quiet spell goes out at once; after a digest
+ * the next waits until it is due (the `job_match` cadence, daily by default —
+ * task 0.8), so a stream of new jobs becomes one message a day, not one every
+ * cooldown. The policy check when it runs covers a WEEKLY or OFF choice.
  *
  * `lastSentAt` (ms) can be passed when the caller already looked it up; null
  * means never sent.
  */
 async function scheduleMatchDigest(userId: string, lastSentAt?: number | null): Promise<void> {
-  let last = lastSentAt;
-  if (last === undefined) {
-    const agg = await prisma.jobCandidateMatch.aggregate({
-      where: { candidateId: userId, notificationsSent: true, notifiedAt: { not: null } },
-      _max: { notifiedAt: true },
-    });
-    last = agg._max.notifiedAt?.getTime() ?? null;
-  }
-  const delay = last === null ? 0 : Math.max(0, MATCH_COOLDOWN_MS - (Date.now() - last));
+  const last = lastSentAt === undefined ? await lastMatchDigestAt(userId) : lastSentAt;
+  const gap = Math.max(MATCH_COOLDOWN_MS, DUE_AFTER_MS.DAILY);
+  const delay = last === null ? 0 : Math.max(0, gap - (Date.now() - last));
 
   await matchingQueue.add(
     'notify-match-digest',
@@ -118,9 +130,11 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                   if (eligible.length > 0) {
                     const rows = await prisma.jobCandidateMatch.groupBy({
                       by: ['candidateId'],
+                      // pushSent: rows a match digest actually went out for
+                      // (see lastMatchDigestAt).
                       where: {
                         candidateId: { in: eligible.map((m) => m.userId) },
-                        notificationsSent: true,
+                        pushSent: true,
                         notifiedAt: { not: null },
                       },
                       _max: { notifiedAt: true },
@@ -274,10 +288,49 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                 }
 
                 case 'notify-match-digest': {
-                  // The coalesced send for the employer-post direction. Every
+                  // The coalesced send for both directions. Every
                   // JobCandidateMatch row still flagged unsent for this
                   // candidate becomes ONE "top 5 + view all" message.
-                  const { userId } = job.data as MatchJobsData;
+                  const { userId, held } = job.data as MatchJobsData;
+
+                  const waiting = await prisma.jobCandidateMatch.count({
+                    where: { candidateId: userId, notificationsSent: false },
+                  });
+                  if (waiting === 0) return { notifiedCount: 0 };
+
+                  // The `job_match` digest policy (task 0.8): cadence (daily
+                  // by default), quiet hours and the shared daily budget.
+                  const last = await lastMatchDigestAt(userId);
+                  const decision = await digestPolicy.canSend(
+                    userId,
+                    'job_match',
+                    last === null ? null : new Date(last)
+                  );
+                  if (!decision.ok) {
+                    if (decision.reason === 'opted_out') {
+                      // Turned off: clear what's waiting so it doesn't pile up.
+                      await prisma.jobCandidateMatch.updateMany({
+                        where: { candidateId: userId, notificationsSent: false },
+                        data: { notificationsSent: true, notifiedAt: new Date() },
+                      });
+                      return { notifiedCount: 0, held: 'opted_out' };
+                    }
+                    // Held, not dropped: the rows stay pending and the digest
+                    // runs again when it may go. This job still holds its own
+                    // deduplication id, so the retry takes the other one.
+                    const retryAt = decision.retryAt?.getTime() ?? Date.now() + 60 * 60_000;
+                    await matchingQueue.add(
+                      'notify-match-digest',
+                      { userId, held: !held },
+                      {
+                        delay: Math.max(60_000, retryAt - Date.now()),
+                        deduplication: {
+                          id: held ? `match-digest-${userId}` : `match-digest-held-${userId}`,
+                        },
+                      }
+                    );
+                    return { notifiedCount: 0, held: decision.reason };
+                  }
 
                   const pending = await prisma.jobCandidateMatch.findMany({
                     where: { candidateId: userId, notificationsSent: false },

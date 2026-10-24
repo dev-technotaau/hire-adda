@@ -278,12 +278,15 @@ export default function AdminDashboard() {
       sparkColor: '#F5880A',
     },
     {
-      label: 'Active Jobs',
+      label: 'Active Employer Jobs',
       value: stats?.activeJobs ?? 0,
       icon: Briefcase,
       color: 'text-[var(--success)] bg-[var(--success-light)]',
       sparkData: appStats?.dailyTrend?.map((d) => ({ v: d.count })),
       sparkColor: '#10B981',
+      hint: stats?.externalActiveJobs
+        ? `+ ${stats.externalActiveJobs.toLocaleString()} external jobs live`
+        : undefined,
     },
     {
       label: 'Total Applications',
@@ -552,6 +555,9 @@ export default function AdminDashboard() {
                       </span>
                     )}
                   </div>
+                  {'hint' in card && card.hint && (
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">{card.hint}</p>
+                  )}
                 </div>
               </div>
               {card.sparkData && card.sparkData.length > 1 && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS } from '@/constants/config';
@@ -18,6 +19,9 @@ export function useJob(id: string) {
     queryKey: QUERY_KEYS.JOBS.DETAIL(id),
     queryFn: () => jobService.getJob(id),
     enabled: !!id,
+    // A job that doesn't exist (404) or has closed (410) won't on a retry.
+    retry: (failures, error) =>
+      ![404, 410].includes((error as { statusCode?: number })?.statusCode ?? 0) && failures < 1,
   });
 }
 
@@ -26,6 +30,33 @@ export function useAppliedJobs(page?: number, limit?: number, status?: string) {
     queryKey: [...QUERY_KEYS.JOBS.APPLIED, page, limit, status],
     queryFn: () => jobService.getAppliedJobs(page, limit, status),
   });
+}
+
+type AppliedIds = { applied: string[]; appliedElsewhere: string[] };
+const APPLIED_IDS_KEY = [...QUERY_KEYS.JOBS.APPLIED, 'ids'];
+
+/**
+ * The candidate's "Applied" badges: every job applied to here, and every
+ * external job they said they applied to on the employer's site. Under the
+ * APPLIED key, so an apply refreshes it; `markApplied` shows it at once.
+ */
+export function useAppliedJobIds() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: APPLIED_IDS_KEY,
+    queryFn: () => jobService.getAppliedJobIds(),
+  });
+  const applied = useMemo(() => new Set(query.data?.applied ?? []), [query.data]);
+  const appliedElsewhere = useMemo(() => new Set(query.data?.appliedElsewhere ?? []), [query.data]);
+  const markApplied = useCallback(
+    (jobId: string) =>
+      queryClient.setQueryData<AppliedIds>(APPLIED_IDS_KEY, (prev) => ({
+        applied: [jobId, ...(prev?.applied ?? [])],
+        appliedElsewhere: prev?.appliedElsewhere ?? [],
+      })),
+    [queryClient],
+  );
+  return { applied, appliedElsewhere, markApplied, isLoading: query.isLoading };
 }
 
 export function useSavedJobs(page?: number, limit?: number) {

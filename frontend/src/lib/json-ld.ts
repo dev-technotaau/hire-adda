@@ -587,6 +587,20 @@ export type EmploymentType =
   | 'PER_DIEM'
   | 'OTHER';
 
+/** Our job types in schema.org's words (`CONTRACT` isn't one of them: Google rejects it). */
+const EMPLOYMENT_TYPE_OF: Record<string, EmploymentType> = {
+  FULL_TIME: 'FULL_TIME',
+  PART_TIME: 'PART_TIME',
+  CONTRACT: 'CONTRACTOR',
+  INTERNSHIP: 'INTERN',
+  FREELANCE: 'TEMPORARY',
+};
+
+/** A job's schema.org employment type, or undefined when it has none we can name. */
+export function employmentTypeFor(jobType: string | null | undefined): EmploymentType | undefined {
+  return jobType ? EMPLOYMENT_TYPE_OF[jobType] : undefined;
+}
+
 interface MoneyRange {
   currency: string; // ISO 4217 — 'INR'
   min: number;
@@ -610,7 +624,8 @@ export interface JobPostingInput {
   description: string; // HTML allowed, up to 3000 chars recommended
   datePosted: string; // ISO 8601
   validThrough?: string; // ISO 8601 — when the posting closes
-  employmentType: EmploymentType | EmploymentType[];
+  /** Left out when the job's type isn't known (a source that gave none). */
+  employmentType?: EmploymentType | EmploymentType[];
   /** Employer Organization @id or inline object. */
   hiringOrganization: { name: string; url?: string; logo?: string; sameAs?: string[] };
   /** Physical location OR remote flag. Provide one. */
@@ -661,7 +676,7 @@ export function jobPostingSchema(input: JobPostingInput): JsonLd {
     description: input.description,
     datePosted: input.datePosted,
     ...(input.validThrough ? { validThrough: input.validThrough } : {}),
-    employmentType: input.employmentType,
+    ...(input.employmentType ? { employmentType: input.employmentType } : {}),
     hiringOrganization: {
       '@type': 'Organization',
       name: input.hiringOrganization.name,

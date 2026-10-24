@@ -1,0 +1,398 @@
+import crypto from 'crypto';
+import {
+  ApplyMethod,
+  type EducationLevel,
+  type ExperienceLevel,
+  type FunctionalArea,
+  type JobSeoMode,
+  type JobType,
+  type Prisma,
+  type SalaryType,
+  type WorkMode,
+} from '@prisma/client';
+import type { NormalisedJob } from '../types';
+import { SNIPPET_CHARS, type FieldPolicy } from '../policy/field-policy';
+import { escapeHtml, truncateWords } from '../pipeline/text';
+
+/**
+ * What an external job's JobPost holds, from its normalised record
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * The field publish policy decides what is shown (free-routes §3.14); fields
+ * a person edited are locked and keep their values on every sync; contact
+ * fields always stay empty (master §10.3). Pure: the persist path writes it.
+ */
+
+/** Fields a super-admin may edit and lock on an external job. */
+export const EDITABLE_FIELDS = [
+  'title',
+  'description',
+  'requirements',
+  'benefits',
+  'location',
+  'additionalLocations',
+  'isRemote',
+  'workMode',
+  'type',
+  'salaryMin',
+  'salaryMax',
+  'salaryType',
+  'currency',
+  'experienceMin',
+  'experienceMax',
+  'experienceLevel',
+  'educationRequired',
+  'functionalArea',
+  'department',
+  'roleCategory',
+  'industry',
+  'skillsRequired',
+  'expiresAt',
+  'numberOfOpenings',
+] as const;
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+/** A record's edits and per-record field policy (`ExternalJobLink.overrides`). */
+export interface RecordOverrides {
+  fields?: Partial<FieldPolicy>;
+  values?: Partial<Record<EditableField, unknown>>;
+}
+
+export function parseOverrides(value: unknown): RecordOverrides {
+  if (!value || typeof value !== 'object') return {};
+  const v = value as RecordOverrides;
+  return {
+    fields: v.fields && typeof v.fields === 'object' ? v.fields : undefined,
+    values: v.values && typeof v.values === 'object' ? v.values : undefined,
+  };
+}
+
+/** The 8-character slug suffix that stays the same for a job across runs (master §6.6). */
+export function stableShortId(sourceKey: string, externalId: string): string {
+  const hex = crypto.createHash('sha1').update(`${sourceKey}:${externalId}`).digest('hex');
+  return BigInt(`0x${hex.slice(0, 12)}`)
+    .toString(36)
+    .padStart(8, '0')
+    .slice(-8);
+}
+
+/** The JobPost columns an external job's content fills (the "content" part). */
+export interface JobContent {
+  title: string;
+  description: string;
+  requirements: string | null;
+  benefits: string | null;
+  location: string;
+  additionalLocations: string[];
+  latitude: number | null;
+  longitude: number | null;
+  isRemote: boolean;
+  workMode: WorkMode | null;
+  type: JobType;
+  jobTypeKnown: boolean;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryType: SalaryType | null;
+  currency: string;
+  salaryDisclosed: boolean;
+  experienceMin: number;
+  experienceMax: number | null;
+  experienceLevel: ExperienceLevel | null;
+  experienceKnown: boolean;
+  educationRequired: EducationLevel | null;
+  functionalArea: FunctionalArea | null;
+  department: string | null;
+  roleCategory: string | null;
+  industry: string | null;
+  skillsRequired: string[];
+  expiresAt: Date | null;
+  sourcePostedAt: Date | null;
+  numberOfOpenings: number | null;
+  isWalkIn: boolean;
+  walkInVenue: string | null;
+  walkInStartDate: Date | null;
+  walkInEndDate: Date | null;
+  walkInTime: string | null;
+  externalApplyUrl: string;
+}
+
+/** A snippet: the first lines of the text and a pointer to the full posting. */
+export function snippetHtml(job: NormalisedJob): string {
+  const text = truncateWords(job.descriptionText.replace(/\s+/g, ' ').trim(), SNIPPET_CHARS);
+  return `<p>${escapeHtml(text)}</p><p>Read the full description on ${escapeHtml(job.companyName)}'s site.</p>`;
+}
+
+function dateOrNull(iso: string | null): Date | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+
+/** The job's content under the field policy (before locked fields and edits). */
+export function contentFor(job: NormalisedJob, fields: FieldPolicy): JobContent {
+  return {
+    title: job.title,
+    description:
+      fields.description === 'FULL' && !job.snippetOnly ? job.descriptionHtml : snippetHtml(job),
+    requirements: fields.requirements && fields.description === 'FULL' ? job.requirements : null,
+    benefits: fields.benefits && fields.description === 'FULL' ? job.benefits : null,
+    location: job.location,
+    additionalLocations: job.additionalLocations,
+    latitude: job.latitude,
+    longitude: job.longitude,
+    isRemote: job.isRemote,
+    workMode: job.workMode,
+    type: job.jobType,
+    jobTypeKnown: job.jobTypeKnown,
+    salaryMin: fields.salary ? job.salaryMin : null,
+    salaryMax: fields.salary ? job.salaryMax : null,
+    salaryType: fields.salary ? job.salaryType : null,
+    currency: job.currency,
+    salaryDisclosed: fields.salary && job.salaryDisclosed,
+    experienceMin: fields.experience ? job.experienceMin : 0,
+    experienceMax: fields.experience ? job.experienceMax : null,
+    experienceLevel: fields.experience ? job.experienceLevel : null,
+    experienceKnown: fields.experience && job.experienceKnown,
+    educationRequired: fields.education ? job.educationRequired : null,
+    functionalArea: job.functionalArea,
+    department: job.department,
+    roleCategory: job.roleCategory,
+    industry: job.industry,
+    skillsRequired: fields.skills ? job.skills : [],
+    expiresAt: dateOrNull(job.sourceExpiresAt),
+    sourcePostedAt: dateOrNull(job.sourcePostedAt),
+    numberOfOpenings: job.numberOfOpenings,
+    isWalkIn: job.isWalkIn,
+    walkInVenue: job.walkInVenue,
+    walkInStartDate: dateOrNull(job.walkInStartDate),
+    walkInEndDate: dateOrNull(job.walkInEndDate),
+    walkInTime: job.walkInTime,
+    externalApplyUrl: job.applyUrl,
+  };
+}
+
+/** Edited values win, then the content; values come back typed for the columns. */
+export function applyEdits(content: JobContent, overrides: RecordOverrides): JobContent {
+  const values = overrides.values ?? {};
+  const out: JobContent = { ...content };
+  for (const [key, raw] of Object.entries(values) as Array<[EditableField, unknown]>) {
+    if (raw === undefined) continue;
+    switch (key) {
+      case 'expiresAt':
+        out.expiresAt = raw ? new Date(String(raw)) : null;
+        break;
+      case 'skillsRequired':
+      case 'additionalLocations':
+        out[key] = Array.isArray(raw) ? raw.map(String) : [];
+        break;
+      case 'salaryMin':
+      case 'salaryMax':
+      case 'experienceMax':
+      case 'numberOfOpenings':
+        out[key] = raw === null || raw === '' ? null : Number(raw);
+        break;
+      case 'experienceMin':
+        out.experienceMin = Number(raw) || 0;
+        out.experienceKnown = true;
+        break;
+      case 'isRemote':
+        out.isRemote = Boolean(raw);
+        break;
+      case 'type':
+        out.type = raw as JobType;
+        out.jobTypeKnown = true;
+        break;
+      default:
+        (out as unknown as Record<string, unknown>)[key] = raw;
+    }
+  }
+  if (values.salaryMin !== undefined || values.salaryMax !== undefined) {
+    out.salaryDisclosed = out.salaryMin !== null || out.salaryMax !== null;
+  }
+  return out;
+}
+
+/** The JobPost row for a newly published external job. */
+export function jobCreateData(args: {
+  content: JobContent;
+  companyId: string;
+  sourceId: string;
+  slug: string;
+  seoMode: JobSeoMode;
+  now: Date;
+}): Prisma.JobPostUncheckedCreateInput {
+  const c = args.content;
+  return {
+    companyId: args.companyId,
+    slug: args.slug,
+    publicSearchable: true,
+    title: c.title,
+    description: c.description,
+    requirements: c.requirements,
+    benefits: c.benefits,
+    type: c.type,
+    status: 'OPEN',
+    // Unknown stays null: the column defaults to ON_SITE.
+    workMode: c.workMode,
+    industry: c.industry,
+    department: c.department,
+    roleCategory: c.roleCategory,
+    functionalArea: c.functionalArea,
+    experienceMin: c.experienceMin,
+    experienceMax: c.experienceMax,
+    experienceLevel: c.experienceLevel,
+    educationRequired: c.educationRequired,
+    location: c.location,
+    additionalLocations: c.additionalLocations,
+    latitude: c.latitude,
+    longitude: c.longitude,
+    isRemote: c.isRemote,
+    salaryMin: c.salaryMin,
+    salaryMax: c.salaryMax,
+    currency: c.currency,
+    salaryType: c.salaryType,
+    salaryDisclosed: c.salaryDisclosed,
+    skillsRequired: c.skillsRequired,
+    numberOfOpenings: c.numberOfOpenings,
+    // External jobs are never featured, premium or urgent (master §9.8).
+    urgencyLevel: 'NORMAL',
+    isFeatured: false,
+    isPremium: false,
+    isConfidential: false,
+    postingVisibility: 'PUBLIC',
+    applyMethod: ApplyMethod.EXTERNAL_URL,
+    externalApplyUrl: c.externalApplyUrl,
+    isWalkIn: c.isWalkIn,
+    walkInVenue: c.walkInVenue,
+    walkInStartDate: c.walkInStartDate,
+    walkInEndDate: c.walkInEndDate,
+    walkInTime: c.walkInTime,
+    // Contact fields stay empty: candidates apply through the source.
+    contactPerson: null,
+    contactEmail: null,
+    contactPhone: null,
+    walkInContactPerson: null,
+    walkInContactPhone: null,
+    expiresAt: c.expiresAt,
+    publishedAt: args.now,
+    origin: 'EXTERNAL',
+    sourceId: args.sourceId,
+    sourcePostedAt: c.sourcePostedAt,
+    seoMode: args.seoMode,
+    experienceKnown: c.experienceKnown,
+    jobTypeKnown: c.jobTypeKnown,
+  };
+}
+
+/** Columns compared and written on an update (the content part). */
+const CONTENT_COLUMNS: Array<keyof JobContent> = [
+  'title',
+  'description',
+  'requirements',
+  'benefits',
+  'location',
+  'additionalLocations',
+  'latitude',
+  'longitude',
+  'isRemote',
+  'workMode',
+  'type',
+  'jobTypeKnown',
+  'salaryMin',
+  'salaryMax',
+  'salaryType',
+  'currency',
+  'salaryDisclosed',
+  'experienceMin',
+  'experienceMax',
+  'experienceLevel',
+  'experienceKnown',
+  'educationRequired',
+  'functionalArea',
+  'department',
+  'roleCategory',
+  'industry',
+  'skillsRequired',
+  'expiresAt',
+  'sourcePostedAt',
+  'numberOfOpenings',
+  'isWalkIn',
+  'walkInVenue',
+  'walkInStartDate',
+  'walkInEndDate',
+  'walkInTime',
+  'externalApplyUrl',
+];
+
+function comparable(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object' && value !== null && 'toNumber' in value) {
+    return (value as { toNumber: () => number }).toNumber();
+  }
+  if (Array.isArray(value)) return JSON.stringify(value);
+  return value;
+}
+
+export type FieldDiff = Record<string, { before: unknown; after: unknown }>;
+
+/** What changes between the live job and the new content, skipping locked fields. */
+export function diffContent(
+  current: Record<string, unknown>,
+  next: JobContent,
+  lockedFields: string[]
+): { data: Record<string, unknown>; diff: FieldDiff } {
+  const locked = new Set(lockedFields);
+  const data: Record<string, unknown> = {};
+  const diff: FieldDiff = {};
+  for (const column of CONTENT_COLUMNS) {
+    if (locked.has(column)) continue;
+    // Coordinates follow the location; a lock on location keeps them too.
+    if ((column === 'latitude' || column === 'longitude') && locked.has('location')) continue;
+    const before = comparable(current[column]);
+    const after = comparable(next[column]);
+    if (before === after) continue;
+    data[column] = next[column];
+    if (column !== 'latitude' && column !== 'longitude') {
+      diff[column] = {
+        before: column === 'description' ? summarise(current[column]) : (current[column] ?? null),
+        after: column === 'description' ? summarise(next[column]) : (next[column] ?? null),
+      };
+    }
+  }
+  return { data, diff };
+}
+
+function summarise(value: unknown): unknown {
+  if (typeof value !== 'string') return value ?? null;
+  return {
+    length: value.length,
+    hash: crypto.createHash('sha1').update(value).digest('hex').slice(0, 12),
+  };
+}
+
+/** The kinds of change a diff holds, for the change feed and notifications. */
+export function changeKinds(diff: FieldDiff): string[] {
+  const kinds = new Set<string>();
+  for (const field of Object.keys(diff)) {
+    if (field === 'title') kinds.add('TITLE');
+    else if (field.startsWith('salary') || field === 'currency') kinds.add('SALARY');
+    else if (['location', 'additionalLocations', 'isRemote', 'workMode'].includes(field)) {
+      kinds.add('LOCATION');
+    } else if (['description', 'requirements', 'benefits'].includes(field))
+      kinds.add('DESCRIPTION');
+    else if (field === 'expiresAt') kinds.add('EXPIRY');
+    else if (field === 'companyId') kinds.add('COMPANY');
+    else kinds.add('OTHER');
+  }
+  return [...kinds];
+}
+
+/** Changes a super-admin hears about at once (free-routes §3.15). */
+export const NOTABLE_KINDS = new Set(['TITLE', 'SALARY', 'LOCATION', 'COMPANY', 'REOPENED']);
+
+/** A content hash over everything that would change the public job. */
+export function contentHash(job: NormalisedJob): string {
+  const { unmapped: _unmapped, ...rest } = job;
+  return crypto.createHash('sha256').update(JSON.stringify(rest)).digest('hex');
+}

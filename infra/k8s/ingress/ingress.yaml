@@ -54,6 +54,12 @@ metadata:
     # Google/LinkedIn sign-in with a 403. The API never reads the cookie.
     # The name is ph_<NEXT_PUBLIC_POSTHOG_KEY>_posthog: update it if the
     # PostHog project key changes.
+    #
+    # id:1014 — the partner push API (/api/v1/partner/, external jobs). Partners
+    # send batches of up to 500 jobs (5 MB of JSON, past ModSecurity's 128 KB
+    # body default) whose descriptions are HTML, which the CRS XSS rules would
+    # block. Every request carries a partner key, checked against a hash, plus
+    # the partner's IP allow-list and rate limit, like the webhooks (id:1012).
     nginx.ingress.kubernetes.io/modsecurity-snippet: |
       SecRuleEngine On
       SecRequestBodyAccess On
@@ -62,6 +68,7 @@ metadata:
       SecRule REQUEST_URI "@beginsWith /socket.io/" "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_HEADERS:Upgrade "@streq websocket" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_URI "@beginsWith /api/v1/webhooks/" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_URI "@beginsWith /api/v1/partner/" "id:1014,phase:1,pass,nolog,ctl:ruleEngine=Off,ctl:requestBodyAccess=Off"
       SecAction "id:1013,phase:1,pass,nolog,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:ph_phc_Cxzw74BcJSCxuBpQsudwLpAgUuru56ydtYzCVayt5oEs_posthog"
     # Security headers
     nginx.ingress.kubernetes.io/configuration-snippet: |

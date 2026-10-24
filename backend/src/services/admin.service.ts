@@ -1,12 +1,23 @@
 import { prisma } from '../config/prisma';
 import type { Prisma } from '@prisma/client';
-import { Role, JobStatus, VerificationStatus } from '@prisma/client';
+import { Role, JobOrigin, JobStatus, VerificationStatus } from '@prisma/client';
 import { AppError } from '../middleware/error';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { sessionService } from './session.service';
-import { firstPublishPatch } from '../utils/job-publish';
+import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
+
+/**
+ * Take a job out of Cloud Talent (a no-op when Talent is off), in the
+ * background like every other optional service: it never holds up or fails
+ * the admin action.
+ */
+function removeFromTalent(jobId: string): void {
+  import('./talent-matching.service')
+    .then(({ talentMatchingService }) => talentMatchingService.deleteJobFromTalent(jobId))
+    .catch(() => {});
+}
 
 const VALID_AUDIT_ACTIONS = new Set([
   'PASSWORD_CHANGE',
@@ -92,13 +103,18 @@ export class AdminService {
       activeJobs,
       totalApplications,
       pendingVerifications,
+      externalJobs,
+      externalActiveJobs,
     ] = await prisma.$transaction([
       prisma.user.count({ where: { role: Role.CANDIDATE } }),
       prisma.user.count({ where: { role: Role.EMPLOYER } }),
-      prisma.jobPost.count(),
-      prisma.jobPost.count({ where: { status: JobStatus.OPEN } }),
+      // Employers' jobs; the external jobs engine's are counted apart.
+      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE } }),
+      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE, status: JobStatus.OPEN } }),
       prisma.jobApplication.count(),
       prisma.verificationRequest.count({ where: { status: VerificationStatus.PENDING } }),
+      prisma.jobPost.count({ where: { origin: JobOrigin.EXTERNAL } }),
+      prisma.jobPost.count({ where: { origin: JobOrigin.EXTERNAL, status: JobStatus.OPEN } }),
     ]);
 
     return {
@@ -111,6 +127,7 @@ export class AdminService {
         total: totalJobs,
         active: activeJobs,
         closed: totalJobs - activeJobs, // simple approx
+        external: { total: externalJobs, active: externalActiveJobs },
       },
       applications: {
         total: totalApplications,
@@ -131,7 +148,9 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
         select: { id: true, email: true, role: true, createdAt: true, firstName: true },
       }),
+      // Employers' postings: the external jobs engine adds hundreds an hour.
       prisma.jobPost.findMany({
+        where: { origin: JobOrigin.NATIVE },
         take: 5,
         orderBy: { createdAt: 'desc' },
         select: {
@@ -330,12 +349,28 @@ export class AdminService {
   /**
    * Moderate Job (Admin)
    */
-  async updateJobStatus(jobId: string, status: JobStatus) {
+  async updateJobStatus(jobId: string, status: JobStatus, adminId: string | null = null) {
+    // An external job is moderated through the ingest engine (no job.closed
+    // event, and a later sync never undoes the decision).
+    const origin = await prisma.jobPost.findUnique({
+      where: { id: jobId },
+      select: { origin: true },
+    });
+    if (origin?.origin === JobOrigin.EXTERNAL) {
+      const { moderateExternalJob } = await import('../ingest/admin/moderation');
+      return moderateExternalJob(jobId, status, adminId);
+    }
+    // Approving a never-published job makes it live now; closing records when
+    // and why, reopening clears it (utils/job-publish.ts).
+    const patch = await statusChangePatch(jobId, status, JobCloseReason.BY_ADMIN);
     const result = await prisma.jobPost.update({
       where: { id: jobId },
-      // Approving a never-published job makes it live now (see firstPublishPatch).
-      data: { status, ...(await firstPublishPatch(jobId, status)) },
+      data: { status, ...patch },
     });
+    if (patch.closedReason) {
+      const { announceJobClosed } = await import('./job.service');
+      announceJobClosed(result, JobCloseReason.BY_ADMIN);
+    }
 
     // Publish Kafka event for admin-moderated jobs (closed/draft)
     if (status === JobStatus.CLOSED || status === JobStatus.DRAFT) {
@@ -559,7 +594,7 @@ export class AdminService {
     ] = await prisma.$transaction([
       prisma.user.count({ where: { createdAt: { gte: startDate } } }),
       prisma.user.count({ where: { lastLoginAt: { gte: startDate } } }),
-      prisma.jobPost.count({ where: { createdAt: { gte: startDate } } }),
+      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE, createdAt: { gte: startDate } } }),
       prisma.jobApplication.count({ where: { appliedAt: { gte: startDate } } }),
       prisma.jobApplication.groupBy({ by: ['status'], orderBy: { status: 'asc' }, _count: true }),
       prisma.candidateProfile.findMany({
@@ -692,6 +727,9 @@ export class AdminService {
       verificationsRejected,
       activeUsersWeek,
       candidateProfiles,
+      externalJobs,
+      externalActiveJobs,
+      externalNewWeek,
     ] = await prisma.$transaction([
       prisma.user.count(),
       prisma.user.count({ where: { role: 'CANDIDATE' } }),
@@ -699,11 +737,12 @@ export class AdminService {
       prisma.user.count({ where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } } }),
       prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.user.count({ where: { createdAt: { gte: monthAgo } } }),
-      prisma.jobPost.count(),
-      prisma.jobPost.count({ where: { status: 'OPEN' } }),
-      prisma.jobPost.count({ where: { status: 'EXPIRED' } }),
-      prisma.jobPost.count({ where: { createdAt: { gte: weekAgo } } }),
-      prisma.jobPost.count({ where: { createdAt: { gte: monthAgo } } }),
+      // Employers' jobs; the external jobs engine's are counted apart below.
+      prisma.jobPost.count({ where: { origin: 'NATIVE' } }),
+      prisma.jobPost.count({ where: { origin: 'NATIVE', status: 'OPEN' } }),
+      prisma.jobPost.count({ where: { origin: 'NATIVE', status: 'EXPIRED' } }),
+      prisma.jobPost.count({ where: { origin: 'NATIVE', createdAt: { gte: weekAgo } } }),
+      prisma.jobPost.count({ where: { origin: 'NATIVE', createdAt: { gte: monthAgo } } }),
       prisma.jobApplication.count(),
       prisma.jobApplication.count({ where: { appliedAt: { gte: weekAgo } } }),
       prisma.verificationRequest.count({ where: { status: 'PENDING' } }),
@@ -714,6 +753,9 @@ export class AdminService {
         select: { skills: true, currentLocation: true },
         take: 1000,
       }),
+      prisma.jobPost.count({ where: { origin: 'EXTERNAL' } }),
+      prisma.jobPost.count({ where: { origin: 'EXTERNAL', status: 'OPEN' } }),
+      prisma.jobPost.count({ where: { origin: 'EXTERNAL', createdAt: { gte: weekAgo } } }),
     ]);
 
     // Aggregate top skills and top locations
@@ -768,6 +810,8 @@ export class AdminService {
         expired: expiredJobs,
         newThisWeek: newJobsWeek,
         newThisMonth: newJobsMonth,
+        // The external jobs engine's, apart from employers' jobs above.
+        external: { total: externalJobs, active: externalActiveJobs, newThisWeek: externalNewWeek },
       },
       applications: {
         total: totalApplications,
@@ -829,6 +873,13 @@ export class AdminService {
     companyId?: string;
     dateFrom?: string;
     dateTo?: string;
+    /** NATIVE (posted here) or EXTERNAL (from a source) */
+    origin?: string;
+    /** One external jobs source */
+    sourceId?: string;
+    urgencyLevel?: string;
+    isFeatured?: string;
+    isConfidential?: string;
     page?: number;
     limit?: number;
   }) {
@@ -845,6 +896,17 @@ export class AdminService {
     }
     if (filters.status) where.status = filters.status;
     if (filters.companyId) where.companyId = filters.companyId;
+    if (filters.origin === JobOrigin.NATIVE || filters.origin === JobOrigin.EXTERNAL) {
+      where.origin = filters.origin;
+    }
+    if (filters.sourceId) where.sourceId = filters.sourceId;
+    if (filters.urgencyLevel) where.urgencyLevel = filters.urgencyLevel;
+    if (filters.isFeatured === 'true' || filters.isFeatured === 'false') {
+      where.isFeatured = filters.isFeatured === 'true';
+    }
+    if (filters.isConfidential === 'true' || filters.isConfidential === 'false') {
+      where.isConfidential = filters.isConfidential === 'true';
+    }
     if (filters.dateFrom || filters.dateTo) {
       where.createdAt = {};
       if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);
@@ -856,6 +918,9 @@ export class AdminService {
         where,
         include: {
           company: { select: { id: true, companyName: true, logo: true, isVerified: true } },
+          // An external job's source, and the posting at its source.
+          source: { select: { id: true, key: true, displayName: true } },
+          externalLink: { select: { id: true, sourceUrl: true, state: true } },
           _count: { select: { applications: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -885,6 +950,21 @@ export class AdminService {
   async deleteJob(jobId: string, adminId: string) {
     const job = await prisma.jobPost.findUnique({ where: { id: jobId } });
     if (!job) throw new AppError('Job not found', 404);
+    if (job.origin === JobOrigin.EXTERNAL) {
+      // Purged in the warehouse first, so the source can't bring it back.
+      const { deleteExternalJob } = await import('../ingest/admin/moderation');
+      await deleteExternalJob(jobId, adminId);
+      await prisma.auditLog.create({
+        data: {
+          action: 'DELETE_JOB',
+          entity: 'JobPost',
+          entityId: jobId,
+          performedBy: adminId,
+          details: { title: job.title, origin: 'EXTERNAL' },
+        },
+      });
+      return;
+    }
 
     await prisma.$transaction([
       prisma.jobPost.delete({ where: { id: jobId } }),
@@ -898,6 +978,8 @@ export class AdminService {
         },
       }),
     ]);
+    // Search follows the database by itself; Cloud Talent has to be told (master 0.5).
+    removeFromTalent(jobId);
   }
 
   /**
@@ -906,6 +988,20 @@ export class AdminService {
   async flagJob(jobId: string, reason: string, adminId: string) {
     const job = await prisma.jobPost.findUnique({ where: { id: jobId } });
     if (!job) throw new AppError('Job not found', 404);
+    if (job.origin === JobOrigin.EXTERNAL) {
+      const { flagExternalJob } = await import('../ingest/admin/moderation');
+      await flagExternalJob(jobId, reason, adminId);
+      await prisma.auditLog.create({
+        data: {
+          action: 'FLAG_JOB',
+          entity: 'JobPost',
+          entityId: jobId,
+          performedBy: adminId,
+          details: { reason, origin: 'EXTERNAL' },
+        },
+      });
+      return;
+    }
 
     await prisma.$transaction([
       prisma.jobPost.update({ where: { id: jobId }, data: { status: JobStatus.DRAFT } }),
@@ -919,6 +1015,8 @@ export class AdminService {
         },
       }),
     ]);
+    // Hidden while flagged: out of Cloud Talent too (search follows the database).
+    removeFromTalent(jobId);
   }
 
   /**

@@ -1,6 +1,8 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import logger from '../config/logger';
 import { notificationService } from './notification.service';
+import { DEVICE_KEY_PREFIX } from '../utils/sign-in-checks';
 
 interface GeoResult {
   country?: string;
@@ -9,18 +11,22 @@ interface GeoResult {
   lon?: number;
 }
 
+/** Loopback, private and link-local addresses: nothing to look up. */
+function isPrivateIp(ip: string): boolean {
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  if (/^(10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(v4)) return true;
+  const v6 = ip.toLowerCase();
+  return v6 === '::1' || /^f[cd][0-9a-f]{2}:/.test(v6) || v6.startsWith('fe80:');
+}
+
 /**
  * Lookup geolocation from IP address using ip-api.com (free tier, 45 req/min).
  */
 async function geolocateIp(ip: string): Promise<GeoResult> {
+  // No address: an empty lookup would return the server's own location
+  if (!ip) return {};
   // Skip private/local IPs
-  if (
-    ip === '127.0.0.1' ||
-    ip === '::1' ||
-    ip.startsWith('192.168.') ||
-    ip.startsWith('10.') ||
-    ip.startsWith('172.')
-  ) {
+  if (isPrivateIp(ip)) {
     return { country: 'Local', city: 'Local' };
   }
 
@@ -55,14 +61,18 @@ function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
 }
 
 /**
- * Check device fingerprint against known devices.
- * Creates new device record and sends email alert if unknown.
+ * Check the sign-in's device key (utils/sign-in-checks) against the account's
+ * known devices: a known one is touched; a new one is recorded and the owner
+ * alerted. The first device on record (a new account, or the first sign-in
+ * since devices were recorded this way) is remembered without an alert: there
+ * is nothing to compare it with.
  */
 async function checkDevice(
   userId: string,
   fingerprint: string,
   ip: string,
-  userAgent: string
+  userAgent: string,
+  geo?: GeoResult
 ): Promise<void> {
   const existing = await prisma.knownDevice.findUnique({
     where: { userId_fingerprint: { userId, fingerprint } },
@@ -79,13 +89,22 @@ async function checkDevice(
 
   // Parse a simple device name from user agent
   const deviceName = parseDeviceName(userAgent);
-  const geo = await geolocateIp(ip);
-  const location = [geo.city, geo.country].filter(Boolean).join(', ') || undefined;
+  const place = geo ?? (await geolocateIp(ip));
+  const location = [...new Set([place.city, place.country].filter(Boolean))].join(', ') || null;
 
-  // Create new device record
-  await prisma.knownDevice.create({
-    data: { userId, fingerprint, name: deviceName, ipAddress: ip, location },
+  const known = await prisma.knownDevice.count({
+    where: { userId, fingerprint: { startsWith: DEVICE_KEY_PREFIX } },
   });
+  try {
+    await prisma.knownDevice.create({
+      data: { userId, fingerprint, name: deviceName, ipAddress: ip || null, location },
+    });
+  } catch (error) {
+    // Two sign-ins from the same new device at once: the other one announces it.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return;
+    throw error;
+  }
+  if (known === 0) return;
 
   // Send new device login email alert
   const user = await prisma.user.findUnique({
@@ -98,10 +117,11 @@ async function checkDevice(
         userId,
         user.email,
         user.firstName || 'there',
-        deviceName || 'Unknown device',
-        location || ip
+        deviceName,
+        location,
+        ip || null
       )
-      .catch(() => {});
+      .catch((error) => logger.warn(`New device alert for user ${userId} failed: ${error}`));
   }
 }
 
@@ -109,8 +129,8 @@ async function checkDevice(
  * Check login location for anomalies.
  * Flags logins from new countries or cities >500km from last known location.
  */
-async function checkLocation(userId: string, ip: string): Promise<void> {
-  const geo = await geolocateIp(ip);
+async function checkLocation(userId: string, ip: string, place?: GeoResult): Promise<void> {
+  const geo = place ?? (await geolocateIp(ip));
 
   // Store login location
   await prisma.loginLocation.create({
@@ -152,25 +172,35 @@ async function checkLocation(userId: string, ip: string): Promise<void> {
  * Parse a human-readable device name from User-Agent string.
  */
 function parseDeviceName(ua: string): string {
-  if (ua.includes('Chrome') && !ua.includes('Edg')) return 'Chrome on ' + getOS(ua);
-  if (ua.includes('Firefox')) return 'Firefox on ' + getOS(ua);
-  if (ua.includes('Safari') && !ua.includes('Chrome')) return 'Safari on ' + getOS(ua);
-  if (ua.includes('Edg')) return 'Edge on ' + getOS(ua);
-  return 'Unknown browser on ' + getOS(ua);
+  return `${getBrowser(ua)} on ${getOS(ua)}`;
 }
 
+// Order matters: Edge, Opera and Samsung Internet also say "Chrome", Chrome
+// also says "Safari", and iOS browsers say "CriOS"/"FxiOS".
+function getBrowser(ua: string): string {
+  if (/Edg(e|A|iOS)?\//.test(ua)) return 'Edge';
+  if (/OPR\/|Opera/.test(ua)) return 'Opera';
+  if (/SamsungBrowser\//.test(ua)) return 'Samsung Internet';
+  if (/Firefox\/|FxiOS\//.test(ua)) return 'Firefox';
+  if (/Chrome\/|CriOS\//.test(ua)) return 'Chrome';
+  if (/Safari\//.test(ua)) return 'Safari';
+  return 'Unknown browser';
+}
+
+// iPhones say "like Mac OS X" and Android says "Linux": check those first.
 function getOS(ua: string): string {
   if (ua.includes('Windows')) return 'Windows';
+  if (ua.includes('Android')) return 'Android';
+  if (/iPhone|iPad|iPod/.test(ua)) return 'iOS';
+  if (ua.includes('CrOS')) return 'ChromeOS';
   if (ua.includes('Mac OS')) return 'macOS';
   if (ua.includes('Linux')) return 'Linux';
-  if (ua.includes('Android')) return 'Android';
-  if (ua.includes('iPhone') || ua.includes('iPad')) return 'iOS';
   return 'Unknown OS';
 }
 
 /**
  * Run all post-login security checks (fire-and-forget).
- * Call after successful authentication.
+ * Call after successful authentication (utils/sign-in-checks does).
  */
 export async function postLoginChecks(
   userId: string,
@@ -179,9 +209,11 @@ export async function postLoginChecks(
   fingerprint?: string
 ): Promise<void> {
   try {
+    // One lookup serves both checks
+    const geo = await geolocateIp(ip);
     await Promise.all([
-      fingerprint ? checkDevice(userId, fingerprint, ip, userAgent) : Promise.resolve(),
-      checkLocation(userId, ip),
+      fingerprint ? checkDevice(userId, fingerprint, ip, userAgent, geo) : Promise.resolve(),
+      checkLocation(userId, ip, geo),
     ]);
   } catch (error) {
     logger.error('Post-login security checks failed:', error);

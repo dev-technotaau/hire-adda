@@ -172,7 +172,11 @@ export const moderateJob = async (req: Request, res: Response, next: NextFunctio
       await assertPermission(req, 'jobs.moderation.reject');
     }
 
-    const job = await adminService.updateJobStatus(req.params.id as string, status);
+    const job = await adminService.updateJobStatus(
+      req.params.id as string,
+      status,
+      req.user?.id ?? null
+    );
 
     res.status(200).json({
       status: 'success',
@@ -368,6 +372,11 @@ export const getAllJobs = async (req: Request, res: Response, next: NextFunction
       companyId: req.query.companyId as string | undefined,
       dateFrom: req.query.dateFrom as string | undefined,
       dateTo: req.query.dateTo as string | undefined,
+      origin: req.query.origin as string | undefined,
+      sourceId: req.query.sourceId as string | undefined,
+      urgencyLevel: req.query.urgencyLevel as string | undefined,
+      isFeatured: req.query.isFeatured as string | undefined,
+      isConfidential: req.query.isConfidential as string | undefined,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
     };

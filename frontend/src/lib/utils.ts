@@ -42,12 +42,23 @@ export function isPostedWithin(postedAt: string | Date, hours: number): boolean 
 }
 
 /**
- * When a job went live — what "Posted …", the "New" badge and `datePosted`
- * mean. A scheduled or draft job is published after it was written, so this
- * is `publishedAt`; payloads without it fall back to `createdAt`.
+ * When a job was posted — what "Posted …", the "New" badge and `datePosted`
+ * mean. A job from another source was posted there first, so this is its
+ * source's date (the page's `external.postedAt`, a search hit's `postedAt`,
+ * a row's `sourcePostedAt`). Otherwise it's when the job went live here: a
+ * scheduled or draft job is published after it was written, so this is
+ * `publishedAt`; payloads without it fall back to `createdAt`.
  */
-export function jobPostedAt(job: { publishedAt?: string | null; createdAt: string }): string {
-  return job.publishedAt || job.createdAt;
+export function jobPostedAt(job: {
+  external?: { postedAt?: string | null } | null;
+  postedAt?: string | null;
+  sourcePostedAt?: string | null;
+  publishedAt?: string | null;
+  createdAt: string;
+}): string {
+  return (
+    job.external?.postedAt || job.postedAt || job.sourcePostedAt || job.publishedAt || job.createdAt
+  );
 }
 
 export function formatCurrency(amount: number, currency: string = 'INR'): string {

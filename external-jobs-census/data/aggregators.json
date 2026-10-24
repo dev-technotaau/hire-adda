@@ -1,0 +1,37 @@
+[
+  {
+    "partner": "Adzuna",
+    "status": "needs_account",
+    "note": "Free API key from developer.adzuna.com; snippet-only, licence needed to display (§7.2)"
+  },
+  {
+    "partner": "Jooble",
+    "status": "needs_account",
+    "note": "API key on request; written permission needed to display (§7.2)"
+  },
+  {
+    "partner": "Jobg8",
+    "status": "needs_account",
+    "note": "Publisher agreement first (§7.1); no public endpoint to count"
+  },
+  {
+    "partner": "Talent.com",
+    "status": "needs_account",
+    "note": "Publisher agreement first (§7.1); no public endpoint to count"
+  },
+  {
+    "partner": "Careerjet (XML publisher feed)",
+    "status": "needs_account",
+    "note": "Publisher agreement first (§7.1); no public endpoint to count"
+  },
+  {
+    "partner": "WhatJobs",
+    "status": "needs_account",
+    "note": "Publisher agreement first (§7.1); no public endpoint to count"
+  },
+  {
+    "partner": "Joveo",
+    "status": "needs_account",
+    "note": "Publisher agreement first (§7.1); no public endpoint to count"
+  }
+]

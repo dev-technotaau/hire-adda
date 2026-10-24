@@ -18,6 +18,8 @@ export const JOB_STATUS_LABELS: Record<string, string> = {
   CLOSED: 'Closed',
   DRAFT: 'Draft',
   EXPIRED: 'Expired',
+  /** An external job out of search for now (its source went quiet, or reports hid it) */
+  PAUSED: 'Paused',
 };
 
 export const APPLICATION_STATUS_LABELS: Record<string, string> = {

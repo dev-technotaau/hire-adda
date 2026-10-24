@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Crown,
@@ -11,16 +11,16 @@ import {
   Clock,
   X,
   ExternalLink,
-  Bookmark,
   Building2,
   RefreshCw,
   CheckCircle,
+  Globe,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
+import Button, { buttonVariants } from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Badge from '@/components/ui/Badge';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -31,12 +31,15 @@ import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { recommendationService } from '@/services/recommendation.service';
-import { useAppliedJobs } from '@/hooks/use-jobs';
+import { useAppliedJobIds } from '@/hooks/use-jobs';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import type { Job } from '@/types/job';
 import type { PaginatedResponse } from '@/types/api';
 import { jobPostedAt } from '@/lib/utils';
+import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 type RecommendedJob = Job & { matchScore?: number };
 
@@ -93,17 +96,7 @@ export default function RecommendationsPage() {
   const [pageSize, setPageSize] = useState<number>(20);
 
   // Track applied jobs
-  const { data: appliedJobsData } = useAppliedJobs(1, 500);
-  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    const appliedItems = appliedJobsData?.data?.items;
-    if (appliedItems && appliedItems.length > 0) {
-      queueMicrotask(() =>
-        setAppliedJobIds(new Set(appliedItems.map((a: { jobId: string }) => a.jobId))),
-      );
-    }
-  }, [appliedJobsData]);
+  const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
 
   const filters = {
     ...(workMode && { workMode }),
@@ -270,6 +263,12 @@ export default function RecommendationsPage() {
                                 ? 'Confidential Company'
                                 : job.company?.companyName || 'Company'}
                             </span>
+                            {isExternalJob(job) && job.external?.attribution && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                                <Globe className="h-3 w-3" /> {job.external.attribution.cardLabel}
+                              </span>
+                            )}
+                            {isExternalJob(job) && <SourceLogo logo={sourceLogoOf(job)} />}
                             {!job.isConfidential &&
                               ((job.company as { totalReviews?: number })?.totalReviews ?? 0) >
                                 0 && (
@@ -310,7 +309,7 @@ export default function RecommendationsPage() {
                           <MapPin className="h-3 w-3" /> {job.location}
                         </span>
                       )}
-                      {job.type && (
+                      {job.type && jobTypeKnown(job) && (
                         <span className="flex items-center gap-1">
                           <Briefcase className="h-3 w-3" /> {job.type.replace('_', ' ')}
                         </span>
@@ -320,11 +319,7 @@ export default function RecommendationsPage() {
                           {job.workMode}
                         </Badge>
                       )}
-                      {job.experienceMin != null && (
-                        <span>
-                          {job.experienceMin}-{job.experienceMax || job.experienceMin}+ yrs
-                        </span>
-                      )}
+                      {job.experienceMin != null && <span>{experienceText(job)}</span>}
                       {(job.salaryMin || job.salaryMax) && (
                         <span className="flex items-center gap-1">
                           <DollarSign className="h-3 w-3" />
@@ -386,7 +381,28 @@ export default function RecommendationsPage() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-2 pt-1">
-                      {appliedJobIds.has(job.id) ? (
+                      {isExternalJob(job) ? (
+                        appliedElsewhere.has(job.id) ? (
+                          <Tooltip content="You told us you applied on the employer's site">
+                            <Link
+                              href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}
+                              className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-3 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                            >
+                              <CheckCircle className="h-3.5 w-3.5" /> Applied on site
+                            </Link>
+                          </Tooltip>
+                        ) : (
+                          <ExternalApplyLink
+                            jobId={job.id}
+                            surface="recommendation"
+                            source={job.external?.attribution?.sourceName}
+                            className={buttonVariants({ size: 'sm' })}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Apply on employer&apos;s site
+                          </ExternalApplyLink>
+                        )
+                      ) : appliedJobIds.has(job.id) ? (
                         <Tooltip content="View your application">
                           <Link
                             href={ROUTES.CANDIDATE.APPLICATIONS}

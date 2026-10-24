@@ -2508,7 +2508,8 @@ function WebhooksTab() {
           <div>
             <p className="mb-2 text-sm font-medium text-[var(--text)]">Events</p>
             <div className="space-y-2">
-              {WEBHOOK_EVENTS.map((event) => (
+              {/* Employers get only their own company's events (adminOnly: none of theirs). */}
+              {WEBHOOK_EVENTS.filter((event) => !event.adminOnly).map((event) => (
                 <label key={event.value} className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"

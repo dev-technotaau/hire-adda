@@ -35,6 +35,8 @@ interface CandidateMatch {
 
 interface JobMatch {
   jobId: string;
+  /** EXTERNAL only from the recommendation digest's blend */
+  origin?: 'NATIVE' | 'EXTERNAL';
   score: number;
   title: string;
   companyName: string;
@@ -270,7 +272,10 @@ class MatchingService {
   /**
    * Find jobs that match a given candidate's profile.
    */
-  async findMatchingJobs(userId: string): Promise<JobMatch[]> {
+  async findMatchingJobs(
+    userId: string,
+    opts: { includeExternal?: boolean } = {}
+  ): Promise<JobMatch[]> {
     if (!(await isFeatureEnabled('enableAIMatching'))) {
       logger.debug('AI matching disabled via feature flag — skipping');
       return [];
@@ -439,10 +444,29 @@ class MatchingService {
       });
     }
 
-    // Base query: open jobs, optionally matching skills
+    // Base query: open jobs, optionally matching skills. External jobs never
+    // feed per-job matches (external-jobs-free-routes-scope.md §3.6, D9); the
+    // weekly recommendation digest asks for them, where their source allows
+    // recommendations.
     const baseQuery: any = {
       bool: {
         must: [{ term: { status: 'OPEN' } }],
+        ...(opts.includeExternal
+          ? {
+              filter: [
+                {
+                  bool: {
+                    should: [
+                      { bool: { must_not: [{ term: { origin: 'EXTERNAL' } }] } },
+                      // Sources whose policy allows recommendations and match digests.
+                      { term: { surfaces: 'matchDigest' } },
+                    ],
+                    minimum_should_match: 1,
+                  },
+                },
+              ],
+            }
+          : { must_not: [{ term: { origin: 'EXTERNAL' } }] }),
         ...(skills.length > 0 ? { should: [{ terms: { skills } }], minimum_should_match: 0 } : {}),
       },
     };
@@ -463,11 +487,19 @@ class MatchingService {
         min_score: 0.3,
       });
 
-      const hits = result.hits.hits || [];
+      // An external job's match is scaled by its source's ranking weight, so a
+      // native job wins a tie (the recommendation blend, task 1.17).
+      const hits = (result.hits.hits || []).map((h: any) => ({
+        ...h,
+        _score:
+          h._source.origin === 'EXTERNAL' ? h._score * (h._source.rankWeight ?? 0.6) : h._score,
+      }));
+      hits.sort((a: any, b: any) => b._score - a._score);
       const maxScore = hits.length > 0 ? Math.max(...hits.map((h: any) => h._score)) : 1;
 
       return hits.map((hit: any) => ({
         jobId: hit._source.id,
+        origin: hit._source.origin === 'EXTERNAL' ? ('EXTERNAL' as const) : ('NATIVE' as const),
         score: maxScore > 0 ? hit._score / maxScore : 0,
         title: hit._source.title || '',
         // Confidential postings are indexed without their company (see indexJob).

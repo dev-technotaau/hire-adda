@@ -14,6 +14,17 @@ const SENSITIVE_KEYS = [
   'ssn',
   'refreshtoken',
   'accesstoken',
+  // Third-party credentials (external job sources, push API keys). Matching
+  // is exact on the lower-cased key, so each spelling is listed.
+  'apikey',
+  'api_key',
+  'clientsecret',
+  'client_secret',
+  'apisecret',
+  'credentials',
+  'privatekey',
+  'private_key',
+  'authorization',
   // Free-text / message content. The audit log records that an action happened
   // and on which entity — never the verbatim content. This keeps WhatsApp chat
   // bodies, internal notes, CSAT comments and auto-reply/FAQ/keyword copy out of

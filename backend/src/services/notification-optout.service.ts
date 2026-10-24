@@ -29,6 +29,7 @@ export interface OptOutResult {
 
 const LABELS: Record<string, string> = {
   job_recommendations: 'Jobs for you',
+  job_match: 'New job matches',
   followed_company_jobs: 'Companies you follow',
   profile_views: 'Profile views',
   saved_jobs_closing: 'Saved jobs closing soon',

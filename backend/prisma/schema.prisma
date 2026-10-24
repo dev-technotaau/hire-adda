@@ -219,6 +219,10 @@ model User {
   // AI resume parses, counted against the monthly quota
   resumeParseUsages ResumeParseUsage[]
 
+  // External jobs: applications made on the employer's site, and job reports
+  externalApplications ExternalApplication[]
+  jobReports           JobReport[]           @relation("JobReportsFiled")
+
   @@index([email])
   @@index([role])
   @@index([emailVerificationToken])
@@ -304,6 +308,11 @@ enum JobStatus {
   CLOSED
   DRAFT
   EXPIRED
+  // Soft-hidden and reversible: out of search, listings and recommendations,
+  // but the page stays up with a "temporarily unavailable" notice and no
+  // deletion signal goes to search engines. Used for external jobs whose
+  // source is paused, hidden or silent (the staleness fuse).
+  PAUSED
 }
 
 enum ApplicationStatus {
@@ -781,8 +790,20 @@ model CandidateProfile {
 }
 
 model CompanyProfile {
-  id     String @id @default(uuid())
-  userId String @unique
+  id     String  @id @default(uuid())
+  // Null for an unclaimed company the external jobs engine created (origin
+  // EXTERNAL): it has no owner, so nothing is ever sent to it.
+  userId String? @unique
+
+  origin        CompanyOrigin      @default(NATIVE)
+  claimStatus   CompanyClaimStatus @default(OWNED)
+  /// Registrable domain, e.g. "bosch.com": matches external jobs and registrations
+  primaryDomain String?
+  /// Set when this unclaimed profile was merged into a registered employer's own
+  mergedIntoId  String?
+  /// An unclaimed profile the SEO ramp opened to search engines, the directory
+  /// and the sitemaps (enough indexable jobs; free-routes §3.18, task 2.9)
+  seoIndexable  Boolean            @default(false)
 
   // SEO + public-search slug. Generated from companyName via
   // buildCompanySlug() with collision suffixing (-2, -3, ...). Used in
@@ -902,7 +923,7 @@ model CompanyProfile {
   // Optional: many companies start without a billing address until first paid order.
   defaultBillingAddressId String?
 
-  user                  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                  User?                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   jobs                  JobPost[]
   jobTemplates          JobTemplate[]
   defaultBillingAddress BillingAddress?         @relation("CompanyDefaultBillingAddress", fields: [defaultBillingAddressId], references: [id], onDelete: SetNull)
@@ -911,7 +932,21 @@ model CompanyProfile {
   reviews               CompanyReview[]
   reviewAggregate       CompanyReviewAggregate?
 
+  // External jobs
+  mergedInto          CompanyProfile?            @relation("CompanyMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom          CompanyProfile[]           @relation("CompanyMerge")
+  aliases             CompanyAlias[]
+  sourceBoards        JobSourceBoard[]
+  externalJobLinks    ExternalJobLink[]          @relation("ExternalJobLinkCompany")
+  employerNotices     EmployerNotice[]
+  registrationMatches CompanyRegistrationMatch[] @relation("RegistrationMatchUnclaimed")
+  /// Claims by people who represent the company (company claim system)
+  claims              CompanyClaim[]
+
   @@index([userId])
+  @@index([origin, claimStatus])
+  @@index([primaryDomain])
+  @@index([mergedIntoId])
   @@index([companyName])
   @@index([companyType])
   @@index([industry])
@@ -1086,6 +1121,19 @@ model JobPost {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
+  // External jobs (origin EXTERNAL) come from a JobSource through the ingest
+  // engine; their sync state lives on ExternalJobLink. publishedAt is when the
+  // job was first listed on Hire Adda; sourcePostedAt is when it was posted
+  // at the source, which labels, freshness and JSON-LD show.
+  origin          JobOrigin  @default(NATIVE)
+  sourceId        String?
+  sourcePostedAt  DateTime?
+  seoMode         JobSeoMode @default(INDEX_MARKUP)
+  /// False when experienceMin's default 0 is not real data
+  experienceKnown Boolean    @default(true)
+  /// False when type's default FULL_TIME is not real data
+  jobTypeKnown    Boolean    @default(true)
+
   company                CompanyProfile            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   applications           JobApplication[]
   savedBy                SavedJob[]
@@ -1095,6 +1143,16 @@ model JobPost {
   savedByVendors         SavedVendorJob[]
   assistedHiringRequests AssistedHiringRequest[]   @relation("AssistedHiringJob")
 
+  source               JobSource?            @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  externalLink         ExternalJobLink?
+  outboundClicks       JobOutboundClick[]
+  externalApplications ExternalApplication[]
+  reports              JobReport[]
+  changeEvents         IngestChangeEvent[]
+
+  @@index([origin, status])
+  @@index([sourceId, status])
+  @@index([status, sourcePostedAt])
   @@index([companyId])
   @@index([status])
   @@index([title])
@@ -5336,11 +5394,11 @@ model SmsMessage {
   /// Twilio Message SID (`SM…`). Null when the send was rejected before dispatch.
   providerSid String? @unique
 
-  to     String
+  to         String
   /// Body is NOT stored: these are OTPs. Length is enough for cost/debugging.
   bodyLength Int
   /// What produced it — `otp.password_reset`, `otp.mobile_verify`, etc.
-  purpose String?
+  purpose    String?
 
   status SmsStatus @default(QUEUED)
 
@@ -5414,4 +5472,1461 @@ enum ResumeParseStatus {
   QUEUED
   SUCCEEDED
   FAILED
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// External jobs (third-party job ingestion)
+//
+// The plan is external-jobs-free-routes-scope.md. A route (JobRoute, R1–R6
+// seeded) holds sources (JobSource). Each source takes data through a medium
+// and runs five operations (discover, fetch new, refresh, check expiry,
+// remove) on schedules. Every fetched item lands in the warehouse
+// (ExternalJobLink, a version per change) before moderation and the publish
+// mode decide whether it becomes a live JobPost with origin EXTERNAL. The
+// ingest-worker Deployment runs the pipeline (backend/src/ingest); the
+// engine's state and global settings sit in SystemConfig "ingest.global".
+// ─────────────────────────────────────────────────────────────────────
+
+enum JobOrigin {
+  NATIVE
+  EXTERNAL
+}
+
+/// How search engines may treat a job's page: NOINDEX for anything without
+/// consent or a licence; INDEX_MARKUP only for consented, partner and licensed
+/// full-text jobs under the daily ramp.
+enum JobSeoMode {
+  INDEX_MARKUP
+  INDEX_NO_MARKUP
+  CANONICAL_SOURCE
+  NOINDEX
+}
+
+/// The adapter: a named provider preset, or a generic medium reader.
+enum JobSourceKind {
+  WORKABLE_FEED
+  LEVER
+  ASHBY
+  ASHBY_PARTNER_FEED
+  SMARTRECRUITERS
+  GREENHOUSE
+  WORKDAY_SITEMAP
+  ICIMS_FEED
+  PERSONIO
+  BREEZY
+  BAMBOOHR
+  TEAMTAILOR
+  RECRUITEE
+  JAZZHR
+  ORACLE_RECRUITING
+  XML_FEED
+  JSONLD
+  JSON_API
+  RSS_ATOM
+  FILE_IMPORT
+  PUSH_API
+  ADZUNA
+  JOOBLE
+  EDITORIAL
+}
+
+/// How a source's data is taken. There is no HTML-scraping medium (D25).
+enum JobSourceMedium {
+  JSON_API
+  XML_FEED
+  RSS_ATOM
+  SITEMAP_JSONLD
+  PUSH_API
+  FILE_IMPORT
+  MANUAL
+}
+
+enum JobSourceCategory {
+  ATS_PUBLIC
+  ATS_PARTNER
+  EMPLOYER_FEED
+  STAFFING_FEED
+  CAREERS_SITE
+  AGGREGATOR
+  GOVERNMENT
+}
+
+enum JobSourceStatus {
+  DRAFT
+  TESTING
+  ACTIVE
+  PAUSED
+  HIDDEN
+  PURGING
+  REMOVED
+}
+
+enum JobSourceLegalBasis {
+  PUBLISHER_AGREEMENT
+  PARTNER_PROGRAMME
+  EMPLOYER_CONSENT
+  PUBLIC_CAREERS_API
+  OFFICIAL_NOTICE
+}
+
+enum JobPublishMode {
+  AUTO_PUBLISH
+  REVIEW_FIRST
+  MANUAL
+}
+
+enum JobRouteStatus {
+  ACTIVE
+  PAUSED
+}
+
+enum JobBoardStatus {
+  CANDIDATE
+  NOTICE_PERIOD
+  ACTIVE
+  PAUSED
+  OPTED_OUT
+  REJECTED
+  DEAD
+}
+
+enum ExternalJobState {
+  STAGED
+  QUARANTINED
+  HELD
+  REJECTED
+  ACTIVE
+  HIDDEN_TEMP
+  DUPLICATE
+  SUPPRESSED
+  CLOSED
+  PURGED
+}
+
+enum IngestOperation {
+  DISCOVER
+  FETCH_NEW
+  REFRESH
+  CHECK_EXPIRY
+  REMOVE
+}
+
+enum IngestOperationMode {
+  AUTO
+  MANUAL
+}
+
+enum IngestScheduleType {
+  INTERVAL
+  CRON
+}
+
+enum IngestMissedRunPolicy {
+  COLLAPSE
+  SKIP
+}
+
+enum IngestRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  SUSPECT
+  FAILED
+  CANCELLED
+  ABORTED
+}
+
+enum IngestTrigger {
+  SCHEDULE
+  MANUAL
+  ONE_TIME
+  RERUN
+  RESUME
+  EVENT
+  PUSH
+  DRY_RUN
+  BACKFILL
+}
+
+enum JobScheduledRunStatus {
+  PENDING
+  DISPATCHED
+  CANCELLED
+}
+
+enum ExternalJobChangeType {
+  NEW
+  UPDATED
+  REMOVED
+  REAPPEARED
+  EDITED
+}
+
+enum ExternalJobAction {
+  NONE
+  PUBLISHED
+  APPLIED
+  PENDING
+  STAGED
+  HELD
+  REJECTED
+  QUARANTINED
+  DUPLICATE
+  SUPPRESSED
+  CLOSED
+  REOPENED
+  REVERTED
+  PURGED
+}
+
+enum LivenessStatus {
+  UNKNOWN
+  LIVE
+  GONE
+  ERROR
+}
+
+enum CompanyOrigin {
+  NATIVE
+  EXTERNAL
+}
+
+enum CompanyClaimStatus {
+  OWNED
+  UNCLAIMED
+  CLAIM_PENDING
+}
+
+enum IngestBlocklistType {
+  COMPANY_NAME
+  COMPANY_DOMAIN
+  APPLY_HOST
+  KEYWORD
+  EXTERNAL_ID
+  BOARD
+  EMPLOYER_OPT_OUT
+}
+
+enum ExternalApplyStatus {
+  CLICKED
+  APPLIED
+  NOT_APPLIED
+}
+
+enum JobReportReason {
+  CLOSED
+  BROKEN_LINK
+  SCAM
+  FEE_REQUESTED
+  DUPLICATE
+  WRONG_DETAILS
+  RIGHTS_HOLDER
+  OTHER
+}
+
+enum JobReportStatus {
+  OPEN
+  ACTIONED
+  DISMISSED
+}
+
+enum DuplicateMatchType {
+  ATS_IDENTITY
+  APPLY_URL
+  FINGERPRINT
+  SIMHASH
+  NATIVE
+  MANUAL
+}
+
+enum DuplicateClusterStatus {
+  AUTO_RESOLVED
+  NEEDS_REVIEW
+  REVIEWED
+  DISSOLVED
+}
+
+enum EmployerNoticeStatus {
+  PENDING
+  SENT
+  DELIVERED
+  BOUNCED
+  FAILED
+  OPTED_OUT
+  CONSENTED
+  SUPERSEDED
+}
+
+enum EmployerNoticeEventType {
+  CREATED
+  SENT
+  DELIVERED
+  BOUNCED
+  FAILED
+  RESENT
+  CONTACT_CHANGED
+  OPT_OUT
+  CONSENT
+  MANUAL_OPT_OUT
+  MANUAL_OPT_IN
+  PERIOD_EXTENDED
+  PERIOD_SHORTENED
+  WENT_LIVE
+  NOTE
+}
+
+enum OptOutRequestStatus {
+  PENDING_CONFIRMATION
+  OPEN
+  ACTIONED
+  DISMISSED
+}
+
+enum IngestChangeStatus {
+  APPLIED
+  REVERTED
+  LOCKED
+}
+
+enum IngestBulkJobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+enum CompanyMatchStatus {
+  OPEN
+  MERGED
+  DISMISSED
+}
+
+/// How, and under what right, jobs arrive (R1–R6, or one the super-admin
+/// adds). Carries defaults for the sources under it.
+model JobRoute {
+  id          String              @id @default(uuid())
+  /// "R1"–"R6" for the seeded routes; a slug for routes the super-admin adds
+  key         String              @unique
+  name        String
+  description String?
+  legalBasis  JobSourceLegalBasis
+  category    JobSourceCategory?
+  /// New routes start REVIEW_FIRST (D28)
+  publishMode JobPublishMode      @default(REVIEW_FIRST)
+  status      JobRouteStatus      @default(ACTIVE)
+  /// Defaults for its sources: a partial SourcePolicy plus operation defaults
+  defaults    Json                @default("{}")
+  seeded      Boolean             @default(false)
+  sortOrder   Int                 @default(0)
+  pausedAt    DateTime?
+  pausedBy    String?
+  pauseReason String?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  sources     JobSource[]
+  fieldPolicy JobFieldPolicy?
+
+  @@index([status, sortOrder])
+}
+
+/// One provider or partner under a route.
+model JobSource {
+  id                   String              @id @default(uuid())
+  routeId              String
+  /// Stable machine name: "workable", "lever", "teamlease-push"
+  key                  String              @unique
+  displayName          String
+  kind                 JobSourceKind
+  medium               JobSourceMedium
+  category             JobSourceCategory
+  status               JobSourceStatus     @default(DRAFT)
+  /// Null takes the route's publish mode
+  publishMode          JobPublishMode?
+  legalBasis           JobSourceLegalBasis
+  /// Asset id of the signed terms, or the URL of the terms relied on
+  licenceRef           String?
+  licenceNotes         String?
+  licenceStartsAt      DateTime?
+  licenceEndsAt        DateTime?
+  /// Connector config, validated per kind (endpoint, field map…); never secrets
+  config               Json                @default("{}")
+  /// AES-256-GCM (utils/encryption.ts); write-only through the API
+  credentialsEnc       String?
+  credentialsUpdatedAt DateTime?
+  /// SourcePolicy overrides, merged over the category and route defaults
+  policy               Json                @default("{}")
+  /// Push API: SHA-256 of the partner's key, which is shown only once
+  pushKeyHash          String?             @unique
+  pushKeyPrefix        String?
+  pushKeyCreatedAt     DateTime?
+  pushIpAllowList      String[]            @default([])
+  pushRateLimitPerMin  Int?
+  lastRunAt            DateTime?
+  lastSuccessAt        DateTime?
+  lastErrorAt          DateTime?
+  lastError            String?
+  consecutiveFailures  Int                 @default(0)
+  circuitOpenUntil     DateTime?
+  /// When a 403 or a challenge page first opened the circuit; 24 h of it pauses the source
+  blockedSince         DateTime?
+  activeJobCount       Int                 @default(0)
+  pausedAt             DateTime?
+  pausedBy             String?
+  pauseReason          String?
+  pausedUntil          DateTime?
+  hiddenAt             DateTime?
+  removedAt            DateTime?
+  dryRunPassedAt       DateTime?
+  createdBy            String
+  updatedBy            String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  route         JobRoute             @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  jobs          JobPost[]
+  links         ExternalJobLink[]
+  boards        JobSourceBoard[]
+  runs          JobIngestRun[]
+  operations    JobSourceOperation[]
+  scheduledRuns JobScheduledRun[]
+  mappingRules  JobMappingRule[]
+  govWatches    GovNoticeWatch[]
+  fieldPolicy   JobFieldPolicy?
+  notices       EmployerNotice[]
+  dailyStats    JobSourceDailyStat[]
+
+  @@index([routeId, status])
+  @@index([status])
+  @@index([kind])
+}
+
+/// One employer account on a multi-board provider (a Lever site, an Ashby
+/// board, a Workable account), with its notice, opt-out and consent state.
+model JobSourceBoard {
+  id                  String               @id @default(uuid())
+  sourceId            String
+  /// Lever site | Ashby board | Workable account | Greenhouse token |
+  /// Workday "tenant|wdN|site" | feed URL hash
+  boardKey            String
+  companyId           String?
+  displayName         String?
+  status              JobBoardStatus       @default(CANDIDATE)
+  /// EMPLOYER_CONSENT once the employer consents; null takes the source's
+  legalBasis          JobSourceLegalBasis?
+  /// workable-feed | probe | fingerprint | employer | admin | registration
+  discoveredVia       String?
+  discoveredAt        DateTime             @default(now())
+  careersUrl          String?
+  primaryDomain       String?
+  /// The account posts for other employers (staffing firms, job platforms):
+  /// decided at review before it is polled
+  postsForOthers      Boolean              @default(false)
+  reviewNote          String?
+  approvedBy          String?
+  approvedAt          DateTime?
+  rejectedBy          String?
+  rejectedAt          DateTime?
+  noticeContact       String?
+  noticeSentAt        DateTime?
+  noticePeriodEndsAt  DateTime?
+  consentAt           DateTime?
+  consentBy           String?
+  /// "Connect your ATS": the registered employer who connected the board
+  connectedBy         String?
+  /// The employer's own key for this board (Recruitee, JazzHR): AES-256-GCM, write-only
+  credentialsEnc      String?
+  optedOutAt          DateTime?
+  optOutReason        String?
+  cadenceMinutes      Int?
+  nextRunAt           DateTime?
+  pausedUntil         DateTime?
+  etag                String?
+  lastModified        String?
+  lastFetchAt         DateTime?
+  lastSuccessAt       DateTime?
+  lastErrorAt         DateTime?
+  lastError           String?
+  lastJobCount        Int?
+  lastIndiaCount      Int?
+  lastFreshIndiaCount Int?
+  consecutiveFailures Int                  @default(0)
+  circuitOpenUntil    DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  source       JobSource             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  company      CompanyProfile?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  links        ExternalJobLink[]
+  notices      EmployerNotice[]
+  noticeEvents EmployerNoticeEvent[]
+  runs         JobIngestRun[]
+
+  @@unique([sourceId, boardKey])
+  @@index([sourceId, status, nextRunAt])
+  @@index([status, noticePeriodEndsAt])
+  @@index([companyId])
+  @@index([primaryDomain])
+}
+
+/// One of a source's five operations, with its schedule and limits.
+model JobSourceOperation {
+  id               String                @id @default(uuid())
+  sourceId         String
+  operation        IngestOperation
+  enabled          Boolean               @default(true)
+  mode             IngestOperationMode   @default(AUTO)
+  scheduleType     IngestScheduleType    @default(INTERVAL)
+  intervalMinutes  Int?
+  /// Five-field cron expression, read in IST
+  cronExpression   String?
+  /// "HH:mm" in IST: runs start only inside the window
+  windowStart      String?
+  windowEnd        String?
+  pausedUntil      DateTime?
+  /// Requests per minute per host; the HTTP client's limits and robots rules still cap it
+  ratePerMinute    Int?
+  boardConcurrency Int?
+  maxItemsPerRun   Int?
+  maxItemsPerDay   Int?
+  missedRunPolicy  IngestMissedRunPolicy @default(COLLAPSE)
+  nextRunAt        DateTime?
+  lastRunAt        DateTime?
+  lastRunId        String?
+  lastStatus       IngestRunStatus?
+  itemsToday       Int                   @default(0)
+  itemsDay         DateTime?             @db.Date
+  updatedBy        String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  source JobSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, operation])
+  @@index([enabled, mode, nextRunAt])
+}
+
+/// A one-time run or a scheduled re-run.
+model JobScheduledRun {
+  id        String                @id @default(uuid())
+  sourceId  String
+  boardId   String?
+  operation IngestOperation
+  runAt     DateTime
+  trigger   IngestTrigger         @default(ONE_TIME)
+  rerunOfId String?
+  status    JobScheduledRunStatus @default(PENDING)
+  runId     String?
+  note      String?
+  createdBy String
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  source JobSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+  @@index([sourceId, status])
+}
+
+/// The warehouse record: every fetched item, raw and normalised, in every
+/// state, one-to-one with its JobPost once published.
+model ExternalJobLink {
+  id                String                @id @default(uuid())
+  sourceId          String
+  boardId           String?
+  /// The source's own id, or sha256(source|company|title|city|date) when it has none
+  externalId        String
+  jobPostId         String?               @unique
+  /// The resolved company, published or not
+  companyId         String?
+  state             ExternalJobState      @default(STAGED)
+  /// What the latest sighting brought
+  changeType        ExternalJobChangeType @default(NEW)
+  version           Int                   @default(1)
+  // Copied from the normalised job, for the warehouse's filters
+  title             String
+  companyName       String
+  locationText      String?
+  city              String?
+  region            String?
+  functionalArea    String?
+  isRemote          Boolean               @default(false)
+  sourceUrl         String
+  /// The click-out target, stored unmodified
+  applyUrl          String
+  /// Registrable domain of the apply URL
+  applyHost         String
+  canonicalApplyUrl String?
+  /// "ats|board|jobId" parsed from the apply or source URL
+  atsIdentity       String?
+  contentHash       String
+  /// hash(company|normalised title|city)
+  fingerprint       String
+  simhash           BigInt?
+  /// The simhash's four 16-bit bands ("0:ab12"…) for near-duplicate lookups
+  simhashBands      String[]              @default([])
+  clusterId         String?
+  /// The JobPost (native or external) this record duplicates
+  duplicateOfId     String?
+  qualityScore      Int                   @default(0)
+  scamScore         Int                   @default(0)
+  /// SNIPPET_ONLY, FEE_MENTIONED, PII_SCRUBBED, EXPERIENCE_UNKNOWN, POSTED_DATE_MISSING…
+  flags             String[]              @default([])
+  /// What the moderation and dedupe stages decided, and which rules fired
+  decisions         Json?
+  rejectCode        String?
+  /// The latest raw item, as fetched; dropped by retention
+  rawPayload        Json?
+  /// The latest normalised job
+  normalised        Json?
+  /// A change held back by a suspect run, applied once the run is confirmed
+  pendingPatch      Json?
+  pendingRunId      String?
+  /// Field publish policy override and edited values for this record
+  overrides         Json?
+  lockedFields      String[]              @default([])
+  rawDroppedAt      DateTime?
+  sourcePostedAt    DateTime?
+  /// A real deadline only; copied to JobPost.expiresAt
+  sourceExpiresAt   DateTime?
+  /// Rolling TTL horizon; never copied to JobPost
+  ttlExpiresAt      DateTime?
+  firstSeenAt       DateTime              @default(now())
+  lastSeenAt        DateTime              @default(now())
+  lastSeenRunId     String?
+  lastChangedAt     DateTime              @default(now())
+  missingRuns       Int                   @default(0)
+  reopenCount       Int                   @default(0)
+  lastReopenedAt    DateTime?
+  livenessStatus    LivenessStatus        @default(UNKNOWN)
+  lastLivenessAt    DateTime?
+  /// First GONE of the current streak; a second, an hour later, closes the job
+  livenessGoneAt    DateTime?
+  pinned            Boolean               @default(false)
+  pinWeight         Float?
+  pinExpiresAt      DateTime?
+  publishedAt       DateTime?
+  /// Null when published automatically
+  publishedBy       String?
+  heldBy            String?
+  heldAt            DateTime?
+  rejectedBy        String?
+  rejectedAt        DateTime?
+  decisionNote      String?
+  hiddenReason      String?
+  hiddenBy          String?
+  closedAt          DateTime?
+  closedReason      String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  source   JobSource                @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  board    JobSourceBoard?          @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  jobPost  JobPost?                 @relation(fields: [jobPostId], references: [id], onDelete: SetNull)
+  company  CompanyProfile?          @relation("ExternalJobLinkCompany", fields: [companyId], references: [id], onDelete: SetNull)
+  cluster  JobDuplicateCluster?     @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  versions ExternalJobLinkVersion[]
+  changes  IngestChangeEvent[]
+
+  @@unique([sourceId, externalId])
+  @@index([sourceId, state])
+  @@index([boardId, state])
+  @@index([state, lastSeenAt])
+  @@index([companyId])
+  @@index([fingerprint])
+  @@index([atsIdentity])
+  @@index([canonicalApplyUrl])
+  @@index([simhashBands], type: Gin)
+  @@index([clusterId])
+  @@index([state, sourceExpiresAt])
+  @@index([state, ttlExpiresAt])
+  @@index([applyHost])
+  @@index([pendingRunId])
+  @@index([city])
+  @@index([createdAt])
+}
+
+/// One row per change to a warehouse record: what arrived, the field-level
+/// diff, the run, and what the engine did with it.
+model ExternalJobLinkVersion {
+  id          String                @id @default(uuid())
+  linkId      String
+  version     Int
+  runId       String?
+  changeType  ExternalJobChangeType
+  /// { field: { before, after } }
+  diff        Json?
+  contentHash String?
+  action      ExternalJobAction     @default(NONE)
+  /// The admin who edited, published, held or rejected; null for the engine
+  actorId     String?
+  note        String?
+  createdAt   DateTime              @default(now())
+
+  link ExternalJobLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@unique([linkId, version])
+  @@index([runId])
+  @@index([createdAt])
+}
+
+/// Which fields a route or a source publishes, within its licence.
+model JobFieldPolicy {
+  id        String   @id @default(uuid())
+  routeId   String?  @unique
+  sourceId  String?  @unique
+  /// { description: "FULL" | "SNIPPET", salary, logo, skills, experience… }
+  fields    Json
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  route  JobRoute?  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  source JobSource? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+}
+
+/// Copies of one job across sources (and native jobs); only the canonical
+/// copy is public.
+model JobDuplicateCluster {
+  id                 String                 @id @default(uuid())
+  /// The public copy: an external record, or a native job
+  canonicalLinkId    String?
+  canonicalJobPostId String?
+  matchType          DuplicateMatchType
+  /// 0–100
+  confidence         Int
+  status             DuplicateClusterStatus @default(NEEDS_REVIEW)
+  memberCount        Int                    @default(0)
+  reviewedBy         String?
+  reviewedAt         DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  members ExternalJobLink[]
+
+  @@index([status, updatedAt])
+  @@index([canonicalJobPostId])
+  @@index([canonicalLinkId])
+}
+
+/// "Not a duplicate", remembered for the pair so it is never clustered
+/// again. Each key is "{sourceId}:{externalId}" or "native:{jobPostId}",
+/// stored in sorted order.
+model JobDuplicateDecision {
+  id        String   @id @default(uuid())
+  keyA      String
+  keyB      String
+  decidedBy String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@unique([keyA, keyB])
+  @@index([keyB])
+}
+
+/// The pre-listing notice to an employer behind a public-API board.
+model EmployerNotice {
+  id                 String               @id @default(uuid())
+  boardId            String
+  sourceId           String
+  companyId          String?
+  recipient          String
+  /// PUBLISHED_CONTACT | CAREERS_DEFAULT | ADMIN
+  recipientSource    String
+  templateId         String?
+  templateVersion    Int?
+  status             EmployerNoticeStatus @default(PENDING)
+  noticePeriodEndsAt DateTime?
+  /// The send's EmailSendLog row and message id, for delivery and bounces
+  sendLogId          String?
+  messageId          String?
+  sentAt             DateTime?
+  deliveredAt        DateTime?
+  bouncedAt          DateTime?
+  optedOutAt         DateTime?
+  consentedAt        DateTime?
+  createdBy          String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  board   JobSourceBoard        @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  source  JobSource             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  company CompanyProfile?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  events  EmployerNoticeEvent[]
+
+  @@index([boardId, createdAt])
+  @@index([status, createdAt])
+  @@index([messageId])
+}
+
+model EmployerNoticeEvent {
+  id        String                  @id @default(uuid())
+  noticeId  String?
+  boardId   String
+  type      EmployerNoticeEventType
+  /// EMAIL_LINK | BOT_FORM | TAKEDOWN_MAILBOX | CONSOLE | SYSTEM
+  channel   String
+  actorId   String?
+  reason    String?
+  /// e.g. { forwardedEmail, attachmentUrl }
+  evidence  Json?
+  createdAt DateTime                @default(now())
+
+  notice EmployerNotice? @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  board  JobSourceBoard  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId, createdAt])
+  @@index([noticeId])
+}
+
+/// An employer's opt-out, consent or takedown request that arrived through
+/// the /bot form, a notice link or the takedown mailbox; 24 h SLA.
+model EmployerOptOutRequest {
+  id             String              @id @default(uuid())
+  /// BOT_FORM | EMAIL_LINK | TAKEDOWN_MAILBOX | CONSOLE
+  channel        String
+  /// OPT_OUT | CONSENT | TAKEDOWN
+  kind           String              @default("OPT_OUT")
+  requesterName  String?
+  requesterEmail String
+  companyName    String?
+  domain         String?
+  boardId        String?
+  companyId      String?
+  message        String?
+  status         OptOutRequestStatus @default(OPEN)
+  dueAt          DateTime
+  confirmedAt    DateTime?
+  handledBy      String?
+  handledAt      DateTime?
+  resolution     String?
+  ipHash         String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([status, dueAt])
+  @@index([domain])
+}
+
+/// An automatic change applied to a live external job: the change feed.
+model IngestChangeEvent {
+  id         String             @id @default(uuid())
+  jobPostId  String
+  linkId     String
+  sourceId   String
+  runId      String?
+  /// TITLE | SALARY | LOCATION | DESCRIPTION | EXPIRY | COMPANY | CLOSED | REOPENED | OTHER
+  kinds      String[]
+  /// { field: { before, after } }
+  changes    Json
+  notable    Boolean            @default(false)
+  status     IngestChangeStatus @default(APPLIED)
+  actedBy    String?
+  actedAt    DateTime?
+  notifiedAt DateTime?
+  digestedAt DateTime?
+  createdAt  DateTime           @default(now())
+
+  jobPost JobPost         @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+  link    ExternalJobLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([sourceId, createdAt])
+  @@index([jobPostId, createdAt])
+  @@index([notable, notifiedAt])
+  @@index([digestedAt])
+}
+
+model JobIngestRun {
+  id               String          @id @default(uuid())
+  sourceId         String
+  boardId          String?
+  operation        IngestOperation @default(FETCH_NEW)
+  trigger          IngestTrigger
+  status           IngestRunStatus @default(QUEUED)
+  /// A full snapshot with no errors that passed the guard: may close jobs by absence
+  complete         Boolean         @default(false)
+  dryRun           Boolean         @default(false)
+  cancelRequested  Boolean         @default(false)
+  scheduledRunId   String?
+  rerunOfId        String?
+  itemLimit        Int?
+  startedAt        DateTime        @default(now())
+  finishedAt       DateTime?
+  durationMs       Int?
+  fetched          Int             @default(0)
+  parsed           Int             @default(0)
+  /// Items in India and inside the source's filters (the mass-drop guard compares these)
+  inScope          Int             @default(0)
+  created          Int             @default(0)
+  updated          Int             @default(0)
+  unchanged        Int             @default(0)
+  published        Int             @default(0)
+  held             Int             @default(0)
+  closed           Int             @default(0)
+  reopened         Int             @default(0)
+  duplicates       Int             @default(0)
+  quarantined      Int             @default(0)
+  staged           Int             @default(0)
+  rejected         Int             @default(0)
+  errors           Int             @default(0)
+  boardsDiscovered Int             @default(0)
+  bytes            BigInt          @default(0)
+  /// { "200": n, "304": n, "429": n }
+  httpSummary      Json?
+  /// { "COUNTRY_NOT_IN": n, … }: counted, not stored as issue rows
+  rejectCounts     Json?
+  /// Dry run: sample jobs, mapping coverage, rejection reasons, would-close list
+  preview          Json?
+  suspectReason    String?
+  /// CONFIRMED | IGNORED
+  suspectDecision  String?
+  decidedBy        String?
+  decidedAt        DateTime?
+  errorMessage     String?
+  triggeredBy      String?
+  createdAt        DateTime        @default(now())
+
+  source JobSource        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  board  JobSourceBoard?  @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  issues JobIngestIssue[]
+
+  @@index([sourceId, startedAt])
+  @@index([status, startedAt])
+  @@index([boardId, startedAt])
+  @@index([startedAt])
+}
+
+model JobIngestIssue {
+  id         String   @id @default(uuid())
+  runId      String
+  sourceId   String
+  externalId String?
+  /// FETCH | PARSE | NORMALISE | VALIDATE | DEDUPE | MODERATE | PERSIST
+  stage      String
+  /// MISSING_TITLE | APPLY_HOST_DENIED | SCAM_FEE | LOCATION_UNMAPPED | ROBOTS_DISALLOW…
+  code       String
+  /// INFO | WARN | ERROR
+  severity   String
+  message    String
+  /// PII-scrubbed, at most 1 KB
+  excerpt    String?
+  createdAt  DateTime @default(now())
+
+  run JobIngestRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([sourceId, createdAt])
+  @@index([code, createdAt])
+}
+
+/// Maps a source's values onto Hire Adda's vocabulary.
+model JobMappingRule {
+  id          String   @id @default(uuid())
+  /// Null for a global rule
+  sourceId    String?
+  /// category | department | functionalArea | jobType | workMode | experienceLevel | location | skill
+  field       String
+  /// EXACT | CONTAINS | REGEX
+  matchType   String
+  pattern     String
+  /// e.g. { "functionalArea": "IT_SOFTWARE", "department": "Engineering" }
+  target      Json
+  priority    Int      @default(100)
+  enabled     Boolean  @default(true)
+  hits        Int      @default(0)
+  description String?
+  seeded      Boolean  @default(false)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  source JobSource? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([field, enabled, priority])
+  @@index([sourceId])
+}
+
+model IngestBlocklist {
+  id        String              @id @default(uuid())
+  type      IngestBlocklistType
+  /// Normalised: lower-cased host, domain or name
+  value     String
+  /// "*" or a JobSource id (avoids NULL-distinct uniqueness)
+  scope     String              @default("*")
+  reason    String
+  expiresAt DateTime?
+  createdBy String
+  createdAt DateTime            @default(now())
+
+  @@unique([type, value, scope])
+  @@index([type, scope])
+}
+
+/// Names, domains and source references that resolve to a company.
+model CompanyAlias {
+  id         String   @id @default(uuid())
+  companyId  String
+  /// NAME | DOMAIN | SOURCE_REF
+  kind       String
+  /// normalised name | registrable domain | "{sourceKey}:{ref}"
+  value      String
+  confidence Int      @default(100)
+  /// AUTO, or the admin's user id
+  mappedBy   String
+  createdAt  DateTime @default(now())
+
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, value])
+  @@index([companyId])
+}
+
+/// A click on "Apply" for an external job, through /go/job/{id}.
+model JobOutboundClick {
+  id              String   @id @default(uuid())
+  jobPostId       String
+  sourceId        String?
+  userId          String?
+  /// Hashed first-party id for guests
+  anonId          String?
+  /// card | detail | alert_email | digest | recommendation | company_page | compare
+  surface         String
+  /// REDIRECTED | INTERCEPTED_CLOSED | INTERCEPTED_PAUSED | BLOCKED_BOT | PREFETCH
+  outcome         String
+  destinationHost String?
+  /// HMAC with a rotating salt; never the raw IP
+  ipHash          String?
+  uaClass         String?
+  createdAt       DateTime @default(now())
+
+  jobPost JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+
+  @@index([jobPostId, createdAt])
+  @@index([sourceId, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// "Did you apply on {X}?" answers for external jobs.
+model ExternalApplication {
+  id           String              @id @default(uuid())
+  userId       String
+  jobPostId    String
+  status       ExternalApplyStatus @default(CLICKED)
+  firstClickAt DateTime            @default(now())
+  markedAt     DateTime?
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobPost JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobPostId])
+  @@index([userId, status])
+}
+
+/// "Report this job" and rights-holder takedowns, with SLA timers.
+model JobReport {
+  id               String          @id @default(uuid())
+  jobPostId        String
+  userId           String?
+  /// A rights holder, or a signed-out reporter
+  reporterEmail    String?
+  /// Only verified, signed-in reports count toward auto-hide
+  verifiedReporter Boolean         @default(false)
+  /// HMAC; per-IP rate limits and abuse alerts
+  ipHash           String?
+  reason           JobReportReason
+  note             String?
+  status           JobReportStatus @default(OPEN)
+  /// 3 h for takedowns, 36 h for individual content, 7 d otherwise (IT Rules)
+  dueAt            DateTime
+  resolution       String?
+  handledBy        String?
+  handledAt        DateTime?
+  createdAt        DateTime        @default(now())
+
+  jobPost JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+  user    User?   @relation("JobReportsFiled", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, dueAt])
+  @@index([jobPostId, status])
+  @@index([userId, createdAt])
+  @@index([ipHash, createdAt])
+}
+
+/// Nightly per-source rollup for analytics.
+model JobSourceDailyStat {
+  id              String   @id @default(uuid())
+  sourceId        String
+  day             DateTime @db.Date
+  activeJobs      Int      @default(0)
+  newJobs         Int      @default(0)
+  updatedJobs     Int      @default(0)
+  closedJobs      Int      @default(0)
+  purgedJobs      Int      @default(0)
+  fetched         Int      @default(0)
+  published       Int      @default(0)
+  held            Int      @default(0)
+  rejected        Int      @default(0)
+  quarantined     Int      @default(0)
+  duplicates      Int      @default(0)
+  runs            Int      @default(0)
+  failedRuns      Int      @default(0)
+  suspectRuns     Int      @default(0)
+  detailViews     Int      @default(0)
+  outboundClicks  Int      @default(0)
+  uniqueClickers  Int      @default(0)
+  saves           Int      @default(0)
+  reports         Int      @default(0)
+  deadLinkSamples Int      @default(0)
+  deadLinkHits    Int      @default(0)
+  listLagP50Sec   Int?
+  listLagP95Sec   Int?
+  removeLagP95Sec Int?
+  estRevenueInr   Decimal? @db.Decimal(12, 2)
+  costInr         Decimal? @db.Decimal(12, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  source JobSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, day])
+  @@index([day])
+}
+
+/// An employer registering whose company matches an unclaimed profile, for
+/// the super-admin to merge or dismiss (claims are a future scope, D27).
+model CompanyRegistrationMatch {
+  id                 String             @id @default(uuid())
+  /// The registering employer's own company, once it exists
+  companyId          String?
+  unclaimedCompanyId String
+  userId             String
+  /// DOMAIN | NAME
+  matchedBy          String
+  matchedValue       String
+  status             CompanyMatchStatus @default(OPEN)
+  decidedBy          String?
+  decidedAt          DateTime?
+  note               String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  unclaimedCompany CompanyProfile @relation("RegistrationMatchUnclaimed", fields: [unclaimedCompanyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, unclaimedCompanyId])
+  @@index([status, createdAt])
+}
+
+/// A warehouse bulk operation over a large selection, run in the background.
+model IngestBulkJob {
+  id         String              @id @default(uuid())
+  /// publish | hold | reject | restore | edit | remoderate | recheck | move-company | close | purge | export
+  action     String
+  /// { ids } or { filter } (select-all-across-filter)
+  selection  Json
+  params     Json?
+  status     IngestBulkJobStatus @default(QUEUED)
+  total      Int                 @default(0)
+  processed  Int                 @default(0)
+  succeeded  Int                 @default(0)
+  failed     Int                 @default(0)
+  /// The export file's storage key, for exports
+  resultKey  String?
+  error      String?
+  createdBy  String
+  createdAt  DateTime            @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@index([createdBy, createdAt])
+  @@index([status])
+}
+
+/// An employer whose careers page board discovery fingerprints (task 1.8):
+/// the census seed list, companies added by a super-admin, and employers who
+/// submit their careers page. What it found is kept for the review queue and
+/// for business development (ATSs without a free route).
+model IngestDiscoverySeed {
+  id                String    @id @default(uuid())
+  name              String
+  website           String?
+  /// Registrable domain of the website
+  domain            String?   @unique
+  /// INDIA | GLOBAL
+  scope             String    @default("INDIA")
+  /// census | admin | submission | registration
+  origin            String    @default("admin")
+  submittedBy       String?
+  lastFingerprintAt DateTime?
+  /// ok | unreachable | robots | challenge | http_error
+  lastStatus        String?
+  /// ATS references found: [{ ats, board, url }]
+  atsRefs           Json?
+  /// Job boards the careers page links to (never sources)
+  jobBoards         String[]  @default([])
+  careersUrl        String?
+  /// Source kinds whose public API was probed with this name
+  probedKinds       String[]  @default([])
+  lastProbeAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([lastFingerprintAt])
+  @@index([origin])
+}
+
+/// An official page the government-notice change-watcher reads (free-routes
+/// §8, task 3.4): it flags new notice links for an editor; nothing on the page
+/// is turned into a job. Each domain's copyright terms are recorded (GIGW).
+model GovNoticeWatch {
+  id             String    @id @default(uuid())
+  sourceId       String
+  /// The organisation, e.g. "Staff Selection Commission"
+  name           String
+  /// Registrable domain, on the source's allow-list of official domains
+  domain         String
+  /// The page that lists recruitment notices
+  url            String
+  /// ACKNOWLEDGEMENT | PRIOR_PERMISSION | NONE (the site's copyright policy)
+  copyrightTerms String    @default("ACKNOWLEDGEMENT")
+  /// Where a prior permission is recorded, when the terms ask for one
+  permissionRef  String?
+  enabled        Boolean   @default(true)
+  lastCheckedAt  DateTime?
+  lastChangedAt  DateTime?
+  /// ok | unreachable | robots | http_error
+  lastStatus     String?
+  /// The notice links on the page at the last check
+  lastLinks      Json?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  source JobSource       @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  flags  GovNoticeFlag[]
+
+  @@unique([sourceId, url])
+  @@index([enabled, lastCheckedAt])
+}
+
+/// A new notice link the watcher found, for an editor to enter within one
+/// business day (free-routes §8).
+model GovNoticeFlag {
+  id         String    @id @default(uuid())
+  watchId    String
+  url        String
+  title      String?
+  /// OPEN | ENTERED | DISMISSED
+  status     String    @default("OPEN")
+  dueAt      DateTime
+  enteredBy  String?
+  enteredAt  DateTime?
+  /// The notice entered from it (its external id on the government source)
+  externalId String?
+  note       String?
+  createdAt  DateTime  @default(now())
+
+  watch GovNoticeWatch @relation(fields: [watchId], references: [id], onDelete: Cascade)
+
+  @@unique([watchId, url])
+  @@index([status, dueAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Company claims
+// ═══════════════════════════════════════════════════════════════════════
+//
+// Someone who represents a company asks to take it over: an unclaimed
+// profile the external jobs engine created, or a registered company whose
+// account was never document-verified. A reviewer checks the GST, PAN and
+// authorisation documents (kept privately in R2), then approves, rejects or
+// asks for more. An approved claimant sets up the company's sign-in (email
+// confirmed by OTP) and the company becomes theirs, verified.
+
+/// Where a claim stands. SUBMITTED and RESUBMITTED wait for a reviewer,
+/// INFO_REQUESTED for the claimant, APPROVED for the claimant's account
+/// setup. COMPLETED, REJECTED, EXPIRED and CANCELLED are final.
+enum CompanyClaimRequestStatus {
+  SUBMITTED
+  INFO_REQUESTED
+  RESUBMITTED
+  APPROVED
+  COMPLETED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+/// What is claimed: an unclaimed profile (a new account is created), or a
+/// registered, unverified company (its account's sign-in passes to the
+/// verified claimant).
+enum CompanyClaimSubject {
+  UNCLAIMED_PROFILE
+  REGISTERED_ACCOUNT
+}
+
+/// The claimant's role at the company
+enum CompanyClaimRelationship {
+  FOUNDER_OWNER
+  DIRECTOR_PARTNER
+  AUTHORISED_SIGNATORY
+  HR_TALENT
+  EMPLOYEE
+}
+
+enum CompanyClaimDocumentKind {
+  GST_CERTIFICATE
+  COMPANY_PAN
+  AUTHORISATION_LETTER
+  ID_PROOF
+  INCORPORATION_CERTIFICATE
+  OTHER
+}
+
+enum CompanyClaimEventType {
+  SUBMITTED
+  INFO_REQUESTED
+  RESUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+  LINK_RESENT
+  ONBOARDING_OTP_SENT
+  COMPLETED
+  NOTE
+  DOCUMENT_VIEWED
+}
+
+model CompanyClaim {
+  id            String                    @id @default(uuid())
+  /// Shown to the claimant and in every email, e.g. CLM-7K2Q9MXA
+  reference     String                    @unique
+  companyId     String
+  subject       CompanyClaimSubject
+  status        CompanyClaimRequestStatus @default(SUBMITTED)
+  /// A registered company's owner account when the claim was made: the
+  /// account a completed claim takes over, re-checked at every step
+  subjectUserId String?
+
+  // The claimant
+  firstName    String
+  lastName     String
+  email        String
+  mobileNumber String
+  designation  String
+  relationship CompanyClaimRelationship
+  linkedinUrl  String?
+
+  // The company, as the claimant declares it
+  legalName        String
+  hasGst           Boolean
+  gstNumber        String?
+  noGstReason      String?
+  panNumber        String
+  cinNumber        String?
+  llpinNumber      String?
+  website          String?
+  addressLine1     String
+  addressLine2     String?
+  city             String
+  state            String
+  pincode          String
+  message          String?
+  /// The claimant's email is on the company's own domain
+  emailDomainMatch Boolean @default(false)
+
+  // Review
+  reviewedBy            String?
+  reviewedAt            DateTime?
+  /// What the claimant was told: the rejection reason, or what is missing
+  decisionMessage       String?
+  /// The latest information request: [{ id, type: DOCUMENT | TEXT, label, hint }]
+  requestedItems        Json?
+  /// The claimant's answers to text items, by request item id
+  infoResponses         Json?
+  /// Information rounds so far (documents carry the round they answered)
+  infoRound             Int       @default(0)
+  infoTokenHash         String?   @unique
+  infoTokenExpiresAt    DateTime?
+  /// The reviewer's choices on approval, e.g. { removeTeamMembers: true }
+  approvalOptions       Json?
+  approvedAt            DateTime?
+  onboardTokenHash      String?   @unique
+  onboardTokenExpiresAt DateTime?
+
+  // Account setup, held here until the email OTP is confirmed
+  pendingEmail        String?
+  pendingFirstName    String?
+  pendingLastName     String?
+  pendingMobile       String?
+  pendingPasswordHash String?
+  otpHash             String?
+  otpExpiresAt        DateTime?
+  otpSentAt           DateTime?
+  otpResendCount      Int       @default(0)
+
+  /// The account that holds the company once the claim is completed
+  userId      String?
+  completedAt DateTime?
+  closedAt    DateTime?
+
+  ipHash    String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company   CompanyProfile         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents CompanyClaimDocument[]
+  events    CompanyClaimEvent[]
+
+  @@index([companyId, status])
+  @@index([status, createdAt])
+  @@index([email])
+  @@index([gstNumber])
+}
+
+model CompanyClaimDocument {
+  id            String                   @id @default(uuid())
+  claimId       String
+  kind          CompanyClaimDocumentKind
+  /// The information-request item this answers, if any
+  requestItemId String?
+  label         String?
+  /// Private R2 object key; reviewers open it through a short-lived signed URL
+  storageKey    String
+  fileName      String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  /// 0 for the claim itself, then the information round it answered
+  round         Int                      @default(0)
+  createdAt     DateTime                 @default(now())
+
+  claim CompanyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+}
+
+model CompanyClaimEvent {
+  id        String                @id @default(uuid())
+  claimId   String
+  type      CompanyClaimEventType
+  /// The reviewer; null for the claimant or the system
+  actorId   String?
+  /// What the claimant was told, when there was something
+  message   String?
+  /// Reviewers' internal note
+  note      String?
+  data      Json?
+  createdAt DateTime              @default(now())
+
+  claim CompanyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId, createdAt])
 }

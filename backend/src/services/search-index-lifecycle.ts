@@ -69,8 +69,12 @@ export interface IndexKind {
     write(index: string, ids: string[]): Promise<WriteResult>;
     /** Qualifying ids after `afterId`, in id order (for the integrity check). */
     ids(afterId: string | undefined, take: number): Promise<string[]>;
-    /** Search-cache keys to clear when documents change. */
-    cache?: string;
+    /**
+     * Cache tags to bump once these rows' documents are written or removed
+     * (services/cache-tags.ts): the kind's search cache, plus the detail
+     * pages the rows appear on.
+     */
+    tags?(ids: string[]): Promise<string[]>;
   };
 }
 

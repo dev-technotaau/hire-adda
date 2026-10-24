@@ -45,7 +45,11 @@ export interface OfficePhotoEntry {
 
 export interface CompanyProfile {
   id: string;
-  userId: string;
+  /** Null for an unclaimed company behind external jobs: it has no owner. */
+  userId: string | null;
+  /** NATIVE for a registered employer; EXTERNAL for one the external jobs engine created. */
+  origin?: 'NATIVE' | 'EXTERNAL';
+  claimStatus?: 'OWNED' | 'UNCLAIMED' | 'CLAIM_PENDING';
   /** Public SEO slug; null on companies that haven't been backfilled yet. */
   slug?: string | null;
   accountType: AccountType | null;

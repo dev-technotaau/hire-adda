@@ -25,6 +25,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff, Fingerprint, Lock, Mail, Shield } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -35,7 +36,8 @@ type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery';
 export default function AdminLoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect');
+  // Only a page on this site: never bounce a signed-in admin elsewhere.
+  const redirect = safeRedirectPath(searchParams.get('redirect'));
   const { login } = useAuth();
   const queryClient = useQueryClient();
   const storeLogin = useAuthStore((s) => s.login);

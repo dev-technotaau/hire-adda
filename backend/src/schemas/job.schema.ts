@@ -244,7 +244,10 @@ export const updateJobSchema = z.object({
       benefits: z.string().optional(),
       keyResponsibilities: z.string().optional(),
       type: z.nativeEnum(JobType).optional(),
-      status: z.nativeEnum(JobStatus).optional(),
+      // Not PAUSED: that is the external jobs engine's soft-hide.
+      status: z
+        .enum([JobStatus.OPEN, JobStatus.CLOSED, JobStatus.DRAFT, JobStatus.EXPIRED])
+        .optional(),
       industry: z.string().optional(),
       department: z.string().optional(),
       roleCategory: z.string().optional(),

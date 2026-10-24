@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
-import { JobStatus } from '@prisma/client';
+import { JobOrigin, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
 
 /**
@@ -54,9 +54,13 @@ export async function handleJobEngagementNudge(job: Job) {
     let dormantNudges = 0;
 
     /* ── 1. Live jobs with zero applications ── */
+    // Native jobs of companies with an owner: external jobs take no
+    // applications here, and an unclaimed company has nobody to tell.
     const staleJobs = await prisma.jobPost.findMany({
       where: {
         status: JobStatus.OPEN,
+        origin: JobOrigin.NATIVE,
+        company: { userId: { not: null } },
         createdAt: { lte: new Date(now.getTime() - NO_APPLICATION_DAYS * DAY_MS) },
         applications: { none: {} },
         OR: [{ lastExpirationWarning: null }, { lastExpirationWarning: { lt: cooldownCutoff } }],
@@ -102,18 +106,21 @@ export async function handleJobEngagementNudge(job: Job) {
         user: {
           OR: [{ lastActiveAt: { lt: dormantCutoff } }, { lastActiveAt: null }],
         },
-        jobs: { some: { status: JobStatus.OPEN } },
+        jobs: { some: { status: JobStatus.OPEN, origin: JobOrigin.NATIVE } },
       },
       select: {
         id: true,
         companyName: true,
         userId: true,
-        _count: { select: { jobs: { where: { status: JobStatus.OPEN } } } },
+        _count: {
+          select: { jobs: { where: { status: JobStatus.OPEN, origin: JobOrigin.NATIVE } } },
+        },
       },
       take: 50,
     });
 
     for (const company of dormantCompanies) {
+      if (!company.userId) continue;
       try {
         // Pending applicants are the strongest reason to come back, so lead
         // with them when there are any.

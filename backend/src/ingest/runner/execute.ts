@@ -1,0 +1,635 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import type { Prisma } from '@prisma/client';
+import {
+  ExternalJobState,
+  IngestOperation,
+  IngestRunStatus,
+  JobBoardStatus,
+  JobSourceStatus,
+  type JobIngestRun,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import logger from '../../config/logger';
+import { acquireLock, releaseLock, renewLock } from '../../utils/distributed-lock';
+import { ingestHttp } from '../http/client';
+import { FetchError, type FetchContext } from '../connectors/types';
+import { legalGate } from '../connectors/registry';
+import { runAllowed } from '../engine';
+import type { RawJob } from '../types';
+import {
+  ingestActiveJobs,
+  ingestCadenceSeconds,
+  ingestCircuitOpen,
+  ingestLastSuccess,
+  ingestRunDuration,
+  ingestRunsTotal,
+  ingestSuspectRuns,
+} from '../metrics';
+import { IssueCollector } from './issues';
+import { loadRunContext, type RunContext } from './context';
+import { ItemProcessor } from './process';
+import {
+  applyPending,
+  countLive,
+  previousInScope,
+  reconcileAbsence,
+  restoreAfterSync,
+  saveSeen,
+  suspectReason,
+  wouldCloseCount,
+} from './finalize';
+import { discoverBoards } from './discover-run';
+import { checkExpiry } from '../reconcile/expiry';
+import { removeSweep } from '../reconcile/remove';
+import { notifyAdmins } from '../notify/admin';
+import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
+import { requeueRun } from '../queues';
+import { publishRunSummary } from '../events';
+
+/**
+ * Running one ingest run (free-routes §3.4, §3.13)
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * One run at a time per source and board (a Redis lock, renewed while the
+ * run lasts). The run checks the switches (code master, engine state, the
+ * legal gate, source, route and board status), then does its operation:
+ * a fetch through the pipeline in batches of 200, discovery, the expiry
+ * check or the removal sweep. A stop or cancel takes effect at the next
+ * batch. The run row keeps every count, the HTTP summary, the reject counts
+ * and, for dry runs, the preview.
+ */
+
+const BATCH = 200;
+const LOCK_TTL_S = 10 * 60;
+const BOARD_CIRCUIT_AFTER = 5;
+const DEAD_BOARD_AFTER = 2;
+const BLOCKED_PAUSE_MS = 24 * 60 * 60_000;
+
+function workDirFor(runId: string): string {
+  const dir = path.join(process.env.INGEST_WORK_DIR ?? path.join(os.tmpdir(), 'ingest'), runId);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function circuitDelayMs(failures: number): number {
+  return Math.min(15 * 60_000 * 2 ** Math.max(0, failures - BOARD_CIRCUIT_AFTER), 4 * 60 * 60_000);
+}
+
+interface RunOutcome {
+  status: IngestRunStatus;
+  complete: boolean;
+  errorMessage?: string;
+  suspectReason?: string;
+  fetchError?: FetchError;
+}
+
+async function finishRun(run: JobIngestRun, data: Prisma.JobIngestRunUpdateInput): Promise<void> {
+  const finishedAt = new Date();
+  await prisma.jobIngestRun.update({
+    where: { id: run.id },
+    data: { ...data, finishedAt, durationMs: finishedAt.getTime() - run.startedAt.getTime() },
+  });
+  // One Kafka summary per run (free-routes §3.6), never one event per job.
+  void publishRunSummary(run.id);
+}
+
+/** Execute a queued run. Safe to call twice: only a QUEUED run starts. */
+export async function executeRun(runId: string): Promise<void> {
+  const claimed = await prisma.jobIngestRun.updateMany({
+    where: { id: runId, status: IngestRunStatus.QUEUED },
+    data: { status: IngestRunStatus.RUNNING, startedAt: new Date() },
+  });
+  if (claimed.count === 0) return;
+  let run = (await prisma.jobIngestRun.findUnique({ where: { id: runId } }))!;
+
+  const lockKey = `lock:ingest:${run.sourceId}:${run.boardId ?? 'source'}:${run.operation}`;
+  const lock = await acquireLock(lockKey, LOCK_TTL_S);
+  if (!lock) {
+    // Another run of this source and board is going: try again shortly.
+    await prisma.jobIngestRun.update({
+      where: { id: runId },
+      data: { status: IngestRunStatus.QUEUED },
+    });
+    await requeueRun(runId, 120_000);
+    return;
+  }
+  const heartbeat = setInterval(() => {
+    void renewLock(lockKey, lock, LOCK_TTL_S);
+  }, 120_000);
+  const workDir = workDirFor(runId);
+  const started = Date.now();
+  let ctx: RunContext | null = null;
+  try {
+    const allowed = await runAllowed(run.trigger, run.dryRun);
+    if (!allowed.ok) {
+      await finishRun(run, { status: IngestRunStatus.CANCELLED, errorMessage: allowed.reason });
+      return;
+    }
+    ctx = await loadRunContext(run);
+    const blocked = statusBlock(ctx);
+    if (blocked) {
+      await finishRun(run, { status: IngestRunStatus.CANCELLED, errorMessage: blocked });
+      return;
+    }
+    const gate = legalGate(ctx.source, ctx.board);
+    if (gate) {
+      await finishRun(run, { status: IngestRunStatus.CANCELLED, errorMessage: gate });
+      return;
+    }
+    let outcome: RunOutcome;
+    switch (run.operation) {
+      case IngestOperation.DISCOVER:
+        outcome = await discoverBoards(ctx, workDir);
+        break;
+      case IngestOperation.CHECK_EXPIRY:
+        outcome = await checkExpiry(ctx);
+        break;
+      case IngestOperation.REMOVE:
+        outcome = await removeSweep(ctx);
+        break;
+      default:
+        outcome = await fetchRun(ctx, workDir);
+        break;
+    }
+    run = (await prisma.jobIngestRun.findUnique({ where: { id: runId } }))!;
+    await afterRun(ctx, run, outcome);
+    ingestRunsTotal.inc({
+      source: ctx.source.key,
+      operation: run.operation,
+      status: outcome.status,
+    });
+    ingestRunDuration.observe(
+      { source: ctx.source.key, operation: run.operation },
+      (Date.now() - started) / 1000
+    );
+  } catch (err) {
+    logger.error('Ingest run failed', { runId, err: err instanceof Error ? err.stack : err });
+    await finishRun(run, {
+      status: IngestRunStatus.FAILED,
+      errorMessage: (err instanceof Error ? err.message : String(err)).slice(0, 2000),
+    }).catch(() => {});
+    if (ctx) {
+      ingestRunsTotal.inc({
+        source: ctx.source.key,
+        operation: run.operation,
+        status: IngestRunStatus.FAILED,
+      });
+    }
+  } finally {
+    clearInterval(heartbeat);
+    await releaseLock(lockKey, lock);
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Why the source, route or board may not run right now (dry runs look anyway). */
+function statusBlock(ctx: RunContext): string | null {
+  const { source, board, run } = ctx;
+  if (source.status === JobSourceStatus.REMOVED || source.status === JobSourceStatus.PURGING) {
+    return `The source is ${source.status.toLowerCase()}`;
+  }
+  if (run.dryRun) {
+    if (
+      board &&
+      (board.status === JobBoardStatus.OPTED_OUT || board.status === JobBoardStatus.DEAD)
+    ) {
+      return `The board is ${board.status.toLowerCase().replace('_', ' ')}`;
+    }
+    return null;
+  }
+  const manual = run.trigger !== 'SCHEDULE' && run.trigger !== 'ONE_TIME';
+  const runnable =
+    source.status === JobSourceStatus.ACTIVE ||
+    (manual && source.status === JobSourceStatus.TESTING);
+  if (!runnable) return `The source is ${source.status.toLowerCase()}`;
+  if (source.route.status !== 'ACTIVE' && !manual) return 'The route is paused';
+  if (board && run.operation !== IngestOperation.DISCOVER) {
+    if (board.status !== JobBoardStatus.ACTIVE && board.status !== JobBoardStatus.PAUSED) {
+      return `The board is ${board.status.toLowerCase().replace('_', ' ')}`;
+    }
+    if (board.status === JobBoardStatus.PAUSED && !manual) return 'The board is paused';
+  }
+  return null;
+}
+
+/** Fetch every item and run it through the pipeline. */
+async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
+  const { run, source, board } = ctx;
+  const issues = new IssueCollector(run.id, source.id, !run.dryRun);
+  const processor = new ItemProcessor(ctx, issues, run.dryRun);
+  await processor.init();
+  const scope = { sourceId: source.id, boardId: board?.id ?? null };
+  const liveAtStart = await countLive(scope);
+  const op = await prisma.jobSourceOperation.findUnique({
+    where: { sourceId_operation: { sourceId: source.id, operation: run.operation } },
+  });
+  const http: Record<string, number> = {};
+  let bytes = 0;
+  let etag = board?.etag ?? null;
+  let lastModified = board?.lastModified ?? null;
+  let notModified = false;
+  const fctx: FetchContext = {
+    info: ctx.info,
+    http: ingestHttp,
+    ratePerMinute: op?.ratePerMinute ?? null,
+    itemLimit: run.itemLimit,
+    log: (message) =>
+      logger.info(`[ingest ${source.key}${board ? `/${board.boardKey}` : ''}] ${message}`),
+    issue: (i) => issues.add(i),
+    observe: ({ bytes: b, status }) => {
+      if (b) bytes += b;
+      if (status !== undefined) http[String(status)] = (http[String(status)] ?? 0) + 1;
+    },
+    conditional: {
+      etag,
+      lastModified,
+      set: (e, l) => {
+        etag = e;
+        lastModified = l;
+      },
+      notModified: () => {
+        notModified = true;
+      },
+    },
+    workDir,
+  };
+
+  let fetchError: FetchError | undefined;
+  let cancelled = false;
+  let limitHit = false;
+  try {
+    let batch: RawJob[] = [];
+    for await (const item of ctx.connector.fetch(fctx)) {
+      batch.push(item);
+      if (batch.length >= BATCH) {
+        await processor.processBatch(batch);
+        batch = [];
+        await issues.flush();
+        await progress(run.id, processor, bytes);
+        if (await shouldCancel(run.id)) {
+          cancelled = true;
+          break;
+        }
+      }
+      if (run.itemLimit && processor.counters.fetched + batch.length >= run.itemLimit) {
+        limitHit = true;
+        break;
+      }
+    }
+    if (!cancelled && batch.length) await processor.processBatch(batch);
+  } catch (err) {
+    fetchError =
+      err instanceof FetchError
+        ? err
+        : new FetchError(err instanceof Error ? err.message : String(err), 'network_error');
+    issues.add({
+      stage: 'FETCH',
+      code: `FETCH_${fetchError.outcome.toUpperCase()}`,
+      severity: 'ERROR',
+      message: fetchError.message,
+    });
+  }
+  await ctx.mapping.flushHits();
+
+  const persistFailures = issues.counts.PERSIST_FAILED ?? 0;
+  const complete =
+    !fetchError &&
+    !cancelled &&
+    !limitHit &&
+    persistFailures === 0 &&
+    ctx.capabilities.snapshot === 'complete';
+
+  let status: IngestRunStatus = IngestRunStatus.SUCCEEDED;
+  let reason: string | null = null;
+  let closed = 0;
+  let applied = { applied: 0, closed: 0, reopened: 0, quarantined: 0 };
+  if (cancelled) status = IngestRunStatus.CANCELLED;
+  else if (fetchError) {
+    status = processor.counters.fetched > 0 ? IngestRunStatus.PARTIAL : IngestRunStatus.FAILED;
+  }
+
+  const wouldClose =
+    complete && !notModified
+      ? await wouldCloseCount(scope, processor.seen, ctx.policy.expiry.missingRunsToClose)
+      : 0;
+  if (!run.dryRun && (status === IngestRunStatus.SUCCEEDED || status === IngestRunStatus.PARTIAL)) {
+    reason = notModified
+      ? null
+      : suspectReason({
+          complete,
+          inScope: processor.inScope,
+          previousInScope: await previousInScope(scope, board),
+          isBoard: Boolean(board),
+          liveAtStart,
+          liveChanges: processor.counters.liveChanges,
+          wouldClose,
+          policy: ctx.policy,
+        });
+    if (reason) {
+      status = IngestRunStatus.SUSPECT;
+      await saveSeen(run.id, processor.seen);
+      ingestSuspectRuns.inc({ source: source.key });
+    } else {
+      applied = await applyPending(run.id, { fields: ctx.fields, sourceKey: source.key });
+      if (complete && !notModified) {
+        closed = await reconcileAbsence({
+          scope,
+          seen: processor.seen,
+          missingRunsToClose: ctx.policy.expiry.missingRunsToClose,
+          runId: run.id,
+          sourceKey: source.key,
+        });
+      }
+      if (status === IngestRunStatus.SUCCEEDED) await restoreAfterSync(scope);
+    }
+  }
+
+  await issues.flush();
+  const preview = run.dryRun
+    ? ({
+        sample: processor.preview,
+        unmapped: topUnmapped(processor.unmappedCounts),
+        rejectCounts: issues.counts,
+        wouldClose,
+        counters: processor.counters,
+      } as unknown as Prisma.InputJsonValue)
+    : undefined;
+  await finishRun(run, {
+    status,
+    complete: complete && status === IngestRunStatus.SUCCEEDED,
+    fetched: processor.counters.fetched,
+    parsed: processor.counters.parsed,
+    inScope: processor.inScope,
+    created: processor.counters.created,
+    updated: processor.counters.updated,
+    unchanged: processor.counters.unchanged,
+    published: processor.counters.published,
+    held: processor.counters.held,
+    staged: processor.counters.staged,
+    quarantined: processor.counters.quarantined + applied.quarantined,
+    rejected: processor.counters.rejected,
+    duplicates: processor.counters.duplicates,
+    closed: closed + applied.closed,
+    reopened: applied.reopened,
+    errors: issues.errors,
+    bytes: BigInt(bytes),
+    httpSummary: http,
+    rejectCounts: issues.counts,
+    suspectReason: reason,
+    errorMessage: fetchError?.message ?? null,
+    ...(preview ? { preview } : {}),
+  });
+
+  if (!run.dryRun && board && status === IngestRunStatus.SUCCEEDED) {
+    await prisma.jobSourceBoard.update({
+      where: { id: board.id },
+      data: {
+        etag,
+        lastModified,
+        lastFetchAt: new Date(),
+        lastSuccessAt: new Date(),
+        lastJobCount: notModified ? board.lastJobCount : processor.counters.fetched,
+        lastIndiaCount: notModified ? board.lastIndiaCount : processor.inScope,
+        lastFreshIndiaCount: notModified ? board.lastFreshIndiaCount : processor.freshInScope,
+        consecutiveFailures: 0,
+        circuitOpenUntil: null,
+        lastError: null,
+      },
+    });
+  }
+  if (op && status === IngestRunStatus.SUCCEEDED && !run.dryRun) {
+    const today = new Date();
+    const sameDay =
+      op.itemsDay && op.itemsDay.toISOString().slice(0, 10) === today.toISOString().slice(0, 10);
+    await prisma.jobSourceOperation.update({
+      where: { id: op.id },
+      data: {
+        itemsToday: (sameDay ? op.itemsToday : 0) + processor.counters.fetched,
+        itemsDay: today,
+      },
+    });
+  }
+  return {
+    status,
+    complete,
+    errorMessage: fetchError?.message,
+    suspectReason: reason ?? undefined,
+    fetchError,
+  };
+}
+
+function topUnmapped(
+  counts: Record<string, Record<string, number>>
+): Record<string, Array<[string, number]>> {
+  const out: Record<string, Array<[string, number]>> = {};
+  for (const [field, values] of Object.entries(counts)) {
+    out[field] = Object.entries(values)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 20);
+  }
+  return out;
+}
+
+async function progress(runId: string, processor: ItemProcessor, bytes: number): Promise<void> {
+  await prisma.jobIngestRun
+    .update({
+      where: { id: runId },
+      data: {
+        fetched: processor.counters.fetched,
+        parsed: processor.counters.parsed,
+        created: processor.counters.created,
+        updated: processor.counters.updated,
+        unchanged: processor.counters.unchanged,
+        published: processor.counters.published,
+        bytes: BigInt(bytes),
+      },
+    })
+    .catch(() => {});
+}
+
+/** A stop (engine STOPPED) or a cancel asked for this run. */
+async function shouldCancel(runId: string): Promise<boolean> {
+  const row = await prisma.jobIngestRun.findUnique({
+    where: { id: runId },
+    select: { cancelRequested: true, dryRun: true },
+  });
+  return Boolean(row?.cancelRequested);
+}
+
+/** Health bookkeeping after a run: the source, the board, the operation, alerts. */
+async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome): Promise<void> {
+  const { source, board } = ctx;
+  const now = new Date();
+  await prisma.jobSourceOperation
+    .updateMany({
+      where: { sourceId: source.id, operation: run.operation },
+      data: { lastRunAt: now, lastRunId: run.id, lastStatus: outcome.status },
+    })
+    .catch(() => {});
+  if (run.dryRun) {
+    if (
+      outcome.status === IngestRunStatus.SUCCEEDED ||
+      outcome.status === IngestRunStatus.PARTIAL
+    ) {
+      await prisma.jobSource.update({ where: { id: source.id }, data: { dryRunPassedAt: now } });
+    }
+    return;
+  }
+  if (outcome.status === IngestRunStatus.SUSPECT) {
+    await notifyAdmins({
+      kind: 'SUSPECT_RUN',
+      title: `A ${source.displayName} run is held for you`,
+      message: `${outcome.suspectReason}. Nothing was applied or closed. Confirm or ignore it from the run's page.`,
+      link: `/super-admin/external-jobs/runs/${run.id}`,
+      metadata: { runId: run.id, sourceId: source.id },
+    });
+  }
+  const failed =
+    outcome.status === IngestRunStatus.FAILED || outcome.status === IngestRunStatus.PARTIAL;
+  if (!failed) {
+    if (
+      outcome.status === IngestRunStatus.SUCCEEDED ||
+      outcome.status === IngestRunStatus.SUSPECT
+    ) {
+      await prisma.jobSource.update({
+        where: { id: source.id },
+        data: {
+          lastRunAt: now,
+          lastSuccessAt: now,
+          consecutiveFailures: 0,
+          circuitOpenUntil: null,
+          blockedSince: null,
+          lastError: null,
+          activeJobCount: await prisma.externalJobLink.count({
+            where: { sourceId: source.id, state: ExternalJobState.ACTIVE },
+          }),
+        },
+      });
+      ingestLastSuccess.set({ source: source.key }, Math.floor(now.getTime() / 1000));
+      ingestCircuitOpen.set({ target: `source:${source.key}` }, 0);
+      const op = await prisma.jobSourceOperation.findUnique({
+        where: {
+          sourceId_operation: { sourceId: source.id, operation: IngestOperation.FETCH_NEW },
+        },
+        select: { intervalMinutes: true },
+      });
+      ingestCadenceSeconds.set(
+        { source: source.key },
+        (board?.cadenceMinutes ?? op?.intervalMinutes ?? 60) * 60
+      );
+      ingestActiveJobs.set(
+        { source: source.key },
+        await prisma.externalJobLink.count({
+          where: { sourceId: source.id, state: ExternalJobState.ACTIVE },
+        })
+      );
+    }
+    return;
+  }
+
+  const err = outcome.fetchError;
+  const blocked = Boolean(err?.blocked);
+  const retryAfter = err?.retryAfterMs;
+  if (board) {
+    const failures = board.consecutiveFailures + 1;
+    const notFound = err?.outcome === 'not_found';
+    const dead = notFound && failures >= DEAD_BOARD_AFTER;
+    await prisma.jobSourceBoard.update({
+      where: { id: board.id },
+      data: {
+        consecutiveFailures: failures,
+        lastFetchAt: now,
+        lastErrorAt: now,
+        lastError: outcome.errorMessage?.slice(0, 1000) ?? null,
+        ...(dead ? { status: JobBoardStatus.DEAD } : {}),
+        ...(blocked || failures >= BOARD_CIRCUIT_AFTER
+          ? {
+              circuitOpenUntil: new Date(
+                now.getTime() + Math.max(circuitDelayMs(failures), retryAfter ?? 0)
+              ),
+            }
+          : retryAfter
+            ? { nextRunAt: new Date(now.getTime() + retryAfter) }
+            : {}),
+      },
+    });
+    if (dead) {
+      // The board is gone: its live jobs are gone with it.
+      const live = await prisma.externalJobLink.findMany({
+        where: {
+          boardId: board.id,
+          state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] },
+        },
+      });
+      for (const link of live) {
+        await closeRecord({
+          link,
+          reason: ExternalCloseReason.SOURCE_CLOSED,
+          runId: run.id,
+          sourceKey: source.key,
+        });
+      }
+    }
+  }
+  // The source's own breaker: a block on a single-feed source, or repeated failures.
+  const sourceFailures = board ? source.consecutiveFailures : source.consecutiveFailures + 1;
+  const openSource = !board && (blocked || sourceFailures >= BOARD_CIRCUIT_AFTER);
+  const blockedSince = blocked ? (source.blockedSince ?? now) : source.blockedSince;
+  await prisma.jobSource.update({
+    where: { id: source.id },
+    data: {
+      lastRunAt: now,
+      lastErrorAt: now,
+      lastError: outcome.errorMessage?.slice(0, 1000) ?? null,
+      ...(board ? {} : { consecutiveFailures: sourceFailures }),
+      ...(openSource
+        ? {
+            circuitOpenUntil: new Date(
+              now.getTime() + Math.max(circuitDelayMs(sourceFailures), retryAfter ?? 0)
+            ),
+          }
+        : {}),
+      ...(blocked ? { blockedSince } : {}),
+    },
+  });
+  if (openSource) ingestCircuitOpen.set({ target: `source:${source.key}` }, 1);
+  // Rule L1: blocked for 24 hours pauses the source and flags it for legal review.
+  if (
+    blocked &&
+    blockedSince &&
+    now.getTime() - blockedSince.getTime() >= BLOCKED_PAUSE_MS &&
+    source.status === JobSourceStatus.ACTIVE
+  ) {
+    await prisma.jobSource.update({
+      where: { id: source.id },
+      data: {
+        status: JobSourceStatus.PAUSED,
+        pausedAt: now,
+        pausedBy: 'system',
+        pauseReason:
+          'Blocked by the source for 24 hours (403 or a challenge page): needs a legal review (rule L1)',
+      },
+    });
+    await notifyAdmins({
+      kind: 'SOURCE_HEALTH',
+      title: `${source.displayName} paused: blocked for 24 hours`,
+      message:
+        'The source answered with refusals or challenge pages for a day. It is paused for a legal review (rule L1).',
+      link: `/super-admin/external-jobs/sources/${source.id}`,
+      metadata: { sourceId: source.id },
+    });
+  } else if (
+    openSource ||
+    (board && (blocked || board.consecutiveFailures + 1 === BOARD_CIRCUIT_AFTER))
+  ) {
+    await notifyAdmins({
+      kind: 'SOURCE_HEALTH',
+      title: `${source.displayName}${board ? ` · ${board.displayName ?? board.boardKey}` : ''}: runs failing`,
+      message: `${outcome.errorMessage ?? 'The run failed'}. Runs pause for a while before trying again.`,
+      link: `/super-admin/external-jobs/runs/${run.id}`,
+      metadata: { sourceId: source.id, boardId: board?.id },
+    });
+  }
+}

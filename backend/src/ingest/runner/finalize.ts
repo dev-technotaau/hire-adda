@@ -1,0 +1,424 @@
+import {
+  ExternalJobAction,
+  ExternalJobChangeType,
+  ExternalJobState,
+  IngestRunStatus,
+  JobStatus,
+  Prisma,
+  type ExternalJobLink,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import { redis } from '../../config/redis';
+import logger from '../../config/logger';
+import type { FieldPolicy } from '../policy/field-policy';
+import type { SourcePolicy } from '../policy/source-policy';
+import {
+  ExternalCloseReason,
+  SoftHideReason,
+  addVersion,
+  applyToLiveJob,
+  closeRecord,
+  reopenRecord,
+  restoreSoftHidden,
+} from '../persist/lifecycle';
+import { normalisedOf, promoteDuplicate } from '../warehouse/actions';
+import { createUnclaimedCompany } from '../companies/resolve';
+import type { PendingPatch } from './process';
+
+/**
+ * The end of a run (master §6.4; free-routes §3.15)
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * Guards first: a board that had 10 or more jobs and now lists fewer than
+ * half, a feed whose count moved more than its mass-drop share, or a run
+ * that would change or close more than its mass-change share of live jobs,
+ * is SUSPECT — it applies nothing and closes nothing until a super-admin
+ * confirms it (or ignores it). Otherwise the run's pending changes to live
+ * jobs are applied, and after a complete snapshot every record not seen is
+ * one run closer to closing (absence).
+ */
+
+const LIVE: ExternalJobState[] = [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP];
+/** Records that count toward absence: anything not ended. */
+const OPEN_STATES: ExternalJobState[] = [
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+  ExternalJobState.STAGED,
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+  ExternalJobState.DUPLICATE,
+  ExternalJobState.REJECTED,
+];
+
+export interface ScopeRef {
+  sourceId: string;
+  boardId: string | null;
+}
+
+function scopeWhere(scope: ScopeRef): Prisma.ExternalJobLinkWhereInput {
+  return { sourceId: scope.sourceId, ...(scope.boardId ? { boardId: scope.boardId } : {}) };
+}
+
+/** Live records in a scope, counted before a run changes anything. */
+export function countLive(scope: ScopeRef): Promise<number> {
+  return prisma.externalJobLink.count({ where: { ...scopeWhere(scope), state: { in: LIVE } } });
+}
+
+/** Live records a complete run would close by absence. */
+export async function wouldCloseCount(
+  scope: ScopeRef,
+  seen: Set<string>,
+  missingRunsToClose: number
+): Promise<number> {
+  const seenIds = [...seen];
+  return prisma.externalJobLink.count({
+    where: {
+      ...scopeWhere(scope),
+      state: { in: LIVE },
+      missingRuns: { gte: missingRunsToClose - 1 },
+      ...(seenIds.length ? { externalId: { notIn: seenIds } } : {}),
+    },
+  });
+}
+
+export interface GuardInput {
+  complete: boolean;
+  /** In-scope items now and on the last complete run */
+  inScope: number;
+  previousInScope: number | null;
+  isBoard: boolean;
+  liveAtStart: number;
+  liveChanges: number;
+  wouldClose: number;
+  policy: SourcePolicy;
+}
+
+/** Why a run is suspect, or null (master §6.4 mass-drop guard; free §3.15 mass change). */
+export function suspectReason(g: GuardInput): string | null {
+  if (g.complete && g.previousInScope !== null) {
+    if (g.isBoard) {
+      if (g.previousInScope >= 10 && g.inScope < g.previousInScope / 2) {
+        return `The board listed ${g.inScope} jobs, under half of the ${g.previousInScope} before`;
+      }
+    } else if (g.previousInScope >= 10) {
+      const moved = (Math.abs(g.inScope - g.previousInScope) / g.previousInScope) * 100;
+      if (moved > g.policy.expiry.massDropGuardPct) {
+        return `The feed's job count moved ${Math.round(moved)}% (${g.previousInScope} → ${g.inScope})`;
+      }
+    }
+  }
+  if (g.liveAtStart >= 10) {
+    const share = ((g.liveChanges + g.wouldClose) / g.liveAtStart) * 100;
+    if (share > g.policy.expiry.massChangeSharePct) {
+      return `The run would change or close ${g.liveChanges + g.wouldClose} of ${g.liveAtStart} live jobs (${Math.round(share)}%)`;
+    }
+  }
+  return null;
+}
+
+const seenKey = (runId: string) => `ingest:run-seen:${runId}`;
+
+/** Keep a suspect run's seen set (for absence when it is confirmed): 14 days. */
+export async function saveSeen(runId: string, seen: Set<string>): Promise<void> {
+  const ids = [...seen];
+  try {
+    for (let i = 0; i < ids.length; i += 1000) {
+      if (ids.slice(i, i + 1000).length) {
+        await redis.sadd(seenKey(runId), ...ids.slice(i, i + 1000));
+      }
+    }
+    await redis.expire(seenKey(runId), 14 * 86_400);
+  } catch (err) {
+    logger.warn("Could not keep a suspect run's seen set", {
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+}
+
+export async function loadSeen(runId: string): Promise<Set<string> | null> {
+  try {
+    const exists = await redis.exists(seenKey(runId));
+    if (!exists) return null;
+    return new Set(await redis.smembers(seenKey(runId)));
+  } catch {
+    return null;
+  }
+}
+
+export async function dropSeen(runId: string): Promise<void> {
+  await redis.del(seenKey(runId)).catch(() => {});
+}
+
+/** Apply every change a run held for live records. */
+export async function applyPending(
+  runId: string,
+  ctx: { fields: FieldPolicy; sourceKey: string }
+): Promise<{ applied: number; closed: number; reopened: number; quarantined: number }> {
+  const out = { applied: 0, closed: 0, reopened: 0, quarantined: 0 };
+  let cursor: string | undefined;
+  for (;;) {
+    const batch: ExternalJobLink[] = await prisma.externalJobLink.findMany({
+      where: { pendingRunId: runId },
+      orderBy: { id: 'asc' },
+      take: 200,
+      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+    });
+    if (batch.length === 0) break;
+    cursor = batch[batch.length - 1].id;
+    for (const link of batch) {
+      try {
+        const done = await applyOne(link, runId, ctx);
+        if (done) out[done]++;
+      } catch (err) {
+        logger.warn('Applying a pending change failed', {
+          linkId: link.id,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+    if (batch.length < 200) break;
+  }
+  return out;
+}
+
+async function markVersions(
+  linkId: string,
+  runId: string,
+  action: ExternalJobAction
+): Promise<void> {
+  await prisma.externalJobLinkVersion.updateMany({
+    where: { linkId, runId, action: ExternalJobAction.PENDING },
+    data: { action },
+  });
+}
+
+async function clearPending(linkId: string): Promise<void> {
+  await prisma.externalJobLink.update({
+    where: { id: linkId },
+    data: { pendingPatch: Prisma.DbNull, pendingRunId: null },
+  });
+}
+
+async function applyOne(
+  link: ExternalJobLink,
+  runId: string,
+  ctx: { fields: FieldPolicy; sourceKey: string }
+): Promise<'applied' | 'closed' | 'reopened' | 'quarantined' | null> {
+  const patch = link.pendingPatch as PendingPatch | null;
+  if (!patch) {
+    await clearPending(link.id);
+    return null;
+  }
+  switch (patch.action) {
+    case 'apply': {
+      const job = normalisedOf(link);
+      if (!job || !link.jobPostId) {
+        await clearPending(link.id);
+        return null;
+      }
+      let companyId = patch.companyId ?? null;
+      if (!companyId && link.companyId === null) {
+        // The company changed to one with no profile yet.
+        companyId = await createUnclaimedCompany({
+          name: job.companyName,
+          domain: job.companyDomain,
+          website: job.companyWebsite,
+          sourceKey: ctx.sourceKey,
+        });
+      }
+      await applyToLiveJob({ link, job, fields: ctx.fields, companyId, runId });
+      await prisma.externalJobLink.update({
+        where: { id: link.id },
+        data: {
+          pendingPatch: Prisma.DbNull,
+          pendingRunId: null,
+          lastChangedAt: new Date(),
+          ...(companyId ? { companyId } : {}),
+        },
+      });
+      await markVersions(link.id, runId, ExternalJobAction.APPLIED);
+      return 'applied';
+    }
+    case 'close':
+    case 'suppress': {
+      const closed = await closeRecord({
+        link,
+        reason:
+          patch.action === 'close'
+            ? ExternalCloseReason.SOURCE_CLOSED
+            : /BLOCKLIST|DENIED|OPTED_OUT/.test(patch.reason)
+              ? ExternalCloseReason.BLOCKLISTED
+              : ExternalCloseReason.ADMIN_HIDDEN,
+        state: patch.action === 'close' ? ExternalJobState.CLOSED : ExternalJobState.SUPPRESSED,
+        runId,
+        sourceKey: ctx.sourceKey,
+        note: patch.reason,
+      });
+      await markVersions(
+        link.id,
+        runId,
+        patch.action === 'close' ? ExternalJobAction.CLOSED : ExternalJobAction.SUPPRESSED
+      );
+      if (link.clusterId) await promoteDuplicate(link.clusterId);
+      return closed ? 'closed' : null;
+    }
+    case 'quarantine': {
+      await prisma.$transaction(async (tx) => {
+        if (link.jobPostId) {
+          await tx.jobPost.updateMany({
+            where: { id: link.jobPostId, status: JobStatus.OPEN },
+            data: { status: JobStatus.PAUSED, closedReason: 'QUARANTINED' },
+          });
+        }
+        const updated = await tx.externalJobLink.update({
+          where: { id: link.id },
+          data: {
+            state: ExternalJobState.QUARANTINED,
+            hiddenReason: 'QUARANTINED',
+            pendingPatch: Prisma.DbNull,
+            pendingRunId: null,
+            decisions: { reason: patch.reason, quarantinedAt: new Date().toISOString() },
+          },
+          select: { id: true, version: true },
+        });
+        await addVersion(tx, updated, {
+          changeType: ExternalJobChangeType.UPDATED,
+          action: ExternalJobAction.QUARANTINED,
+          runId,
+          note: patch.reason,
+        });
+      });
+      await markVersions(link.id, runId, ExternalJobAction.QUARANTINED);
+      return 'quarantined';
+    }
+    case 'reopen': {
+      // A job that keeps flapping needs two consecutive sightings (master §6.4).
+      const flapping =
+        link.reopenCount > 3 &&
+        link.lastReopenedAt !== null &&
+        Date.now() - link.lastReopenedAt.getTime() < 7 * 86_400_000;
+      if (flapping && patch.sightings < 2) {
+        await prisma.externalJobLink.update({
+          where: { id: link.id },
+          data: { pendingRunId: null },
+        });
+        return null;
+      }
+      const reopened = await reopenRecord({ link, runId });
+      if (patch.apply) {
+        const job = normalisedOf(link);
+        if (job) {
+          await applyToLiveJob({
+            link: { ...link, state: ExternalJobState.ACTIVE },
+            job,
+            fields: ctx.fields,
+            runId,
+          });
+        }
+      }
+      await clearPending(link.id);
+      await markVersions(link.id, runId, ExternalJobAction.REOPENED);
+      return reopened ? 'reopened' : null;
+    }
+    default:
+      await clearPending(link.id);
+      return null;
+  }
+}
+
+/**
+ * After a complete snapshot: every open record not seen is one run closer to
+ * closing; those that reach the source's missing-runs count close. Returns
+ * how many live jobs closed.
+ */
+export async function reconcileAbsence(args: {
+  scope: ScopeRef;
+  seen: Set<string>;
+  missingRunsToClose: number;
+  runId: string;
+  sourceKey: string;
+}): Promise<number> {
+  const { scope, seen } = args;
+  const seenIds = [...seen];
+  await prisma.$executeRaw`
+    UPDATE "ExternalJobLink"
+    SET "missingRuns" = "missingRuns" + 1, "updatedAt" = now()
+    WHERE "sourceId" = ${scope.sourceId}
+      AND (${scope.boardId}::text IS NULL OR "boardId" = ${scope.boardId})
+      AND "state"::text = ANY(${OPEN_STATES as string[]}::text[])
+      AND NOT ("externalId" = ANY(${seenIds}::text[]))`;
+
+  let closed = 0;
+  for (;;) {
+    const due = await prisma.externalJobLink.findMany({
+      where: {
+        ...scopeWhere(scope),
+        state: { in: OPEN_STATES },
+        missingRuns: { gte: args.missingRunsToClose },
+      },
+      take: 200,
+    });
+    if (due.length === 0) break;
+    for (const link of due) {
+      if (LIVE.includes(link.state)) {
+        if (
+          await closeRecord({
+            link,
+            reason: ExternalCloseReason.SOURCE_CLOSED,
+            runId: args.runId,
+            sourceKey: args.sourceKey,
+          })
+        ) {
+          closed++;
+        }
+        if (link.clusterId) await promoteDuplicate(link.clusterId).catch(() => null);
+      } else {
+        await prisma.$transaction(async (tx) => {
+          const updated = await tx.externalJobLink.update({
+            where: { id: link.id },
+            data: {
+              state: ExternalJobState.CLOSED,
+              closedAt: new Date(),
+              closedReason: ExternalCloseReason.SOURCE_CLOSED,
+              changeType: ExternalJobChangeType.REMOVED,
+            },
+            select: { id: true, version: true },
+          });
+          await addVersion(tx, updated, {
+            changeType: ExternalJobChangeType.REMOVED,
+            action: ExternalJobAction.CLOSED,
+            runId: args.runId,
+            note: 'No longer listed at the source',
+          });
+        });
+      }
+    }
+    if (due.length < 200) break;
+  }
+  return closed;
+}
+
+/** A successful sync brings back what the staleness fuse soft-hid in its scope. */
+export function restoreAfterSync(scope: ScopeRef): Promise<number> {
+  return restoreSoftHidden(scopeWhere(scope), [SoftHideReason.STALE_SOURCE]);
+}
+
+/** The run before this one that was complete, for the mass-drop guard. */
+export async function previousInScope(
+  scope: ScopeRef,
+  board: { lastIndiaCount: number | null } | null
+): Promise<number | null> {
+  if (scope.boardId) return board?.lastIndiaCount ?? null;
+  const last = await prisma.jobIngestRun.findFirst({
+    where: {
+      sourceId: scope.sourceId,
+      boardId: null,
+      complete: true,
+      dryRun: false,
+      status: { in: [IngestRunStatus.SUCCEEDED] },
+    },
+    orderBy: { startedAt: 'desc' },
+    select: { inScope: true },
+  });
+  return last?.inScope ?? null;
+}

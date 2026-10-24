@@ -1,9 +1,67 @@
 import crypto from 'crypto';
+import { Role, TeamMemberStatus } from '@prisma/client';
 import prisma from '../config/prisma';
 import logger from '../config/logger';
 import { webhookQueue } from '../jobs/webhook.queue';
 import { AppError } from '../middleware/error';
 import { isFeatureEnabled } from '../config/feature-flags';
+
+/**
+ * The employer users an event belongs to: the company owner and its active
+ * team members, for job, application, company and verification events.
+ * Empty for events about no employer (candidate profile changes), which then
+ * reach admin endpoints only.
+ */
+async function eventOwners(event: string, payload: Record<string, unknown>): Promise<string[]> {
+  const id = (key: string) =>
+    typeof payload[key] === 'string' ? (payload[key] as string) : undefined;
+  let companyId: string | undefined;
+
+  if (event.startsWith('job.') || event.startsWith('application.')) {
+    let jobId = id('jobId');
+    const applicationId = id('applicationId');
+    if (!jobId && applicationId) {
+      jobId = (
+        await prisma.jobApplication.findUnique({
+          where: { id: applicationId },
+          select: { jobId: true },
+        })
+      )?.jobId;
+    }
+    if (jobId) {
+      companyId = (
+        await prisma.jobPost.findUnique({ where: { id: jobId }, select: { companyId: true } })
+      )?.companyId;
+    }
+  } else if (event.startsWith('company.') || event.startsWith('verification.')) {
+    const userId = id('userId');
+    if (!userId) return [];
+    const company = await prisma.companyProfile.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (!company) return [userId];
+    companyId = company.id;
+  }
+  if (!companyId) return [];
+
+  const company = await prisma.companyProfile.findUnique({
+    where: { id: companyId },
+    select: {
+      userId: true,
+      teamMembers: {
+        where: { status: TeamMemberStatus.ACTIVE, userId: { not: null } },
+        select: { userId: true },
+      },
+    },
+  });
+  if (!company) return [];
+  // An unclaimed company (external jobs) has no owner yet.
+  return [
+    ...(company.userId ? [company.userId] : []),
+    ...company.teamMembers.flatMap((m) => (m.userId ? [m.userId] : [])),
+  ];
+}
 
 export const webhookService = {
   async register(userId: string, url: string, events: string[], description?: string) {
@@ -150,10 +208,19 @@ export const webhookService = {
     }
 
     try {
+      // Each endpoint gets only its own company's events. Admin and
+      // super-admin endpoints (platform integrations) get every event. Before
+      // Oct 2026 every subscriber got every company's events: one employer's
+      // endpoint would have received another's applications.
+      const owners = await eventOwners(event, payload);
       const webhooks = await prisma.webhookEndpoint.findMany({
         where: {
           isActive: true,
           events: { has: event },
+          OR: [
+            { user: { role: { in: [Role.ADMIN, Role.SUPER_ADMIN] } } },
+            ...(owners.length > 0 ? [{ userId: { in: owners } }] : []),
+          ],
         },
       });
 

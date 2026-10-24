@@ -1,0 +1,59 @@
+{
+  "source": "https://employmentnews.gov.in/NewEmp/AllJobs.aspx?k=All",
+  "status": "ok",
+  "notices": 12,
+  "open": 1,
+  "organisations": 12,
+  "sample": [
+    {
+      "organisation": "MINERAL EXPLORATION AND CONSULTANCY LIMITED",
+      "post": "ACCOUNTANT & OTHERS",
+      "lastDate": "11/10/2026"
+    },
+    {
+      "organisation": "DNS REGIONAL INSTITUTE OF COOPERATIVE MANAGEMENT",
+      "post": "LECTURER",
+      "lastDate": "27/09/2026"
+    },
+    {
+      "organisation": "NALANDA UNIVERSITY",
+      "post": "TEACHING POSITIONS",
+      "lastDate": "15/09/2026"
+    },
+    {
+      "organisation": "RAMAGUNDAM FERTILIZERS AND CHEMICALS LIMITED",
+      "post": "ENGINEER & OTHERS",
+      "lastDate": "24/09/2026"
+    },
+    {
+      "organisation": "NATIONAL INSTITUTE OF PHARMACEUTICAL EDUCATION AND RESEARCH KOLKATA, M/O CHEMICAL AND FERTILIZERS",
+      "post": "PROFESSOR",
+      "lastDate": "17/09/2026"
+    },
+    {
+      "organisation": "NATIONAL DISASTER MANAGEMENT AUTHORITY",
+      "post": "YOUNG CONSULTANT (FOREST FIRE RISK MANAGEMENT)",
+      "lastDate": "18/10/2026"
+    },
+    {
+      "organisation": "NATIONAL BOARD OF EXAMINATIONS IN MEDICAL SCIENCES",
+      "post": "EXECUTIVE DIRECTOR",
+      "lastDate": "30/10/2026"
+    },
+    {
+      "organisation": "INDO-RUSSIAN RIFLES PVT LTD, D/O DEFENCE",
+      "post": "CHIEF EXECUTIVE OFFICER/ MANAGING DIRECTOR",
+      "lastDate": "11/09/2026"
+    },
+    {
+      "organisation": "SAINIK SCHOOL AMBIKAPUR",
+      "post": "LABORATORY ASSISTANT (BIOLOGY) & OTHERS",
+      "lastDate": "12/09/2026"
+    },
+    {
+      "organisation": "BRIC- NATIONAL INSTITUTE OF ANIMAL BIOTECHNOLOGY",
+      "post": "SCIENTIST-B & OTHERS",
+      "lastDate": "11/09/2026"
+    }
+  ]
+}

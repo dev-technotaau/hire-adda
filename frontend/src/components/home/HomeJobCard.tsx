@@ -23,13 +23,20 @@ import {
   Zap,
   Flame,
   Send,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
 import { useAuthGate } from '@/hooks/use-auth-gate';
+import { candidateApplyHref } from '@/lib/job-apply';
+import { analytics } from '@/lib/analytics/track';
+import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 interface Props {
   job: PublicJobCardData;
@@ -55,10 +62,18 @@ export default function HomeJobCard({ job, isGuest }: Props) {
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
     isPostedWithin(jobPostedAt(job), 72);
-  const canQuickApply = job.applyMethod === 'IN_PLATFORM';
+  // A job from another source is applied to on the employer's site.
+  const external = isExternalJob(job);
+  const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
     if (guest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
+    // Signed in: the candidate job page opens the apply flow.
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
+    });
+    window.location.href = candidateApplyHref(job.id);
   };
   const handleSave = () => {
     if (guest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
@@ -131,11 +146,22 @@ export default function HomeJobCard({ job, isGuest }: Props) {
             <span className="truncate">
               {job.isConfidential ? 'Confidential Company' : (job.company?.companyName ?? '')}
             </span>
-            {!job.isConfidential && job.company?.isVerified && (
-              <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
-                <ShieldCheck className="h-3 w-3" />
-                GST
-              </span>
+            {external ? (
+              <>
+                <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                  <Globe className="h-3 w-3" />
+                  {job.sourceLabel || 'External job'}
+                </span>
+                <SourceLogo logo={sourceLogoOf(job)} />
+              </>
+            ) : (
+              !job.isConfidential &&
+              job.company?.isVerified && (
+                <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
+                  <ShieldCheck className="h-3 w-3" />
+                  GST
+                </span>
+              )
             )}
           </p>
         </div>
@@ -169,8 +195,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           )}
         </span>
         <span className="flex items-center gap-1">
-          <Briefcase className="h-3.5 w-3.5" /> {job.experienceMin}-
-          {job.experienceMax ?? job.experienceMin}+ yrs
+          <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
         </span>
         <span className="flex items-center gap-1">
           <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
@@ -186,7 +211,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
 
       {/* Tags — type · work mode · top 3 skills */}
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {job.type && (
+        {job.type && jobTypeKnown(job) && (
           <span className="rounded-md bg-[var(--bg-secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
             {JOB_TYPE_LABELS[job.type] || job.type}
           </span>
@@ -213,7 +238,18 @@ export default function HomeJobCard({ job, isGuest }: Props) {
 
       {/* Footer — apply / view (pinned to the bottom for equal-height cards) */}
       <div className="mt-auto border-t border-[var(--border)] pt-4">
-        {canQuickApply ? (
+        {external ? (
+          // Through /go/job: it logs the click and checks the job is still open.
+          <ExternalApplyLink
+            jobId={job.id}
+            surface="card"
+            source={job.sourceLabel}
+            className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Apply on employer&apos;s site
+          </ExternalApplyLink>
+        ) : canQuickApply ? (
           <Button
             size="sm"
             fullWidth

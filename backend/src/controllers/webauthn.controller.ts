@@ -10,6 +10,7 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from '../services/analytics.service';
 import { setTokenCookies } from '../utils/cookie-helpers';
+import { runSignInChecks } from '../utils/sign-in-checks';
 import prisma from '../config/prisma';
 import redis from '../config/redis';
 
@@ -254,6 +255,7 @@ export const verifyAuthentication = async (
     });
 
     const tokens = await generateTokens(user, userAgent, ipAddress);
+    runSignInChecks(user.id, req);
 
     // Set httpOnly cookies (session already created inside generateTokens)
     setTokenCookies(res, tokens.accessToken, tokens.refreshToken, true, tokens.sessionId);

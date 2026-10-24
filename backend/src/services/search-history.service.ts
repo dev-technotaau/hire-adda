@@ -211,8 +211,9 @@ export async function listRecent(input: ListRecentInput) {
 }
 
 /**
- * Count how many JobPosts (or Companies) match the saved filters and
- * have appeared since `lastSeenAt`. Cheap Prisma count — no ES round-trip.
+ * Count how many jobs (or companies) match the saved filters and have
+ * appeared since `lastSeenAt`. Jobs are counted by the search engine with
+ * every saved filter (task 1.19), the Prisma count is the fallback.
  */
 async function deltaSinceForRow(row: {
   searchType: SearchHistoryType;
@@ -222,6 +223,23 @@ async function deltaSinceForRow(row: {
   location: string | null;
 }) {
   try {
+    if (row.searchType === 'JOB' && (await isFeatureEnabled('enableElasticsearch'))) {
+      try {
+        const { searchPublicJobs } = await import('./public-jobs.service');
+        const result = await searchPublicJobs({
+          ...((row.filters ?? {}) as Record<string, unknown>),
+          query: row.query ?? undefined,
+          location: row.location ?? undefined,
+          listedAfter: row.lastSeenAt.toISOString(),
+          page: 1,
+          limit: 1,
+          serverRender: true,
+        });
+        return Number(result.pagination?.total ?? 0);
+      } catch (err) {
+        logger.debug('search-history: search count failed, counting in the database', err);
+      }
+    }
     if (row.searchType === 'JOB') {
       // Build a minimal Prisma where clause from the filters blob. We
       // intentionally only honour a small subset here (location, query,

@@ -216,6 +216,9 @@ jobs:
           # Update Rollout in apps/ (ArgoCD source of truth)
           sed -i "s|image: ${{ env.BACKEND_IMAGE }}:.*|image: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}|g" \
             infra/k8s/apps/backend/deployment.yaml
+          # The external jobs engine's worker runs the same image
+          sed -i "s|image: ${{ env.BACKEND_IMAGE }}:.*|image: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}|g" \
+            infra/k8s/apps/ingest-worker/deployment.yaml
           # Update Rollout variants in cd/ (used by deploy-k8s.sh for strategy switching)
           sed -i "s|image: ${{ env.BACKEND_IMAGE }}:.*|image: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}|g" \
             infra/k8s/cd/rollout.yaml

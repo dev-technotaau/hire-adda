@@ -47,6 +47,18 @@ const CANDIDATE_CATEGORIES: CategoryDef[] = [
     defaultCadence: 'WEEKLY',
   },
   {
+    key: 'job_match',
+    label: 'New job matches',
+    description: 'Newly posted jobs that match your profile, gathered into one message.',
+    defaultCadence: 'DAILY',
+  },
+  {
+    key: 'similar_jobs',
+    label: 'Similar jobs',
+    description: 'More roles like the ones you applied to.',
+    defaultCadence: 'WEEKLY',
+  },
+  {
     key: 'saved_jobs_closing',
     label: 'Saved jobs closing soon',
     description: 'Jobs you saved that stop accepting applications within 3 days.',

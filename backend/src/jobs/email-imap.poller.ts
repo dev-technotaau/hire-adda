@@ -198,6 +198,7 @@ function toInboundEmail(
       parsed.messageId || `<ha-inbound.${mailbox}.${uid}@${env.IMAP_HOST || 'mail.local'}>`,
     from: parsed.from?.text ?? '',
     to: addressList(parsed.to),
+    cc: addressList(parsed.cc),
     subject: parsed.subject ?? null,
     inReplyTo: parsed.inReplyTo ?? null,
     references,

@@ -22,6 +22,8 @@ import {
   Navigation,
   GitCompareArrows,
   CheckCircle,
+  ExternalLink,
+  Globe,
 } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
 import HighlightText from '@/components/ui/HighlightText';
@@ -36,13 +38,20 @@ import {
 } from '@/lib/utils';
 import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { ROUTES } from '@/constants/routes';
+import { isExternalJob, sourceLogoOf, type ApplySurface } from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
 import type { Job } from '@/types/job';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 export interface CandidateCompactJobCardProps {
   job: Job;
   searchKeyword?: string;
   isSaved: boolean;
   isApplied?: boolean;
+  /** An external job the candidate said they applied to on the employer's site */
+  appliedOnSite?: boolean;
+  /** Where an external job's apply click comes from (the /go/job surface) */
+  applySurface?: ApplySurface;
   onSave: () => void;
   isSaving: boolean;
   candidateSkills?: Set<string>;
@@ -57,6 +66,8 @@ export default function CandidateCompactJobCard({
   searchKeyword,
   isSaved,
   isApplied,
+  appliedOnSite,
+  applySurface = 'card',
   onSave,
   isSaving,
   candidateSkills,
@@ -67,6 +78,8 @@ export default function CandidateCompactJobCard({
 }: CandidateCompactJobCardProps) {
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const isNew = isPostedWithin(jobPostedAt(job), 24);
+  // A job from another source is applied to on the employer's site.
+  const external = isExternalJob(job);
   const distanceKm =
     userLat && userLng && job.latitude && job.longitude
       ? haversineKm(userLat, userLng, job.latitude, job.longitude)
@@ -127,6 +140,13 @@ export default function CandidateCompactJobCard({
                 ? `${job.clientCompanyName} via ${job.company?.companyName}`
                 : job.company?.companyName}
           </span>
+          {external && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+              <Globe className="h-2.5 w-2.5" />
+              {job.sourceLabel || job.external?.attribution?.cardLabel || 'External job'}
+            </span>
+          )}
+          {external && <SourceLogo logo={sourceLogoOf(job)} />}
           {((job.company as { totalReviews?: number })?.totalReviews ?? 0) > 0 && (
             <RatingBadge
               rating={(job.company as { averageRating?: number })?.averageRating ?? 0}
@@ -212,11 +232,24 @@ export default function CandidateCompactJobCard({
 
       {/* Actions */}
       <div className="flex shrink-0 items-center gap-1.5">
-        {isApplied && (
+        {(isApplied || (external && appliedOnSite)) && (
           <span className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2 py-1 text-[10px] font-medium text-[var(--success)]">
             <CheckCircle className="h-3 w-3" />
-            Applied
+            {isApplied ? 'Applied' : 'Applied on site'}
           </span>
+        )}
+        {external && !appliedOnSite && (
+          <Tooltip content="Apply on the employer's site">
+            <ExternalApplyLink
+              jobId={job.id}
+              surface={applySurface}
+              source={job.sourceLabel}
+              aria-label={`Apply for ${job.title} on the employer's site`}
+              className="hover:text-primary rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)]"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </ExternalApplyLink>
+          </Tooltip>
         )}
         <Tooltip content="View job details">
           <Link

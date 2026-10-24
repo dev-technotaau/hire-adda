@@ -1,4 +1,5 @@
 import prisma from '../config/prisma';
+import { redis } from '../config/redis';
 import type { AlertFrequency } from '@prisma/client';
 import { AppError } from '../middleware/error';
 import { jobService } from './job.service';
@@ -282,11 +283,15 @@ async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
   try {
     result = await jobService.searchJobs({
       ...(alert.filters as Record<string, unknown>),
-      postedAfter: new Date(since).toISOString(),
-      postedBefore: now.toISOString(),
+      // Listed since the last run (publishedAt): an external job posted at its
+      // source earlier is still new here.
+      listedAfter: new Date(since).toISOString(),
+      listedBefore: now.toISOString(),
       sortBy: 'date', // the newest few, not the most boosted
       page: 1,
       limit: JOBS_PER_ALERT,
+      // External jobs only where their source allows alerts (free-routes §3.6).
+      surface: 'alerts',
     } as any);
   } catch (error) {
     // Nothing went out: hand the claim back so the next run retries this
@@ -322,9 +327,35 @@ async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
   return 'sent';
 }
 
+/** Job-alert WhatsApp: one per person per rolling day, across all their alerts (task 0.8). */
+const ALERT_WHATSAPP_WINDOW_SECONDS = 24 * 60 * 60;
+
 /**
- * In-app and push always; email and WhatsApp when verified. The email subject
- * and the push / in-app title are the same headline, with the full count.
+ * Claim today's job-alert WhatsApp for this user; false when one already went
+ * out within the window. An instant alert runs hourly, and at external-job
+ * volume every run finds something, so without this a user could get a
+ * WhatsApp message every hour. Fails closed: if Redis can't answer, this send
+ * goes without WhatsApp rather than risk a burst.
+ */
+async function claimAlertWhatsapp(userId: string): Promise<boolean> {
+  try {
+    const claimed = await redis.set(
+      `job-alert:wa:${userId}`,
+      '1',
+      'EX',
+      ALERT_WHATSAPP_WINDOW_SECONDS,
+      'NX'
+    );
+    return claimed === 'OK';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * In-app and push always; email when verified; WhatsApp when verified, at most
+ * once a day per user. The email subject and the push / in-app title are the
+ * same headline, with the full count.
  */
 async function notifyAlert(alert: DueAlert, jobs: AlertJob[], total: number, run: AlertRun) {
   const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
@@ -360,7 +391,7 @@ async function notifyAlert(alert: DueAlert, jobs: AlertJob[], total: number, run
         `(whatsappNumber=${alert.user.whatsappNumber}, mobileNumber=${alert.user.mobileNumber})`
     );
   }
-  if (alert.user.isWhatsappVerified && waTarget) {
+  if (alert.user.isWhatsappVerified && waTarget && (await claimAlertWhatsapp(alert.userId))) {
     channels.push('whatsapp');
     const topJob = jobs[0];
     const waTmpl = jobAlertWhatsapp(

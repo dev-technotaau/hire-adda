@@ -37,6 +37,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Building2, CheckCircle, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -154,11 +155,8 @@ export default function RoleRegisterForm({
       // Honor `?redirect=...` so flows like team-invite acceptance
       // (`/team/accept?token=`) auto-resume after signup. Default to the
       // role's dashboard when no redirect is specified.
-      const redirectTarget = searchParams.get('redirect');
-      const target =
-        redirectTarget && redirectTarget.startsWith('/')
-          ? redirectTarget
-          : ROLE_DASHBOARDS[userRole];
+      // A page on this site only ("//evil.com" also starts with "/").
+      const target = safeRedirectPath(searchParams.get('redirect')) ?? ROLE_DASHBOARDS[userRole];
       setTimeout(() => {
         router.push(target);
       }, 1500);

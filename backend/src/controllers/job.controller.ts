@@ -101,6 +101,12 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       diversityTags: typeof q.diversityTags === 'string' ? q.diversityTags.split(',') : undefined,
       postingVisibility:
         typeof q.postingVisibility === 'string' ? (q.postingVisibility as any) : undefined,
+      // "Easy apply on Hire Adda": jobs that take applications here (task 2.8)
+      easyApply: q.easyApply === 'true' ? true : undefined,
+      origin:
+        q.origin === 'NATIVE' || q.origin === 'EXTERNAL'
+          ? (q.origin as 'NATIVE' | 'EXTERNAL')
+          : undefined,
     };
 
     const result = await jobService.searchJobs(filters);
@@ -275,6 +281,18 @@ export const updateApplicationStatus = async (req: Request, res: Response, next:
 /**
  * Get Applied Jobs (Candidate)
  */
+export const getAppliedJobIds = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const data = await jobService.getAppliedJobIds(req.user.id);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getAppliedJobs = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {

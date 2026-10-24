@@ -28,6 +28,13 @@ export const COOKIE_NAMES = {
    * HttpOnly — opaque identifier, never read from client JS.
    */
   SEARCH_SESSION: 'ha_search_session',
+  /**
+   * This browser's device ID: an opaque UUID minted by `backendFetch` on the
+   * first auth call and forwarded as `x-device-id`. The backend remembers the
+   * devices each account signs in from by it, and emails the owner about a
+   * sign-in from a new one. Survives sign-out on purpose. HttpOnly.
+   */
+  DEVICE_ID: 'ha_device',
 } as const;
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -41,6 +48,9 @@ const REFRESH_MAX_AGE_DAYS = parseInt(process.env.COOKIE_REFRESH_MAX_AGE_DAYS ||
 // abandoned sessions naturally prune themselves. Independent of the
 // auth cookie max-ages since this isn't an auth token.
 const SEARCH_SESSION_MAX_AGE_DAYS = 180;
+// The device ID should outlive any session: a browser that loses it looks
+// new at its next sign-in. 400 days is the most browsers keep a cookie.
+const DEVICE_ID_MAX_AGE_DAYS = 400;
 
 export function accessTokenCookieOptions(rememberMe = true) {
   return {
@@ -93,5 +103,16 @@ export function searchSessionCookieOptions() {
     sameSite: 'lax' as const,
     path: '/',
     maxAge: daysToSeconds(SEARCH_SESSION_MAX_AGE_DAYS),
+  };
+}
+
+/** Cookie options for the device ID: hardened like the auth cookies, long-lived. */
+export function deviceIdCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: 'lax' as const,
+    path: '/',
+    maxAge: daysToSeconds(DEVICE_ID_MAX_AGE_DAYS),
   };
 }

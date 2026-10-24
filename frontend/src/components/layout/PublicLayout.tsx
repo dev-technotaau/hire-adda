@@ -48,6 +48,7 @@ import MobileSidebar from './MobileSidebar';
 import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
+import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 
 interface PublicLayoutProps {
   children: React.ReactNode;
@@ -123,6 +124,8 @@ function InAppChrome({ children }: { children: React.ReactNode }) {
         <Sidebar />
         <main className="flex flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
+      {/* Back from an employer's site: "Did you apply?" (candidates only) */}
+      <ApplyReturnPrompt />
     </div>
   );
 }

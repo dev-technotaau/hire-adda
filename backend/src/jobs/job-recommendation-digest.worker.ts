@@ -115,7 +115,11 @@ export async function handleJobRecommendationDigest(job: Job) {
           continue;
         }
 
-        const matches = (await matchingService.findMatchingJobs(candidate.id))
+        // The weekly digest blends in external jobs whose source allows
+        // recommendations (task 1.17), ranked below native ones at equal fit.
+        const matches = (
+          await matchingService.findMatchingJobs(candidate.id, { includeExternal: true })
+        )
           .filter((m) => m.score >= MIN_SCORE)
           .sort((a, b) => b.score - a.score);
 

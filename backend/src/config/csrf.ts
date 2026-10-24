@@ -69,7 +69,7 @@ function validateToken(token: string): boolean {
 }
 
 /** Constant-time check of the BFF's shared secret (`===` leaks timing). */
-function bffSecretMatches(provided: string | undefined): boolean {
+export function bffSecretMatches(provided: string | undefined): boolean {
   if (!provided || !env.BFF_SECRET) return false;
   const a = Buffer.from(provided);
   const b = Buffer.from(env.BFF_SECRET);

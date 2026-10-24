@@ -3,6 +3,7 @@ import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
+import { SEARCH_TAGS, jobTag } from '../services/cache-tags';
 import * as jobController from '../controllers/job.controller';
 import { validate } from '../validators/validate';
 import {
@@ -21,12 +22,13 @@ import { hrContactRevealLimiter } from '../middleware/rate-limit';
 
 const router = Router();
 
-// Public: Search jobs (cached 60s — high-volume, query-string based, ETag for 304)
+// Public: Search jobs (cached 60s — high-volume, query-string based, ETag for 304).
+// Tagged: any applied job change makes the cached pages stale at once.
 router.get(
   '/',
   validate(searchJobsSchema),
   etagCache({ ttl: 60 }),
-  cache({ ttl: 60 }),
+  cache({ ttl: 60, tags: () => [SEARCH_TAGS.jobs] }),
   jobController.searchJobs
 );
 
@@ -37,6 +39,13 @@ router.get('/saved', protect, restrictTo(Role.CANDIDATE), jobController.getSaved
 
 // Candidate: Get Applied Jobs
 router.get('/applications/me', protect, restrictTo(Role.CANDIDATE), jobController.getAppliedJobs);
+// Candidate: every applied job id (the Applied badges; the list above pages at 100)
+router.get(
+  '/applications/me/ids',
+  protect,
+  restrictTo(Role.CANDIDATE),
+  jobController.getAppliedJobIds
+);
 
 // Employer: Get my posted jobs
 router.get('/employer/my-jobs', protect, restrictTo(Role.EMPLOYER), jobController.getMyJobs);
@@ -74,7 +83,7 @@ router.get(
   '/:id',
   optionalAuth,
   etagCache({ ttl: 300 }),
-  cache({ ttl: 300, perUser: true }),
+  cache({ ttl: 300, perUser: true, tags: (req) => [jobTag(String(req.params.id))] }),
   jobController.getJob
 );
 

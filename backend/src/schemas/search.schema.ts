@@ -56,6 +56,8 @@ export const searchJobsSchema = z.object({
     urgencyLevel: z.nativeEnum(UrgencyLevel, { error: 'Invalid urgency level' }).optional(),
     isFeatured: z.string().optional(), // "true"/"false"
     isWalkIn: z.string().optional(), // "true"/"false"
+    easyApply: z.string().optional(), // "true": jobs that take applications on Hire Adda
+    origin: z.enum(['NATIVE', 'EXTERNAL']).optional(),
 
     // Geo-proximity
     latitude: z.string().optional(), // e.g. "28.6139"

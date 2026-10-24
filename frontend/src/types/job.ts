@@ -1,5 +1,68 @@
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
-export type JobStatus = 'OPEN' | 'CLOSED' | 'DRAFT' | 'EXPIRED';
+/** PAUSED: an external job soft-hidden while its source is paused or silent. */
+export type JobStatus = 'OPEN' | 'CLOSED' | 'DRAFT' | 'EXPIRED' | 'PAUSED';
+/** EXTERNAL: a job from another source (an employer's ATS, a feed, a partner). */
+export type JobOrigin = 'NATIVE' | 'EXTERNAL';
+export type JobSeoMode = 'INDEX_MARKUP' | 'INDEX_NO_MARKUP' | 'CANONICAL_SOURCE' | 'NOINDEX';
+export type CompanyClaimStatus = 'OWNED' | 'UNCLAIMED' | 'CLAIM_PENDING';
+
+/** How an external job must be attributed (its source's policy, filled in). */
+export interface JobAttribution {
+  /** The chip on job cards, e.g. "Company site", "via Talent.com" */
+  cardLabel: string;
+  /** The source line on the job page */
+  detailLine: string;
+  /** The apply button, e.g. "Apply on acme.com" */
+  ctaLabel: string;
+  /** The attribution link's rel ("nofollow", "sponsored"…) */
+  rel: string;
+  sourceName: string;
+  linkUrl: string | null;
+  logoUrl: string | null;
+  /** The licence's minimum logo size [width, height] in px (Adzuna: 116×23) */
+  minLogoPx?: [number, number] | null;
+  destinationHost: string | null;
+}
+
+/**
+ * A logo a source's licence requires on every advert ("Jobs by Adzuna", at
+ * least 116×23 px, linked). Search results carry it as `sourceLogo`.
+ */
+export interface SourceLogoInfo {
+  logoUrl: string;
+  linkUrl: string | null;
+  rel: string;
+  minLogoPx: [number, number] | null;
+  sourceName: string;
+}
+
+/**
+ * An external job's page block (backend `ingest/job-page.ts`): its
+ * attribution and apply route. The employer's apply URL is never sent: every
+ * apply goes through `applyPath` (/go/job/{id}), which logs the click.
+ */
+export interface ExternalJobInfo {
+  attribution: JobAttribution | null;
+  sourceKey: string | null;
+  applyPath: string;
+  /** Out of search for now (its source went quiet, or reports hid it) */
+  softHidden: boolean;
+  seoMode: JobSeoMode;
+  /** CANONICAL_SOURCE: the posting at its source */
+  canonicalUrl: string | null;
+  /** Posted at the source (else when it was listed here) */
+  postedAt: string;
+  /** False when the source gave no experience, so 0 isn't real */
+  experienceKnown: boolean;
+  /** False when the source gave no job type, so FULL_TIME isn't real */
+  jobTypeKnown: boolean;
+  /** The employer hasn't claimed its page */
+  unclaimedCompany: boolean;
+  /** The posting's id at its source (JobPosting `identifier`) */
+  identifier: string | null;
+  /** Its real deadline, else the longest its source lets it stay listed */
+  validThrough: string | null;
+}
 export type ApplicationStatus =
   | 'APPLIED'
   | 'VIEWED'
@@ -158,6 +221,28 @@ export interface Job {
   expiresAt: string | null;
   /** When the job first went live; null while it's a draft or scheduled. */
   publishedAt?: string | null;
+  /** NATIVE (posted here) or EXTERNAL (from another source). */
+  origin?: JobOrigin;
+  /** An external job's real posting date at its source. */
+  sourcePostedAt?: string | null;
+  seoMode?: JobSeoMode;
+  /** False when the source gave no experience, so experienceMin's 0 isn't real. */
+  experienceKnown?: boolean;
+  /** False when the source gave no job type, so FULL_TIME isn't real. */
+  jobTypeKnown?: boolean;
+  /** External jobs: attribution and the apply route (null for native jobs). */
+  external?: ExternalJobInfo | null;
+  /** Admins only: an external job's warehouse record (where it is edited) */
+  externalLinkId?: string | null;
+  /** Admins only: the posting at its source */
+  externalSourceUrl?: string | null;
+  /** Search results: the card chip of an external job's source. */
+  sourceLabel?: string | null;
+  /** Search results: the logo the source's licence requires (Adzuna's label) */
+  sourceLogo?: SourceLogoInfo | null;
+  /** Search results: posted at the source for an external job, else when it went live. */
+  postedAt?: string | null;
+  closedReason?: string | null;
   createdAt: string;
   updatedAt: string;
   company?: JobCompany;
@@ -202,7 +287,10 @@ export interface Job {
 
 export interface JobCompany {
   id: string;
-  userId?: string;
+  /** Null for an unclaimed company behind external jobs: it has no owner. */
+  userId?: string | null;
+  /** UNCLAIMED for a company the external jobs engine created. */
+  claimStatus?: CompanyClaimStatus;
   /** Public SEO slug — present when the company has been backfilled. */
   slug?: string | null;
   companyName: string;
@@ -489,6 +577,8 @@ export interface JobSearchFilters {
   urgencyLevel?: UrgencyLevel;
   isFeatured?: string;
   isWalkIn?: string;
+  /** "true": only jobs that take applications on Hire Adda (no external jobs) */
+  easyApply?: string;
   latitude?: string;
   longitude?: string;
   radiusKm?: string;

@@ -381,6 +381,57 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  * to both consumers without code-level drift.
  */
 import { JOBS_SHARD_BASE, SHARD_PAGE_SIZE, getShardIds, getShardMap } from '@/lib/sitemap-shards';
+import { parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
+import { serverRenderHeaders } from '@/lib/server-api';
+
+/** A job landing page with fewer jobs than this is noindex, and out of the sitemap (task 1.20). */
+const MIN_LANDING_JOBS = 5;
+/** Landing presets per counts request (the API's JSON bodies are small). */
+const LANDING_COUNT_BATCH = 40;
+
+/**
+ * Drop the job landing pages that show fewer than MIN_LANDING_JOBS jobs: they
+ * are noindex (`jobs/[...slug]/page.tsx`), and a sitemap shouldn't list
+ * pages search engines are told to skip. Other URLs pass through, and so does
+ * any landing whose count couldn't be read (never drop a page on an error).
+ */
+async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  const landings: Array<{ index: number; preset: Record<string, string> }> = [];
+  items.forEach((item, index) => {
+    const pathname = item.url.replace(BASE_URL, '').split('?')[0];
+    if (!pathname.startsWith('/jobs/')) return;
+    const match = parseJobSearchSlug(pathname.slice('/jobs/'.length).split('/').filter(Boolean));
+    if (match.kind === 'detail' || match.kind === 'unknown') return;
+    landings.push({ index, preset: presetFromSlug(match) });
+  });
+  if (landings.length === 0) return items;
+
+  const thin = new Set<number>();
+  for (let start = 0; start < landings.length; start += LANDING_COUNT_BATCH) {
+    const batch = landings.slice(start, start + LANDING_COUNT_BATCH);
+    try {
+      const res = await fetch(`${apiBase}/public/jobs/landing-counts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...serverRenderHeaders() },
+        body: JSON.stringify({ presets: batch.map((l) => l.preset) }),
+        cache: 'no-store',
+      });
+      if (!res.ok) continue;
+      const counts: Array<number | null> = (await res.json())?.data?.counts ?? [];
+      batch.forEach((landing, i) => {
+        const count = counts[i];
+        if (typeof count === 'number' && count < MIN_LANDING_JOBS) thin.add(landing.index);
+      });
+    } catch {
+      /* counts unavailable for this batch: keep its pages */
+    }
+  }
+  return thin.size === 0 ? items : items.filter((_, index) => !thin.has(index));
+}
 
 export async function generateSitemaps() {
   const ids = await getShardIds();
@@ -774,7 +825,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   });
 
   if (resolvedId === map.curatedId) {
-    const items = await fetchCuratedSitemapItems();
+    const items = await withoutThinLandings(await fetchCuratedSitemapItems());
     return items.map(toEntry);
   }
 
@@ -797,7 +848,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
 
   // Cartesian curated × cities × exp shard.
   if (resolvedId === map.cartesianShardId) {
-    const items = await fetchCartesianComboItems();
+    const items = await withoutThinLandings(await fetchCartesianComboItems());
     return items.map(toEntry);
   }
 
@@ -805,7 +856,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   // the aggregates endpoint isn't yet available — Googlebot still picks
   // up the empty shard and re-crawls when content arrives.
   if (resolvedId === map.popularAggregatesShardId) {
-    const items = await fetchPopularAggregateItems();
+    const items = await withoutThinLandings(await fetchPopularAggregateItems());
     return items.map(toEntry);
   }
 

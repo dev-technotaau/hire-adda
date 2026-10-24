@@ -45,7 +45,9 @@ async function proxyRequest(
   const accessToken = cookieStore.get(COOKIE_NAMES.ACCESS_TOKEN)?.value;
   const rememberMe = cookieStore.get(COOKIE_NAMES.REMEMBER_ME)?.value === '1';
 
-  // Build headers
+  // Build headers. Only the headers below are passed on — and never
+  // `x-bff-caller`: with the secret it marks a server-side render (no guest
+  // cap, lib/server-api.ts), which a browser must not be able to claim.
   const headers = new Headers();
   const contentType = request.headers.get('content-type');
   if (contentType) headers.set('content-type', contentType);

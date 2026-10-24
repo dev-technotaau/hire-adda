@@ -18,6 +18,7 @@ export type SessionEndReason =
   | 'account_deactivated'
   | 'account_deleted'
   | 'role_changed'
+  | 'account_claimed'
   | 'expired';
 
 const NOTICE_KEY = 'ha_auth_notice';
@@ -29,6 +30,8 @@ const NOTICES: Record<SessionEndReason, string> = {
   account_deactivated: 'Your account has been deactivated. Please contact support.',
   account_deleted: 'Your account has been deleted.',
   role_changed: 'Your account access has changed. Please sign in again.',
+  account_claimed:
+    "This company's account was handed to its verified representative. If you think this is wrong, contact support.",
   expired: 'Your session has ended. Please sign in again.',
 };
 

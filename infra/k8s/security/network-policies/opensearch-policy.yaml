@@ -33,6 +33,14 @@ spec:
       ports:
         - port: 9200
           protocol: TCP
+    # From the external jobs engine's worker
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ingest-worker
+      ports:
+        - port: 9200
+          protocol: TCP
     # From Fluent Bit (log ingestion)
     - from:
         - namespaceSelector:

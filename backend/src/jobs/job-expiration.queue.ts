@@ -6,8 +6,9 @@ export const JOB_EXPIRATION_QUEUE_NAME = 'check-expired-jobs';
 // Re-export scheduler queue for backward compatibility
 export const jobExpirationQueue = schedulerQueue;
 
-// Add repeatable job to check for expired jobs every 6 hours
-scheduleRecurring('check-expired-jobs', '0 */6 * * *', {
+// Expire jobs past their deadline every 15 minutes (task 0.4; was 6-hourly).
+// Search hides them the moment the deadline passes; this closes them.
+scheduleRecurring('check-expired-jobs', '*/15 * * * *', {
   attempts: 3,
   backoff: { type: 'exponential', delay: 5000 },
 });

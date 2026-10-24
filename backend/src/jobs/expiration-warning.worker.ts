@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
-import { JobStatus } from '@prisma/client';
+import { JobOrigin, JobStatus } from '@prisma/client';
 
 export async function handleExpirationWarning(job: Job) {
   const TIMEOUT_MS = 60_000;
@@ -15,10 +15,14 @@ export async function handleExpirationWarning(job: Job) {
       const now = new Date();
       const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
 
-      // Find jobs expiring in the next 3 days that haven't been warned yet
+      // Find jobs expiring in the next 3 days that haven't been warned yet.
+      // Native jobs of companies with an owner only: an external job's
+      // deadline is its source's, and an unclaimed company has nobody to tell.
       const expiringJobs = await prisma.jobPost.findMany({
         where: {
           status: JobStatus.OPEN,
+          origin: JobOrigin.NATIVE,
+          company: { userId: { not: null } },
           expiresAt: {
             gt: now,
             lte: threeDaysFromNow,
@@ -47,13 +51,15 @@ export async function handleExpirationWarning(job: Job) {
       const { notificationService } = await import('../services/notification.service');
 
       for (const expiringJob of expiringJobs) {
+        const ownerId = expiringJob.company.userId;
+        if (!ownerId) continue;
         try {
           const daysLeft = Math.ceil(
             ((expiringJob.expiresAt as Date).getTime() - now.getTime()) / (24 * 60 * 60 * 1000)
           );
 
           await notificationService.send({
-            userId: expiringJob.company.userId,
+            userId: ownerId,
             title: 'Job Expiring Soon',
             message: `Your job posting "${expiringJob.title}" expires in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}. Renew it to keep it visible.`,
             type: 'WARNING',

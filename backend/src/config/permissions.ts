@@ -1383,6 +1383,31 @@ export const PERMISSION_TREE: PermissionNode[] = [
     ],
   },
 
+  // ── Company claims ───────────────────────────────────────────────────
+  {
+    segment: 'company_claims',
+    label: 'Company claims',
+    description:
+      'Claims by people who represent a company listed on Hire Adda: an unclaimed profile, or a registered company that is not verified.',
+    children: [
+      view('company claims, the claimants and their details'),
+      {
+        segment: 'documents',
+        label: 'View documents',
+        description:
+          "Open claimants' GST, PAN, authorisation and identity documents. Each opening is logged.",
+        sensitive: true,
+      },
+      {
+        segment: 'decide',
+        label: 'Decide claims',
+        description:
+          'Approve, reject or ask for more information. An approved claim hands the company, verified, to the claimant.',
+        sensitive: true,
+      },
+    ],
+  },
+
   // ── Analytics ────────────────────────────────────────────────────────
   {
     segment: 'analytics',
@@ -1558,6 +1583,291 @@ export const PERMISSION_TREE: PermissionNode[] = [
           view('recent Kafka events'),
           { segment: 'dlq', label: 'Dead-letter queue', description: 'Inspect failed events.' },
           { segment: 'replay', label: 'Replay', description: 'Re-emit events into the stream.' },
+        ],
+      },
+    ],
+  },
+
+  // ── External jobs engine (external-jobs-free-routes-scope.md §3.10) ──
+  // The master switch (engine state), hide-all, purge, credential edits, the
+  // notice template and global settings are super-admin only.
+  {
+    segment: 'external_jobs',
+    label: 'External jobs',
+    description:
+      'The external jobs engine: routes, sources, schedules, the warehouse, moderation, live external jobs, employer notices and reports.',
+    sensitive: true,
+    children: [
+      {
+        segment: 'overview',
+        label: 'Overview',
+        children: [view('the engine overview, KPIs and source health')],
+      },
+      {
+        segment: 'engine',
+        label: 'Engine state',
+        description: 'Start, pause, resume or stop the engine, and hide every external job.',
+        superAdminOnly: true,
+      },
+      {
+        segment: 'routes',
+        label: 'Routes',
+        children: [
+          ...crud('routes and their defaults', true),
+          {
+            segment: 'pause',
+            label: 'Pause / resume',
+            description: 'Pause or resume a route and everything under it.',
+            sensitive: true,
+          },
+        ],
+      },
+      {
+        segment: 'sources',
+        label: 'Sources',
+        children: [
+          ...crud('job sources, their mediums and policies', true),
+          {
+            segment: 'licence',
+            label: 'Licence',
+            description: "Edit a source's legal basis, licence reference and dates.",
+            sensitive: true,
+          },
+          {
+            segment: 'credentials',
+            label: 'Credentials',
+            description: "Set or rotate a source's credentials and push API key.",
+            superAdminOnly: true,
+          },
+          {
+            segment: 'run',
+            label: 'Run',
+            description: 'Test a connection, dry run, run now and backfill.',
+          },
+          {
+            segment: 'lifecycle',
+            label: 'Lifecycle',
+            children: [
+              {
+                segment: 'pause',
+                label: 'Pause / resume',
+                description: 'Pause or resume a source.',
+              },
+              {
+                segment: 'hide',
+                label: 'Hide',
+                description: 'Soft-hide every job from a source.',
+                sensitive: true,
+              },
+              {
+                segment: 'purge',
+                label: 'Purge',
+                description: "Close and purge a source's jobs.",
+                superAdminOnly: true,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        segment: 'boards',
+        label: 'Boards',
+        children: [
+          view('boards found by discovery'),
+          edit('board cadence and contacts'),
+          {
+            segment: 'approve',
+            label: 'Approve / reject',
+            description: 'Approve a candidate board (starting its notice period) or reject it.',
+          },
+        ],
+      },
+      {
+        segment: 'schedules',
+        label: 'Schedules',
+        children: [
+          view('operation schedules and one-time runs'),
+          edit('operation schedules and one-time runs'),
+        ],
+      },
+      {
+        segment: 'runs',
+        label: 'Runs and logs',
+        children: [
+          view('run history and issues'),
+          { segment: 'retry', label: 'Re-run', description: 'Re-run a failed or partial run.' },
+          {
+            segment: 'decide',
+            label: 'Confirm suspect runs',
+            description: 'Confirm or ignore a run held as suspect.',
+            sensitive: true,
+          },
+        ],
+      },
+      {
+        segment: 'warehouse',
+        label: 'Warehouse',
+        children: [
+          view('every fetched record and its versions'),
+          edit('records before publishing'),
+          {
+            segment: 'publish',
+            label: 'Publish / hold / reject',
+            description: 'Publish, hold, reject or restore records.',
+          },
+          {
+            segment: 'bulk',
+            label: 'Bulk operations',
+            description: 'Act on a selection or on everything matching a filter.',
+            sensitive: true,
+          },
+          exportData('warehouse records'),
+        ],
+      },
+      {
+        segment: 'review',
+        label: 'Review',
+        children: [
+          view('quarantine, unmapped values and company matches'),
+          {
+            segment: 'decide',
+            label: 'Decide',
+            description: 'Approve or reject quarantined records and confirm company matches.',
+          },
+        ],
+      },
+      {
+        segment: 'duplicates',
+        label: 'Duplicates',
+        children: [
+          view('duplicate clusters'),
+          {
+            segment: 'decide',
+            label: 'Decide',
+            description: 'Swap the canonical copy, split, merge, or mark "not a duplicate".',
+          },
+        ],
+      },
+      {
+        segment: 'jobs',
+        label: 'Live jobs',
+        children: [
+          view('published external jobs'),
+          { segment: 'hide', label: 'Hide', description: 'Hide a live external job.' },
+          { segment: 'pin', label: 'Pin', description: 'Pin a job past the caps, with a weight.' },
+          {
+            segment: 'override',
+            label: 'Lock / override',
+            description: 'Edit a field and lock it against syncs.',
+          },
+          { segment: 'recheck', label: 'Re-check', description: 'Queue a liveness check.' },
+          {
+            segment: 'bulk',
+            label: 'Bulk',
+            description: 'Act on many live jobs at once.',
+            sensitive: true,
+          },
+        ],
+      },
+      {
+        segment: 'changes',
+        label: 'Change feed',
+        children: [
+          view('automatic updates to live jobs'),
+          {
+            segment: 'revert',
+            label: 'Revert / lock',
+            description: 'Revert an automatic change, or lock its new values.',
+          },
+        ],
+      },
+      {
+        segment: 'notices',
+        label: 'Employer notices',
+        children: [
+          view('notice, opt-out and consent status per board'),
+          {
+            segment: 'send',
+            label: 'Send / resend',
+            description: 'Resend a notice, change its contact, or change the notice period.',
+          },
+          {
+            segment: 'decide',
+            label: 'Record opt-out / opt-in',
+            description: 'Record a manual opt-out or consent with evidence.',
+            sensitive: true,
+          },
+          {
+            segment: 'template',
+            label: 'Notice template',
+            description: 'Edit and approve the notice email template.',
+            superAdminOnly: true,
+          },
+        ],
+      },
+      {
+        segment: 'companies',
+        label: 'Companies',
+        children: [
+          view('company profiles created for external jobs'),
+          edit('aliases and directory visibility'),
+          {
+            segment: 'merge',
+            label: 'Merge',
+            description: "Merge an unclaimed profile into a registered employer's own.",
+            sensitive: true,
+          },
+          {
+            segment: 'claims',
+            label: 'Registration matches',
+            description: 'Decide registrations that match an unclaimed company.',
+          },
+        ],
+      },
+      {
+        segment: 'rules',
+        label: 'Rules',
+        children: [
+          view('mapping rules, filters and blocklists'),
+          edit('mapping rules, filters and blocklists'),
+        ],
+      },
+      {
+        segment: 'government',
+        label: 'Government notices',
+        children: [
+          view('watched official pages, new-notice flags and entered notices'),
+          edit('watched official pages, and enter notices (a second person publishes them)'),
+        ],
+      },
+      {
+        segment: 'reports',
+        label: 'Reports and takedowns',
+        children: [
+          view('job reports and takedown requests'),
+          {
+            segment: 'resolve',
+            label: 'Resolve',
+            description: 'Hide, blocklist, dismiss or respond to a report.',
+          },
+        ],
+      },
+      {
+        segment: 'analytics',
+        label: 'Analytics',
+        children: [view('external jobs analytics'), exportData('external jobs analytics')],
+      },
+      {
+        segment: 'settings',
+        label: 'Settings',
+        children: [
+          view('global caps, ranking, SEO and notification settings'),
+          {
+            segment: 'edit',
+            label: 'Edit',
+            description: 'Change global settings, including the counsel gate.',
+            superAdminOnly: true,
+          },
         ],
       },
     ],

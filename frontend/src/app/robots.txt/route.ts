@@ -91,6 +91,11 @@ const PRIVATE_DISALLOW_PATHS = [
   '/auth/forgot-password',
   '/auth/callback',
   '/verify-employment/', // signed-token employment verification flow
+  // External jobs' apply redirects: every hit is a logged (often paid) click.
+  '/go/',
+  // An employer's notice and opt-out confirmation pages: signed-token links.
+  '/employers/notice/',
+  '/employers/opt-out/',
   '/api/',
   '/_next/',
   '/share',

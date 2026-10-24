@@ -44,18 +44,26 @@ export async function getManagedCompany(userId: string): Promise<{
     select: { id: true, companyName: true, userId: true },
   });
   if (owned) {
-    return { company: owned, role: TeamRole.OWNER };
+    return {
+      company: { id: owned.id, companyName: owned.companyName, userId },
+      role: TeamRole.OWNER,
+    };
   }
 
-  // Seat path — the user is an active team member.
+  // Seat path — the user is an active team member. Only a company with an
+  // owner has a team; an unclaimed one (external jobs) never does.
   const seat = await prisma.employerTeamMember.findFirst({
     where: { userId, status: TeamMemberStatus.ACTIVE },
     include: {
       company: { select: { id: true, companyName: true, userId: true } },
     },
   });
-  if (seat?.company) {
-    return { company: seat.company, role: seat.role };
+  const ownerId = seat?.company?.userId;
+  if (seat?.company && ownerId) {
+    return {
+      company: { id: seat.company.id, companyName: seat.company.companyName, userId: ownerId },
+      role: seat.role,
+    };
   }
 
   throw new AppError(

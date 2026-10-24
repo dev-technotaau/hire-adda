@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { isOptimisableImageHost } from '@/lib/image-host';
@@ -17,7 +17,16 @@ import {
   localBusinessSchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { Building2, MapPin, Briefcase, ShieldCheck, Users, Globe, Calendar } from 'lucide-react';
+import {
+  Building2,
+  MapPin,
+  Briefcase,
+  ShieldCheck,
+  Users,
+  Globe,
+  Calendar,
+  Info,
+} from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import CompanyDetailTabs from '@/components/company-search/CompanyDetailTabs';
@@ -37,6 +46,7 @@ import SocialLinksBento from '@/components/common/SocialLinksBento';
 import { companySocialLinks } from '@/components/common/social-links-helpers';
 import ReviewsByJobProfilesPreview from '@/components/reviews/ReviewsByJobProfilesPreview';
 import WriteReviewBox from '@/components/reviews/WriteReviewBox';
+import ClaimCompanyCta from '@/components/company-claim/ClaimCompanyCta';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import type { PublicCompanyDetailResult } from '@/services/public-companies.service';
 import type { TopJobProfile } from '@/types/review';
@@ -71,13 +81,23 @@ export async function generateMetadata({
     return buildMetadata({ title: 'Company not found', url: `/companies/${slug}` });
   }
   const c = data.company;
+  const facts = [
+    c.isVerified ? 'Verified employer' : null,
+    c.industry ? `${c.industry} industry` : null,
+    c.companySize ? `${c.companySize} employees` : null,
+  ].filter(Boolean);
   return buildMetadata({
-    title: `${c.companyName} — Jobs, culture, and reviews`,
+    title: data.unclaimed
+      ? `${c.companyName} — ${data.reviewsOpen === false ? 'Jobs' : 'Jobs and reviews'}`
+      : `${c.companyName} — Jobs, culture, and reviews`,
     description:
       c.tagline ||
       c.description?.replace(/<[^>]+>/g, '').slice(0, 160) ||
-      `Browse ${data.openJobsCount} open jobs at ${c.companyName} on Hire Adda. Verified employer, ${c.industry ?? ''} industry, ${c.companySize ?? ''} employees.`,
+      `Browse ${data.openJobsCount} open jobs at ${c.companyName} on Hire Adda.${facts.length ? ` ${facts.join(', ')}.` : ''}`,
     url: `/companies/${slug}`,
+    // An unclaimed profile is indexed like any company page until the employer
+    // opts out (external-jobs-free-routes-scope.md §3.8, task 1.20).
+    noindex: Boolean(data.noindex),
   });
 }
 
@@ -91,8 +111,13 @@ export default async function CompanyDetailPage({
   const { slug } = await params;
   const sp = await searchParams;
   const data = await fetchCompanyBySlug(slug);
+  // A company merged into another lives at its new address now.
+  if (data?.redirectTo?.slug) permanentRedirect(`/companies/${data.redirectTo.slug}`);
   if (!data?.company) notFound();
   const { company, jobs, openJobsCount } = data;
+  const unclaimed = Boolean(data.unclaimed);
+  // Reviews of an unclaimed profile are open unless the setting turns them off.
+  const reviewsOpen = data.reviewsOpen !== false;
   const averageRating = (data as { averageRating?: number }).averageRating ?? 0;
   const totalReviews = (data as { totalReviews?: number }).totalReviews ?? 0;
   const topJobProfiles = ((data as { topJobProfiles?: TopJobProfile[] }).topJobProfiles ??
@@ -244,12 +269,19 @@ export default async function CompanyDetailPage({
                       Verified
                     </span>
                   )}
-                  <RatingBadge
-                    rating={averageRating}
-                    count={totalReviews}
-                    size="sm"
-                    href={`/companies/${encodeURIComponent(company.slug ?? company.id)}/reviews`}
-                  />
+                  {unclaimed && (
+                    <span className="inline-flex items-center rounded-full bg-[var(--bg-tertiary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                      Not on Hire Adda yet
+                    </span>
+                  )}
+                  {reviewsOpen && (
+                    <RatingBadge
+                      rating={averageRating}
+                      count={totalReviews}
+                      size="sm"
+                      href={`/companies/${encodeURIComponent(company.slug ?? company.id)}/reviews`}
+                    />
+                  )}
                 </div>
                 {company.tagline && (
                   <p className="mt-2 text-sm text-[var(--text-secondary)] sm:text-base">
@@ -275,8 +307,12 @@ export default async function CompanyDetailPage({
                     ? ` based in ${company.city ?? company.headquarters}`
                     : ''}
                   {company.foundedYear ? `, founded in ${company.foundedYear}` : ''}
-                  {`. ${openJobsCount > 0 ? `${openJobsCount} open jobs` : 'No open jobs right now'} on Hire Adda — `}
-                  {company.isVerified ? 'GST-verified employer.' : 'verified profile.'}
+                  {`. ${openJobsCount > 0 ? `${openJobsCount} open jobs` : 'No open jobs right now'} on Hire Adda`}
+                  {company.isVerified
+                    ? ' — GST-verified employer.'
+                    : unclaimed
+                      ? ', listed from other sites.'
+                      : '.'}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                   {company.industry && (
@@ -348,9 +384,36 @@ export default async function CompanyDetailPage({
                     ),
                   }}
                 />
+                {data.claimable && company.slug && (
+                  <div className="text-center sm:text-right">
+                    <ClaimCompanyCta slug={company.slug} />
+                  </div>
+                )}
               </div>
             </div>
           </Card>
+          {unclaimed && (
+            <div
+              role="note"
+              className="mt-4 flex items-start gap-3 rounded-xl border border-[var(--border)] bg-white p-4 text-sm text-[var(--text-secondary)]"
+            >
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+              <p>
+                <span className="font-semibold text-[var(--text)]">
+                  {company.companyName} hasn&apos;t joined Hire Adda.
+                </span>{' '}
+                We list its open jobs from its own careers site and other public sources, and you
+                apply on the company&apos;s own site. This page isn&apos;t managed by the company.{' '}
+                Represent this company?{' '}
+                {data.claimable && company.slug && (
+                  <ClaimCompanyCta slug={company.slug} variant="link" />
+                )}
+                <Link href="/bot#opt-out" className="text-primary hover:underline">
+                  Ask us to stop listing it
+                </Link>
+              </p>
+            </div>
+          )}
         </div>
 
         {/* ━━━━━━━━━━━━━━━━━━━━ MAIN CONTENT GRID ━━━━━━━━━━━━━━━━━━━━
@@ -451,6 +514,7 @@ export default async function CompanyDetailPage({
                                   isVerified: company.isVerified,
                                 },
                               }}
+                              applySurface="company_page"
                             />
                           </li>
                         ))}
@@ -802,15 +866,19 @@ export default async function CompanyDetailPage({
                   so they stay visible across every tab. The right rail
                   is the natural home for review-driven CTAs since it's
                   also where Quick facts surface the rating context. */}
-              <ReviewsByJobProfilesPreview
-                companySlug={company.slug ?? company.id}
-                topJobProfiles={topJobProfiles}
-                totalReviews={totalReviews}
-              />
-              <WriteReviewBox
-                companySlug={company.slug ?? company.id}
-                companyName={company.companyName}
-              />
+              {reviewsOpen && (
+                <>
+                  <ReviewsByJobProfilesPreview
+                    companySlug={company.slug ?? company.id}
+                    topJobProfiles={topJobProfiles}
+                    totalReviews={totalReviews}
+                  />
+                  <WriteReviewBox
+                    companySlug={company.slug ?? company.id}
+                    companyName={company.companyName}
+                  />
+                </>
+              )}
             </aside>
           </div>
         </section>

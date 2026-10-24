@@ -1,7 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 
-// Registry of all available email templates with sample data generators
-const TEMPLATE_REGISTRY: Record<
+/**
+ * Registry of all available email templates with sample data generators.
+ * Every template exported from templates/email must be listed here, rendering
+ * in the shared layout; templates/email/__tests__/preview-registry.test.ts
+ * fails when one is missing or its sample doesn't render.
+ */
+export const TEMPLATE_REGISTRY: Record<
   string,
   {
     module: string;
@@ -694,6 +699,32 @@ const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Renewal failed — grace period, update payment method',
   },
+  'billing.expiry7Day': {
+    module: '../templates/email/billing',
+    export: 'expiry7DayEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        expiresAt: new Date('2026-08-05T10:30:00Z'),
+        renewUrl: 'https://hireadda.in/billing/renew',
+      },
+    ],
+    description: 'Plan expires in 7 days reminder',
+  },
+  'billing.expiry3Day': {
+    module: '../templates/email/billing',
+    export: 'expiry3DayEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        expiresAt: new Date('2026-08-05T10:30:00Z'),
+        renewUrl: 'https://hireadda.in/billing/renew',
+      },
+    ],
+    description: 'Plan expires in 3 days reminder',
+  },
   'billing.expiry1Day': {
     module: '../templates/email/billing',
     export: 'expiry1DayEmail',
@@ -880,12 +911,22 @@ const TEMPLATE_REGISTRY: Record<
     module: '../templates/email/new-device-login',
     export: 'newDeviceLoginEmail',
     sampleArgs: () => [
-      'Rahul Sharma',
-      'Chrome 126 on Windows 11',
-      'Bengaluru, India',
-      '05 Aug 2026, 10:30 AM IST',
+      {
+        name: 'Rahul Sharma',
+        device: 'Chrome on Windows',
+        location: 'Bengaluru, India',
+        ipAddress: '203.0.113.42',
+        time: '5 Aug 2026, 10:30 am IST',
+        securityUrl: 'https://hireadda.in/candidate/settings?tab=security',
+      },
     ],
-    description: 'Sign-in from a new device',
+    description: "Sign-in from a device the account hasn't used before",
+  },
+  'security.sessionReauthCode': {
+    module: '../templates/email/security',
+    export: 'sessionReauthCode',
+    sampleArgs: () => ['604381'],
+    description: 'Code to confirm signing out of all other devices',
   },
   'verification.employmentRequest': {
     module: '../templates/email/employment-verification',
@@ -900,6 +941,399 @@ const TEMPLATE_REGISTRY: Record<
       'https://hireadda.in/verify/emp/deny?token=abc',
     ],
     description: 'Asks a former employer to confirm employment',
+  },
+  'verification.adminRequestReceived': {
+    module: '../templates/email/admin-verification',
+    export: 'verificationRequestReceivedEmailTemplate',
+    sampleArgs: () => ['GST', 'Priya Verma', 'Employer', ' from Acme Corp'],
+    description: 'Internal: a verification request is waiting for admins',
+  },
+
+  // ── Company claims ──
+  'companyClaim.received': {
+    module: '../templates/email/company-claim',
+    export: 'claimReceivedEmail',
+    sampleArgs: () => [
+      { name: 'Asha Rao', companyName: 'Acme Technologies', reference: 'CLM-7KQ2M9XA' },
+    ],
+    description: 'Claim received — receipt to the claimant',
+  },
+  'companyClaim.infoRequested': {
+    module: '../templates/email/company-claim',
+    export: 'claimInfoRequestedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        message:
+          "Thank you for your claim. The name on the GST certificate doesn't match the company's registered name.\nPlease send the items below.",
+        items: [
+          {
+            type: 'DOCUMENT',
+            label: 'GST registration certificate (Form REG-06)',
+            hint: 'All pages, as one PDF',
+          },
+          { type: 'TEXT', label: 'Your role at the company', hint: null },
+        ],
+        link: `https://hireadda.in/company-claim/info/${'a'.repeat(64)}`,
+        expiresAt: new Date('2026-11-06T10:30:00Z'),
+      },
+    ],
+    description: 'More information needed — with the claimant’s one-time link',
+  },
+  'companyClaim.resubmitted': {
+    module: '../templates/email/company-claim',
+    export: 'claimResubmittedEmail',
+    sampleArgs: () => [
+      { name: 'Asha Rao', companyName: 'Acme Technologies', reference: 'CLM-7KQ2M9XA' },
+    ],
+    description: 'The claimant sent the requested information — receipt',
+  },
+  'companyClaim.approved': {
+    module: '../templates/email/company-claim',
+    export: 'claimApprovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        link: `https://hireadda.in/company-claim/onboard/${'b'.repeat(64)}`,
+        expiresAt: new Date('2026-10-30T10:30:00Z'),
+        message: null,
+        takeover: false,
+      },
+    ],
+    description: 'Claim approved — set up the company account',
+  },
+  'companyClaim.approvedTakeover': {
+    module: '../templates/email/company-claim',
+    export: 'claimApprovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        link: `https://hireadda.in/company-claim/onboard/${'b'.repeat(64)}`,
+        expiresAt: new Date('2026-10-30T10:30:00Z'),
+        message: 'Welcome aboard — your documents checked out.',
+        takeover: true,
+      },
+    ],
+    description: 'Claim approved for a registered company — its account passes to the claimant',
+  },
+  'companyClaim.rejected': {
+    module: '../templates/email/company-claim',
+    export: 'claimRejectedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        reason: 'The GSTIN on the certificate belongs to a different company.',
+      },
+    ],
+    description: 'Claim not approved, with the reason',
+  },
+  'companyClaim.expiredInfo': {
+    module: '../templates/email/company-claim',
+    export: 'claimExpiredEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        stage: 'info',
+      },
+    ],
+    description: 'Claim expired — the requested information never came',
+  },
+  'companyClaim.expiredOnboarding': {
+    module: '../templates/email/company-claim',
+    export: 'claimExpiredEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        reference: 'CLM-7KQ2M9XA',
+        stage: 'onboarding',
+      },
+    ],
+    description: 'Claim expired — the account was not set up in time',
+  },
+  'companyClaim.cancelled': {
+    module: '../templates/email/company-claim',
+    export: 'claimCancelledEmail',
+    sampleArgs: () => [
+      { name: 'Asha Rao', companyName: 'Acme Technologies', reference: 'CLM-7KQ2M9XA' },
+    ],
+    description: 'Claim closed — another representative completed a claim',
+  },
+  'companyClaim.otp': {
+    module: '../templates/email/company-claim',
+    export: 'claimOtpEmail',
+    sampleArgs: () => [{ otp: '482915', companyName: 'Acme Technologies', minutes: 10 }],
+    description: 'Email code for setting up the claimed company',
+  },
+  'companyClaim.completed': {
+    module: '../templates/email/company-claim',
+    export: 'claimCompletedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        dashboardUrl: 'https://hireadda.in/employer',
+        companyUrl: 'https://hireadda.in/companies/acme-technologies',
+      },
+    ],
+    description: 'Claim complete — the company account is the claimant’s',
+  },
+  'companyClaim.accountTakenOver': {
+    module: '../templates/email/company-claim',
+    export: 'claimAccountTakenOverEmail',
+    sampleArgs: () => [
+      { name: 'Rahul Sharma', companyName: 'Acme Technologies', reference: 'CLM-7KQ2M9XA' },
+    ],
+    description: 'To the previous holder: the account passed to the verified representative',
+  },
+  'companyClaim.adminNew': {
+    module: '../templates/email/company-claim',
+    export: 'adminClaimEmail',
+    sampleArgs: () => [
+      {
+        companyName: 'Acme Technologies',
+        claimantName: 'Asha Rao',
+        reference: 'CLM-7KQ2M9XA',
+        link: 'https://hireadda.in/super-admin/company-claims/claim-123',
+        resubmission: false,
+      },
+    ],
+    description: 'Internal: a new company claim to review',
+  },
+  'companyClaim.adminResubmitted': {
+    module: '../templates/email/company-claim',
+    export: 'adminClaimEmail',
+    sampleArgs: () => [
+      {
+        companyName: 'Acme Technologies',
+        claimantName: 'Asha Rao',
+        reference: 'CLM-7KQ2M9XA',
+        link: 'https://hireadda.in/super-admin/company-claims/claim-123',
+        resubmission: true,
+      },
+    ],
+    description: 'Internal: a claimant answered an information request',
+  },
+
+  // ── External jobs ──
+  'externalJobs.optOutConfirm': {
+    module: '../templates/email/external-jobs',
+    export: 'optOutRequestConfirmEmail',
+    sampleArgs: () => [
+      {
+        kind: 'OPT_OUT',
+        companyName: 'Acme Technologies',
+        link: 'https://hireadda.in/employers/opt-out/confirm/abc123',
+        days: 7,
+      },
+    ],
+    description: 'Confirm an opt-out request made on the /bot form',
+  },
+  'externalJobs.takedownConfirm': {
+    module: '../templates/email/external-jobs',
+    export: 'optOutRequestConfirmEmail',
+    sampleArgs: () => [
+      {
+        kind: 'TAKEDOWN',
+        companyName: 'Acme Technologies',
+        link: 'https://hireadda.in/employers/opt-out/confirm/abc123',
+        days: 7,
+      },
+    ],
+    description: 'Confirm a takedown request made on the /bot form',
+  },
+  'externalJobs.reportReply': {
+    module: '../templates/email/external-jobs',
+    export: 'jobReportReplyEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        jobTitle: 'Senior React Developer',
+        message:
+          'Thank you for your report.\nWe checked the listing and removed it: the role had already been filled.',
+      },
+    ],
+    description: 'A super-admin’s reply to someone who reported a job',
+  },
+  'externalJobs.changeDigest': {
+    module: '../templates/email/external-jobs',
+    export: 'externalJobsChangeDigestEmail',
+    sampleArgs: () => [
+      {
+        total: 42,
+        routes: [
+          {
+            name: 'R1 · Public ATS boards',
+            sources: [
+              {
+                name: 'Greenhouse',
+                count: 30,
+                summary: '18 titles, 9 salaries, 3 closures',
+                examples: ['Senior React Developer', 'Data Analyst'],
+              },
+              {
+                name: 'Lever',
+                count: 8,
+                summary: '8 locations',
+                examples: ['Product Designer'],
+              },
+            ],
+          },
+          {
+            name: 'R3 · Government notices',
+            sources: [
+              {
+                name: 'UPSC',
+                count: 4,
+                summary: '4 deadlines',
+                examples: ['Assistant Engineer (Civil)'],
+              },
+            ],
+          },
+        ],
+        link: 'https://hireadda.in/super-admin/external-jobs/changes',
+      },
+    ],
+    description: 'Internal: daily digest of automatic changes to external jobs',
+  },
+  'externalJobs.weeklyReport': {
+    module: '../templates/email/external-jobs',
+    export: 'externalJobsWeeklyReportEmail',
+    sampleArgs: () => [
+      {
+        from: '2026-10-12',
+        to: '2026-10-18',
+        rows: [
+          {
+            label: 'Live external jobs (end of week)',
+            current: '12,480',
+            previous: '11,902',
+            change: '+5%',
+          },
+          { label: 'Jobs added', current: '2,310', previous: '2,004', change: '+15%' },
+          { label: 'Apply clicks', current: '1,842', previous: '1,610', change: '+14%' },
+          { label: 'Failed runs', current: '3', previous: '5', change: '-40%' },
+        ],
+        facts: [
+          'External share of live jobs: 64%',
+          'Engine uptime: 99.6%',
+          'Dead-link rate: 1.2% (target under 3%)',
+        ],
+        link: 'https://hireadda.in/super-admin/external-jobs/analytics?from=2026-10-12&to=2026-10-18',
+      },
+    ],
+    description: 'Internal: weekly external jobs report',
+  },
+
+  // ── Onboarding drip (days 1, 3 and 7) ──
+  'onboardingDrip.candidateDay1': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'CANDIDATE', step: 'day1', name: 'Rahul' }],
+    description: 'Candidate, day 1: complete your profile',
+  },
+  'onboardingDrip.candidateDay3': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'CANDIDATE', step: 'day3', name: 'Rahul' }],
+    description: 'Candidate, day 3: browse jobs matching your skills',
+  },
+  'onboardingDrip.candidateDay7': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'CANDIDATE', step: 'day7', name: 'Rahul' }],
+    description: 'Candidate, day 7: get noticed by employers',
+  },
+  'onboardingDrip.employerDay1': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'EMPLOYER', step: 'day1', name: 'Priya' }],
+    description: 'Employer, day 1: post your first job',
+  },
+  'onboardingDrip.employerDay3': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'EMPLOYER', step: 'day3', name: 'Priya' }],
+    description: 'Employer, day 3: complete your company profile',
+  },
+  'onboardingDrip.employerDay7': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'EMPLOYER', step: 'day7', name: 'Priya' }],
+    description: 'Employer, day 7: candidate matching',
+  },
+  'onboardingDrip.vendorConnectDay1': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'VENDOR_CONNECT', step: 'day1', name: 'Priya' }],
+    description: 'Vendor Connect, day 1: set up your vendor profile',
+  },
+  'onboardingDrip.vendorConnectDay3': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'VENDOR_CONNECT', step: 'day3', name: 'Priya' }],
+    description: 'Vendor Connect, day 3: browse the hiring job board',
+  },
+  'onboardingDrip.vendorConnectDay7': {
+    module: '../templates/email/onboarding-drip',
+    export: 'onboardingDripEmail',
+    sampleArgs: () => [{ role: 'VENDOR_CONNECT', step: 'day7', name: 'Priya' }],
+    description: 'Vendor Connect, day 7: win more clients',
+  },
+
+  // ── Vendor Connect (employer side) ──
+  'vendor.leadResponse': {
+    module: '../templates/email/vendor',
+    export: 'vendorLeadResponseEmail',
+    sampleArgs: () => [
+      {
+        vendorName: 'TalentBridge Staffing',
+        verb: 'accepted',
+        jobTitle: 'Senior React Developer',
+        responseText:
+          'Happy to help — we have three shortlisted candidates ready to share this week.',
+        requestsUrl: 'https://hireadda.in/employer/vendor/requests',
+      },
+    ],
+    description: 'A recruitment partner answered the employer’s hiring request',
+  },
+  'vendor.contactRevealed': {
+    module: '../templates/email/vendor',
+    export: 'vendorContactRevealedEmail',
+    sampleArgs: () => [
+      {
+        vendorName: 'TalentBridge Staffing',
+        jobTitle: 'Senior React Developer',
+        vendorUrl: 'https://hireadda.in/vendors/talentbridge-staffing',
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=notifications',
+      },
+    ],
+    description: 'A recruitment partner viewed the employer’s contact details',
+  },
+
+  // ── Operations ──
+  'system.backupFailed': {
+    module: '../templates/email/system',
+    export: 'backupFailedEmail',
+    sampleArgs: () => [
+      {
+        type: 'database',
+        error:
+          'pg_dump exited with code 1: pg_dump: error: connection to server at "postgres" failed: timeout expired',
+        time: '23 Oct 2026, 2:00 am IST',
+      },
+    ],
+    description: 'Internal: an automated backup failed after its last retry',
   },
 };
 

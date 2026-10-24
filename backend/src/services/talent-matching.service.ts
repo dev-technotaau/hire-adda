@@ -6,8 +6,22 @@ import elasticClient from '../config/elasticsearch';
 import prisma from '../config/prisma';
 import { ELASTIC_INDICES } from '../constants';
 import { isFeatureEnabled } from '../config/feature-flags';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
 
 const tracer = trace.getTracer('talent-matching-service');
+
+type JobRecommendation = { jobId: string; matchScore: number };
+
+/** Several recommendation lists as one, best first, each job once at its best score. */
+function blendRecommendations(...lists: JobRecommendation[][]): JobRecommendation[] {
+  const best = new Map<string, number>();
+  for (const list of lists) {
+    for (const r of list) best.set(r.jobId, Math.max(best.get(r.jobId) ?? 0, r.matchScore));
+  }
+  return [...best.entries()]
+    .map(([jobId, matchScore]) => ({ jobId, matchScore }))
+    .sort((a, b) => b.matchScore - a.matchScore);
+}
 
 function getTenantName(): string {
   const tenantId = env.CLOUD_TALENT_TENANT_ID || 'default-tenant';
@@ -189,10 +203,16 @@ export const talentMatchingService = {
     expectedSalaryMin?: number | null;
     expectedSalaryMax?: number | null;
   }): Promise<Array<{ jobId: string; matchScore: number }>> {
-    // 1. Try Cloud Talent (if flag enabled)
+    // 1. Try Cloud Talent (if flag enabled). It holds native jobs only (D10), so
+    //    its results are blended with the external jobs OpenSearch finds where
+    //    their source allows recommendations (external-jobs scope task 1.17).
     if ((await isFeatureEnabled('enableCloudTalent')) && jobClient && env.GOOGLE_CLOUD_PROJECT_ID) {
       const results = await this._recommendJobsCloudTalent(candidateProfile);
-      if (results.length > 0) return results;
+      if (results.length > 0) {
+        if (!(await isFeatureEnabled('enableElasticsearch'))) return results;
+        const external = await this._recommendJobsElastic(candidateProfile, { externalOnly: true });
+        return blendRecommendations(results, external);
+      }
     }
 
     // 2. Try Elasticsearch (if flag enabled)
@@ -269,20 +289,24 @@ export const talentMatchingService = {
   },
 
   /** Elasticsearch job recommendation */
-  async _recommendJobsElastic(candidateProfile: {
-    skills: string[];
-    currentRole: string | null;
-    currentLocation: string | null;
-    experienceYears: number;
-    preferredWorkMode?: string[];
-    preferredIndustries?: string[];
-    preferredJobType?: string[];
-    experienceLevel?: string | null;
-    highestEducationLevel?: string | null;
-    noticePeriod?: string | null;
-    expectedSalaryMin?: number | null;
-    expectedSalaryMax?: number | null;
-  }): Promise<Array<{ jobId: string; matchScore: number }>> {
+  async _recommendJobsElastic(
+    candidateProfile: {
+      skills: string[];
+      currentRole: string | null;
+      currentLocation: string | null;
+      experienceYears: number;
+      preferredWorkMode?: string[];
+      preferredIndustries?: string[];
+      preferredJobType?: string[];
+      experienceLevel?: string | null;
+      highestEducationLevel?: string | null;
+      noticePeriod?: string | null;
+      expectedSalaryMin?: number | null;
+      expectedSalaryMax?: number | null;
+    },
+    /** externalOnly: just the external jobs, for blending with Cloud Talent */
+    opts: { externalOnly?: boolean } = {}
+  ): Promise<Array<{ jobId: string; matchScore: number }>> {
     return tracer.startActiveSpan('elasticsearch.recommendJobs', async (span) => {
       span.setAttribute('db.system', 'elasticsearch');
       span.setAttribute('db.operation', 'search');
@@ -332,6 +356,21 @@ export const talentMatchingService = {
         }
 
         const filter: any[] = [{ term: { status: 'OPEN' } }];
+        // External jobs only where their source allows recommendations (task 1.9).
+        const onRecommendations = { term: { surfaces: 'recommendations' } };
+        if (opts.externalOnly) {
+          filter.push({ term: { origin: 'EXTERNAL' } }, onRecommendations);
+        } else {
+          filter.push({
+            bool: {
+              should: [
+                { bool: { must_not: [{ term: { origin: 'EXTERNAL' } }] } },
+                onRecommendations,
+              ],
+              minimum_should_match: 1,
+            },
+          });
+        }
 
         const functions: any[] = [];
         if (candidateProfile.skills.length > 0) {
@@ -407,7 +446,7 @@ export const talentMatchingService = {
           index: ELASTIC_INDICES.JOBS,
           query: searchQuery,
           size: 20,
-          _source: ['id'],
+          _source: ['id', 'rankWeight'],
         });
 
         const hits = result.hits?.hits || [];
@@ -417,13 +456,19 @@ export const talentMatchingService = {
           return [];
         }
 
+        // An external job's score carries its source's weight (native jobs 1.0),
+        // so native employers lead (D5) and a blend with Cloud Talent stays fair.
         const maxScore = result.hits.max_score || 1;
         const results = hits
-          .map((hit: any) => ({
-            jobId: hit._source.id as string,
-            matchScore: Math.round((hit._score / maxScore) * 100),
-          }))
-          .filter((r: { jobId: string }) => r.jobId);
+          .map((hit: any) => {
+            const weight = typeof hit._source.rankWeight === 'number' ? hit._source.rankWeight : 1;
+            return {
+              jobId: hit._source.id as string,
+              matchScore: Math.round((hit._score / maxScore) * 100 * weight),
+            };
+          })
+          .filter((r: { jobId: string }) => r.jobId)
+          .sort((a: JobRecommendation, b: JobRecommendation) => b.matchScore - a.matchScore);
 
         span.setAttribute('db.elasticsearch.hits', results.length);
         span.setStatus({ code: SpanStatusCode.OK });
@@ -466,21 +511,28 @@ export const talentMatchingService = {
 
       if (orConditions.length === 0) return [];
       where.OR = orConditions;
+      // External jobs only where their source allows recommendations.
+      where.AND = [await jobSurfaceWhere('recommendations')];
 
       // Experience range match
       where.experienceMin = { lte: Math.round(candidateProfile.experienceYears) };
 
       const jobs = await prisma.jobPost.findMany({
         where,
-        select: { id: true, skillsRequired: true },
+        select: { id: true, skillsRequired: true, origin: true },
         take: 20,
-        orderBy: { createdAt: 'desc' },
+        // Native jobs first (D5), then the newest.
+        orderBy: [{ origin: 'asc' }, { createdAt: 'desc' }],
       });
 
+      // External jobs at the default external weight (0.6, D5).
       return jobs
         .map((job) => ({
           jobId: job.id,
-          matchScore: Math.max(skillOverlapScore(candidateProfile.skills, job.skillsRequired), 30),
+          matchScore: Math.round(
+            Math.max(skillOverlapScore(candidateProfile.skills, job.skillsRequired), 30) *
+              (job.origin === 'EXTERNAL' ? 0.6 : 1)
+          ),
         }))
         .sort((a, b) => b.matchScore - a.matchScore);
     } catch (error) {

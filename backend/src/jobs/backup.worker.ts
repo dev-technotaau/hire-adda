@@ -32,8 +32,6 @@ async function trackBackupStatus(key: string): Promise<void> {
   }
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
 /**
  * Email the super-admin that a backup failed. Sent directly: this used to go
  * through notificationService.send with userId 'system', which has no user
@@ -43,11 +41,15 @@ async function notifyBackupFailure(type: string, error: string): Promise<void> {
   if (!env.SUPER_ADMIN_EMAIL) return;
   try {
     const { emailService } = await import('../services/email.service');
+    const { backupFailedEmail } = await import('../templates/email/system');
+    const time = `${new Date().toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })} IST`;
     await emailService.sendEmail({
       to: env.SUPER_ADMIN_EMAIL,
-      subject: `Backup failed: ${type}`,
-      html: `<p>The automated ${type} backup failed.</p><pre style="white-space:pre-wrap">${escapeHtml(error)}</pre>`,
-      text: `The automated ${type} backup failed.\n\n${error}`,
+      ...backupFailedEmail({ type, error, time }),
     });
   } catch {
     // Alerting is best-effort

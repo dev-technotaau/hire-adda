@@ -17,6 +17,7 @@
  *
  * @see https://www.sitemaps.org/protocol.html
  */
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /** Sitemap-spec hard cap — 50,000 URLs per shard file. */
 export const SHARD_PAGE_SIZE = 50_000;
@@ -64,7 +65,10 @@ export async function fetchPublicCount(path: string): Promise<number> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
+    // The real total: a guest's is capped at 30, which would plan one shard
+    // however many jobs there are (lib/server-api.ts).
     const res = await fetch(`${apiBase}${path}?limit=1&page=1`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 600 },
     });
     if (!res.ok) return 0;

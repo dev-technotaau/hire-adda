@@ -4,6 +4,7 @@ import { prisma } from '../config/prisma';
 import { JobStatus } from '@prisma/client';
 import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
+import { SEARCH_TAGS, companySlugTag, jobSlugTag } from '../services/cache-tags';
 import { optionalAuth } from '../middleware/auth';
 import { publicLimiter } from '../middleware/rate-limit';
 import { getTrendingJobs, getTrendingSearches } from '../utils/trending';
@@ -12,6 +13,7 @@ import * as searchHistoryCtrl from '../controllers/search-history.controller';
 import * as curatedCtrl from '../controllers/curated.controller';
 import * as publicStatsCtrl from '../controllers/public-stats.controller';
 import { protect } from '../middleware/auth';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
 
 const router = Router();
 
@@ -29,10 +31,15 @@ router.get(
       // happens off-platform, so employers seldom set that status and the
       // number understates reality badly. Don't put it back on a marketing
       // surface without a reliable way to capture outcomes.
+      // Live jobs: native, and external ones whose source allows landing
+      // counts. Companies: verified registered employers (the homepage says
+      // "Verified companies"), never the unclaimed profiles external jobs
+      // create (external-jobs-free-routes-scope.md §3.18).
+      const onLandingCounts = await jobSurfaceWhere('landingCounts');
       const [activeJobs, companies, candidates, applications, placements] =
         await prisma.$transaction([
-          prisma.jobPost.count({ where: { status: JobStatus.OPEN } }),
-          prisma.companyProfile.count(),
+          prisma.jobPost.count({ where: { status: JobStatus.OPEN, AND: [onLandingCounts] } }),
+          prisma.companyProfile.count({ where: { claimStatus: 'OWNED', isVerified: true } }),
           prisma.candidateProfile.count(),
           prisma.jobApplication.count(),
           prisma.jobApplication.count({ where: { status: 'HIRED' } }),
@@ -56,7 +63,11 @@ router.get(
     try {
       const groups = await prisma.jobPost.groupBy({
         by: ['department'],
-        where: { status: JobStatus.OPEN, department: { not: null } },
+        where: {
+          status: JobStatus.OPEN,
+          department: { not: null },
+          AND: [await jobSurfaceWhere('landingCounts')],
+        },
         _count: { id: true },
       });
 
@@ -91,7 +102,12 @@ router.get(
       const jobs =
         jobIds.length > 0
           ? await prisma.jobPost.findMany({
-              where: { id: { in: jobIds }, status: JobStatus.OPEN },
+              // External jobs only where their source allows "trending".
+              where: {
+                id: { in: jobIds },
+                status: JobStatus.OPEN,
+                AND: [await jobSurfaceWhere('trending')],
+              },
               select: {
                 id: true,
                 title: true,
@@ -135,23 +151,33 @@ router.get(
   etagCache({ ttl: 60, publicCdnCache: true }),
   // Cache key fragments by auth-state bucket — guests see the
   // 30-result soft-walled response, authed users see the uncapped
-  // version. Without this fragment a guest could pull an auth-user's
-  // cached uncapped response (and vice versa).
+  // version, and server-side renders (BFF secret + `x-bff-caller: server`)
+  // see the uncapped version without any signed-in detail. Without this
+  // fragment one bucket could pull another's cached response.
   cache({
     ttl: 60,
-    keyGenerator: (req) => {
-      const isAuthed = !!(req as any).user?.id;
-      return `${req.originalUrl}::a${isAuthed ? '1' : '0'}`;
-    },
+    keyGenerator: (req) => `${req.originalUrl}::${publicCtrl.audienceBucket(req)}`,
+    tags: () => [SEARCH_TAGS.jobs],
   }),
   publicCtrl.searchJobs
+);
+// The sitemaps' thin-landing check: job counts for up to 100 landing presets
+// (server renders only; the controller checks).
+router.post('/jobs/landing-counts', publicLimiter, publicCtrl.landingCounts);
+// An ended job's page: its title and city, so its 404 can show similar jobs.
+router.get(
+  '/jobs/:slug/ended',
+  publicLimiter,
+  etagCache({ ttl: 300, publicCdnCache: true }),
+  cache({ ttl: 300, tags: (req) => [jobSlugTag(String(req.params.slug))] }),
+  publicCtrl.getEndedJob
 );
 router.get(
   '/jobs/:slug',
   publicLimiter,
   optionalAuth,
   etagCache({ ttl: 300, publicCdnCache: true }),
-  cache({ ttl: 300 }),
+  cache({ ttl: 300, tags: (req) => [jobSlugTag(String(req.params.slug))] }),
   publicCtrl.getJobBySlug
 );
 router.get(
@@ -161,10 +187,8 @@ router.get(
   etagCache({ ttl: 60, publicCdnCache: true }),
   cache({
     ttl: 60,
-    keyGenerator: (req) => {
-      const isAuthed = !!(req as any).user?.id;
-      return `${req.originalUrl}::a${isAuthed ? '1' : '0'}`;
-    },
+    keyGenerator: (req) => `${req.originalUrl}::${publicCtrl.audienceBucket(req)}`,
+    tags: () => [SEARCH_TAGS.employers],
   }),
   publicCtrl.searchCompanies
 );
@@ -185,7 +209,7 @@ router.get(
   publicLimiter,
   optionalAuth,
   etagCache({ ttl: 300, publicCdnCache: true }),
-  cache({ ttl: 300 }),
+  cache({ ttl: 300, tags: (req) => [companySlugTag(String(req.params.slug))] }),
   publicCtrl.getCompanyBySlug
 );
 // Filterable + paginated jobs feed for the Jobs tab on the company
@@ -195,7 +219,7 @@ router.get(
   publicLimiter,
   optionalAuth,
   etagCache({ ttl: 60, publicCdnCache: true }),
-  cache({ ttl: 60 }),
+  cache({ ttl: 60, tags: (req) => [companySlugTag(String(req.params.slug))] }),
   publicCtrl.getCompanyJobsBySlug
 );
 

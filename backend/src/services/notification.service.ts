@@ -46,6 +46,10 @@ import {
   verificationSubmitted as verificationSubmittedEmailTemplate,
 } from '../templates/email/onboarding';
 import { applicationWithdrawn as appWithdrawnEmailTemplate } from '../templates/email/job';
+import {
+  notificationCategoryLabel,
+  notificationsDispatchedTotal,
+} from '../utils/notification-metrics';
 
 const tracer = trace.getTracer('notification-service');
 
@@ -61,6 +65,11 @@ function settingsLinkForRole(role: string): string {
     default:
       return '/candidate/settings';
   }
+}
+
+/** Where a role manages sign-in security: sessions, password, two-factor. Admin settings is one page. */
+function securitySettingsLinkForRole(role: string): string {
+  return role === 'ADMIN' ? '/admin/settings' : `${settingsLinkForRole(role)}?tab=security`;
 }
 
 /**
@@ -161,6 +170,10 @@ class NotificationService {
       // 3. Dispatch to each allowed channel
       // Priority 1 = highest (security/essential), undefined = normal
       const priority = params.isEssential ? 1 : undefined;
+      const categoryLabel = notificationCategoryLabel(category);
+      for (const channel of allowedChannels) {
+        notificationsDispatchedTotal.inc({ channel, category: categoryLabel });
+      }
       const dispatches: Promise<void>[] = [];
 
       for (const channel of allowedChannels) {
@@ -1716,23 +1729,37 @@ class NotificationService {
     }
   }
   /**
-   * Send a new device login alert (multi-channel)
+   * Tell the account's owner it was signed in to from a device it hasn't used
+   * before (multi-channel). `location` is null when the IP couldn't be placed.
    */
   async sendNewDeviceAlert(
     userId: string,
     email: string,
-    _name: string,
+    name: string,
     deviceName: string,
-    location: string
+    location: string | null,
+    ipAddress: string | null = null
   ): Promise<void> {
-    const time = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    const time = `${new Date().toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })} IST`;
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { role: true, mobileNumber: true, whatsappNumber: true, isWhatsappVerified: true },
     });
+    const where = location ?? ipAddress ?? 'an unknown location';
 
-    const { loginAlert } = await import('../templates/email/auth');
-    const tmpl = loginAlert(time, location, deviceName);
+    const { newDeviceLoginEmail } = await import('../templates/email/new-device-login');
+    const tmpl = newDeviceLoginEmail({
+      name,
+      device: deviceName,
+      location,
+      ipAddress,
+      time,
+      securityUrl: `${process.env.FRONTEND_URL || 'https://hireadda.in'}${securitySettingsLinkForRole(user?.role ?? 'CANDIDATE')}`,
+    });
 
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push', 'email'];
     const emailOptions = { to: email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
@@ -1741,7 +1768,7 @@ class NotificationService {
     const whatsappTarget = user ? this.getWhatsappTarget(user, userId, 'sendNewDeviceAlert') : null;
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const tmpl = securityAlertWhatsapp(`New login from ${deviceName} at ${location}`);
+      const tmpl = securityAlertWhatsapp(`New login from ${deviceName} at ${where}`);
       whatsappOptions = {
         to: whatsappTarget,
         templateName: tmpl.templateName,
@@ -1752,10 +1779,10 @@ class NotificationService {
     await this.send({
       userId,
       title: 'New Device Login',
-      message: `Login from ${deviceName} at ${location}`,
+      message: `Login from ${deviceName} at ${where}`,
       type: NotificationType.WARNING,
       category: 'security',
-      link: user ? settingsLinkForRole(user.role) : '/candidate/settings',
+      link: securitySettingsLinkForRole(user?.role ?? 'CANDIDATE'),
       channels,
       emailOptions,
       whatsappOptions,

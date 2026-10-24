@@ -188,11 +188,31 @@ export async function submitReview(
   // Verify company exists and is searchable.
   const company = await prisma.companyProfile.findUnique({
     where: { id: input.companyId },
-    select: { id: true, userId: true, slug: true, companyName: true, publicSearchable: true },
+    select: {
+      id: true,
+      userId: true,
+      slug: true,
+      companyName: true,
+      publicSearchable: true,
+      claimStatus: true,
+    },
   });
   if (!company) throw new NotFoundError('Company not found');
   if (!company.publicSearchable) {
     throw new ForbiddenError('Company is not publicly visible');
+  }
+  // A company profile the external jobs engine created (no owner yet) takes
+  // reviews as any company does, unless the setting holds each for a
+  // moderator or turns them off (external-jobs-free-routes-scope.md §3.18;
+  // master §7.4).
+  let unclaimedPremoderated = false;
+  if (company.claimStatus === 'UNCLAIMED') {
+    const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+    const settings = await getGlobalSettings();
+    if (settings.unclaimedReviews === 'off') {
+      throw new ForbiddenError('Reviews open once this company joins Hire Adda.');
+    }
+    unclaimedPremoderated = settings.unclaimedReviews === 'premoderated';
   }
   // Self-review guard — employers cannot review their own company.
   if (input.userId && input.userId === company.userId) {
@@ -201,7 +221,11 @@ export async function submitReview(
 
   // Moderation pre-screening — sets status=FLAGGED on suspicious bodies.
   const verdict = moderateReviewBody({ likes, dislikes, workDetails });
-  const initialStatus: ReviewStatus = verdict.ok ? 'APPROVED' : 'FLAGGED';
+  const initialStatus: ReviewStatus = !verdict.ok
+    ? 'FLAGGED'
+    : unclaimedPremoderated
+      ? 'PENDING'
+      : 'APPROVED';
   const detailed = isDetailedBody({ likes, dislikes, workDetails });
 
   // Insert. Unique-index conflicts are translated to 409.
@@ -275,6 +299,21 @@ export async function submitReview(
 // listReviews
 // ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Reviews of a company profile the external jobs engine created (unclaimed)
+ * stay hidden while the setting is off (external-jobs-free-routes-scope.md
+ * §3.18; master §7.4).
+ */
+export async function reviewsHidden(companyId: string): Promise<boolean> {
+  const company = await prisma.companyProfile.findUnique({
+    where: { id: companyId },
+    select: { claimStatus: true },
+  });
+  if (company?.claimStatus !== 'UNCLAIMED') return false;
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  return (await getGlobalSettings()).unclaimedReviews === 'off';
+}
+
 export async function listReviews(
   companyId: string,
   filters: ListReviewsFilters
@@ -291,6 +330,8 @@ export async function listReviews(
     where.status = filters.status;
   } else {
     where.status = 'APPROVED';
+    // The public list of an unclaimed company's reviews, while they're off.
+    if (await reviewsHidden(companyId)) where.id = { in: [] };
   }
 
   if (filters.gender) where.gender = filters.gender;
@@ -397,6 +438,7 @@ export async function computeFacets(companyId: string): Promise<ReviewFacets> {
   const baseWhere: Prisma.CompanyReviewWhereInput = {
     companyId,
     status: 'APPROVED',
+    ...((await reviewsHidden(companyId)) ? { id: { in: [] } } : {}),
   };
 
   const [genderRows, policyRows, employmentRows, currentlyRows, ratingRows, deptRows] =
@@ -484,14 +526,17 @@ export interface ReviewStatsResponse {
 }
 
 export async function getReviewStats(companyId: string): Promise<ReviewStatsResponse> {
-  const agg = await prisma.companyReviewAggregate.findUnique({
-    where: { companyId },
-  });
+  const hidden = await reviewsHidden(companyId);
+  const agg = hidden
+    ? null
+    : await prisma.companyReviewAggregate.findUnique({
+        where: { companyId },
+      });
 
   if (!agg) {
     // Aggregate row hasn't been created yet — kick off a refresh and
     // return zeros so callers don't block.
-    void enqueueReviewAggregateRefresh(companyId, 'stats_miss').catch(() => {});
+    if (!hidden) void enqueueReviewAggregateRefresh(companyId, 'stats_miss').catch(() => {});
     return {
       totalReviews: 0,
       averageOverall: 0,
@@ -568,6 +613,7 @@ export async function getReviewStats(companyId: string): Promise<ReviewStatsResp
 export async function getTopJobProfiles(
   companyId: string
 ): Promise<{ designation: string; avgRating: number; count: number }[]> {
+  if (await reviewsHidden(companyId)) return [];
   const agg = await prisma.companyReviewAggregate.findUnique({
     where: { companyId },
     select: { topJobProfiles: true },
@@ -882,7 +928,9 @@ export async function listSuperAdminReviews(
 
   const where: Prisma.CompanyReviewWhereInput = {};
   if (filters.tab === 'flagged') {
-    where.status = 'FLAGGED';
+    // Waiting for a decision: flagged by the screen, or pre-moderated (reviews
+    // of a company profile the external jobs engine created).
+    where.status = { in: ['FLAGGED', 'PENDING'] };
   } else if (filters.tab === 'reports') {
     where.reportedCount = { gt: 0 };
   } else if (filters.status && filters.status !== 'ALL') {
@@ -1005,10 +1053,12 @@ export async function searchCompaniesForForm(query: string, limit = 10) {
 // resolveCompanyRef — slug or id → companyId
 // ─────────────────────────────────────────────────────────────────────
 
-export async function resolveCompanyRef(ref: {
-  id?: string;
-  slug?: string;
-}): Promise<{ id: string; userId: string; companyName: string; slug: string | null } | null> {
+export async function resolveCompanyRef(ref: { id?: string; slug?: string }): Promise<{
+  id: string;
+  userId: string | null;
+  companyName: string;
+  slug: string | null;
+} | null> {
   if (!ref.id && !ref.slug) return null;
   const company = await prisma.companyProfile.findFirst({
     where: ref.id ? { id: ref.id } : { slug: ref.slug },
@@ -1081,7 +1131,8 @@ async function notifyEmployerOfNewReview(companyId: string, reviewId: string): P
     where: { id: companyId },
     select: { userId: true, companyName: true, slug: true },
   });
-  if (!company) return;
+  // An unclaimed company (external jobs) has no owner to tell.
+  if (!company?.userId) return;
 
   const link = company.slug ? `/employer/reviews?focus=${reviewId}` : '/employer/reviews';
 

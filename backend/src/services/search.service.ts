@@ -16,11 +16,16 @@ import {
   type WriteResult,
 } from './search-index-lifecycle';
 import { checkSearchIntegrity, drainSearchSync } from './search-sync';
+import { SEARCH_TAGS, companySlugTag, jobSlugTag, jobTag, tagVersions } from './cache-tags';
+import { encodeSearchCursor } from '../utils/search-cursor';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { isFeatureEnabled } from '../config/feature-flags';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
+import { searchProfileFor } from '../ingest/search-profile';
+import { getGlobalSettings } from '../ingest/policy/global-settings';
+import { sourceLogos, sourceShareCaps } from '../ingest/surface-scope';
 
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
@@ -39,7 +44,40 @@ const JOB_COMPANY_SELECT = {
   companyType: true,
   companySize: true,
   isVerified: true,
+  claimStatus: true,
 } satisfies Prisma.CompanyProfileSelect;
+
+/**
+ * Everything a job's document is built from: its company, and for an
+ * external job the source policy and pin that decide where it appears and
+ * how it ranks (ingest/search-profile.ts).
+ */
+const JOB_INDEX_INCLUDE = {
+  company: { select: JOB_COMPANY_SELECT },
+  source: {
+    select: {
+      key: true,
+      displayName: true,
+      category: true,
+      legalBasis: true,
+      policy: true,
+      route: { select: { defaults: true } },
+    },
+  },
+  externalLink: {
+    select: {
+      pinned: true,
+      pinWeight: true,
+      firstSeenAt: true,
+      board: { select: { legalBasis: true } },
+    },
+  },
+} satisfies Prisma.JobPostInclude;
+
+/** Companies the directory lists: unclaimed profiles too, until the employer opts out. */
+const IN_DIRECTORY = {
+  OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+} satisfies Prisma.CompanyProfileWhereInput;
 
 /**
  * The user fields a candidate's document carries. The User search-sync
@@ -394,7 +432,10 @@ const INDEX_SETTINGS = {
     default: { type: 'BM25', k1: 1.2, b: 0.75 },
   },
   number_of_shards: 1,
-  number_of_replicas: 0,
+  // One replica wherever there's a second data node (task 0.12): the app
+  // indices went red whenever the node holding them restarted. On a single
+  // node (local dev) this stays 0, so the index stays green.
+  auto_expand_replicas: '0-1',
   refresh_interval: '1s',
   max_result_window: 10000,
 };
@@ -434,6 +475,31 @@ const idSet = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));
 // ─── Search Service ─────────────────────────────────────────────────────────
 
 class SearchService {
+  private jobFields: { at: number; fields: Set<string> } | null = null;
+
+  /**
+   * The fields the live jobs index maps (refreshed every minute), so a query
+   * never names a field the index behind the alias doesn't have yet: after a
+   * layout change, search answers from the old index until the rebuilt one
+   * takes over.
+   */
+  private async jobIndexFields(): Promise<Set<string>> {
+    if (this.jobFields && Date.now() - this.jobFields.at < 60_000) return this.jobFields.fields;
+    try {
+      const res = (await elasticClient.indices.getMapping({
+        index: ELASTIC_INDICES.JOBS,
+      })) as Record<string, { mappings?: { properties?: Record<string, unknown> } }>;
+      const fields = new Set<string>();
+      for (const idx of Object.values(res)) {
+        for (const key of Object.keys(idx.mappings?.properties ?? {})) fields.add(key);
+      }
+      this.jobFields = { at: Date.now(), fields };
+      return fields;
+    } catch {
+      return this.jobFields?.fields ?? new Set();
+    }
+  }
+
   // ─── Index Initialization ───────────────────────────────────────────
 
   /**
@@ -572,6 +638,23 @@ class SearchService {
           interviewProcess: { type: 'text' },
           expiresAt: { type: 'date' },
           bondDetails: { type: 'text' },
+          // External jobs (external-jobs-free-routes-scope.md §3.5, §3.8; task 1.9).
+          // postedAt: when the job was posted (at its source for an external
+          // job); publishedAt stays "listed on Hire Adda". Freshness, the
+          // posted-date filter and "newest" read postedAt.
+          origin: { type: 'keyword' },
+          sourceKey: { type: 'keyword' },
+          postedAt: { type: 'date' },
+          rankWeight: { type: 'float' },
+          surfaces: { type: 'keyword' },
+          alertEligible: { type: 'boolean' },
+          seoMode: { type: 'keyword' },
+          companyClaimStatus: { type: 'keyword' },
+          experienceKnown: { type: 'boolean' },
+          jobTypeKnown: { type: 'boolean' },
+          // Attribution shown on the card ("via TeamLease"); never searched.
+          sourceName: { type: 'keyword' },
+          sourceLabel: { type: 'keyword', index: false },
         },
       },
     };
@@ -876,7 +959,7 @@ class SearchService {
           },
         },
         number_of_shards: 1,
-        number_of_replicas: 0,
+        auto_expand_replicas: '0-1',
         refresh_interval: '5s',
         max_result_window: 10000,
       },
@@ -907,13 +990,33 @@ class SearchService {
 
   // ─── Document Indexing ──────────────────────────────────────────────
 
+  /** Settings → ranking → default external weight, for the documents built next. */
+  private async defaultExternalWeight(): Promise<number | undefined> {
+    const ingest = await getGlobalSettings().catch(() => null);
+    return ingest?.ranking.defaultExternalWeight;
+  }
+
   /** A job's search document — shared by live sync and index rebuilds. */
-  private jobDocument(job: any) {
+  private jobDocument(job: any, defaultWeight?: number) {
     // A confidential posting hides its employer, so the company never enters the
     // index: it can't be matched, highlighted, faceted (topCompanies) or returned.
     const company = job.isConfidential ? null : job.company;
+    const profile = searchProfileFor({ ...job, company }, { defaultWeight });
     return {
       id: job.id,
+      origin: profile.origin,
+      sourceKey: profile.sourceKey,
+      sourceName: profile.attribution?.sourceName ?? null,
+      sourceLabel: profile.attribution?.cardLabel ?? null,
+      rankWeight: profile.rankWeight,
+      surfaces: profile.surfaces,
+      alertEligible: profile.alertEligible,
+      seoMode: job.seoMode ?? 'INDEX_MARKUP',
+      companyClaimStatus: company?.claimStatus ?? null,
+      experienceKnown: job.experienceKnown !== false,
+      jobTypeKnown: job.jobTypeKnown !== false,
+      // Posted at the source for an external job; otherwise when it went live.
+      postedAt: job.sourcePostedAt ?? job.publishedAt ?? job.createdAt,
       companyId: job.isConfidential ? null : job.companyId,
       title: job.title,
       description: job.description,
@@ -1861,28 +1964,164 @@ class SearchService {
    * lookups that aren't a person's search (e.g. search-history counting a
    * recorded search's matches), so search analytics don't count them twice.
    */
-  async searchJobs(query: any, filters: any = {}, options: { track?: boolean } = {}) {
+  /**
+   * Jobs like this one, for its page's related jobs (master §8 row 26): a
+   * more_like_this on title and skills over public open jobs, external ones
+   * only where their source allows "related", each scored by its weight so
+   * native employers come first (D5). Null when search is off or fails, so the
+   * caller falls back to the database. The similar-jobs digest asks for the
+   * `matchDigest` surface instead, without the jobs the candidate applied to.
+   */
+  async relatedJobIds(
+    job: {
+      id: string;
+      title: string;
+      skillsRequired?: string[] | null;
+      roleCategory?: string | null;
+      location?: string | null;
+    },
+    opts: { size?: number; surface?: 'related' | 'matchDigest'; excludeIds?: string[] } = {}
+  ): Promise<string[] | null> {
+    const size = opts.size ?? 3;
+    const surface = opts.surface ?? 'related';
+    if (!(await isFeatureEnabled('enableElasticsearch'))) return null;
+    try {
+      const like = [job.title, ...(job.skillsRequired ?? []).slice(0, 15)].join(' ');
+      const result = await (elasticClient.search as any)({
+        index: ELASTIC_INDICES.JOBS,
+        size,
+        _source: ['id'],
+        query: {
+          function_score: {
+            query: {
+              bool: {
+                must: [
+                  {
+                    more_like_this: {
+                      fields: ['title', 'skills.text', 'description'],
+                      like,
+                      min_term_freq: 1,
+                      min_doc_freq: 1,
+                      max_query_terms: 25,
+                      minimum_should_match: '20%',
+                    },
+                  },
+                ],
+                should: [
+                  ...(job.roleCategory
+                    ? [{ term: { roleCategory: { value: job.roleCategory, boost: 2 } } }]
+                    : []),
+                  ...(job.location
+                    ? [{ term: { 'location.keyword': { value: job.location, boost: 1.5 } } }]
+                    : []),
+                ],
+                filter: [
+                  { term: { status: JOB_STATUS.OPEN } },
+                  { terms: { postingVisibility: ['PUBLIC', 'BOTH'] } },
+                  {
+                    bool: {
+                      should: [
+                        { term: { publicSearchable: true } },
+                        { bool: { must_not: [{ exists: { field: 'publicSearchable' } }] } },
+                      ],
+                      minimum_should_match: 1,
+                    },
+                  },
+                  {
+                    bool: {
+                      should: [
+                        { bool: { must_not: [{ term: { origin: 'EXTERNAL' } }] } },
+                        { term: { surfaces: surface } },
+                      ],
+                      minimum_should_match: 1,
+                    },
+                  },
+                ],
+                must_not: [{ terms: { id: [job.id, ...(opts.excludeIds ?? [])] } }],
+              },
+            },
+            functions: [{ field_value_factor: { field: 'rankWeight', missing: 1 } }],
+            boost_mode: 'multiply',
+          },
+        },
+      });
+      return (result.hits?.hits ?? [])
+        .map((hit: any) => hit._source?.id as string | undefined)
+        .filter((id: string | undefined): id is string => Boolean(id));
+    } catch (err) {
+      logger.debug(`Related jobs search failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  async searchJobs(
+    query: any,
+    filters: any = {},
+    options: { track?: boolean; countOnly?: boolean } = {}
+  ) {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
       return { hits: [], total: 0, facets: {} };
     }
 
-    // Check Redis cache before hitting ES
-    const cacheHash = createHash('md5').update(JSON.stringify({ query, filters })).digest('hex');
-    const cacheKey = `${ES_CACHE_PREFIX}jobs:${cacheHash}`;
-    try {
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        logger.debug('ES search cache hit for jobs query');
-        return JSON.parse(cached);
+    // Check Redis cache before hitting ES. The key carries the jobs search
+    // tag's version: any applied job change bumps it (services/cache-tags.ts).
+    const cacheHash = createHash('md5')
+      .update(
+        JSON.stringify(options.countOnly ? { query, filters, countOnly: true } : { query, filters })
+      )
+      .digest('hex');
+    const version = await tagVersions([SEARCH_TAGS.jobs]);
+    const cacheKey = version === null ? null : `${ES_CACHE_PREFIX}jobs:${version}:${cacheHash}`;
+    if (cacheKey) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          logger.debug('ES search cache hit for jobs query');
+          return JSON.parse(cached);
+        }
+      } catch {
+        // Redis unavailable — proceed to ES
       }
-    } catch {
-      // Redis unavailable — proceed to ES
     }
 
     const must: any[] = [];
     const filter: any[] = [];
     const mustNot: any[] = [];
+
+    // The external-job fields (task 1.9) exist once the jobs index has been
+    // rebuilt with them; until the alias switches, search reads the old layout.
+    const fields = await this.jobIndexFields();
+    const hasExternal = fields.has('origin');
+    const dateField = fields.has('postedAt') ? 'postedAt' : 'publishedAt';
+    const ingest = await getGlobalSettings().catch(() => null);
+    const notExternal = { bool: { must_not: [{ term: { origin: 'EXTERNAL' } }] } };
+    if (hasExternal) {
+      if (filters.origin === 'NATIVE' || filters.excludeExternal === true) {
+        mustNot.push({ term: { origin: 'EXTERNAL' } });
+      } else if (filters.origin === 'EXTERNAL') filter.push({ term: { origin: 'EXTERNAL' } });
+      // A surface (homepage, trending, related, company pages, RSS…): external
+      // jobs only where their source's policy allows it.
+      if (typeof filters.surface === 'string') {
+        if (filters.surface === 'homepage' && ingest?.ranking.homepageMode === 'native_only') {
+          mustNot.push({ term: { origin: 'EXTERNAL' } });
+        } else {
+          // Alerts take an external job only if it was fresh when first listed
+          // (alertEligible), so a backfilled board doesn't flood them.
+          const allowed =
+            filters.surface === 'alerts'
+              ? {
+                  bool: {
+                    filter: [{ term: { surfaces: 'alerts' } }, { term: { alertEligible: true } }],
+                  },
+                }
+              : { term: { surfaces: filters.surface } };
+          filter.push({
+            bool: { should: [notExternal, allowed], minimum_should_match: 1 },
+          });
+        }
+      }
+    }
 
     if (query) {
       const BOOLEAN_OPS_RE = /\b(AND|OR|NOT)\b|[+\-"()]/;
@@ -1974,7 +2213,11 @@ class SearchService {
     } else if (Array.isArray(filters.cities) && filters.cities.length > 0) {
       filter.push({ terms: { 'location.keyword': filters.cities } });
     }
-    if (filters.type) filter.push({ term: { type: filters.type } });
+    if (filters.type) {
+      filter.push({ term: { type: filters.type } });
+      // A job whose source states no job type isn't counted as one (master §8 row 3).
+      mustNot.push({ term: { jobTypeKnown: false } });
+    }
     if (filters.isRemote !== undefined) filter.push({ term: { isRemote: filters.isRemote } });
     if (filters.workMode) filter.push({ term: { workMode: filters.workMode } });
     if (filters.shiftType) filter.push({ term: { shiftType: filters.shiftType } });
@@ -2033,6 +2276,8 @@ class SearchService {
         const num = Number(expStr);
         if (!isNaN(num)) filter.push({ range: { experienceMin: { lte: num } } });
       }
+      // A job that states no experience would match every value (stored as 0).
+      mustNot.push({ term: { experienceKnown: false } });
     }
     if (filters.salaryMin) filter.push({ range: { salaryMax: { gte: filters.salaryMin } } });
     if (filters.salaryMax) filter.push({ range: { salaryMin: { lte: filters.salaryMax } } });
@@ -2099,12 +2344,24 @@ class SearchService {
       const range: any = {};
       if (filters.postedAfter) range.gte = filters.postedAfter;
       if (filters.postedBefore) range.lte = filters.postedBefore;
+      filter.push({ range: { [dateField]: range } });
+    }
+    // Listed on Hire Adda in a window (job alerts, saved-search counts): an
+    // external job posted at its source earlier is still new here.
+    if (filters.listedAfter || filters.listedBefore) {
+      const range: any = {};
+      if (filters.listedAfter) range.gte = filters.listedAfter;
+      if (filters.listedBefore) range.lte = filters.listedBefore;
       filter.push({ range: { publishedAt: range } });
     }
     if (filters.tags?.length > 0) filter.push({ terms: { tags: filters.tags } });
     if (filters.urgencyLevel) filter.push({ term: { urgencyLevel: filters.urgencyLevel } });
     if (filters.isFeatured !== undefined) filter.push({ term: { isFeatured: filters.isFeatured } });
     if (filters.isWalkIn !== undefined) filter.push({ term: { isWalkIn: filters.isWalkIn } });
+    // "Easy apply on Hire Adda" (task 2.8): jobs that take applications here.
+    if (filters.easyApply === true || filters.easyApply === 'true') {
+      filter.push({ term: { applyMethod: 'IN_PLATFORM' } });
+    }
     if (filters.roleCategory) filter.push({ term: { roleCategory: filters.roleCategory } });
     if (filters.salaryType) filter.push({ term: { salaryType: filters.salaryType } });
     if (filters.expiresWithinDays) {
@@ -2163,12 +2420,55 @@ class SearchService {
       });
     }
     filter.push({ term: { status: JOB_STATUS.OPEN } });
+    // Expiry backstop (task 0.4): a job past its deadline leaves search at
+    // once, before the 15-minute sweep closes it. Jobs without a deadline stay
+    // — native jobs a super-admin creates can have none.
+    filter.push({
+      bool: {
+        should: [
+          { range: { expiresAt: { gt: 'now' } } },
+          { bool: { must_not: [{ exists: { field: 'expiresAt' } }] } },
+        ],
+        minimum_should_match: 1,
+      },
+    });
+
+    // Keyword-less browse (task 0.11): a bool with only filters scores every
+    // job 0, and `boost_mode: multiply` keeps it 0, so freshness, featured and
+    // premium boosts did nothing and the order was arbitrary. `match_all`
+    // scores 1, which the functions below then scale.
+    if (must.length === 0) must.push({ match_all: {} });
+
+    // A count only (the sitemap's thin-landing check): the same filters,
+    // without scoring, aggregations or hits.
+    if (options.countOnly) {
+      const counted = await (elasticClient.count as any)({
+        index: ELASTIC_INDICES.JOBS,
+        query: { bool: { must, filter, ...(mustNot.length > 0 ? { must_not: mustNot } : {}) } },
+      });
+      const countResult = { hits: [], total: Number(counted?.count ?? 0), facets: {} };
+      if (cacheKey) {
+        redis.set(cacheKey, JSON.stringify(countResult), 'EX', ES_CACHE_TTL).catch(() => {});
+      }
+      return countResult;
+    }
 
     const functions: any[] = [
-      { gauss: { publishedAt: { origin: 'now', scale: '7d', decay: 0.5 } }, weight: 10 },
+      { gauss: { [dateField]: { origin: 'now', scale: '7d', decay: 0.5 } }, weight: 10 },
       { filter: { term: { isFeatured: true } }, weight: 15 },
       { filter: { term: { isPremium: true } }, weight: 20 },
     ];
+    // Native jobs first (free-routes §3.8): a boost of their own, and every
+    // external job's score scaled by its source's weight (0.6 by default),
+    // below. "mixed" on the homepage turns the boost off there.
+    const nativeBoost = ingest?.ranking.nativeBoost ?? 12;
+    if (
+      hasExternal &&
+      nativeBoost > 0 &&
+      !(filters.surface === 'homepage' && ingest?.ranking.homepageMode === 'mixed')
+    ) {
+      functions.push({ filter: notExternal, weight: nativeBoost });
+    }
     if (filters.salaryMin || filters.salaryMax) {
       functions.push({
         filter: { range: { salaryMax: { gte: filters.salaryMin || 0 } } },
@@ -2198,6 +2498,8 @@ class SearchService {
       });
     }
 
+    // Every order ends on `id`, so it is total: page boundaries stay put
+    // between requests and a `search_after` cursor resumes exactly (task 0.9).
     const sort: any[] = [];
     if (filters.sortBy === 'distance' && filters.latitude && filters.longitude) {
       sort.push({
@@ -2207,13 +2509,20 @@ class SearchService {
           unit: 'km',
         },
       });
-    } else if (filters.sortBy === 'date') sort.push({ publishedAt: 'desc' });
-    else if (filters.sortBy === 'salary') sort.push({ salaryMax: 'desc' });
+    } else if (filters.sortBy === 'date') {
+      sort.push({ [dateField]: { order: 'desc', unmapped_type: 'date' } });
+    } else if (filters.sortBy === 'salary') sort.push({ salaryMax: 'desc' });
     else if (filters.sortBy === 'salary_asc') sort.push({ salaryMin: 'asc' });
+    else sort.push({ _score: 'desc' });
+    sort.push({ id: 'asc' });
 
     const aggs: any = {
       workMode: { terms: { field: 'workMode', size: 10 } },
-      type: { terms: { field: 'type', size: 10 } },
+      // Only jobs whose job type and experience are stated count in these two.
+      type: {
+        filter: { bool: { must_not: [{ term: { jobTypeKnown: false } }] } },
+        aggs: { inner: { terms: { field: 'type', size: 10 } } },
+      },
       experienceLevel: { terms: { field: 'experienceLevel', size: 10 } },
       shiftType: { terms: { field: 'shiftType', size: 10 } },
       industry: { terms: { field: 'industry', size: 20 } },
@@ -2239,23 +2548,28 @@ class SearchService {
         },
       },
       experienceRange: {
-        range: {
-          field: 'experienceMin',
-          ranges: [
-            { key: 'Fresher', to: 1 },
-            { key: '1-3 years', from: 1, to: 3 },
-            { key: '3-5 years', from: 3, to: 5 },
-            { key: '5-8 years', from: 5, to: 8 },
-            { key: '8-12 years', from: 8, to: 12 },
-            { key: '12+ years', from: 12 },
-          ],
+        filter: { bool: { must_not: [{ term: { experienceKnown: false } }] } },
+        aggs: {
+          inner: {
+            range: {
+              field: 'experienceMin',
+              ranges: [
+                { key: 'Fresher', to: 1 },
+                { key: '1-3 years', from: 1, to: 3 },
+                { key: '3-5 years', from: 3, to: 5 },
+                { key: '5-8 years', from: 5, to: 8 },
+                { key: '8-12 years', from: 8, to: 12 },
+                { key: '12+ years', from: 12 },
+              ],
+            },
+          },
         },
       },
       postedDate: {
         date_range: {
           // Same field as the postedAfter filter, so a bucket's count matches
           // what selecting it returns.
-          field: 'publishedAt',
+          field: dateField,
           ranges: [
             { key: 'Last 24 hours', from: 'now-1d/d' },
             { key: 'Last 3 days', from: 'now-3d/d' },
@@ -2272,22 +2586,32 @@ class SearchService {
       postingVisibility: { terms: { field: 'postingVisibility', size: 5 } },
     };
 
+    const scored = {
+      function_score: {
+        query: {
+          bool: {
+            must,
+            filter,
+            ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+          },
+        },
+        functions,
+        score_mode: 'sum',
+        boost_mode: 'multiply',
+      },
+    };
     const searchParams: any = {
       index: ELASTIC_INDICES.JOBS,
-      query: {
-        function_score: {
-          query: {
-            bool: {
-              must,
-              filter,
-              ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+      // An external job's whole score is scaled by its weight; native jobs are 1.
+      query: hasExternal
+        ? {
+            function_score: {
+              query: scored,
+              functions: [{ field_value_factor: { field: 'rankWeight', missing: 1 } }],
+              boost_mode: 'multiply',
             },
-          },
-          functions,
-          score_mode: 'sum',
-          boost_mode: 'multiply',
-        },
-      },
+          }
+        : scored,
       aggs,
       highlight: {
         pre_tags: ['<mark>'],
@@ -2298,10 +2622,18 @@ class SearchService {
           'skills.text': { number_of_fragments: 0 },
         },
       },
-      from: filters.from || 0,
       size: filters.size || 20,
+      sort,
+      // Exact totals: page counts and sitemap shards need the real number,
+      // not OpenSearch's default "10,000 or more".
+      track_total_hits: true,
     };
-    if (sort.length > 0) searchParams.sort = sort;
+    // Deep pages resume after the previous page's last hit; otherwise from/size.
+    if (Array.isArray(filters.searchAfter) && filters.searchAfter.length > 0) {
+      searchParams.search_after = filters.searchAfter;
+    } else {
+      searchParams.from = filters.from || 0;
+    }
 
     const result = await tracer.startActiveSpan('elasticsearch.searchJobs', async (span) => {
       span.setAttribute('db.system', 'elasticsearch');
@@ -2322,7 +2654,8 @@ class SearchService {
 
     const facets: SearchFacets = {};
     for (const [key, agg] of Object.entries(result.aggregations || {})) {
-      const d = agg as any;
+      // A facet scoped by a filter aggregation keeps its buckets one level down.
+      const d = ((agg as any).inner ?? agg) as any;
       if (d.buckets) {
         facets[key] = d.buckets.map((b: any) => ({
           key: b.key_as_string || b.key,
@@ -2331,11 +2664,16 @@ class SearchService {
       }
     }
 
+    // The logo a source's licence requires on every advert ("Jobs by Adzuna").
+    const logos = hasExternal ? await sourceLogos().catch(() => null) : null;
     const searchResult = {
       hits: result.hits.hits.map((hit: any) => {
         const s = hit._source;
         return {
           ...s,
+          ...(s.origin === 'EXTERNAL' && s.sourceKey && logos?.get(s.sourceKey)
+            ? { sourceLogo: logos.get(s.sourceKey) }
+            : {}),
           // Map ES flat fields back to frontend Job shape
           skillsRequired: s.skills || [],
           niceToHaveSkills: s.niceToHaveSkills || [],
@@ -2350,6 +2688,7 @@ class SearchService {
             companyType: s.companyType || null,
             companySize: s.companySize || null,
             isVerified: s.companyIsVerified || false,
+            claimStatus: s.companyClaimStatus || null,
           },
           _score: hit._score,
           _highlight: hit.highlight || {},
@@ -2357,10 +2696,51 @@ class SearchService {
       }),
       total: result.hits.total.value,
       facets,
+      // Where the next page starts, when this one was full (null on the last).
+      nextCursor:
+        result.hits.hits.length === searchParams.size && result.hits.hits.at(-1)?.sort
+          ? encodeSearchCursor(result.hits.hits.at(-1).sort)
+          : null,
     };
 
+    // Optional caps on external jobs in the first ten results: all of them
+    // (Settings → ranking; off at launch) and each source's own (its policy's
+    // ranking.maxShareTop10). The excess moves below the tenth place.
+    const cap = ingest?.ranking.maxExternalShareTop10;
+    const firstPage = !searchParams.search_after && !searchParams.from;
+    const byRelevance = !filters.sortBy || filters.sortBy === 'relevance';
+    const sourceCaps =
+      firstPage && byRelevance && hasExternal
+        ? await sourceShareCaps().catch(() => new Map<string, number>())
+        : new Map<string, number>();
+    if (firstPage && byRelevance && ((cap !== null && cap !== undefined) || sourceCaps.size)) {
+      const allowed = cap !== null && cap !== undefined ? Math.floor((cap / 100) * 10) : 10;
+      const top: any[] = [];
+      const pushedDown: any[] = [];
+      const perSource = new Map<string, number>();
+      for (const hit of searchResult.hits) {
+        const external = hit.origin === 'EXTERNAL';
+        const sourceCap = external && hit.sourceKey ? sourceCaps.get(hit.sourceKey) : undefined;
+        const overAll = external && top.filter((h) => h.origin === 'EXTERNAL').length >= allowed;
+        const overSource =
+          sourceCap !== undefined &&
+          (perSource.get(hit.sourceKey) ?? 0) >= Math.floor((sourceCap / 100) * 10);
+        if (top.length < 10 && (overAll || overSource)) {
+          pushedDown.push(hit);
+          continue;
+        }
+        if (top.length < 10 && external && hit.sourceKey) {
+          perSource.set(hit.sourceKey, (perSource.get(hit.sourceKey) ?? 0) + 1);
+        }
+        top.push(hit);
+      }
+      searchResult.hits = [...top.slice(0, 10), ...pushedDown, ...top.slice(10)];
+    }
+
     // Cache result in Redis (fire-and-forget)
-    redis.set(cacheKey, JSON.stringify(searchResult), 'EX', ES_CACHE_TTL).catch(() => {});
+    if (cacheKey) {
+      redis.set(cacheKey, JSON.stringify(searchResult), 'EX', ES_CACHE_TTL).catch(() => {});
+    }
 
     // Track search event (fire-and-forget)
     if (options.track !== false) {
@@ -2386,15 +2766,21 @@ class SearchService {
     const candidateCacheHash = createHash('md5')
       .update(JSON.stringify({ type: 'candidates', query, filters }))
       .digest('hex');
-    const candidateCacheKey = `${ES_CACHE_PREFIX}candidates:${candidateCacheHash}`;
-    try {
-      const cached = await redis.get(candidateCacheKey);
-      if (cached) {
-        logger.debug('ES search cache hit for candidates query');
-        return JSON.parse(cached);
+    const candidateVersion = await tagVersions([SEARCH_TAGS.candidates]);
+    const candidateCacheKey =
+      candidateVersion === null
+        ? null
+        : `${ES_CACHE_PREFIX}candidates:${candidateVersion}:${candidateCacheHash}`;
+    if (candidateCacheKey) {
+      try {
+        const cached = await redis.get(candidateCacheKey);
+        if (cached) {
+          logger.debug('ES search cache hit for candidates query');
+          return JSON.parse(cached);
+        }
+      } catch {
+        // Redis unavailable — proceed to ES
       }
-    } catch {
-      // Redis unavailable — proceed to ES
     }
 
     const must: any[] = [];
@@ -3029,9 +3415,11 @@ class SearchService {
     };
 
     // Cache result in Redis (fire-and-forget)
-    redis
-      .set(candidateCacheKey, JSON.stringify(candidateResult), 'EX', ES_CACHE_TTL)
-      .catch(() => {});
+    if (candidateCacheKey) {
+      redis
+        .set(candidateCacheKey, JSON.stringify(candidateResult), 'EX', ES_CACHE_TTL)
+        .catch(() => {});
+    }
 
     // Track search event (fire-and-forget)
     publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
@@ -3623,7 +4011,7 @@ class SearchService {
                 take,
               })
             ).map((row) => row.id),
-          cache: `${ES_CACHE_PREFIX}jobs:*`,
+          tags: (ids) => this.jobCacheTags(ids),
         },
       },
       {
@@ -3655,20 +4043,23 @@ class SearchService {
                 take,
               })
             ).map((row) => row.id),
-          cache: `${ES_CACHE_PREFIX}candidates:*`,
+          tags: async () => [SEARCH_TAGS.candidates],
         },
       },
       {
         alias: ELASTIC_INDICES.EMPLOYERS,
         body: this.employerIndexBody(),
-        backfill: (index) => this.writeEmployers(index, {}),
+        // Company profiles the external jobs engine created (unclaimed) are in
+        // the directory until the employer opts out, which hides them
+        // (external-jobs-free-routes-scope.md §3.18).
+        backfill: (index) => this.writeEmployers(index, IN_DIRECTORY),
         catchUp: async (index, since) => {
-          await this.writeEmployers(index, { updatedAt: { gte: since } });
+          await this.writeEmployers(index, { ...IN_DIRECTORY, updatedAt: { gte: since } });
         },
         keepIds: async (ids) =>
           idSet(
             await prisma.companyProfile.findMany({
-              where: { id: { in: ids } },
+              where: { id: { in: ids }, ...IN_DIRECTORY },
               select: { id: true },
             })
           ),
@@ -3678,12 +4069,22 @@ class SearchService {
           ids: async (afterId, take) =>
             (
               await prisma.companyProfile.findMany({
-                where: afterIdWhere(afterId),
+                where: { AND: [afterIdWhere(afterId), IN_DIRECTORY] },
                 select: { id: true },
                 orderBy: { id: 'asc' },
                 take,
               })
             ).map((row) => row.id),
+          tags: async (ids) => {
+            const rows = await prisma.companyProfile.findMany({
+              where: { id: { in: ids } },
+              select: { slug: true },
+            });
+            return [
+              SEARCH_TAGS.employers,
+              ...rows.flatMap((r) => (r.slug ? [companySlugTag(r.slug)] : [])),
+            ];
+          },
         },
       },
       {
@@ -3711,19 +4112,43 @@ class SearchService {
     ];
   }
 
+  /**
+   * Cache tags a batch of changed jobs makes stale: the jobs search, each
+   * job's detail (by id and by slug) and its company's page and job list. A
+   * deleted row has no slug left to look up; its id tag still goes.
+   */
+  private async jobCacheTags(ids: string[]): Promise<string[]> {
+    const rows = await prisma.jobPost.findMany({
+      where: { id: { in: ids } },
+      select: { slug: true, company: { select: { slug: true } } },
+    });
+    return [
+      SEARCH_TAGS.jobs,
+      ...ids.map(jobTag),
+      ...rows.flatMap((r) => [
+        ...(r.slug ? [jobSlugTag(r.slug)] : []),
+        ...(r.company?.slug ? [companySlugTag(r.company.slug)] : []),
+      ]),
+    ];
+  }
+
   /** Index the jobs matching `where` into `index`, in batches. */
-  private writeJobs(index: string, where: Prisma.JobPostWhereInput): Promise<WriteResult> {
+  private async writeJobs(index: string, where: Prisma.JobPostWhereInput): Promise<WriteResult> {
+    const defaultWeight = await this.defaultExternalWeight();
     return writeInBatches(
       (afterId) =>
         prisma.jobPost.findMany({
           where: { AND: [where, afterIdWhere(afterId)] },
           // Same shape as live sync (syncJobs).
-          include: { company: { select: JOB_COMPANY_SELECT } },
+          include: JOB_INDEX_INCLUDE,
           orderBy: { id: 'asc' },
           take: INDEX_BATCH_SIZE,
         }),
       (rows) =>
-        rows.flatMap((job) => [{ index: { _index: index, _id: job.id } }, this.jobDocument(job)]),
+        rows.flatMap((job) => [
+          { index: { _index: index, _id: job.id } },
+          this.jobDocument(job, defaultWeight),
+        ]),
       `${index} jobs`
     );
   }
@@ -3778,10 +4203,14 @@ class SearchService {
   private async syncJobs(index: string, ids: string[]): Promise<WriteResult> {
     const jobs = await prisma.jobPost.findMany({
       where: { id: { in: ids }, status: JobStatus.OPEN },
-      include: { company: { select: JOB_COMPANY_SELECT } },
+      include: JOB_INDEX_INCLUDE,
     });
+    const defaultWeight = await this.defaultExternalWeight();
     const result = await bulkWrite(
-      jobs.flatMap((job) => [{ index: { _index: index, _id: job.id } }, this.jobDocument(job)]),
+      jobs.flatMap((job) => [
+        { index: { _index: index, _id: job.id } },
+        this.jobDocument(job, defaultWeight),
+      ]),
       `${index} sync`
     );
     await this.bulkUpsertSuggestions(jobs.flatMap((job) => this.extractSuggestionsFromJob(job)));
@@ -3807,7 +4236,9 @@ class SearchService {
   }
 
   private async syncEmployers(index: string, ids: string[]): Promise<WriteResult> {
-    const companies = await prisma.companyProfile.findMany({ where: { id: { in: ids } } });
+    const companies = await prisma.companyProfile.findMany({
+      where: { id: { in: ids }, ...IN_DIRECTORY },
+    });
     const result = await bulkWrite(
       companies.flatMap((company) => [
         { index: { _index: index, _id: company.id } },

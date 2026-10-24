@@ -247,3 +247,175 @@ spec:
           annotations:
             summary: 'WhatsApp inbound queue has {{ $value }} waiting jobs'
             description: 'The whatsapp-inbound-queue backlog has exceeded 2,000 waiting jobs for 10 minutes — webhook processing is falling behind.'
+
+    # ── External jobs engine (external-jobs-free-routes-scope.md §3.12, task 1.13) ──
+    # Engine series come from the ingest worker (app="ingest-worker"); the API
+    # pods register the same names but never set them.
+    - name: hire-adda.ingest
+      rules:
+        # Scaled to zero on purpose (stop all ingestion) raises nothing.
+        - alert: IngestWorkerDown
+          expr: |
+            (kube_deployment_spec_replicas{namespace="hire-adda",deployment="ingest-worker"} > 0)
+            and on (namespace, deployment)
+            (kube_deployment_status_replicas_available{namespace="hire-adda",deployment="ingest-worker"} == 0)
+          for: 15m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'The ingest worker has no running pod'
+            description: 'External jobs stop updating and the staleness fuse will soon soft-hide them. Check `kubectl -n hire-adda logs deploy/ingest-worker`.'
+
+        # No success in 3 fetch cadences while the engine is running.
+        - alert: IngestSourceSilent
+          expr: |
+            (
+              time() - max by (source) (job_ingest_last_success_timestamp{app="ingest-worker"})
+              > 3 * max by (source) (job_ingest_cadence_seconds{app="ingest-worker"})
+            )
+            and on ()
+            (max(job_ingest_engine_state{app="ingest-worker",state="RUNNING"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Source {{ $labels.source }} has not had a successful run in 3 cadences'
+            description: 'Its jobs go stale and the staleness fuse will soft-hide them. See External Jobs > Sources > {{ $labels.source }} > Runs.'
+
+        - alert: IngestSourceErrorRate
+          expr: |
+            (
+              sum by (source) (increase(job_ingest_runs_total{app="ingest-worker",status=~"FAILED|ABORTED"}[30m]))
+              /
+              sum by (source) (increase(job_ingest_runs_total{app="ingest-worker"}[30m]))
+            ) > 0.1
+          for: 30m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'More than 10% of runs fail for source {{ $labels.source }}'
+            description: '{{ $value | humanizePercentage }} of the last 30 minutes of runs failed. The run issues name the cause.'
+
+        # A run that would close or change too many jobs is held, not applied.
+        - alert: IngestMassDropSuspected
+          expr: |
+            sum by (source) (increase(job_ingest_suspect_runs_total{app="ingest-worker"}[1h])) > 0
+          for: 1m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'A run of {{ $labels.source }} was held as suspect'
+            description: 'It would have closed or changed too many live jobs. Review it in External Jobs > Runs (apply or discard).'
+
+        - alert: IngestCircuitOpen
+          expr: |
+            max by (target) (job_ingest_circuit_open{app="ingest-worker"}) == 1
+          for: 1h
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Circuit {{ $labels.target }} has been open for over an hour'
+            description: 'The host or source keeps answering 403/429 or a challenge page. Check its robots.txt and terms before resuming.'
+
+        - alert: IngestDeadLinkRate
+          expr: |
+            max by (source) (job_ingest_dead_link_rate{app="ingest-worker"}) > 0.03
+          for: 1h
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Dead apply links above 3% for source {{ $labels.source }}'
+            description: '{{ $value | humanizePercentage }} of the sampled live jobs had a dead apply link in the last daily sample.'
+
+        - alert: IngestQuarantineSpike
+          expr: |
+            sum by (source) (increase(job_ingest_items_total{app="ingest-worker",outcome="quarantined"}[1h])) > 50
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'More than 50 jobs from {{ $labels.source }} quarantined in an hour'
+            description: 'A scam wave, or a source format change tripping the rules. See External Jobs > Review.'
+
+        - alert: IngestQuarantineBacklog
+          expr: |
+            max(job_ingest_backlog{app="ingest-worker",queue="quarantine"}) > 200
+          for: 24h
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $value }} quarantined external jobs waiting for over a day'
+            description: 'Decide them in External Jobs > Review.'
+
+        # Too many sources would be fused at once: presumed to be our side.
+        - alert: IngestGlobalOutage
+          expr: |
+            max(job_ingest_global_outage{app="ingest-worker"}) == 1
+          for: 5m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'The external jobs outage guard is holding the staleness fuse back'
+            description: 'Several sources went quiet together: check the ingest worker, Redis and Postgres before any source.'
+
+        - alert: IngestJobReportSlaAtRisk
+          expr: |
+            max(job_ingest_sla_at_risk{app="ingest-worker",kind="report"}) > 0
+          for: 5m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: '{{ $value }} job reports are close to their deadline'
+            description: 'Rights-holder takedowns have a 3-hour SLA. Decide them in External Jobs > Reports.'
+
+        - alert: IngestOptOutSlaAtRisk
+          expr: |
+            max(job_ingest_sla_at_risk{app="ingest-worker",kind="opt_out"}) > 0
+          for: 5m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: '{{ $value }} employer opt-out requests are close to their deadline'
+            description: 'Opt-outs must take effect within 24 hours. Decide them in External Jobs > Employer notices > Requests.'
+
+        # Per-account abuse is caught in code (the super-admins hear of it once
+        # a day); this catches a wave across accounts.
+        - alert: JobReportSpike
+          expr: |
+            sum(increase(job_reports_total[1h])) > 30
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $value | humanize }} job reports in an hour'
+            description: 'A scam wave on a source, or abusive reporting. See External Jobs > Reports.'
+
+        # Email and WhatsApp sends per hour against the same hour a day earlier
+        # (plus a floor), so external jobs never turn into a notification flood.
+        - alert: NotificationVolumeAnomaly
+          expr: |
+            (sum(increase(notifications_dispatched_total{channel=~"email|whatsapp"}[1h])) > 200)
+            and on ()
+            (
+              sum(increase(notifications_dispatched_total{channel=~"email|whatsapp"}[1h]))
+              > 3 * (sum(increase(notifications_dispatched_total{channel=~"email|whatsapp"}[1h] offset 1d)) + 50)
+            )
+          for: 30m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Email and WhatsApp notifications are running at over 3x yesterday'
+            description: '{{ $value | humanize }} sent in the last hour. Check the alert and digest workers, and the categories in notifications_dispatched_total.'

@@ -26,17 +26,24 @@ const HOST = (() => {
 const KEY = env.INDEXNOW_KEY || 'c43d83f87126d18729b99c85048ac0f8';
 const KEY_LOCATION = `${FRONTEND_BASE}/${KEY}.txt`;
 
+/** IndexNow's shared endpoint: every participating search engine receives what it gets. */
+export const INDEXNOW_SHARED_ENDPOINT = 'https://api.indexnow.org/IndexNow';
+
 const ENDPOINTS = [
-  'https://api.indexnow.org/IndexNow',
+  INDEXNOW_SHARED_ENDPOINT,
   'https://yandex.com/indexnow',
   'https://www.bing.com/indexnow',
 ];
 
 /**
  * Submit a list of public URLs to IndexNow. Returns a per-endpoint
- * status report. Never throws.
+ * status report. Never throws. Batches (the external jobs queue) go to the
+ * shared endpoint alone.
  */
-export async function pingIndexNow(urls: string[]): Promise<void> {
+export async function pingIndexNow(
+  urls: string[],
+  opts: { endpoints?: string[] } = {}
+): Promise<void> {
   if (urls.length === 0) return;
   if (env.NODE_ENV !== 'production') {
     // Skip outbound pings in non-prod — preview/staging URLs would be
@@ -51,7 +58,7 @@ export async function pingIndexNow(urls: string[]): Promise<void> {
     urlList: urls.slice(0, 10_000),
   });
   await Promise.all(
-    ENDPOINTS.map(async (endpoint) => {
+    (opts.endpoints ?? ENDPOINTS).map(async (endpoint) => {
       try {
         // Node 20 LTS has stable global fetch; plugin-n flags it as experimental
         // only because its built-in support matrix is pinned to >=21.

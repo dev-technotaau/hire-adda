@@ -29,6 +29,9 @@ import { handleExpirationWarning } from './expiration-warning.worker';
 import { handleReviewReminder } from './review-reminder.worker';
 import { handleStaleProfileCheck } from './stale-profile.worker';
 import { handleViewCounterFlush } from './view-counter-flush.worker';
+import { handleKafkaEventRetention } from './kafka-event-retention.worker';
+import { handleJobMatchRetention } from './job-match-retention.worker';
+import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
 import { handleBillingReminder } from './billing-reminder.worker';
 import { handleEntitlementExpiry } from './entitlement-expiry.worker';
 import { handleSettlementSync } from './settlement-sync.worker';
@@ -133,6 +136,12 @@ export function createSchedulerWorker(): Worker {
               return handleStaleProfileCheck(job);
             case 'flush-view-counters':
               return handleViewCounterFlush(job);
+            case 'prune-kafka-events':
+              return handleKafkaEventRetention(job);
+            case 'prune-job-matches':
+              return handleJobMatchRetention(job);
+            case 'company-claim-maintenance':
+              return handleCompanyClaimMaintenance(job);
             case 'send-billing-reminders':
               return handleBillingReminder(job);
             case 'sweep-expired-entitlements':

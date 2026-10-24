@@ -113,6 +113,7 @@ const FILTER_KEYS = [
   'salaryMax',
   'salaryBucket',
   'postedAfter',
+  'easyApply',
   'latitude',
   'longitude',
   'radiusKm',
@@ -147,6 +148,13 @@ const FILTER_SECTIONS: FilterSection[] = [
     options: EDUCATION_LEVEL_LABELS,
   },
   { key: 'shiftType', label: 'Shift Type', type: 'multiselect', options: SHIFT_TYPE_LABELS },
+  // Jobs that take applications here, not on another site (task 2.8).
+  {
+    key: 'easyApply',
+    label: 'How to apply',
+    type: 'select',
+    options: { '': 'Every job', true: 'Easy apply on Hire Adda' },
+  },
 ];
 
 function paramsToFilters(sp: URLSearchParams): Record<string, string> {
@@ -438,7 +446,10 @@ export default function PublicJobListingShell({
   // bound the numbered pages so we never offer pages past the guest cap.
   const pageSize = 20;
   const navigableTotal = cap ? Math.min(total, cap) : total;
-  const totalPages = Math.ceil(navigableTotal / pageSize);
+  // Page numbers also stop at the search engine's result window (`maxPage`,
+  // 500 pages of 20); deeper results are reachable by narrowing the search.
+  const maxPage = data?.pagination.maxPage;
+  const totalPages = Math.min(Math.ceil(navigableTotal / pageSize), maxPage ?? Infinity);
 
   const cards = useMemo(() => {
     const out: Array<{ kind: 'job'; data: (typeof items)[number] } | { kind: 'inline-cta' }> = [];

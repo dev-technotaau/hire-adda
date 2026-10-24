@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import { env } from '../config/env';
 import logger from '../config/logger';
 import { putBufferToR2 } from './storage.service';
 import { normalizeEmail, upsertContactByEmail } from './email-contact.service';
@@ -26,6 +27,7 @@ export interface InboundEmail {
   messageId: string;
   from: string;
   to: string[];
+  cc?: string[];
   subject: string | null;
   inReplyTo?: string | null;
   references?: string[];
@@ -76,8 +78,9 @@ type InboundKind = 'bounce' | 'complaint' | 'autoreply' | 'reply';
 function classify(email: InboundEmail): InboundKind {
   const rt = (email.reportType || '').toLowerCase();
   const raw = email.raw || '';
-  if (rt.includes('delivery-status') || /content-type:[^\n]*delivery-status/i.test(raw))
+  if (rt.includes('delivery-status') || /content-type:[^\n]*delivery-status/i.test(raw)) {
     return 'bounce';
+  }
   if (rt.includes('feedback-report') || /feedback-type:/i.test(raw)) return 'complaint';
   if (
     email.autoSubmitted ||
@@ -163,11 +166,71 @@ export async function ingestInbound(
   } catch (e) {
     logger.warn(`Inbound effect (${kind}) failed for ${messageId}: ${(e as Error).message}`);
   }
+  await routeExternalJobsMail(email, kind, dsn?.status ?? null).catch((e) =>
+    logger.warn(`External jobs inbound handling failed for ${messageId}: ${(e as Error).message}`)
+  );
 
   await prisma.emailInboundMessage
     .update({ where: { id: row.id }, data: { processedAt: new Date() } })
     .catch(() => {});
   return { kind };
+}
+
+/**
+ * Every address a message was sent to: To and Cc, plus the envelope
+ * recipients our MTA recorded (X-Original-To, the "for <…>" clause of a
+ * Received header). takedown@ is an alias of the polled mailbox, and a Bcc
+ * copy names it only in the envelope.
+ */
+function recipientsOf(email: InboundEmail): Set<string> {
+  const out = new Set([...email.to, ...(email.cc ?? [])].map((a) => extractAddress(a)));
+  const end = email.raw.search(/\r?\n\r?\n/);
+  const headers = (end === -1 ? email.raw : email.raw.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+  for (const line of headers.split(/\r?\n/)) {
+    const colon = line.indexOf(':');
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1);
+    if (name === 'x-original-to') out.add(extractAddress(value));
+    else if (name === 'received') {
+      for (const m of value.matchAll(/\bfor\s+<?([^\s<>;]+@[^\s<>;]+)/gi)) {
+        out.add(normalizeEmail(m[1]));
+      }
+    }
+  }
+  out.delete('');
+  return out;
+}
+
+/**
+ * Mail for the external jobs engine: a bounce of an employer notice (it
+ * carries X-HA-Notice), and messages to the takedown mailbox (To, Cc or Bcc),
+ * which become takedown requests with a 3-hour SLA (free-routes §3.7, §3.11).
+ */
+async function routeExternalJobsMail(
+  email: InboundEmail,
+  kind: InboundKind,
+  dsnStatus: string | null
+): Promise<void> {
+  if (kind === 'bounce') {
+    const noticeId = email.raw.match(
+      /X-HA-Notice:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
+    )?.[1];
+    if (noticeId) {
+      const { recordNoticeBounce } = await import('../ingest/notices/notices');
+      await recordNoticeBounce(noticeId, dsnStatus);
+    }
+    return;
+  }
+  if (kind !== 'reply') return;
+  const takedown = (env.INGEST_TAKEDOWN_ADDRESS ?? 'takedown@hireadda.in').toLowerCase();
+  if (!recipientsOf(email).has(takedown)) return;
+  const { recordTakedownEmail } = await import('../ingest/notices/optout-requests');
+  await recordTakedownEmail({
+    from: extractAddress(email.from),
+    subject: email.subject,
+    text: email.text ?? null,
+  });
 }
 
 async function handleBounce(
@@ -411,10 +474,11 @@ async function evaluateRules(threadId: string, email: InboundEmail): Promise<boo
         }
         break;
       case 'assign':
-        if (rule.assignTo)
+        if (rule.assignTo) {
           await prisma.emailThread
             .update({ where: { id: threadId }, data: { assignedTo: rule.assignTo } })
             .catch(() => {});
+        }
         break;
       case 'resolve':
         await prisma.emailThread

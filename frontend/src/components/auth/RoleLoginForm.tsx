@@ -42,6 +42,7 @@ import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 
 type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery';
 
@@ -97,7 +98,9 @@ export default function RoleLoginForm({
 }: RoleLoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect');
+  // Only a page on this site: `?redirect=https://…` must not bounce a
+  // freshly signed-in user to another site.
+  const redirect = safeRedirectPath(searchParams.get('redirect'));
   const { login } = useAuth();
   const queryClient = useQueryClient();
   const storeLogin = useAuthStore((s) => s.login);

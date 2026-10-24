@@ -75,7 +75,8 @@ async function handleUserRegistered(data: any): Promise<void> {
   let emailOptions;
   let whatsappOptions;
 
-  if (user?.isEmailVerified && user.email) {
+  // A company claim sends its own welcome ("…is now yours"), so not this one too.
+  if (user?.isEmailVerified && user.email && data?.via !== 'company_claim') {
     channels.push('email');
 
     if (user.role === 'EMPLOYER' && user.companyProfile?.companyName) {
@@ -134,6 +135,9 @@ async function handleUserLogin(data: any): Promise<void> {
 }
 
 async function handleJobPosted(data: any): Promise<void> {
+  // An external job's event (a source that publishes per-job events for
+  // partner webhooks) never starts per-job matching (free-routes §3.6, D9).
+  if (data?.origin === 'EXTERNAL') return;
   const { matchingQueue } = await import('../jobs/matching.queue');
   await matchingQueue.add('match-candidates', {
     jobId: data.jobId,
@@ -216,6 +220,7 @@ async function streamToBigQuery(eventType: string, data: any): Promise<void> {
     [KafkaTopics.WHATSAPP_CONTACT_CREATED]: 'whatsapp_events',
     [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: 'whatsapp_events',
     [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: 'whatsapp_events',
+    [KafkaTopics.INGEST_RUN_COMPLETED]: 'ingest_run_events',
   };
 
   const table = tableMap[eventType];
@@ -307,6 +312,7 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
     case KafkaTopics.WHATSAPP_CONTACT_CREATED:
     case KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT:
     case KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED:
+    case KafkaTopics.INGEST_RUN_COMPLETED:
       // WhatsApp events are analytics-only here (BigQuery + event viewer above);
       // webhook fan-out is done directly by emitWaEvent (not in dispatchWebhook),
       // which avoids double delivery.

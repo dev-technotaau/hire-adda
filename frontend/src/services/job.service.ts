@@ -93,6 +93,15 @@ export const jobService = {
     return res.data;
   },
 
+  /**
+   * Every job the candidate applied to here, and every external job they said
+   * they applied to on the employer's site (the list endpoint pages at 100).
+   */
+  async getAppliedJobIds(): Promise<{ applied: string[]; appliedElsewhere: string[] }> {
+    const res = await api.get(API.JOBS.APPLIED_IDS);
+    return res.data?.data ?? { applied: [], appliedElsewhere: [] };
+  },
+
   async getMyJobs(page?: number, limit?: number, status?: string): Promise<PaginatedResponse<Job>> {
     const qs = buildQueryString({ page, limit, status });
     const res = await api.get(`${API.JOBS.MY_JOBS}${qs}`);

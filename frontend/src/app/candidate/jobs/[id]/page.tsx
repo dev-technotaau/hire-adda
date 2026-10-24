@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useActionTrigger } from '@/hooks/use-action-trigger';
+import { resolveApplyAction, WALK_IN_DETAILS_ID } from '@/lib/job-apply';
 import Link from 'next/link';
 import {
   MapPin,
@@ -20,18 +21,19 @@ import {
   AlertCircle,
   ExternalLink,
   Mail,
-  Accessibility,
   Shield,
   Calendar,
   ShieldCheck,
   Ban,
   ChevronRight,
+  Flag,
+  AlertTriangle,
 } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
-import Button from '@/components/ui/Button';
+import Button, { buttonVariants } from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import Tabs from '@/components/ui/Tabs';
 import Modal from '@/components/ui/Modal';
@@ -42,7 +44,11 @@ import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import ScreeningQuestionForm from '@/components/ui/ScreeningQuestionForm';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
-import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobs } from '@/hooks/use-jobs';
+import ReportJobModal from '@/components/jobs/ReportJobModal';
+import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
+import { employmentTypeFor } from '@/lib/json-ld';
+import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import {
   JOB_TYPE_LABELS,
@@ -67,18 +73,13 @@ import {
   jobPostedAt,
 } from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
+import { publicJobUrl, shareLink } from '@/lib/share';
+import { analytics } from '@/lib/analytics/track';
 import type { ApiError } from '@/types/api';
-import type { Job, JobType, SalaryType, ScreeningAnswerInput } from '@/types/job';
+import type { Job, SalaryType, ScreeningAnswerInput } from '@/types/job';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
-
-const JOB_TYPE_TO_SCHEMA: Record<JobType, string> = {
-  FULL_TIME: 'FULL_TIME',
-  PART_TIME: 'PART_TIME',
-  CONTRACT: 'CONTRACTOR',
-  INTERNSHIP: 'INTERN',
-  FREELANCE: 'TEMPORARY',
-};
 
 const SALARY_UNIT_MAP: Record<SalaryType, string> = {
   ANNUAL: 'YEAR',
@@ -95,7 +96,11 @@ function buildJobPostingJsonLd(job: Job) {
     datePosted: jobPostedAt(job),
     ...(job.applicationDeadline && { validThrough: job.applicationDeadline }),
     ...(job.expiresAt && !job.applicationDeadline && { validThrough: job.expiresAt }),
-    employmentType: JOB_TYPE_TO_SCHEMA[job.type] || 'FULL_TIME',
+    ...(job.external && job.external.jobTypeKnown === false
+      ? {}
+      : { employmentType: employmentTypeFor(job.type) ?? 'FULL_TIME' }),
+    // A job from another source is applied to on the employer's site.
+    ...(job.external ? { directApply: false } : {}),
     jobLocation: {
       '@type': 'Place',
       address: {
@@ -175,25 +180,52 @@ export default function JobDetailPage() {
   const params = useParams();
   const id = params.id as string;
 
-  const { data, isLoading } = useJob(id);
+  const { data, isLoading, error: jobError } = useJob(id);
   const applyMutation = useApplyJob();
   const saveMutation = useToggleSaveJob();
-  const { data: appliedJobsData } = useAppliedJobs(1, 500);
+  const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
 
   const [activeTab, setActiveTab] = useState('description');
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [coverLetter, setCoverLetter] = useState('');
   const [screeningAnswers, setScreeningAnswers] = useState<Record<string, string>>({});
   const [justApplied, setJustApplied] = useState(false);
+  const [showHowToApply, setShowHowToApply] = useState(false);
 
   const job = data?.data;
+  // How this job takes applications (lib/job-apply.ts): the apply form only
+  // for jobs Hire Adda takes applications for; the API refuses the rest.
+  const applyAction = useMemo(() => (job ? resolveApplyAction(job, 'detail') : undefined), [job]);
+  const external = job?.external ?? null;
+  const [reportOpen, setReportOpen] = useState(false);
 
-  const isApplied = useMemo(() => {
-    if (justApplied) return true;
-    const items = appliedJobsData?.data?.items;
-    if (!items) return false;
-    return items.some((a: { jobId: string }) => a.jobId === id);
-  }, [appliedJobsData, id, justApplied]);
+  // One job_view per job, with where the job comes from.
+  const viewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!job || viewed.current === job.id) return;
+    viewed.current = job.id;
+    analytics.track({
+      name: 'job_view',
+      props: {
+        jobId: job.id,
+        title: job.title,
+        companyName: job.company?.companyName,
+        origin: external ? 'EXTERNAL' : 'NATIVE',
+        source: external?.attribution?.sourceName,
+      },
+    });
+  }, [job, external]);
+  const openApplyForm = () => {
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId: id, origin: 'NATIVE', surface: 'detail' },
+    });
+    setShowApplyModal(true);
+  };
+
+  const isApplied = justApplied || appliedJobIds.has(id);
+  // An external job the candidate said they applied to on the employer's site.
+  const appliedOnSite = appliedElsewhere.has(id);
 
   const isFullyFilled = useMemo(
     () => job?.numberOfOpenings != null && (job._hiredCount ?? 0) >= job.numberOfOpenings,
@@ -218,11 +250,15 @@ export default function JobDetailPage() {
         coverLetter: coverLetter || undefined,
         screeningAnswers: answers.length > 0 ? answers : undefined,
       });
-      setShowApplyModal(false);
+      closeApplyForm();
       setCoverLetter('');
       setScreeningAnswers({});
       setJustApplied(true);
       showToast.success('Application submitted successfully!');
+      analytics.track({
+        name: 'job_apply',
+        props: { jobId: id, title: job?.title, companyName: job?.company?.companyName },
+      });
     } catch (err) {
       const error = err as ApiError;
       showToast.error(error.message || 'Failed to apply');
@@ -239,22 +275,41 @@ export default function JobDetailPage() {
   };
 
   // Post-auth action triggers — when a guest bounces through login from
-  // a public job CTA (?action=apply / ?action=save), open the matching
-  // form/modal automatically. The hook strips the param after firing.
-  useActionTrigger('apply', () => setShowApplyModal(true));
+  // a public job CTA (?action=apply / ?action=save), carry on with what they
+  // started. The hook strips the param after firing. "Apply" follows the
+  // job's method: the apply form, its walk-in details, or how to apply
+  // elsewhere. The job may still be loading when it fires, so the request is
+  // held until the job is here (the dialogs below derive from it).
+  const [applyRequested, setApplyRequested] = useState(false);
+  useActionTrigger('apply', () => setApplyRequested(true));
   useActionTrigger('save', () => {
     void handleSave();
   });
-
-  const handleShare = async () => {
-    const url = window.location.href;
-    if (navigator.share) {
-      await navigator.share({ title: job?.title, url });
-    } else {
-      await navigator.clipboard.writeText(url);
-      showToast.success('Link copied to clipboard!');
-    }
+  const walkInDetailsShown = applyAction?.kind === 'walk_in' && applyAction.hasDetails;
+  const applyFormOpen = showApplyModal || (applyRequested && applyAction?.kind === 'in_platform');
+  const howToApplyOpen =
+    showHowToApply ||
+    (applyRequested && !!applyAction && applyAction.kind !== 'in_platform' && !walkInDetailsShown);
+  const scrollToWalkIn = () =>
+    document
+      .getElementById(WALK_IN_DETAILS_ID)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  useEffect(() => {
+    if (applyRequested && walkInDetailsShown) scrollToWalkIn();
+  }, [applyRequested, walkInDetailsShown]);
+  function closeApplyForm() {
+    setShowApplyModal(false);
+    setApplyRequested(false);
+  }
+  const closeHowToApply = () => {
+    setShowHowToApply(false);
+    setApplyRequested(false);
   };
+
+  // The public page, which anyone can open (this page needs a login); a
+  // private posting has none, so its own address.
+  const handleShare = () =>
+    job ? shareLink(job.title, publicJobUrl(job) ?? window.location.href) : undefined;
 
   const tabs = [
     { key: 'description', label: 'Description' },
@@ -269,6 +324,46 @@ export default function JobDetailPage() {
         <div className="space-y-6">
           <Skeleton variant="rect" height={200} />
           <Skeleton variant="text" lines={5} />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  // A job that has ended (alerts and saved lists link here): say so, and
+  // offer similar open jobs.
+  const jobApiError = jobError as unknown as ApiError | null;
+  const closedJob =
+    jobApiError?.code === 'JOB_CLOSED'
+      ? ((jobApiError.details ?? {}) as {
+          title?: string;
+          location?: string;
+          companyName?: string | null;
+        })
+      : null;
+  if (!job && closedJob) {
+    const similar = new URLSearchParams();
+    if (closedJob.title) similar.set('q', closedJob.title);
+    if (closedJob.location) similar.set('location', closedJob.location);
+    return (
+      <DashboardLayout requiredRole={['CANDIDATE']}>
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <Ban className="h-12 w-12 text-[var(--text-muted)]" />
+          <h2 className="mt-4 text-lg font-semibold text-[var(--text)]">This job has closed</h2>
+          <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
+            {closedJob.title
+              ? `${closedJob.title}${closedJob.companyName ? ` at ${closedJob.companyName}` : ''} is no longer accepting applications.`
+              : 'This job is no longer accepting applications.'}
+          </p>
+          <div className="mt-4 flex gap-2">
+            <Link href={`${ROUTES.CANDIDATE.JOBS}?${similar.toString()}`}>
+              <Button tooltip="Open jobs like this one">Find similar jobs</Button>
+            </Link>
+            <Link href={ROUTES.CANDIDATE.JOBS}>
+              <Button variant="outline" tooltip="Return to job listings">
+                Back to Jobs
+              </Button>
+            </Link>
+          </div>
         </div>
       </DashboardLayout>
     );
@@ -292,11 +387,14 @@ export default function JobDetailPage() {
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
-      {/* JobPosting structured data for Google for Jobs */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(buildJobPostingJsonLd(job)) }}
-      />
+      {/* JobPosting structured data for Google for Jobs: a job from another
+          source only when its SEO mode is INDEX_MARKUP. */}
+      {(!external || (external.seoMode === 'INDEX_MARKUP' && !external.softHidden)) && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(buildJobPostingJsonLd(job)) }}
+        />
+      )}
       <div className="space-y-6">
         {/* Back */}
         <Tooltip content="Back to job listings">
@@ -307,6 +405,21 @@ export default function JobDetailPage() {
             <ArrowLeft className="h-4 w-4" /> Back to Jobs
           </Link>
         </Tooltip>
+
+        {external?.softHidden && (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning-light)] p-4 text-sm text-[var(--text)]"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-dark)]" />
+            <p>
+              <span className="font-semibold">Temporarily unavailable.</span> We couldn&apos;t
+              confirm this job with {external.attribution?.sourceName ?? 'its source'} recently, so
+              it&apos;s out of search while we check. It may have closed: check the employer&apos;s
+              site before you apply.
+            </p>
+          </div>
+        )}
 
         {/* Header */}
         <Card>
@@ -348,6 +461,25 @@ export default function JobDetailPage() {
                     <CheckCircle className="ml-1.5 inline h-4 w-4 text-[var(--success)]" />
                   )}
                 </p>
+                {external?.attribution && (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                    <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                    {external.attribution.linkUrl ? (
+                      <a
+                        href={external.attribution.linkUrl}
+                        target="_blank"
+                        rel={`${external.attribution.rel} noopener`}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {external.attribution.detailLine}
+                      </a>
+                    ) : (
+                      external.attribution.detailLine
+                    )}
+                    {/* The logo the source's licence requires, at its minimum size. */}
+                    <SourceLogo logo={sourceLogoOf({ external })} />
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--text-muted)]">
                   <span className="flex items-center gap-1">
                     <MapPin className="h-4 w-4" /> {job.location}
@@ -356,8 +488,15 @@ export default function JobDetailPage() {
                     <span className="text-xs">{job.additionalLocations.join(', ')}</span>
                   )}
                   <span className="flex items-center gap-1">
-                    <Briefcase className="h-4 w-4" /> {getExperienceLabel(job.experienceMin)}
-                    {job.experienceMax ? ` - ${getExperienceLabel(job.experienceMax)}` : '+'}
+                    <Briefcase className="h-4 w-4" />{' '}
+                    {external && !external.experienceKnown ? (
+                      experienceText(job)
+                    ) : (
+                      <>
+                        {getExperienceLabel(job.experienceMin)}
+                        {job.experienceMax ? ` - ${getExperienceLabel(job.experienceMax)}` : '+'}
+                      </>
+                    )}
                   </span>
                   <span className="flex items-center gap-1">
                     <IndianRupee className="h-4 w-4" />
@@ -373,7 +512,9 @@ export default function JobDetailPage() {
                   </span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  {job.type && <Badge variant="info">{JOB_TYPE_LABELS[job.type]}</Badge>}
+                  {job.type && jobTypeKnown(job) && (
+                    <Badge variant="info">{JOB_TYPE_LABELS[job.type]}</Badge>
+                  )}
                   {job.workMode && (
                     <Badge variant="neutral">{WORK_MODE_LABELS[job.workMode]}</Badge>
                   )}
@@ -422,7 +563,38 @@ export default function JobDetailPage() {
               >
                 <Share2 className="mr-1.5 h-4 w-4" /> Share
               </Button>
-              {isApplied ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setReportOpen(true)}
+                tooltip="Report a problem with this job"
+              >
+                <Flag className="mr-1.5 h-4 w-4" /> Report
+              </Button>
+              {applyAction?.kind === 'source' ? (
+                appliedOnSite ? (
+                  <Tooltip content="You told us you applied on the employer's site">
+                    <Link href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-[var(--success)]/30 text-[var(--success)]"
+                      >
+                        <CheckCircle className="mr-1.5 h-4 w-4" /> Applied on site
+                      </Button>
+                    </Link>
+                  </Tooltip>
+                ) : (
+                  <ExternalApplyLink
+                    jobId={job.id}
+                    surface="detail"
+                    source={external?.attribution?.sourceName}
+                    className={buttonVariants({ size: 'sm' })}
+                  >
+                    <ExternalLink className="h-4 w-4 shrink-0" /> {applyAction.label}
+                  </ExternalApplyLink>
+                )
+              ) : isApplied ? (
                 <Tooltip content="View your application">
                   <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
                     <Button
@@ -444,26 +616,40 @@ export default function JobDetailPage() {
                 >
                   <Ban className="mr-1.5 h-4 w-4" /> Positions Filled
                 </Button>
-              ) : job.applyMethod === 'EXTERNAL_URL' && job.externalApplyUrl ? (
-                <a href={job.externalApplyUrl} target="_blank" rel="noopener noreferrer">
-                  <Button size="sm" tooltip="Apply on external website">
+              ) : applyAction?.kind === 'external' ? (
+                <a href={applyAction.url} target="_blank" rel="noopener noreferrer">
+                  <Button size="sm" tooltip={`Apply on ${applyAction.host}`}>
                     <ExternalLink className="mr-1.5 h-4 w-4" /> Apply Externally
                   </Button>
                 </a>
-              ) : job.applyMethod === 'EMAIL' && job.contactEmail ? (
-                <a
-                  href={`mailto:${job.contactEmail}?subject=Application for ${encodeURIComponent(job.title)}`}
-                >
+              ) : applyAction?.kind === 'email' ? (
+                <a href={applyAction.href}>
                   <Button size="sm" tooltip="Send application via email">
                     <Mail className="mr-1.5 h-4 w-4" /> Apply via Email
                   </Button>
                 </a>
-              ) : (
+              ) : applyAction?.kind === 'walk_in' ? (
                 <Button
                   size="sm"
-                  onClick={() => setShowApplyModal(true)}
-                  tooltip="Submit your application"
+                  variant="outline"
+                  onClick={() =>
+                    applyAction.hasDetails ? scrollToWalkIn() : setShowHowToApply(true)
+                  }
+                  tooltip="When and where to walk in"
                 >
+                  <MapPin className="mr-1.5 h-4 w-4" /> Walk-in Details
+                </Button>
+              ) : applyAction?.kind === 'unavailable' ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowHowToApply(true)}
+                  tooltip={applyAction.reason}
+                >
+                  <AlertCircle className="mr-1.5 h-4 w-4" /> How to Apply
+                </Button>
+              ) : (
+                <Button size="sm" onClick={openApplyForm} tooltip="Submit your application">
                   Apply Now
                 </Button>
               )}
@@ -708,9 +894,9 @@ export default function JobDetailPage() {
           )}
         </Card>
 
-        {/* Walk-in Details */}
+        {/* Walk-in Details (the "Walk-in Details" button scrolls here) */}
         {job.isWalkIn && job.walkInVenue && (
-          <Card>
+          <Card id={WALK_IN_DETAILS_ID} className="scroll-mt-24">
             <h3 className="mb-3 text-base font-semibold text-[var(--text)]">Walk-in Details</h3>
             <div className="space-y-2 text-sm text-[var(--text-secondary)]">
               {job.walkInStartDate && (
@@ -886,6 +1072,14 @@ export default function JobDetailPage() {
                             <Badge variant="success" size="sm">
                               <ShieldCheck className="mr-0.5 h-3 w-3" /> Verified
                             </Badge>
+                          ) : external?.unclaimedCompany ? (
+                            <Tooltip content="This company hasn't joined Hire Adda; its jobs come from other sites">
+                              <span>
+                                <Badge variant="neutral" size="sm">
+                                  Not on Hire Adda
+                                </Badge>
+                              </span>
+                            </Tooltip>
                           ) : (
                             <Badge variant="neutral" size="sm">
                               Not Verified
@@ -901,7 +1095,9 @@ export default function JobDetailPage() {
                                 : undefined
                             }
                           />
-                          <PresenceIndicator userId={job.company.userId} showLabel size="sm" />
+                          {job.company.userId && job.origin !== 'EXTERNAL' && (
+                            <PresenceIndicator userId={job.company.userId} showLabel size="sm" />
+                          )}
                         </h3>
                         {job.company.tagline && (
                           <p className="text-sm text-[var(--text-secondary)]">
@@ -1014,8 +1210,22 @@ export default function JobDetailPage() {
           </div>
         </Card>
 
+        {/* Sticky apply on the employer's site (a job from another source) */}
+        {applyAction?.kind === 'source' && !appliedOnSite && (
+          <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 sm:hidden">
+            <ExternalApplyLink
+              jobId={job.id}
+              surface="detail"
+              source={external?.attribution?.sourceName}
+              className={buttonVariants({ fullWidth: true })}
+            >
+              <ExternalLink className="h-4 w-4 shrink-0" /> {applyAction.label}
+            </ExternalApplyLink>
+          </div>
+        )}
+
         {/* Sticky Apply */}
-        {job.applyMethod === 'IN_PLATFORM' && (
+        {job.applyMethod === 'IN_PLATFORM' && !external && (
           <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 sm:hidden">
             {isApplied ? (
               <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
@@ -1039,30 +1249,85 @@ export default function JobDetailPage() {
                 <Ban className="mr-1.5 h-4 w-4" /> Positions Filled
               </Button>
             ) : (
-              <Button
-                fullWidth
-                onClick={() => setShowApplyModal(true)}
-                tooltip="Submit your application"
-              >
+              <Button fullWidth onClick={openApplyForm} tooltip="Submit your application">
                 Apply Now
               </Button>
             )}
           </div>
         )}
 
+        {/* How to apply, for jobs that take applications elsewhere */}
+        <Modal isOpen={howToApplyOpen} onClose={closeHowToApply} title="How to apply" size="sm">
+          <div className="space-y-4 text-sm text-[var(--text-secondary)]">
+            {applyAction?.kind === 'source' && (
+              <>
+                <p>
+                  {job.company?.companyName || 'The employer'} takes applications for this job on
+                  its own site.
+                </p>
+                <ExternalApplyLink
+                  jobId={job.id}
+                  surface="detail"
+                  source={external?.attribution?.sourceName}
+                  className={buttonVariants({ fullWidth: true })}
+                >
+                  <ExternalLink className="h-4 w-4 shrink-0" /> {applyAction.label}
+                </ExternalApplyLink>
+              </>
+            )}
+            {applyAction?.kind === 'external' && (
+              <>
+                <p>
+                  {job.isConfidential ? 'The employer' : job.company?.companyName || 'The employer'}{' '}
+                  takes applications for this job on its own site.
+                </p>
+                <a href={applyAction.url} target="_blank" rel="noopener noreferrer">
+                  <Button fullWidth tooltip={`Apply on ${applyAction.host}`}>
+                    <ExternalLink className="mr-1.5 h-4 w-4" /> Continue to {applyAction.host}
+                  </Button>
+                </a>
+              </>
+            )}
+            {applyAction?.kind === 'email' && (
+              <>
+                <p>
+                  Email your CV to{' '}
+                  <span className="font-medium text-[var(--text)]">{applyAction.email}</span> with
+                  the job title in the subject.
+                </p>
+                <a href={applyAction.href}>
+                  <Button fullWidth tooltip="Send application via email">
+                    <Mail className="mr-1.5 h-4 w-4" /> Apply via Email
+                  </Button>
+                </a>
+              </>
+            )}
+            {applyAction?.kind === 'walk_in' && (
+              <p>
+                This job takes walk-in candidates. The employer hasn&apos;t published the venue and
+                dates yet; check back on this page.
+              </p>
+            )}
+            {applyAction?.kind === 'unavailable' && <p>{applyAction.reason}.</p>}
+          </div>
+        </Modal>
+
+        <ReportJobModal
+          jobId={job.id}
+          jobTitle={job.title}
+          isOpen={reportOpen}
+          onClose={() => setReportOpen(false)}
+        />
+
         {/* Apply Modal */}
         <Modal
-          isOpen={showApplyModal}
-          onClose={() => setShowApplyModal(false)}
+          isOpen={applyFormOpen}
+          onClose={closeApplyForm}
           title="Apply to this Job"
           size="md"
           footer={
             <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setShowApplyModal(false)}
-                tooltip="Cancel application"
-              >
+              <Button variant="outline" onClick={closeApplyForm} tooltip="Cancel application">
                 Cancel
               </Button>
               <Button

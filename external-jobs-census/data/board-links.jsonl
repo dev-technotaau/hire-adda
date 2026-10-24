@@ -1,0 +1,2008 @@
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC (company)"}
+{"key":"GREENHOUSE:air","via":"name","company":"Air India"}
+{"key":"BREEZY:arise","via":"name","company":"Arise India"}
+{"key":"DARWINBOX:1bonn","via":"fingerprint","company":"Bonn Group of Industries"}
+{"key":"DARWINBOX:dixon","via":"fingerprint","company":"Dixon Technologies"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Group"}
+{"key":"DARWINBOX:heroeshrms","via":"fingerprint","company":"Hero FinCorp"}
+{"key":"FRESHTEAM:haptik","via":"fingerprint","company":"Haptik"}
+{"key":"BREEZY:hcltech","via":"name","company":"HCLTech"}
+{"key":"ASHBY:indigo","via":"name","company":"IndiGo"}
+{"key":"GREENHOUSE:indigo","via":"name","company":"IndiGo"}
+{"key":"GREENHOUSE:inmobi","via":"name","company":"InMobi"}
+{"key":"DARWINBOX:mgmhr","via":"fingerprint","company":"JSW MG Motor India"}
+{"key":"PERSONIO:max","via":"name","company":"Max Group"}
+{"key":"ORACLE_RECRUITING:iabgcp.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Havells"}
+{"key":"ASHBY:mercator","via":"name","company":"Mercator (company)"}
+{"key":"LEVER:paytm","via":"fingerprint","company":"One97 Communications"}
+{"key":"DARWINBOX:paplconnectplus","via":"fingerprint","company":"Parle Agro"}
+{"key":"BREEZY:lava","via":"name","company":"Lava International"}
+{"key":"DARWINBOX:rapido","via":"fingerprint","company":"Rapido (company)"}
+{"key":"KEKA:samtel","via":"fingerprint","company":"Samtel Avionics"}
+{"key":"KEKA:samtel","via":"fingerprint","company":"Samtel Group"}
+{"key":"ZOHO_RECRUIT:skyroot","via":"fingerprint","company":"Skyroot Aerospace"}
+{"key":"WORKABLE:ajaib","via":"workable-feed","company":"Ajaib"}
+{"key":"WORKABLE:rentokil-initial","via":"workable-feed","company":"Rentokil Initial"}
+{"key":"WORKABLE:eramtalent-1","via":"workable-feed","company":"Eram Talent"}
+{"key":"WORKABLE:two95-international-inc-3","via":"workable-feed","company":"Two95 International Inc."}
+{"key":"WORKABLE:2070health","via":"workable-feed","company":"2070Health"}
+{"key":"WORKABLE:cxg","via":"workable-feed","company":"CXG"}
+{"key":"WORKABLE:apna","via":"workable-feed","company":"Apna"}
+{"key":"WORKABLE:weekday-1","via":"workable-feed","company":"Weekday AI"}
+{"key":"WORKABLE:mullers-solutions-1","via":"workable-feed","company":"Müller`s Solutions"}
+{"key":"WORKABLE:genusagencyai","via":"workable-feed","company":"Global Pacific Support"}
+{"key":"WORKABLE:sapsol-technologies-inc-7","via":"workable-feed","company":"Sapsol Technologies Inc"}
+{"key":"WORKABLE:xponentiate","via":"workable-feed","company":"xponentiate"}
+{"key":"WORKABLE:exponent-energy","via":"workable-feed","company":"Exponent Energy"}
+{"key":"WORKABLE:techfirefly","via":"workable-feed","company":"Tech Firefly"}
+{"key":"WORKABLE:sideinc","via":"workable-feed","company":"Side"}
+{"key":"WORKABLE:valsoft-corp","via":"workable-feed","company":"Valsoft Corporation"}
+{"key":"WORKABLE:lakshyadigitalglobal","via":"workable-feed","company":"Lakshya Digital"}
+{"key":"WORKABLE:base-com","via":"workable-feed","company":"Base.com"}
+{"key":"WORKABLE:datamark-inc","via":"workable-feed","company":"Datamark, Inc."}
+{"key":"WORKABLE:arena-investors-lp","via":"workable-feed","company":"CCaventus Asset Management"}
+{"key":"WORKABLE:esselenvironmental","via":"workable-feed","company":"Essel"}
+{"key":"WORKABLE:zealgroup","via":"workable-feed","company":"Zeal Group"}
+{"key":"WORKABLE:intellecthq","via":"workable-feed","company":"Intellect"}
+{"key":"WORKABLE:keywords-intl1","via":"workable-feed","company":"Keywords Studios"}
+{"key":"WORKABLE:centrient","via":"workable-feed","company":"Centrient Pharmaceuticals Netherlands"}
+{"key":"WORKABLE:antarcticaglobal","via":"workable-feed","company":"Antarctica"}
+{"key":"WORKABLE:shipa","via":"workable-feed","company":"Shipa"}
+{"key":"WORKABLE:capgemini-insurance","via":"workable-feed","company":"Capgemini"}
+{"key":"WORKABLE:apt-resources","via":"workable-feed","company":"Apt Resources"}
+{"key":"WORKABLE:rockstar-3","via":"workable-feed","company":"Rockstar"}
+{"key":"WORKABLE:partner-one-capital","via":"workable-feed","company":"Partner One Software Inc"}
+{"key":"WORKABLE:wati-dot-i-o","via":"workable-feed","company":"WATI.io"}
+{"key":"WORKABLE:experts-plus","via":"workable-feed","company":"Experts Plus Recruitment Services"}
+{"key":"WORKABLE:gridlines","via":"workable-feed","company":"Gridlines"}
+{"key":"WORKABLE:writesonic","via":"workable-feed","company":"Writesonic"}
+{"key":"WORKABLE:agility","via":"workable-feed","company":"Agility"}
+{"key":"WORKABLE:secheron-s-dot-a","via":"workable-feed","company":"Sécheron Hasler Group"}
+{"key":"WORKABLE:minderacraft","via":"workable-feed","company":"Mindera"}
+{"key":"WORKABLE:ezrecruiting","via":"workable-feed","company":"Egon Zehnder"}
+{"key":"WORKABLE:snipebridge","via":"workable-feed","company":"SNIPEBRIDGE"}
+{"key":"WORKABLE:obran","via":"workable-feed","company":"Obran Cooperative"}
+{"key":"WORKABLE:tiger-analytics","via":"workable-feed","company":"Tiger Analytics Inc."}
+{"key":"WORKABLE:vsi-infotech-llp","via":"workable-feed","company":"VSI Infotech LLP"}
+{"key":"WORKABLE:squadio23","via":"workable-feed","company":"Squadio"}
+{"key":"WORKABLE:blue-altair","via":"workable-feed","company":"Blue Altair"}
+{"key":"WORKABLE:richpanel-1","via":"workable-feed","company":"Richpanel"}
+{"key":"WORKABLE:sihamco","via":"workable-feed","company":"SIHAMCO"}
+{"key":"WORKABLE:cynet-corp","via":"workable-feed","company":"Cynet Corp"}
+{"key":"WORKABLE:gsstech-group","via":"workable-feed","company":"GSSTech Group"}
+{"key":"WORKABLE:infuse-it","via":"workable-feed","company":"Infuse Consulting Ltd"}
+{"key":"WORKABLE:royal-ocean-marine","via":"workable-feed","company":"Royal Ocean Marine"}
+{"key":"WORKABLE:matar-al-baqmi","via":"workable-feed","company":"Matar Al Baqmi Holding Company"}
+{"key":"WORKABLE:mitti-labs","via":"workable-feed","company":"Mitti Labs"}
+{"key":"WORKABLE:crossbordertalents","via":"workable-feed","company":"Cross Border Talents"}
+{"key":"WORKABLE:navtech","via":"workable-feed","company":"Navaratan Technologies Private Limited"}
+{"key":"WORKABLE:docyt","via":"workable-feed","company":"Docyt"}
+{"key":"WORKABLE:fabulousco","via":"workable-feed","company":"Fabulous"}
+{"key":"WORKABLE:gautam-general-trading-llc-7","via":"workable-feed","company":"Punjab riceland agro foods private limited"}
+{"key":"WORKABLE:lrn-corporation","via":"workable-feed","company":"LRN Corporation"}
+{"key":"WORKABLE:innovationteam","via":"workable-feed","company":"InnovationTeam"}
+{"key":"WORKABLE:genetec-inc","via":"workable-feed","company":"Genetec"}
+{"key":"WORKABLE:trexquant","via":"workable-feed","company":"Trexquant Investment"}
+{"key":"WORKABLE:getsubstance","via":"workable-feed","company":"Substance | Level Up by Substance"}
+{"key":"WORKABLE:creativechaos","via":"workable-feed","company":"Creative Chaos"}
+{"key":"WORKABLE:maxwellenergy","via":"workable-feed","company":"Maxwell Energy System Pvt Ltd"}
+{"key":"WORKABLE:protera","via":"workable-feed","company":"Protera"}
+{"key":"WORKABLE:mercari-india","via":"workable-feed","company":"Mercari, Inc. (India)"}
+{"key":"WORKABLE:focus-interpreting","via":"workable-feed","company":"Focus Interpreting"}
+{"key":"WORKABLE:shadow-light-studios","via":"workable-feed","company":"Shadow Light Studios"}
+{"key":"WORKABLE:syntiant","via":"workable-feed","company":"Syntiant"}
+{"key":"WORKABLE:torqcommodities","via":"workable-feed","company":"TORQCOMMODITIES"}
+{"key":"WORKABLE:uworld","via":"workable-feed","company":"UWorld, LLC"}
+{"key":"WORKABLE:unifize","via":"workable-feed","company":"Unifize"}
+{"key":"WORKABLE:digital-368","via":"workable-feed","company":"Digital"}
+{"key":"WORKABLE:gigabrands","via":"workable-feed","company":"GigaBrands"}
+{"key":"WORKABLE:intertek","via":"workable-feed","company":"Intertek"}
+{"key":"WORKABLE:sogeclair","via":"workable-feed","company":"SOGECLAIR"}
+{"key":"WORKABLE:itrs","via":"workable-feed","company":"ITRS"}
+{"key":"SUCCESSFACTORS:upllimited","via":"fingerprint","company":"UPL (company)"}
+{"key":"BREEZY:sun","via":"name","company":"Sun Group"}
+{"key":"GREENHOUSE:india","via":"name","company":"India"}
+{"key":"SUCCESSFACTORS:c0000175975p","via":"fingerprint","company":"Tata Tea"}
+{"key":"BREEZY:wapcos","via":"name","company":"WAPCOS"}
+{"key":"BREEZY:zeta","via":"name","company":"Zeta (company)"}
+{"key":"WORKDAY:dxctechnology|wd1|dxcjobs","via":"fingerprint","company":"DXC Technology"}
+{"key":"GREENHOUSE:nasdaq","via":"name","company":"Nasdaq"}
+{"key":"ORACLE_RECRUITING:ibqbjb.fa.ocs.oraclecloud.com|","via":"fingerprint","company":"Honeywell"}
+{"key":"ORACLE_RECRUITING:ibqbjb.fa.ocs.oraclecloud.com|honeywell","via":"fingerprint","company":"Honeywell"}
+{"key":"WORKDAY:sec|wd3|samsung_careers","via":"fingerprint","company":"Samsung India Software Centre"}
+{"key":"ASHBY:lumen","via":"name","company":"Lumen Technologies"}
+{"key":"BREEZY:construction","via":"name","company":"Construction"}
+{"key":"BREEZY:microsoft","via":"name","company":"Microsoft India"}
+{"key":"PERSONIO:acs","via":"name","company":"ACS Technologies"}
+{"key":"DARWINBOX:shivalik","via":"fingerprint","company":"Shivalik Small Finance Bank"}
+{"key":"TALEO:socgen","via":"fingerprint","company":"Société Générale"}
+{"key":"WORKDAY:mufgub|wd3|mufg-careers","via":"fingerprint","company":"MUFG Bank"}
+{"key":"WORKDAY:uobgroup|wd3|uobexternal","via":"fingerprint","company":"United Overseas Bank"}
+{"key":"LEVER:zeta","via":"name","company":"Zeta (company)"}
+{"key":"ORACLE_RECRUITING:ehjd.fa.em2.oraclecloud.com|fabcareers","via":"fingerprint","company":"First Abu Dhabi Bank"}
+{"key":"ORACLE_RECRUITING:fa-evlo-saasfaprod1.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Emirates NBD"}
+{"key":"ORACLE_RECRUITING:jpmc.fa.oraclecloud.com|cx_1001","via":"fingerprint","company":"JPMorgan Chase"}
+{"key":"ORACLE_RECRUITING:jpmc.fa.oraclecloud.com|cx_1001&","via":"fingerprint","company":"JPMorgan Chase"}
+{"key":"WORKDAY:td|wd3|td_bank_careers","via":"fingerprint","company":"Toronto Dominion Bank"}
+{"key":"WORKDAY:bbva|wd3|bbva","via":"fingerprint","company":"Banco Bilbao Vizcaya Argentaria"}
+{"key":"ORACLE_RECRUITING:eofe.fa.us2.oraclecloud.com|bny-careers","via":"fingerprint","company":"The Bank of New York Mellon"}
+{"key":"DARWINBOX:bandhanlife","via":"fingerprint","company":"Bandhan Life"}
+{"key":"PERSONIO:avance","via":"name","company":"Avance Technologies"}
+{"key":"DARWINBOX:hr360-igicl","via":"fingerprint","company":"Reliance General Insurance"}
+{"key":"PERSONIO:bls","via":"name","company":"BLS International Services"}
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC"}
+{"key":"WORKDAY:adient|wd3|external","via":"fingerprint","company":"Adient"}
+{"key":"WORKDAY:accenture|wd103|accenturecareers","via":"fingerprint","company":"Accenture"}
+{"key":"WORKDAY:abbott|wd5|abbottcareers","via":"fingerprint","company":"Abbott Laboratories"}
+{"key":"WORKDAY:ag|wd3|airbus","via":"fingerprint","company":"Airbus"}
+{"key":"ASHBY:addi","via":"name","company":"Addi Industries"}
+{"key":"SUCCESSFACTORS:almaraip","via":"fingerprint","company":"Almarai"}
+{"key":"GREENHOUSE:allied","via":"name","company":"Allied Digital Services"}
+{"key":"SUCCESSFACTORS:alstom","via":"fingerprint","company":"Alstom"}
+{"key":"WORKDAY:aig|wd1|aig","via":"fingerprint","company":"American International Group"}
+{"key":"WORKDAY:aig|wd1|aig&","via":"fingerprint","company":"American International Group"}
+{"key":"ICIMS:cookie-policy-scripts","via":"fingerprint","company":"Aon"}
+{"key":"ICIMS:aon","via":"fingerprint","company":"Aon"}
+{"key":"ICIMS:unitedstates-aon","via":"fingerprint","company":"Aon"}
+{"key":"PERSONIO:choice","via":"name","company":"Choice International"}
+{"key":"SUCCESSFACTORS:axiatagroup","via":"fingerprint","company":"Axiata Group"}
+{"key":"ICIMS:cookie-policy-scripts","via":"fingerprint","company":"Axa"}
+{"key":"WORKDAY:bakerhughes|wd5|bakerhughes","via":"fingerprint","company":"Baker Hughes"}
+{"key":"WORKDAY:bacardi|wd3|jobs_bacardi","via":"fingerprint","company":"Bacardi"}
+{"key":"BREEZY:aaa","via":"name","company":"AAA Technologies"}
+{"key":"SUCCESSFACTORS:koc","via":"fingerprint","company":"Beko"}
+{"key":"ASHBY:alembic","via":"name","company":"Alembic"}
+{"key":"WORKDAY:bdx|wd1|external_career_site_usa","via":"fingerprint","company":"Becton Dickinson"}
+{"key":"WORKDAY:bf|wd5|usa_canada","via":"fingerprint","company":"Brown–Forman"}
+{"key":"ASHBY:amber","via":"name","company":"Amber Enterprises India"}
+{"key":"WORKDAY:boseallaboutme|wd503|bose_careers","via":"fingerprint","company":"Bose"}
+{"key":"WORKDAY:boeing|wd1|external_careers","via":"fingerprint","company":"Boeing"}
+{"key":"ORACLE_RECRUITING:cargolux-iajigs.fa.ocs.oraclecloud.com|cargoluxgroundstaff","via":"fingerprint","company":"Cargolux"}
+{"key":"ORACLE_RECRUITING:cargolux-iajigs.fa.ocs.oraclecloud.com|cargoluxpilots","via":"fingerprint","company":"Cargolux"}
+{"key":"BREEZY:acs","via":"name","company":"ACS Technologies"}
+{"key":"SUCCESSFACTORS:carlsbergg","via":"fingerprint","company":"Carlsberg Group"}
+{"key":"ORACLE_RECRUITING:fa-ewgu-saasfaprod1.fa.ocs.oraclecloud.com|cx_2001","via":"fingerprint","company":"Chubb"}
+{"key":"SUCCESSFACTORS:conaservices","via":"fingerprint","company":"Coca-Cola Company"}
+{"key":"TEAMTAILOR:jvalle","via":"fingerprint","company":"Coca-Cola Company"}
+{"key":"WORKDAY:coke|wd1|coca-cola-careers","via":"fingerprint","company":"Coca-Cola Company"}
+{"key":"WORKDAY:citi|wd5|2","via":"fingerprint","company":"Citigroup"}
+{"key":"PERSONIO:disa","via":"name","company":"Disa India"}
+{"key":"WORKDAY:conocophillips|wd1|external","via":"fingerprint","company":"ConocoPhillips"}
+{"key":"TALEO:tbe","via":"fingerprint","company":"Costco"}
+{"key":"WORKDAY:cyrusone|wd1|cyrusonecareerportal","via":"fingerprint","company":"CyrusOne"}
+{"key":"GREENHOUSE:dudeperfect","via":"fingerprint","company":"Dude Perfect"}
+{"key":"BREEZY:embraer","via":"fingerprint","company":"Embraer"}
+{"key":"ORACLE_RECRUITING:hdjq.fa.us2.oraclecloud.com|cx_1","via":"fingerprint","company":"Emerson Electric"}
+{"key":"WORKDAY:dupont|wd5|jobs","via":"fingerprint","company":"DuPont"}
+{"key":"PERSONIO:fairphone","via":"fingerprint","company":"Fairphone"}
+{"key":"ICIMS:uscareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:canadacareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:emeacareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:latamcareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:apjcareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:indiacareers-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:employees-docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ICIMS:docusign","via":"fingerprint","company":"DocuSign"}
+{"key":"ASHBY:astral","via":"name","company":"Astral"}
+{"key":"WORKDAY:fastretailing|wd3|graduates_eu_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|graduates_hk_theory","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|graduates_au_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_us_fastretailing","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_us_gu","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|corporate_us_helmutlang","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_useu_jbrand","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_eu_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_hkm_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_hk_gu","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_hk_theory","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarter_roles_au_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_ph_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_sg_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_my_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_id_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarter_roles_india_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarters_th_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|headquarter_roles_vn_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|retail_us_gu","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|retail_us_theory","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|store_staff_eu_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|eu_theory","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|store_staff_hk_theory","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fastretailing|wd3|store_staff_au_uniqlo","via":"fingerprint","company":"Fast Retailing"}
+{"key":"WORKDAY:fis|wd5|searchjobs","via":"fingerprint","company":"FIS (company)"}
+{"key":"WORKDAY:cnx|wd1|external_global","via":"fingerprint","company":"Concentrix"}
+{"key":"WORKDAY:genmills|wd1|gmi_external_careers","via":"fingerprint","company":"General Mills"}
+{"key":"WORKDAY:hitachi|wd1|hitachi","via":"fingerprint","company":"GlobalLogic"}
+{"key":"PERSONIO:everest","via":"name","company":"Everest Industries"}
+{"key":"WORKABLE:guess-europe-sagl","via":"fingerprint","company":"Guess (clothing)"}
+{"key":"GREENHOUSE:hasbro","via":"fingerprint","company":"Hasbro"}
+{"key":"SUCCESSFACTORS:halprod","via":"fingerprint","company":"Halliburton"}
+{"key":"WORKDAY:seminolehardrock|wd503|seminolehardrockcareers","via":"fingerprint","company":"Hard Rock Cafe"}
+{"key":"ICIMS:hrhcsacramento-hardrock","via":"fingerprint","company":"Hard Rock Cafe"}
+{"key":"WORKDAY:hitachi|wd1|hitachi","via":"fingerprint","company":"Hitachi"}
+{"key":"ICIMS:globalcareers-htcvive","via":"fingerprint","company":"HTC"}
+{"key":"ICIMS:careers-htceurope","via":"fingerprint","company":"HTC"}
+{"key":"WORKDAY:huntsman|wd1|huntsman","via":"fingerprint","company":"Huntsman"}
+{"key":"WORKDAY:itw|wd5|external","via":"fingerprint","company":"Illinois Tool Works"}
+{"key":"SUCCESSFACTORS:ijmcorpora","via":"fingerprint","company":"IJM"}
+{"key":"DARWINBOX:jgsummit","via":"fingerprint","company":"JG Summit Holdings"}
+{"key":"WORKDAY:kering|wd3|kering","via":"fingerprint","company":"Kering"}
+{"key":"SUCCESSFACTORS:conaservices","via":"fingerprint","company":"Kirin Company"}
+{"key":"WORKDAY:leonardocompany|wd3|leonardocareersite","via":"fingerprint","company":"Leonardo S.p.A"}
+{"key":"WORKDAY:lexmark|wd1|lexmark","via":"fingerprint","company":"Lexmark"}
+{"key":"WORKDAY:lexmark|wd1|lexmark&","via":"fingerprint","company":"Lexmark"}
+{"key":"SUCCESSFACTORS:learcorporp2","via":"fingerprint","company":"Lear"}
+{"key":"WORKDAY:lindtspruengli|wd103|lindtspruengligroupcareers","via":"fingerprint","company":"Lindt"}
+{"key":"BAMBOOHR:maxxis","via":"fingerprint","company":"Maxxis"}
+{"key":"WORKDAY:levistraussandco|wd5|external","via":"fingerprint","company":"Levi Strauss & Company"}
+{"key":"WORKDAY:monotype|wd1|monotype","via":"fingerprint","company":"Monotype Imaging"}
+{"key":"BREEZY:avance","via":"name","company":"Avance Technologies"}
+{"key":"SUCCESSFACTORS:nwl","via":"fingerprint","company":"Newell Brands"}
+{"key":"LEVER:nio-usa","via":"fingerprint","company":"Nio"}
+{"key":"WORKDAY:nvidia|wd5|nvidiaexternalcareersite","via":"fingerprint","company":"Nvidia"}
+{"key":"SUCCESSFACTORS:novonordisk","via":"fingerprint","company":"Novo (company)"}
+{"key":"SUCCESSFACTORS:ornua","via":"fingerprint","company":"Ornua"}
+{"key":"SUCCESSFACTORS:pandoraas","via":"fingerprint","company":"Pandora (jewelry)"}
+{"key":"TEAMTAILOR:qualacompany","via":"fingerprint","company":"Quala"}
+{"key":"GREENHOUSE:castrol","via":"name","company":"Castrol India"}
+{"key":"WORKDAY:repsol|wd3|","via":"fingerprint","company":"Repsol"}
+{"key":"WORKDAY:repsol|wd3|repsol","via":"fingerprint","company":"Repsol"}
+{"key":"WORKDAY:sec|wd3|samsung_careers","via":"fingerprint","company":"Samsung"}
+{"key":"WORKDAY:saabgroup|wd116|saab_careers","via":"fingerprint","company":"Saab AB"}
+{"key":"WORKDAY:sandvik|wd3|sandvik-jobs","via":"fingerprint","company":"Sandvik"}
+{"key":"SUCCESSFACTORS:schindler","via":"fingerprint","company":"Schindler Group"}
+{"key":"SUCCESSFACTORS:sasolchemp3","via":"fingerprint","company":"Sasol"}
+{"key":"SUCCESSFACTORS:sertasimmo","via":"fingerprint","company":"Serta (company)"}
+{"key":"ASHBY:coastal","via":"name","company":"Coastal"}
+{"key":"SUCCESSFACTORS:shiseidoco","via":"fingerprint","company":"Shiseido"}
+{"key":"WORKABLE:sime-darby-property-berhad","via":"fingerprint","company":"Sime Darby Properties"}
+{"key":"SUCCESSFACTORS:staedtlerm","via":"fingerprint","company":"Staedtler"}
+{"key":"BREEZY:bls","via":"name","company":"BLS International Services"}
+{"key":"WORKDAY:tapestry|wd108|tapestry_careers","via":"fingerprint","company":"Tapestry"}
+{"key":"WORKDAY:target|wd5|targetcareers","via":"fingerprint","company":"Target"}
+{"key":"SUCCESSFACTORS:hersheys","via":"fingerprint","company":"The Hershey Company"}
+{"key":"WORKDAY:telstra|wd3|telstra_careers","via":"fingerprint","company":"Telstra"}
+{"key":"TALEO:textron","via":"fingerprint","company":"Textron"}
+{"key":"WORKDAY:homedepot|wd5|careerdepot","via":"fingerprint","company":"The Home Depot"}
+{"key":"WORKDAY:thomsonreuters|wd5|external_career_site","via":"fingerprint","company":"Thomson Reuters"}
+{"key":"ORACLE_RECRUITING:fa-ewlx-saasfaprod1.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"TPG Telecom"}
+{"key":"ORACLE_RECRUITING:fa-ewlx-saasfaprod1.fa.ocs.oraclecloud.com|cx_2","via":"fingerprint","company":"TPG Telecom"}
+{"key":"WORKDAY:trendmicro|wd3|external","via":"fingerprint","company":"Trend Micro"}
+{"key":"WORKDAY:trendmicro|wd3|external_trendlife","via":"fingerprint","company":"Trend Micro"}
+{"key":"WORKDAY:unisys|wd5|external","via":"fingerprint","company":"Unisys"}
+{"key":"WORKDAY:vfc|wd5|vfc_careers","via":"fingerprint","company":"VF"}
+{"key":"LEVER:veonhq","via":"fingerprint","company":"Vimpelcom"}
+{"key":"SMARTRECRUITERS:vitol","via":"fingerprint","company":"Vitol"}
+{"key":"SUCCESSFACTORS:voith","via":"fingerprint","company":"Voith"}
+{"key":"PERSONIO:kaya","via":"name","company":"Kaya"}
+{"key":"TALEO:tbe","via":"fingerprint","company":"Centum Investments"}
+{"key":"GREENHOUSE:drc","via":"name","company":"DRC Systems India"}
+{"key":"ZOHO_RECRUIT:gtcoplc","via":"fingerprint","company":"GTCO Group"}
+{"key":"BREEZY:coforge","via":"name","company":"Coforge"}
+{"key":"WORKDAY:absa|wd3|absacareersite","via":"fingerprint","company":"Absa Group"}
+{"key":"WORKDAY:oldmutual|wd3|old_mutual_careers","via":"fingerprint","company":"Old Mutual"}
+{"key":"BREEZY:crest","via":"name","company":"Crest Ventures"}
+{"key":"SUCCESSFACTORS:c0001228596p","via":"fingerprint","company":"Nedbank"}
+{"key":"GREENHOUSE:ethos","via":"name","company":"Ethos"}
+{"key":"GREENHOUSE:excel","via":"name","company":"Excel Industries"}
+{"key":"WORKABLE:nass","via":"fingerprint","company":"Nass"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Enterprises"}
+{"key":"GREENHOUSE:gacm","via":"name","company":"GACM Technologies"}
+{"key":"PERSONIO:max","via":"name","company":"Max India"}
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC (company)"}
+{"key":"BREEZY:arise","via":"name","company":"Arise India"}
+{"key":"GREENHOUSE:air","via":"name","company":"Air India"}
+{"key":"BREEZY:hcltech","via":"name","company":"HCLTech"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Group"}
+{"key":"BREEZY:lava","via":"name","company":"Lava International"}
+{"key":"PERSONIO:max","via":"name","company":"Max Group"}
+{"key":"PERSONIO:max","via":"name","company":"Max Ventures and Industries"}
+{"key":"GREENHOUSE:indigo","via":"name","company":"IndiGo"}
+{"key":"ASHBY:indigo","via":"name","company":"IndiGo"}
+{"key":"GREENHOUSE:inmobi","via":"name","company":"InMobi"}
+{"key":"BREEZY:sun","via":"name","company":"Sun Group"}
+{"key":"BREEZY:wapcos","via":"name","company":"WAPCOS"}
+{"key":"BREEZY:zeta","via":"name","company":"Zeta (company)"}
+{"key":"ASHBY:mercator","via":"name","company":"Mercator (company)"}
+{"key":"BREEZY:construction","via":"name","company":"Construction"}
+{"key":"BREEZY:microsoft","via":"name","company":"Microsoft India"}
+{"key":"LEVER:zeta","via":"name","company":"Zeta (company)"}
+{"key":"GREENHOUSE:india","via":"name","company":"India"}
+{"key":"GREENHOUSE:nasdaq","via":"name","company":"Nasdaq"}
+{"key":"ASHBY:lumen","via":"name","company":"Lumen Technologies"}
+{"key":"BREEZY:aaa","via":"name","company":"AAA Technologies"}
+{"key":"PERSONIO:acs","via":"name","company":"ACS Technologies"}
+{"key":"BREEZY:acs","via":"name","company":"ACS Technologies"}
+{"key":"PERSONIO:avance","via":"name","company":"Avance Technologies"}
+{"key":"BREEZY:avance","via":"name","company":"Avance Technologies"}
+{"key":"PERSONIO:bls","via":"name","company":"BLS International Services"}
+{"key":"BREEZY:bls","via":"name","company":"BLS International Services"}
+{"key":"PERSONIO:choice","via":"name","company":"Choice International"}
+{"key":"BREEZY:coforge","via":"name","company":"Coforge"}
+{"key":"BREEZY:crest","via":"name","company":"Crest Ventures"}
+{"key":"PERSONIO:disa","via":"name","company":"Disa India"}
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC"}
+{"key":"ASHBY:addi","via":"name","company":"Addi Industries"}
+{"key":"GREENHOUSE:allied","via":"name","company":"Allied Digital Services"}
+{"key":"PERSONIO:everest","via":"name","company":"Everest Industries"}
+{"key":"ASHBY:alembic","via":"name","company":"Alembic"}
+{"key":"ASHBY:amber","via":"name","company":"Amber Enterprises India"}
+{"key":"ASHBY:astral","via":"name","company":"Astral"}
+{"key":"PERSONIO:kaya","via":"name","company":"Kaya"}
+{"key":"GREENHOUSE:castrol","via":"name","company":"Castrol India"}
+{"key":"PERSONIO:max","via":"name","company":"Max India"}
+{"key":"ASHBY:coastal","via":"name","company":"Coastal"}
+{"key":"GREENHOUSE:drc","via":"name","company":"DRC Systems India"}
+{"key":"GREENHOUSE:ethos","via":"name","company":"Ethos"}
+{"key":"GREENHOUSE:excel","via":"name","company":"Excel Industries"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Enterprises"}
+{"key":"GREENHOUSE:gacm","via":"name","company":"GACM Technologies"}
+{"key":"GREENHOUSE:education","via":"name","company":"Global Education"}
+{"key":"BREEZY:e2e","via":"name","company":"E2E Networks"}
+{"key":"ASHBY:graphite","via":"name","company":"Graphite India"}
+{"key":"PERSONIO:newgen","via":"name","company":"Newgen Software Technologies"}
+{"key":"WORKDAY:pernodricard|wd3|pernod-ricard","via":"fingerprint","company":"Pernod Ricard"}
+{"key":"PERSONIO:phoenix","via":"name","company":"Phoenix International"}
+{"key":"DARWINBOX:sonalika","via":"fingerprint","company":"Sonalika Group"}
+{"key":"BREEZY:aion","via":"name","company":"AION-TECH SOLUTIONS"}
+{"key":"WORKDAY:simedarby|wd3|simecareersite","via":"fingerprint","company":"Sime Darby"}
+{"key":"WORKDAY:jcorp|wd102|jcorp","via":"fingerprint","company":"Johor"}
+{"key":"BREEZY:healthcare","via":"name","company":"Healthcare Global Enterprises"}
+{"key":"SUCCESSFACTORS:doosancorp","via":"fingerprint","company":"Doosan Group"}
+{"key":"SUCCESSFACTORS:johnkeells","via":"fingerprint","company":"John Keells Holdings"}
+{"key":"ORACLE_RECRUITING:emdm.fa.ap1.oraclecloud.com|hayleys-careers","via":"fingerprint","company":"Hayleys"}
+{"key":"WORKDAY:minor|wd102|careers","via":"fingerprint","company":"Minor International"}
+{"key":"ASHBY:leap","via":"name","company":"LEAP India"}
+{"key":"GREENHOUSE:leap","via":"name","company":"LEAP India"}
+{"key":"GREENHOUSE:lgelectronics","via":"name","company":"LG Electronics India"}
+{"key":"ORACLE_RECRUITING:eniy.fa.em3.oraclecloud.com|cx_6001","via":"fingerprint","company":"Dallah Al-Baraka"}
+{"key":"BREEZY:itc","via":"name","company":"ITC"}
+{"key":"BREEZY:iti","via":"name","company":"ITI"}
+{"key":"WORKDAY:fiskars|wd3|fiskarsgroup","via":"fingerprint","company":"Fiskars"}
+{"key":"WORKABLE:amer-sports","via":"fingerprint","company":"Amer Sports"}
+{"key":"SMARTRECRUITERS:salomon","via":"fingerprint","company":"Amer Sports"}
+{"key":"ICIMS:careers-wilson","via":"fingerprint","company":"Amer Sports"}
+{"key":"TEAMTAILOR:peakperformance","via":"fingerprint","company":"Amer Sports"}
+{"key":"SUCCESSFACTORS:kemira","via":"fingerprint","company":"Kemira"}
+{"key":"WORKDAY:kone|wd3|careers","via":"fingerprint","company":"Kone"}
+{"key":"SUCCESSFACTORS:c0001225248p","via":"fingerprint","company":"Metso"}
+{"key":"WORKDAY:sok|wd3|s-ryhman-avoimet-tyopaikat","via":"fingerprint","company":"S Group"}
+{"key":"WORKDAY:upm|wd103|careers","via":"fingerprint","company":"UPM (company)"}
+{"key":"WORKDAY:valmet|wd103|external","via":"fingerprint","company":"Valmet"}
+{"key":"SUCCESSFACTORS:wartsila","via":"fingerprint","company":"Wärtsilä"}
+{"key":"ASHBY:odyssey","via":"name","company":"Odyssey"}
+{"key":"WORKDAY:vantiva|wd103|vantiva","via":"fingerprint","company":"Technicolor"}
+{"key":"WORKDAY:steeleurope|wd3|job_board","via":"fingerprint","company":"ThyssenKrupp"}
+{"key":"ASHBY:pearl","via":"name","company":"Pearl Global Industries"}
+{"key":"ASHBY:phoenix","via":"name","company":"Phoenix International"}
+{"key":"GREENHOUSE:pine","via":"name","company":"Pine Labs"}
+{"key":"PERSONIO:vaibhav","via":"name","company":"Vaibhav Global"}
+{"key":"BREEZY:ltm","via":"name","company":"LTM"}
+{"key":"SUCCESSFACTORS:c0001151091p","via":"fingerprint","company":"Orkla Group"}
+{"key":"SUCCESSFACTORS:sumolcompa","via":"fingerprint","company":"Sumol + Compal"}
+{"key":"ASHBY:rain","via":"name","company":"Rain Industries"}
+{"key":"ASHBY:rec","via":"name","company":"REC"}
+{"key":"WORKDAY:acciona|wd3|acciona_employment_channel","via":"fingerprint","company":"Acciona"}
+{"key":"WORKDAY:ferrovial|wd3|ferrovial_career_site","via":"fingerprint","company":"Ferrovial"}
+{"key":"PERSONIO:amazon","via":"name","company":"Amazon (company)"}
+{"key":"LEVER:cura","via":"name","company":"Cura Technologies"}
+{"key":"SUCCESSFACTORS:c0007596015p","via":"fingerprint","company":"British American Tobacco"}
+{"key":"WORKDAY:matthey|wd3|ext_career_site","via":"fingerprint","company":"Johnson Matthey"}
+{"key":"ICIMS:careers-na-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-na-lego","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:seasonalcareers-uk-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-uk-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-anz-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-ko-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-is-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-dn-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:corporatecareers-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:hourlycareers-na-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-nl-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-de-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-nz-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-hk-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"ICIMS:careers-it-merlinentertainments","via":"fingerprint","company":"Merlin Entertainments"}
+{"key":"GREENHOUSE:onexgeneral","via":"fingerprint","company":"Tomkins"}
+{"key":"WORKDAY:weir|wd3|weir_external_careers","via":"fingerprint","company":"Weir Group"}
+{"key":"WORKDAY:cae|wd3|career","via":"fingerprint","company":"CAE"}
+{"key":"WORKDAY:bb|wd3|blackberry","via":"fingerprint","company":"Blackberry"}
+{"key":"WORKDAY:bb|wd3|qnx","via":"fingerprint","company":"Blackberry"}
+{"key":"WORKDAY:bb|wd3|student","via":"fingerprint","company":"Blackberry"}
+{"key":"PERSONIO:fairphone","via":"name","company":"Fairphone"}
+{"key":"BREEZY:nile","via":"name","company":"Nile"}
+{"key":"GREENHOUSE:signpost","via":"name","company":"Signpost India"}
+{"key":"WORKDAY:tcenergy|wd3|career_site_tc","via":"fingerprint","company":"TC Energy"}
+{"key":"WORKDAY:pfg|wd3|qfcareers","via":"fingerprint","company":"Jim Pattison Group"}
+{"key":"WORKDAY:saveonfoods|wd3|saveonfoodscareers","via":"fingerprint","company":"Jim Pattison Group"}
+{"key":"SUCCESSFACTORS:stage","via":"fingerprint","company":"Rogers Communications"}
+{"key":"SUCCESSFACTORS:stage","via":"fingerprint","company":"Shaw Communications"}
+{"key":"SMARTRECRUITERS:wildbrain","via":"fingerprint","company":"WildBrain"}
+{"key":"TEAMTAILOR:na","via":"fingerprint","company":"Cervecería Nacional Dominicana"}
+{"key":"BREEZY:ntc","via":"name","company":"NTC Industries"}
+{"key":"BREEZY:odyssey","via":"name","company":"Odyssey"}
+{"key":"SUCCESSFACTORS:sigmap","via":"fingerprint","company":"ALFA (Mexico)"}
+{"key":"GREENHOUSE:supreme","via":"name","company":"Supreme Industries"}
+{"key":"SUCCESSFACTORS:c0001194346p","via":"fingerprint","company":"Grace Kennedy and Company"}
+{"key":"WORKDAY:amcn|wd5|amcnetworks","via":"fingerprint","company":"AMC Global Media"}
+{"key":"ASHBY:swan","via":"name","company":"SWAN"}
+{"key":"GREENHOUSE:authenticbrandsgroup","via":"fingerprint","company":"Authentic Brands Group"}
+{"key":"BREEZY:page","via":"name","company":"Page Industries"}
+{"key":"GREENHOUSE:symphony","via":"name","company":"Symphony"}
+{"key":"PERSONIO:maxxis","via":"name","company":"Maxxis"}
+{"key":"PERSONIO:mcdonalds","via":"name","company":"McDonald's"}
+{"key":"LEVER:eternal","via":"name","company":"ETERNAL"}
+{"key":"WORKDAY:cranecompany|wd5|careers","via":"fingerprint","company":"Crane"}
+{"key":"WORKDAY:danaher|wd1|danaherjobs","via":"fingerprint","company":"Danaher"}
+{"key":"ASHBY:titan","via":"name","company":"Titan Company"}
+{"key":"WORKDAY:jci|wd5|jci","via":"fingerprint","company":"Johnson Controls"}
+{"key":"GREENHOUSE:updater","via":"name","company":"Updater Services"}
+{"key":"WORKDAY:motorolasolutions|wd5|careers","via":"fingerprint","company":"Motorola Solutions"}
+{"key":"BREEZY:premier","via":"name","company":"Premier"}
+{"key":"WORKDAY:nacoal|wd5|sawtoothmining","via":"fingerprint","company":"NACCO Industries"}
+{"key":"WORKDAY:nacoal|wd5|nacco","via":"fingerprint","company":"NACCO Industries"}
+{"key":"WORKDAY:nacoal|wd5|namining","via":"fingerprint","company":"NACCO Industries"}
+{"key":"WORKDAY:nacoal|wd5|nacoal","via":"fingerprint","company":"NACCO Industries"}
+{"key":"WORKDAY:nacoal|wd5|mitigatepro","via":"fingerprint","company":"NACCO Industries"}
+{"key":"LEVER:skydance","via":"fingerprint","company":"Paramount Skydance"}
+{"key":"TALEO:tbe","via":"fingerprint","company":"Olin"}
+{"key":"WORKDAY:qvc|wd5|qrg","via":"fingerprint","company":"Qurate Retail Group"}
+{"key":"WORKDAY:qvc|wd5|qvceurope","via":"fingerprint","company":"Qurate Retail Group"}
+{"key":"SUCCESSFACTORS:c0007596015p","via":"fingerprint","company":"Reynolds American"}
+{"key":"WORKDAY:globalhr|wd5|rec_rtx_ext_gateway","via":"fingerprint","company":"RTX"}
+{"key":"PERSONIO:wawa","via":"name","company":"Wawa (company)"}
+{"key":"ORACLE_RECRUITING:edyy.fa.us2.oraclecloud.com|cx_2002","via":"fingerprint","company":"Sinclair Broadcast Group"}
+{"key":"ORACLE_RECRUITING:edyy.fa.us2.oraclecloud.com|cx_6001","via":"fingerprint","company":"Sinclair Broadcast Group"}
+{"key":"ORACLE_RECRUITING:edyy.fa.us2.oraclecloud.com|cx_5001","via":"fingerprint","company":"Sinclair Broadcast Group"}
+{"key":"ORACLE_RECRUITING:edyy.fa.us2.oraclecloud.com|cx_13015","via":"fingerprint","company":"Sinclair Broadcast Group"}
+{"key":"ORACLE_RECRUITING:edyy.fa.us2.oraclecloud.com|cx_8001","via":"fingerprint","company":"Sinclair Broadcast Group"}
+{"key":"WORKDAY:wwecorp|wd5|tko","via":"fingerprint","company":"TKO Group Holdings"}
+{"key":"GREENHOUSE:tegnainc","via":"fingerprint","company":"Tegna"}
+{"key":"GREENHOUSE:tegnaindia","via":"fingerprint","company":"Tegna"}
+{"key":"GREENHOUSE:vizmedia","via":"fingerprint","company":"Viz Media"}
+{"key":"WORKDAY:myworkdaycenter|wd5|tpco","via":"fingerprint","company":"Tribune Publishing"}
+{"key":"PERSONIO:bmk","via":"name","company":"BMK Group"}
+{"key":"GREENHOUSE:abinbev","via":"name","company":"AB InBev"}
+{"key":"GREENHOUSE:airbnb","via":"name","company":"Airbnb"}
+{"key":"GREENHOUSE:alliance","via":"name","company":"Alliance Global"}
+{"key":"GREENHOUSE:baidu","via":"name","company":"Baidu"}
+{"key":"GREENHOUSE:dudeperfect","via":"name","company":"Dude Perfect"}
+{"key":"GREENHOUSE:godaddy","via":"name","company":"GoDaddy"}
+{"key":"GREENHOUSE:hasbro","via":"name","company":"Hasbro"}
+{"key":"GREENHOUSE:hearst","via":"name","company":"Hearst"}
+{"key":"TEAMTAILOR:na","via":"fingerprint","company":"Bavaria Brewery (Colombia)"}
+{"key":"GREENHOUSE:indeed","via":"name","company":"Indeed"}
+{"key":"ASHBY:kirin","via":"name","company":"Kirin Company"}
+{"key":"GREENHOUSE:kingston","via":"name","company":"Kingston Technology"}
+{"key":"LEVER:healthcare","via":"name","company":"Healthcare Global Enterprises"}
+{"key":"GREENHOUSE:lgelectronics","via":"name","company":"LG Electronics"}
+{"key":"ASHBY:novo","via":"name","company":"Novo (company)"}
+{"key":"GREENHOUSE:nintendo","via":"name","company":"Nintendo"}
+{"key":"ASHBY:olympus","via":"name","company":"Olympus"}
+{"key":"GREENHOUSE:nothing","via":"name","company":"Nothing (company)"}
+{"key":"PERSONIO:atlas","via":"name","company":"Atlas Group"}
+{"key":"WORKDAY:tollgroup|wd5|tollgroup","via":"fingerprint","company":"Toll Group"}
+{"key":"ASHBY:pioneer","via":"name","company":"Pioneer"}
+{"key":"GREENHOUSE:sas","via":"name","company":"SAS Group"}
+{"key":"GREENHOUSE:tcl","via":"name","company":"TCL Technology"}
+{"key":"GREENHOUSE:unilever","via":"name","company":"Unilever"}
+{"key":"BREEZY:sjs","via":"name","company":"S.J.S. Enterprises"}
+{"key":"BREEZY:skipper","via":"name","company":"Skipper"}
+{"key":"GREENHOUSE:byd","via":"name","company":"BYD Company"}
+{"key":"GREENHOUSE:tcl","via":"name","company":"TCL"}
+{"key":"ICIMS:hub-discovery","via":"fingerprint","company":"Discovery"}
+{"key":"ICIMS:careers-discovery","via":"fingerprint","company":"Discovery"}
+{"key":"ICIMS:career-discovery-intl","via":"fingerprint","company":"Discovery"}
+{"key":"ASHBY:astra","via":"name","company":"Astra International"}
+{"key":"GREENHOUSE:israel","via":"name","company":"Israel"}
+{"key":"GREENHOUSE:bandainamco","via":"name","company":"Bandai Namco Holdings"}
+{"key":"GREENHOUSE:kao","via":"name","company":"Kao"}
+{"key":"LEVER:skydance","via":"fingerprint","company":"Skydance Media"}
+{"key":"ASHBY:atlas","via":"name","company":"Atlas Group"}
+{"key":"ASHBY:kingdom","via":"name","company":"Kingdom Holding"}
+{"key":"WORKDAY:roche|wd3|roche-ext","via":"fingerprint","company":"Hoffmann-La Roche"}
+{"key":"WORKDAY:onehealthineers|wd3|shsjb","via":"fingerprint","company":"Siemens Healthineers"}
+{"key":"WORKDAY:bristolmyerssquibb|wd5|bms","via":"fingerprint","company":"Bristol Myers Squibb"}
+{"key":"GREENHOUSE:landmark","via":"name","company":"Landmark Group"}
+{"key":"WORKDAY:gehc|wd5|gehc_externalsite","via":"fingerprint","company":"GE Healthcare"}
+{"key":"WORKDAY:amgen|wd1|careers","via":"fingerprint","company":"Amgen"}
+{"key":"WORKDAY:gilead|wd1|gileadcareers","via":"fingerprint","company":"Gilead Sciences"}
+{"key":"WORKDAY:gilead|wd1|gileadcareers&quot;,&quot;intendedaudience&quot;:&quot;patient","via":"fingerprint","company":"Gilead Sciences"}
+{"key":"WORKDAY:viatris|wd5|external","via":"fingerprint","company":"Viatris"}
+{"key":"GREENHOUSE:taskrabbit","via":"fingerprint","company":"Taskrabbit"}
+{"key":"BREEZY:symphony","via":"name","company":"Symphony"}
+{"key":"BAMBOOHR:vetster","via":"fingerprint","company":"Vetster"}
+{"key":"GREENHOUSE:scm","via":"name","company":"SCM Holdings"}
+{"key":"SUCCESSFACTORS:aosmith","via":"fingerprint","company":"A. O. Smith"}
+{"key":"ASHBY:libra","via":"name","company":"Libra Group"}
+{"key":"GREENHOUSE:aylo","via":"name","company":"Aylo"}
+{"key":"WORKDAY:albemarle|wd5|external","via":"fingerprint","company":"Albemarle"}
+{"key":"WORKDAY:aep|wd1|aepcareersite","via":"fingerprint","company":"American Electric Power"}
+{"key":"WORKDAY:kenvue|wd5|kenvue","via":"fingerprint","company":"Kenvue"}
+{"key":"WORKDAY:alliantenergy|wd1|alliant","via":"fingerprint","company":"Alliant Energy"}
+{"key":"WORKDAY:allegion|wd5|careers","via":"fingerprint","company":"Allegion"}
+{"key":"SUCCESSFACTORS:aflacp","via":"fingerprint","company":"Aflac"}
+{"key":"WORKDAY:ameren|wd1|external","via":"fingerprint","company":"Ameren"}
+{"key":"ICIMS:cookie-policy-scripts","via":"fingerprint","company":"Aon (company)"}
+{"key":"ICIMS:aon","via":"fingerprint","company":"Aon (company)"}
+{"key":"ICIMS:unitedstates-aon","via":"fingerprint","company":"Aon (company)"}
+{"key":"ASHBY:access","via":"name","company":"Access Industries"}
+{"key":"BREEZY:tembo","via":"name","company":"Tembo Global Industries"}
+{"key":"ASHBY:brunswick","via":"name","company":"Brunswick"}
+{"key":"GREENHOUSE:fox","via":"name","company":"Fox"}
+{"key":"WORKDAY:ameriprise|wd5|ameriprise","via":"fingerprint","company":"Ameriprise Financial"}
+{"key":"GREENHOUSE:koch","via":"name","company":"Koch Industries"}
+{"key":"ASHBY:iac","via":"name","company":"IAC (company)"}
+{"key":"WORKDAY:athene|wd5|apollo_careers","via":"fingerprint","company":"Apollo Global Management"}
+{"key":"GREENHOUSE:raven","via":"name","company":"Raven Industries"}
+{"key":"GREENHOUSE:vizmedia","via":"name","company":"Viz Media"}
+{"key":"ASHBY:wonderful","via":"name","company":"Wonderful Company"}
+{"key":"WORKDAY:bloomenergy|wd1|bloomenergycareers","via":"fingerprint","company":"Bloom Energy"}
+{"key":"PERSONIO:enersis","via":"name","company":"Enersis"}
+{"key":"WORKDAY:archgroup|wd1|careers","via":"fingerprint","company":"Arch Capital Group"}
+{"key":"SMARTRECRUITERS:averydennison","via":"fingerprint","company":"Avery Dennison"}
+{"key":"SMARTRECRUITERS:${config.company}","via":"fingerprint","company":"Avery Dennison"}
+{"key":"SMARTRECRUITERS:external-referrals","via":"fingerprint","company":"Avery Dennison"}
+{"key":"WORKDAY:biibhr|wd3|external","via":"fingerprint","company":"Biogen"}
+{"key":"ORACLE_RECRUITING:eofe.fa.us2.oraclecloud.com|bny-careers","via":"fingerprint","company":"BNY"}
+{"key":"WORKDAY:bdx|wd1|external_career_site_usa","via":"fingerprint","company":"BD (company)"}
+{"key":"PERSONIO:grupocartes","via":"name","company":"Grupo Cartes"}
+{"key":"WORKDAY:bbinsurance|wd1|careers_europe","via":"fingerprint","company":"Brown & Brown"}
+{"key":"WORKDAY:atmosenergy|wd108|external_career_site","via":"fingerprint","company":"Atmos Energy"}
+{"key":"BREEZY:titan","via":"name","company":"Titan Company"}
+{"key":"ORACLE_RECRUITING:edxn.fa.us2.oraclecloud.com|cx_4001","via":"fingerprint","company":"BXP"}
+{"key":"WORKDAY:broadridge|wd5|careers","via":"fingerprint","company":"Broadridge Financial Solutions"}
+{"key":"WORKDAY:carrier|wd5|jobs","via":"fingerprint","company":"Carrier Global"}
+{"key":"ORACLE_RECRUITING:ehap.fa.us2.oraclecloud.com|cx","via":"fingerprint","company":"Camden Property Trust"}
+{"key":"SUCCESSFACTORS:centerpoin","via":"fingerprint","company":"CenterPoint Energy"}
+{"key":"WORKDAY:myhrabc|wd5|global","via":"fingerprint","company":"Cencora"}
+{"key":"TALEO:cinfin","via":"fingerprint","company":"Cincinnati Financial"}
+{"key":"WORKDAY:cigna|wd5|cignacareers","via":"fingerprint","company":"Cigna"}
+{"key":"GREENHOUSE:taskrabbit","via":"name","company":"Taskrabbit"}
+{"key":"GREENHOUSE:shein","via":"name","company":"Shein"}
+{"key":"GREENHOUSE:udemy","via":"name","company":"Udemy"}
+{"key":"GREENHOUSE:upwork","via":"name","company":"Upwork"}
+{"key":"GREENHOUSE:zocdoc","via":"name","company":"Zocdoc"}
+{"key":"GREENHOUSE:align","via":"name","company":"Align Technology"}
+{"key":"GREENHOUSE:applovin","via":"name","company":"AppLovin"}
+{"key":"WORKDAY:comfortsystemsusa|wd1|corpcareers","via":"fingerprint","company":"Comfort Systems USA"}
+{"key":"GREENHOUSE:axon","via":"name","company":"Axon Enterprise"}
+{"key":"GREENHOUSE:block","via":"name","company":"Block"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_1","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_3004","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_7012","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_4001","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_2001","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|china-career","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_7009","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|singapore-careers","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_7007","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|vietnam-career","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_8001","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_7006","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|philippines-career","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_7008","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|thailand-career","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11001","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11005","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11002","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11003","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11006","via":"fingerprint","company":"Coherent"}
+{"key":"ORACLE_RECRUITING:hcwp.fa.us2.oraclecloud.com|cx_11004","via":"fingerprint","company":"Coherent"}
+{"key":"SUCCESSFACTORS:conaservices","via":"fingerprint","company":"The Coca-Cola Company"}
+{"key":"TEAMTAILOR:jvalle","via":"fingerprint","company":"The Coca-Cola Company"}
+{"key":"WORKDAY:coke|wd1|coca-cola-careers","via":"fingerprint","company":"The Coca-Cola Company"}
+{"key":"WORKDAY:cbrands|wd5|cbi_external_careers","via":"fingerprint","company":"Constellation Brands"}
+{"key":"GREENHOUSE:carvana","via":"name","company":"Carvana"}
+{"key":"GREENHOUSE:coinbase","via":"name","company":"Coinbase"}
+{"key":"GREENHOUSE:costar","via":"name","company":"CoStar Group"}
+{"key":"ICIMS:careers-constellationenergy","via":"fingerprint","company":"Constellation Energy"}
+{"key":"ICIMS:referral-constellationenergy","via":"fingerprint","company":"Constellation Energy"}
+{"key":"ICIMS:employees-constellationenergy","via":"fingerprint","company":"Constellation Energy"}
+{"key":"ORACLE_RECRUITING:hcjy.fa.us2.oraclecloud.com|cx_1","via":"fingerprint","company":"The Cooper Companies"}
+{"key":"GREENHOUSE:datadog","via":"name","company":"Datadog"}
+{"key":"ORACLE_RECRUITING:ejcu.fa.us6.oraclecloud.com|cx_1033","via":"fingerprint","company":"Consolidated Edison"}
+{"key":"GREENHOUSE:edison","via":"name","company":"Edison International"}
+{"key":"WORKDAY:crowdstrike|wd5|crowdstrikecareers","via":"fingerprint","company":"CrowdStrike"}
+{"key":"GREENHOUSE:flex","via":"name","company":"Flex"}
+{"key":"WORKDAY:deckers|wd5|deckers","via":"fingerprint","company":"Deckers Brands"}
+{"key":"ASHBY:flex","via":"name","company":"Flex"}
+{"key":"WORKDAY:corpay|wd103|ext_001","via":"fingerprint","company":"Corpay"}
+{"key":"WORKDAY:davita|wd1|dkc_external","via":"fingerprint","company":"DaVita"}
+{"key":"SUCCESSFACTORS:dteenergyco","via":"fingerprint","company":"DTE Energy"}
+{"key":"GREENHOUSE:eqtcorporation","via":"fingerprint","company":"EQT"}
+{"key":"WORKDAY:elevancehealth|wd1|ant","via":"fingerprint","company":"Elevance Health"}
+{"key":"SUCCESSFACTORS:c0003043182p","via":"fingerprint","company":"Edison International"}
+{"key":"ASHBY:mosaic","via":"name","company":"The Mosaic Company"}
+{"key":"PERSONIO:shpock","via":"name","company":"Shpock"}
+{"key":"ICIMS:attract-careers1-dish","via":"fingerprint","company":"EchoStar"}
+{"key":"ORACLE_RECRUITING:ibxwjb.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Dollar General"}
+{"key":"ORACLE_RECRUITING:ibxwjb.fa.ocs.oraclecloud.com|cx_1001","via":"fingerprint","company":"Dollar General"}
+{"key":"ICIMS:careers-emcorgroup","via":"fingerprint","company":"Emcor"}
+{"key":"SUCCESSFACTORS:dominionrep3","via":"fingerprint","company":"Dominion Energy"}
+{"key":"GREENHOUSE:public","via":"name","company":"Public Service Enterprise Group"}
+{"key":"ASHBY:quanta","via":"name","company":"Quanta Services"}
+{"key":"GREENHOUSE:reddit","via":"name","company":"Reddit"}
+{"key":"ASHBY:reddit","via":"name","company":"Reddit"}
+{"key":"GREENHOUSE:purestorage","via":"fingerprint","company":"Everpure"}
+{"key":"WORKDAY:expedia|wd108|search","via":"fingerprint","company":"Expedia Group"}
+{"key":"ICIMS:careers-exeloncorp","via":"fingerprint","company":"Exelon"}
+{"key":"ICIMS:employees-exeloncorp","via":"fingerprint","company":"Exelon"}
+{"key":"ICIMS:exeloncorp","via":"fingerprint","company":"Exelon"}
+{"key":"WORKDAY:flextronics|wd1|careers","via":"fingerprint","company":"Flex"}
+{"key":"WORKDAY:ffive|wd5|f5jobs","via":"fingerprint","company":"F5"}
+{"key":"GREENHOUSE:twilio","via":"name","company":"Twilio"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"First Solar"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_7","via":"fingerprint","company":"First Solar"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_1001","via":"fingerprint","company":"First Solar"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_4","via":"fingerprint","company":"First Solar"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_2001","via":"fingerprint","company":"First Solar"}
+{"key":"ORACLE_RECRUITING:fa-esbv-saasfaprod1.fa.ocs.oraclecloud.com|cx_10","via":"fingerprint","company":"First Solar"}
+{"key":"WORKDAY:fiserv|wd5|ext","via":"fingerprint","company":"Fiserv"}
+{"key":"WORKDAY:gevernova|wd5|vernova_externalsite","via":"fingerprint","company":"GE Vernova"}
+{"key":"GREENHOUSE:verisign","via":"name","company":"Verisign"}
+{"key":"WORKDAY:geaerospace|wd5|ge_externalsite","via":"fingerprint","company":"GE Aerospace"}
+{"key":"ASHBY:gen-digital","via":"fingerprint","company":"Gen Digital"}
+{"key":"WORKDAY:henryschein|wd1|external_careers","via":"fingerprint","company":"Henry Schein"}
+{"key":"TALEO:henryschein","via":"fingerprint","company":"Henry Schein"}
+{"key":"JAZZHR:henryscheinone","via":"fingerprint","company":"Henry Schein"}
+{"key":"ORACLE_RECRUITING:icfcjb.fa.ocs.oraclecloud.com|aerospace","via":"fingerprint","company":"Honeywell Aerospace"}
+{"key":"GREENHOUSE:unitedstates","via":"name","company":"United States"}
+{"key":"GREENHOUSE:japan","via":"name","company":"Japan"}
+{"key":"SUCCESSFACTORS:freeportmc","via":"fingerprint","company":"Freeport-McMoRan"}
+{"key":"GREENHOUSE:unitedkingdom","via":"name","company":"United Kingdom"}
+{"key":"JAZZHR:healthpeak","via":"fingerprint","company":"Healthpeak Properties"}
+{"key":"GREENHOUSE:switzerland","via":"name","company":"Switzerland"}
+{"key":"GREENHOUSE:canada","via":"name","company":"Canada"}
+{"key":"GREENHOUSE:netherlands","via":"name","company":"Netherlands"}
+{"key":"WORKDAY:homedepot|wd5|careerdepot","via":"fingerprint","company":"Home Depot"}
+{"key":"GREENHOUSE:technology","via":"name","company":"Technology"}
+{"key":"ORACLE_RECRUITING:fa-exty-saasfaprod1.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Howmet Aerospace"}
+{"key":"WORKDAY:hosthotels|wd5|hosthotels","via":"fingerprint","company":"Host Hotels & Resorts"}
+{"key":"WORKDAY:illumina|wd1|illumina-careers","via":"fingerprint","company":"Illumina"}
+{"key":"WORKDAY:illumina|wd1|illumina-universityrecruiting","via":"fingerprint","company":"Illumina"}
+{"key":"WORKDAY:humana|wd5|centerwell_external_career_site","via":"fingerprint","company":"Humana"}
+{"key":"SUCCESSFACTORS:rmk-map","via":"fingerprint","company":"Hubbell"}
+{"key":"GREENHOUSE:taiwan","via":"name","company":"Taiwan"}
+{"key":"ASHBY:netease","via":"name","company":"NetEase"}
+{"key":"ICIMS:globaljobs-incyte","via":"fingerprint","company":"Incyte"}
+{"key":"ICIMS:careers-incyte","via":"fingerprint","company":"Incyte"}
+{"key":"GREENHOUSE:epicgames","via":"name","company":"Epic Games"}
+{"key":"WORKDAY:jbhunt|wd501|careers","via":"fingerprint","company":"J.B. Hunt"}
+{"key":"GREENHOUSE:coupang","via":"name","company":"Coupang"}
+{"key":"GREENHOUSE:stripe","via":"name","company":"Stripe (company)"}
+{"key":"WORKDAY:invitationhomes|wd503|invh","via":"fingerprint","company":"Invitation Homes"}
+{"key":"WORKDAY:dssmith|wd3|careers","via":"fingerprint","company":"International Paper"}
+{"key":"ORACLE_RECRUITING:iazbqy.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"International Paper"}
+{"key":"GREENHOUSE:lyft","via":"name","company":"Lyft"}
+{"key":"GREENHOUSE:instacart","via":"name","company":"Instacart"}
+{"key":"ASHBY:farfetch","via":"name","company":"Farfetch"}
+{"key":"GREENHOUSE:dropbox","via":"name","company":"Dropbox (service)"}
+{"key":"GREENHOUSE:roblox","via":"name","company":"Roblox"}
+{"key":"WORKDAY:jabil|wd5|jabil_careers","via":"fingerprint","company":"Jabil"}
+{"key":"GREENHOUSE:stitchfix","via":"name","company":"Stitch Fix"}
+{"key":"GREENHOUSE:pinterest","via":"name","company":"Pinterest"}
+{"key":"GREENHOUSE:groupon","via":"name","company":"Groupon"}
+{"key":"WORKDAY:kla|wd1|search","via":"fingerprint","company":"KLA"}
+{"key":"GREENHOUSE:stage","via":"fingerprint","company":"Kohlberg Kravis Roberts"}
+{"key":"ASHBY:snowflake","via":"name","company":"Snowflake"}
+{"key":"GREENHOUSE:flexport","via":"name","company":"Flexport"}
+{"key":"DARWINBOX:iiamihrms","via":"fingerprint","company":"Invesco"}
+{"key":"WORKDAY:labcorp|wd1|external","via":"fingerprint","company":"Labcorp"}
+{"key":"GREENHOUSE:okta","via":"name","company":"Okta"}
+{"key":"GREENHOUSE:mongodb","via":"name","company":"MongoDB"}
+{"key":"GREENHOUSE:forbes","via":"name","company":"Forbes"}
+{"key":"GREENHOUSE:australia","via":"name","company":"Australia"}
+{"key":"GREENHOUSE:portugal","via":"name","company":"Portugal"}
+{"key":"GREENHOUSE:unitedarabemirates","via":"name","company":"United Arab Emirates"}
+{"key":"ICIMS:fieldcareers-kindermorgan","via":"fingerprint","company":"Kinder Morgan"}
+{"key":"ICIMS:careers-kindermorgan","via":"fingerprint","company":"Kinder Morgan"}
+{"key":"GREENHOUSE:spain","via":"name","company":"Spain"}
+{"key":"WORKDAY:livenation|wd503|lnexternalsite","via":"fingerprint","company":"Live Nation Entertainment"}
+{"key":"BREEZY:wipro","via":"name","company":"Wipro"}
+{"key":"GREENHOUSE:philippines","via":"name","company":"Philippines"}
+{"key":"PERSONIO:everest","via":"name","company":"Everest Group"}
+{"key":"GREENHOUSE:chile","via":"name","company":"Chile"}
+{"key":"ASHBY:malta","via":"name","company":"Malta"}
+{"key":"GREENHOUSE:colombia","via":"name","company":"Colombia"}
+{"key":"ICIMS:globalcareers-lennox","via":"fingerprint","company":"Lennox International"}
+{"key":"BREEZY:wsi","via":"name","company":"W S Industries (I)"}
+{"key":"WORKDAY:mtb|wd5|mtb","via":"fingerprint","company":"M&T Bank"}
+{"key":"GREENHOUSE:bulgaria","via":"name","company":"Bulgaria"}
+{"key":"WORKDAY:medtronic|wd1|medtroniccareers","via":"fingerprint","company":"Medtronic"}
+{"key":"ASHBY:openai","via":"name","company":"OpenAI"}
+{"key":"GREENHOUSE:anthropic","via":"name","company":"Anthropic"}
+{"key":"WORKDAY:lumentum|wd5|lite","via":"fingerprint","company":"Lumentum"}
+{"key":"GREENHOUSE:databricks","via":"name","company":"Databricks"}
+{"key":"ASHBY:ramp","via":"name","company":"Ramp (company)"}
+{"key":"ASHBY:elevenlabs","via":"name","company":"ElevenLabs"}
+{"key":"ASHBY:kalshi","via":"name","company":"Kalshi"}
+{"key":"GREENHOUSE:figureai","via":"name","company":"Figure AI"}
+{"key":"JOBVITE:martinmarietta","via":"fingerprint","company":"Martin Marietta Materials"}
+{"key":"GREENHOUSE:kalshi","via":"name","company":"Kalshi"}
+{"key":"ASHBY:harvey","via":"name","company":"Harvey (software)"}
+{"key":"GREENHOUSE:scaleai","via":"name","company":"Scale AI"}
+{"key":"ASHBY:plaid","via":"name","company":"Plaid (company)"}
+{"key":"ASHBY:opensea","via":"name","company":"OpenSea"}
+{"key":"GREENHOUSE:discord","via":"name","company":"Discord (software)"}
+{"key":"ASHBY:lovable","via":"name","company":"Lovable (company)"}
+{"key":"ASHBY:openevidence","via":"name","company":"OpenEvidence"}
+{"key":"ASHBY:thinkingmachines","via":"name","company":"Thinking Machines Lab"}
+{"key":"GREENHOUSE:helsing","via":"name","company":"Helsing (company)"}
+{"key":"GREENHOUSE:lovable","via":"name","company":"Lovable (company)"}
+{"key":"ASHBY:alchemy","via":"name","company":"Alchemy (company)"}
+{"key":"WORKDAY:micron|wd1|external","via":"fingerprint","company":"Micron Technology"}
+{"key":"GREENHOUSE:celonis","via":"name","company":"Celonis"}
+{"key":"GREENHOUSE:colossalbiosciences","via":"name","company":"Colossal Biosciences"}
+{"key":"ASHBY:whoop","via":"name","company":"WHOOP (company)"}
+{"key":"ASHBY:mercor","via":"name","company":"Mercor"}
+{"key":"ASHBY:vercel","via":"name","company":"Vercel"}
+{"key":"GREENHOUSE:gusto","via":"name","company":"Gusto (software)"}
+{"key":"GREENHOUSE:ripple","via":"name","company":"Ripple Labs"}
+{"key":"ASHBY:replit","via":"name","company":"Replit"}
+{"key":"GREENHOUSE:vercel","via":"name","company":"Vercel"}
+{"key":"ASHBY:bolt","via":"name","company":"Bolt (company)"}
+{"key":"ASHBY:snyk","via":"name","company":"Snyk"}
+{"key":"GREENHOUSE:neuralink","via":"name","company":"Neuralink"}
+{"key":"SUCCESSFACTORS:moodysprod","via":"fingerprint","company":"Moody's"}
+{"key":"ASHBY:airwallex","via":"name","company":"Airwallex"}
+{"key":"GREENHOUSE:tanium","via":"name","company":"Tanium"}
+{"key":"ASHBY:carta","via":"name","company":"Carta (software company)"}
+{"key":"ASHBY:dapper","via":"name","company":"Dapper Labs"}
+{"key":"GREENHOUSE:nuro","via":"name","company":"Nuro"}
+{"key":"ASHBY:cohere","via":"name","company":"Cohere"}
+{"key":"ASHBY:1password","via":"name","company":"1Password"}
+{"key":"GREENHOUSE:carta","via":"name","company":"Carta (software company)"}
+{"key":"ASHBY:sandboxaq","via":"name","company":"SandboxAQ"}
+{"key":"GREENHOUSE:psiquantum","via":"name","company":"PsiQuantum"}
+{"key":"WORKDAY:mosaic|wd5|mosaic","via":"fingerprint","company":"The Mosaic Company"}
+{"key":"SUCCESSFACTORS:c0004920031p","via":"fingerprint","company":"NRG Energy"}
+{"key":"ASHBY:cloudkitchens","via":"name","company":"CloudKitchens"}
+{"key":"ASHBY:legora","via":"name","company":"Legora"}
+{"key":"ASHBY:hopper","via":"name","company":"Hopper (company)"}
+{"key":"ASHBY:qonto","via":"name","company":"Qonto"}
+{"key":"GREENHOUSE:traderepublic","via":"name","company":"Trade Republic"}
+{"key":"ASHBY:pleo","via":"name","company":"Pleo"}
+{"key":"WORKDAY:nxp|wd3|careers","via":"fingerprint","company":"NXP Semiconductors"}
+{"key":"GREENHOUSE:onetrust","via":"name","company":"OneTrust"}
+{"key":"ASHBY:sorare","via":"name","company":"Sorare"}
+{"key":"WORKDAY:modernatx|wd1|m_tx","via":"fingerprint","company":"Moderna"}
+{"key":"GREENHOUSE:dataiku","via":"name","company":"Dataiku"}
+{"key":"WORKDAY:oxy|wd5|corporate","via":"fingerprint","company":"Occidental Petroleum"}
+{"key":"WORKDAY:oxy|wd5|universityrelations","via":"fingerprint","company":"Occidental Petroleum"}
+{"key":"GREENHOUSE:quince","via":"name","company":"Quince (company)"}
+{"key":"ASHBY:patreon","via":"name","company":"Patreon"}
+{"key":"GREENHOUSE:bitpanda","via":"name","company":"Bitpanda"}
+{"key":"BREEZY:accenture","via":"name","company":"Accenture"}
+{"key":"ASHBY:niantic","via":"name","company":"Niantic (company)"}
+{"key":"GREENHOUSE:branchmetrics","via":"name","company":"Branch Metrics"}
+{"key":"GREENHOUSE:stockx","via":"name","company":"StockX"}
+{"key":"ASHBY:blockstream","via":"name","company":"Blockstream"}
+{"key":"ASHBY:consensys","via":"name","company":"ConsenSys"}
+{"key":"ASHBY:verkada","via":"name","company":"Verkada"}
+{"key":"GREENHOUSE:mirakl","via":"name","company":"Mirakl"}
+{"key":"GREENHOUSE:n26","via":"name","company":"N26"}
+{"key":"GREENHOUSE:consensys","via":"name","company":"ConsenSys"}
+{"key":"GREENHOUSE:verkada","via":"name","company":"Verkada"}
+{"key":"SUCCESSFACTORS:nucorcorpo","via":"fingerprint","company":"Nucor"}
+{"key":"GREENHOUSE:calendly","via":"name","company":"Calendly"}
+{"key":"GREENHOUSE:contentful","via":"name","company":"Contentful"}
+{"key":"GREENHOUSE:forter","via":"name","company":"Forter"}
+{"key":"ORACLE_RECRUITING:hctz.fa.us2.oraclecloud.com|cx_1001","via":"fingerprint","company":"Onsemi"}
+{"key":"ASHBY:abridge","via":"name","company":"Abridge"}
+{"key":"ASHBY:illumio","via":"name","company":"Illumio"}
+{"key":"WORKDAY:oneok|wd1|oneok","via":"fingerprint","company":"Oneok"}
+{"key":"WORKDAY:otis|wd504|rec_ext_gateway","via":"fingerprint","company":"Otis Worldwide"}
+{"key":"GREENHOUSE:astranis","via":"name","company":"Astranis"}
+{"key":"GREENHOUSE:masterclass","via":"name","company":"MasterClass"}
+{"key":"GREENHOUSE:dreamgames","via":"name","company":"Dream Games"}
+{"key":"ASHBY:honeybook","via":"name","company":"HoneyBook"}
+{"key":"GREENHOUSE:nextiva","via":"name","company":"Nextiva"}
+{"key":"ASHBY:keeptruckin","via":"name","company":"KeepTruckin"}
+{"key":"GREENHOUSE:exabeam","via":"name","company":"Exabeam"}
+{"key":"ASHBY:acorns","via":"name","company":"Acorns (company)"}
+{"key":"ASHBY:webflow","via":"name","company":"Webflow"}
+{"key":"BREEZY:alliance","via":"name","company":"Alliance Global"}
+{"key":"GREENHOUSE:algolia","via":"name","company":"Algolia"}
+{"key":"GREENHOUSE:transmitsecurity","via":"name","company":"Transmit Security"}
+{"key":"LEVER:palantir","via":"fingerprint","company":"Palantir Technologies"}
+{"key":"GREENHOUSE:webflow","via":"name","company":"Webflow"}
+{"key":"WORKDAY:odfl|wd1|odfl_careers","via":"fingerprint","company":"Old Dominion Freight Line"}
+{"key":"WORKDAY:odfl|wd1|odfl_careers&","via":"fingerprint","company":"Old Dominion Freight Line"}
+{"key":"ASHBY:clickhouse","via":"name","company":"ClickHouse"}
+{"key":"GREENHOUSE:appsflyer","via":"name","company":"AppsFlyer"}
+{"key":"ICIMS:internal-paychex","via":"fingerprint","company":"Paychex"}
+{"key":"GREENHOUSE:calm","via":"name","company":"Calm (company)"}
+{"key":"ASHBY:zilch","via":"name","company":"Zilch (company)"}
+{"key":"GREENHOUSE:druva","via":"name","company":"Druva"}
+{"key":"GREENHOUSE:formlabs","via":"name","company":"Formlabs"}
+{"key":"BREEZY:amazon","via":"name","company":"Amazon (company)"}
+{"key":"ASHBY:musinsa","via":"name","company":"Musinsa"}
+{"key":"GREENHOUSE:unqork","via":"name","company":"Unqork"}
+{"key":"GREENHOUSE:swordhealth","via":"name","company":"Sword Health"}
+{"key":"ASHBY:quora","via":"name","company":"Quora"}
+{"key":"ASHBY:trulioo","via":"name","company":"Trulioo"}
+{"key":"GREENHOUSE:lightricks","via":"name","company":"Lightricks"}
+{"key":"ASHBY:voodoo","via":"name","company":"Voodoo (company)"}
+{"key":"WORKDAY:paloaltonetworks|wd5|panwexternalcareers","via":"fingerprint","company":"Palo Alto Networks"}
+{"key":"ASHBY:wayflyer","via":"name","company":"Wayflyer"}
+{"key":"GREENHOUSE:workato","via":"name","company":"Workato"}
+{"key":"ICIMS:careers-pplweb","via":"fingerprint","company":"PPL"}
+{"key":"ICIMS:team","via":"fingerprint","company":"PPL"}
+{"key":"GREENHOUSE:solarisbank","via":"name","company":"Solarisbank"}
+{"key":"ASHBY:vanta","via":"name","company":"Vanta (company)"}
+{"key":"ASHBY:airbyte","via":"name","company":"Airbyte"}
+{"key":"ASHBY:andela","via":"name","company":"Andela"}
+{"key":"GREENHOUSE:cognite","via":"name","company":"Cognite"}
+{"key":"ASHBY:podium","via":"name","company":"Podium (company)"}
+{"key":"GREENHOUSE:homelight","via":"name","company":"HomeLight"}
+{"key":"GREENHOUSE:cultureamp","via":"name","company":"Culture Amp"}
+{"key":"GREENHOUSE:idme","via":"name","company":"ID.me"}
+{"key":"GREENHOUSE:cabify","via":"name","company":"Cabify"}
+{"key":"ASHBY:stash","via":"name","company":"Stash (company)"}
+{"key":"GREENHOUSE:netdocuments","via":"name","company":"NetDocuments"}
+{"key":"ASHBY:airtable","via":"name","company":"Airtable"}
+{"key":"ICIMS:careers-quanta","via":"fingerprint","company":"Quanta Services"}
+{"key":"ICIMS:allcareers-quanta","via":"fingerprint","company":"Quanta Services"}
+{"key":"ASHBY:deel","via":"name","company":"Deel (company)"}
+{"key":"GREENHOUSE:distrokid","via":"name","company":"DistroKid"}
+{"key":"GREENHOUSE:feedzai","via":"name","company":"Feedzai"}
+{"key":"ASHBY:marshmallow","via":"name","company":"Marshmallow (company)"}
+{"key":"GREENHOUSE:yugabyte","via":"name","company":"Yugabyte"}
+{"key":"GREENHOUSE:airtable","via":"name","company":"Airtable"}
+{"key":"ASHBY:forto","via":"name","company":"Forto"}
+{"key":"ICIMS:careershk-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:careersindonesiapam-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:careersthailandpam-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:careersmalaysia-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:careerssingapore-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:careers-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:internalspanish-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"ICIMS:internal-principal","via":"fingerprint","company":"Principal Financial Group"}
+{"key":"WORKDAY:qnity|wd503|jobs","via":"fingerprint","company":"Qnity Electronics"}
+{"key":"ASHBY:workhuman","via":"name","company":"Workhuman"}
+{"key":"PERSONIO:ppl","via":"name","company":"PPL"}
+{"key":"ASHBY:sisense","via":"name","company":"Sisense"}
+{"key":"GREENHOUSE:intercom","via":"name","company":"Intercom (company)"}
+{"key":"GREENHOUSE:blockchain","via":"name","company":"Blockchain"}
+{"key":"ASHBY:substack","via":"name","company":"Substack"}
+{"key":"ASHBY:zego","via":"name","company":"Zego"}
+{"key":"ASHBY:benevity","via":"name","company":"Benevity"}
+{"key":"ASHBY:classdojo","via":"name","company":"ClassDojo"}
+{"key":"GREENHOUSE:emplifi","via":"name","company":"Emplifi"}
+{"key":"ASHBY:gelato","via":"name","company":"Gelato"}
+{"key":"GREENHOUSE:gymshark","via":"name","company":"Gymshark"}
+{"key":"GREENHOUSE:clara","via":"name","company":"Clara (company)"}
+{"key":"ORACLE_RECRUITING:hdox.fa.us6.oraclecloud.com|cx_1","via":"fingerprint","company":"Quest Diagnostics"}
+{"key":"ASHBY:improbable","via":"name","company":"Improbable (company)"}
+{"key":"GREENHOUSE:getyourguide","via":"name","company":"GetYourGuide"}
+{"key":"GREENHOUSE:glance","via":"name","company":"Glance (company)"}
+{"key":"GREENHOUSE:grover","via":"name","company":"Grover"}
+{"key":"ASHBY:morningconsult","via":"name","company":"Morning Consult"}
+{"key":"GREENHOUSE:lookout","via":"name","company":"Lookout"}
+{"key":"WORKDAY:rockwellautomation|wd1|external_rockwell_automation","via":"fingerprint","company":"Rockwell Automation"}
+{"key":"ASHBY:redis","via":"name","company":"Redis Labs"}
+{"key":"ASHBY:sift","via":"name","company":"Sift"}
+{"key":"GREENHOUSE:picsart","via":"name","company":"Picsart"}
+{"key":"GREENHOUSE:pandadoc","via":"name","company":"PandaDoc"}
+{"key":"GREENHOUSE:pantheon","via":"name","company":"Pantheon Systems"}
+{"key":"ASHBY:tractable","via":"name","company":"Tractable (company)"}
+{"key":"ASHBY:synthesia","via":"name","company":"Synthesia (company)"}
+{"key":"GREENHOUSE:smartasset","via":"name","company":"SmartAsset"}
+{"key":"ASHBY:trustly","via":"name","company":"Trustly"}
+{"key":"GREENHOUSE:tenstorrent","via":"name","company":"Tenstorrent"}
+{"key":"GREENHOUSE:voxmedia","via":"name","company":"Vox Media"}
+{"key":"LEVER:skydance","via":"fingerprint","company":"Skydance"}
+{"key":"ASHBY:neofinancial","via":"name","company":"Neo Financial"}
+{"key":"ICIMS:bughouse-rollins","via":"fingerprint","company":"Rollins"}
+{"key":"LEVER:meesho","via":"name","company":"Meesho"}
+{"key":"GREENHOUSE:scandit","via":"name","company":"Scandit"}
+{"key":"ASHBY:cursor","via":"name","company":"Cursor (company)"}
+{"key":"ORACLE_RECRUITING:ejhp.fa.us6.oraclecloud.com|cx_2","via":"fingerprint","company":"Sherwin-Williams"}
+{"key":"ICIMS:careers-snapon","via":"fingerprint","company":"Snap-on"}
+{"key":"ASHBY:nubank","via":"name","company":"Nubank"}
+{"key":"GREENHOUSE:didi","via":"name","company":"DiDi"}
+{"key":"GREENHOUSE:spacex","via":"name","company":"SpaceX"}
+{"key":"GREENHOUSE:nubank","via":"name","company":"Nubank"}
+{"key":"SUCCESSFACTORS:skyworks","via":"fingerprint","company":"Skyworks Solutions"}
+{"key":"ASHBY:uipath","via":"name","company":"UiPath"}
+{"key":"ASHBY:figma","via":"name","company":"Figma"}
+{"key":"GREENHOUSE:coreweave","via":"name","company":"CoreWeave"}
+{"key":"GREENHOUSE:adyen","via":"name","company":"Adyen"}
+{"key":"GREENHOUSE:robinhood","via":"name","company":"Robinhood (company)"}
+{"key":"GREENHOUSE:figma","via":"name","company":"Figma"}
+{"key":"ASHBY:deliveroo","via":"name","company":"Deliveroo"}
+{"key":"GREENHOUSE:wolt","via":"name","company":"Wolt"}
+{"key":"GREENHOUSE:toast","via":"name","company":"Toast"}
+{"key":"GREENHOUSE:roivantsciences","via":"name","company":"Roivant Sciences"}
+{"key":"GREENHOUSE:deliveroo","via":"name","company":"Deliveroo"}
+{"key":"GREENHOUSE:squarespace","via":"name","company":"Squarespace"}
+{"key":"GREENHOUSE:gitlab","via":"name","company":"GitLab"}
+{"key":"GREENHOUSE:sofi","via":"name","company":"SoFi"}
+{"key":"GREENHOUSE:samsara","via":"name","company":"Samsara (company)"}
+{"key":"ASHBY:amplitude","via":"name","company":"Amplitude (company)"}
+{"key":"GREENHOUSE:krafton","via":"name","company":"Krafton"}
+{"key":"WORKDAY:simon|wd1|simon","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:signetjewelers|wd1|signetjeweleryretailsales","via":"fingerprint","company":"Simon Property Group"}
+{"key":"ORACLE_RECRUITING:hcml.fa.us2.oraclecloud.com|aeo-careers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:cpk|wd503|cpk_field","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:everythingbutwater|wd5|external","via":"fingerprint","company":"Simon Property Group"}
+{"key":"ICIMS:express","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:jdgroupnam|wd1|jdfl_store_careers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"SMARTRECRUITERS:hmgroup","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:abercrombie|wd108|","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:jcrew|wd1|jcrewcareers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"JAZZHR:loccitaneenprovence","via":"fingerprint","company":"Simon Property Group"}
+{"key":"ORACLE_RECRUITING:ebwh.fa.us2.oraclecloud.com|cx_1001","via":"fingerprint","company":"Simon Property Group"}
+{"key":"ORACLE_RECRUITING:ekaw.fa.us2.oraclecloud.com|cx","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:nordstrom|wd501|nordstrom_careers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:childrensplace|wd1|tcp02","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:capri|wd1|jimmychoocareers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:swarovski|wd3|swarovski","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:oxford|wd5|tommybahamaus","via":"fingerprint","company":"Simon Property Group"}
+{"key":"ORACLE_RECRUITING:ekkf.fa.em2.oraclecloud.com|cx_1","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:vfc|wd5|vans_careers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"JAZZHR:marcjacobs","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:capri|wd1|michael_kors","via":"fingerprint","company":"Simon Property Group"}
+{"key":"WORKDAY:jcrew|wd1|madewellcareers","via":"fingerprint","company":"Simon Property Group"}
+{"key":"TALEO:tbe","via":"fingerprint","company":"Simon Property Group"}
+{"key":"GREENHOUSE:ginkgobioworks","via":"name","company":"Ginkgo Bioworks"}
+{"key":"GREENHOUSE:wise","via":"name","company":"Wise (company)"}
+{"key":"BREEZY:capgemini","via":"name","company":"Capgemini"}
+{"key":"ASHBY:purestorage","via":"name","company":"Pure Storage"}
+{"key":"GREENHOUSE:purestorage","via":"name","company":"Pure Storage"}
+{"key":"ASHBY:pivotal","via":"name","company":"Pivotal Software"}
+{"key":"GREENHOUSE:cloudflare","via":"name","company":"Cloudflare"}
+{"key":"GREENHOUSE:coursera","via":"name","company":"Coursera"}
+{"key":"GREENHOUSE:mercari","via":"name","company":"Mercari"}
+{"key":"ICIMS:careers-steeldynamics","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-omnisource","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-newmillennium","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-aluminumdynamics","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-sdilafarga","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-vulcan","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-superioraluminumalloys","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-biocarbonsolutions","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"ICIMS:careers-steelofwestvirginia","via":"fingerprint","company":"Steel Dynamics"}
+{"key":"WORKDAY:statestreet|wd1|global","via":"fingerprint","company":"State Street"}
+{"key":"WORKDAY:sbdinc|wd1|stanley_black_decker_career_site","via":"fingerprint","company":"Stanley Black & Decker"}
+{"key":"GREENHOUSE:roku","via":"name","company":"Roku"}
+{"key":"WORKDAY:healthcare|wd1|search","via":"fingerprint","company":"Solventum"}
+{"key":"WORKDAY:healthcare|wd1|search&","via":"fingerprint","company":"Solventum"}
+{"key":"GREENHOUSE:careem","via":"name","company":"Careem"}
+{"key":"SUCCESSFACTORS:supermicro","via":"fingerprint","company":"Supermicro"}
+{"key":"ASHBY:loom","via":"name","company":"Loom"}
+{"key":"WORKDAY:troweprice|wd5|troweprice","via":"fingerprint","company":"T. Rowe Price"}
+{"key":"WORKDAY:troweprice|wd5|trowepriceinternational","via":"fingerprint","company":"T. Rowe Price"}
+{"key":"GREENHOUSE:onemedical","via":"name","company":"One Medical"}
+{"key":"GREENHOUSE:duolingo","via":"name","company":"Duolingo"}
+{"key":"ASHBY:sonder","via":"name","company":"Sonder"}
+{"key":"WORKDAY:stryker|wd1|strykercareers","via":"fingerprint","company":"Stryker"}
+{"key":"GREENHOUSE:vonage","via":"name","company":"Vonage"}
+{"key":"GREENHOUSE:truecaller","via":"name","company":"Truecaller"}
+{"key":"GREENHOUSE:newrelic","via":"name","company":"New Relic"}
+{"key":"BREEZY:concentrix","via":"name","company":"Concentrix"}
+{"key":"GREENHOUSE:autotrader","via":"name","company":"Autotrader Group"}
+{"key":"WORKDAY:travelers|wd5|external","via":"fingerprint","company":"The Travelers Companies"}
+{"key":"WORKDAY:tysonfoods|wd5|tsn","via":"fingerprint","company":"Tyson Foods"}
+{"key":"WORKDAY:tysonfoods|wd5|tsn5","via":"fingerprint","company":"Tyson Foods"}
+{"key":"WORKDAY:tysonfoods|wd5|tsn1","via":"fingerprint","company":"Tyson Foods"}
+{"key":"WORKDAY:usbank|wd1|us_bank_careers","via":"fingerprint","company":"U.S. Bancorp"}
+{"key":"GREENHOUSE:imi","via":"name","company":"IMI"}
+{"key":"GREENHOUSE:jdsports","via":"name","company":"JD Sports"}
+{"key":"ICIMS:fdcnmcareers-ulta","via":"fingerprint","company":"Ulta Beauty"}
+{"key":"ICIMS:ulta","via":"fingerprint","company":"Ulta Beauty"}
+{"key":"ICIMS:cdcmcareers-ulta","via":"fingerprint","company":"Ulta Beauty"}
+{"key":"TALEO:valero","via":"fingerprint","company":"Valero Energy"}
+{"key":"WORKDAY:ventas|wd503|ventas_careers","via":"fingerprint","company":"Ventas (company)"}
+{"key":"GREENHOUSE:wpp","via":"name","company":"WPP"}
+{"key":"WORKDAY:vst|wd5|vistra_careers","via":"fingerprint","company":"Vistra"}
+{"key":"GREENHOUSE:verisign","via":"fingerprint","company":"Verisign"}
+{"key":"TALEO:uhg","via":"fingerprint","company":"UnitedHealth Group"}
+{"key":"BREEZY:embraer","via":"name","company":"Embraer"}
+{"key":"ICIMS:careers-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"ICIMS:careers-apac-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"ICIMS:careers-spain-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"ICIMS:careers-canada-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"ICIMS:careers-germany-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"ICIMS:careers-uknordicswitz-berkley","via":"fingerprint","company":"W. R. Berkley"}
+{"key":"SMARTRECRUITERS:my-applications","via":"fingerprint","company":"Wabtec"}
+{"key":"GREENHOUSE:emi","via":"name","company":"EMI"}
+{"key":"BREEZY:exxonmobil","via":"name","company":"ExxonMobil"}
+{"key":"WORKDAY:corteva|wd5|corteva","via":"fingerprint","company":"Vylor"}
+{"key":"BREEZY:fedex","via":"name","company":"FedEx"}
+{"key":"ORACLE_RECRUITING:ehac.fa.us6.oraclecloud.com|cx_1","via":"fingerprint","company":"Williams-Sonoma"}
+{"key":"WORKDAY:workday|wd5|workday","via":"fingerprint","company":"Workday"}
+{"key":"GREENHOUSE:lattice","via":"name","company":"Lattice Group"}
+{"key":"SMARTRECRUITERS:westerndigital","via":"fingerprint","company":"Western Digital"}
+{"key":"SUCCESSFACTORS:c0000160857p","via":"fingerprint","company":"West Pharmaceutical Services"}
+{"key":"TALEO:weyerhaeuser","via":"fingerprint","company":"Weyerhaeuser"}
+{"key":"LEVER:nava","via":"name","company":"NAVA"}
+{"key":"ASHBY:resolution","via":"name","company":"Resolution"}
+{"key":"WORKDAY:zoetis|wd5|zoetis","via":"fingerprint","company":"Zoetis"}
+{"key":"BREEZY:globallogic","via":"name","company":"GlobalLogic"}
+{"key":"BREEZY:gopro","via":"name","company":"GoPro"}
+{"key":"ASHBY:eon","via":"name","company":"E.ON"}
+{"key":"GREENHOUSE:scout24","via":"name","company":"Scout24"}
+{"key":"GREENHOUSE:metro","via":"name","company":"Metro"}
+{"key":"BREEZY:hankook","via":"name","company":"Hankook"}
+{"key":"PERSONIO:ssc","via":"name","company":"SS&C Technologies"}
+{"key":"GREENHOUSE:hellofresh","via":"name","company":"HelloFresh"}
+{"key":"ASHBY:vinci","via":"name","company":"Vinci"}
+{"key":"BREEZY:huawei","via":"name","company":"Huawei"}
+{"key":"BREEZY:ibm","via":"name","company":"IBM"}
+{"key":"BREEZY:indeed","via":"name","company":"Indeed"}
+{"key":"BREEZY:intel","via":"name","company":"Intel"}
+{"key":"BREEZY:isuzu","via":"name","company":"Isuzu"}
+{"key":"BREEZY:kirin","via":"name","company":"Kirin Company"}
+{"key":"PERSONIO:alchemy","via":"name","company":"Alchemy (company)"}
+{"key":"BREEZY:lazada","via":"name","company":"Lazada Group"}
+{"key":"BREEZY:lindt","via":"name","company":"Lindt"}
+{"key":"PERSONIO:bolt","via":"name","company":"Bolt (company)"}
+{"key":"BREEZY:lopez","via":"name","company":"Lopez Holdings"}
+{"key":"PERSONIO:personio","via":"name","company":"Personio"}
+{"key":"WORKDAY:sec|wd3|samsung_careers","via":"fingerprint","company":"Samsung Electronics"}
+{"key":"BREEZY:microsoft","via":"name","company":"Microsoft"}
+{"key":"WORKDAY:trafigura|wd3|trafiguracareersite","via":"fingerprint","company":"Trafigura"}
+{"key":"BREEZY:nike","via":"name","company":"Nike"}
+{"key":"BREEZY:ooredoo","via":"name","company":"Ooredoo"}
+{"key":"BREEZY:oracle","via":"name","company":"Oracle"}
+{"key":"BREEZY:orange","via":"name","company":"Orange"}
+{"key":"BREEZY:paypal","via":"name","company":"PayPal"}
+{"key":"WORKDAY:zillow|wd5|zillow_group_external","via":"fingerprint","company":"Zillow"}
+{"key":"WORKDAY:expedia|wd108|search","via":"fingerprint","company":"Expedia"}
+{"key":"ORACLE_RECRUITING:ejzg.fa.us6.oraclecloud.com|cx_1","via":"fingerprint","company":"Travelport"}
+{"key":"BREEZY:pioneer","via":"name","company":"Pioneer"}
+{"key":"JOBVITE:shutterfly","via":"fingerprint","company":"Shutterfly"}
+{"key":"LEVER:matchgroup","via":"fingerprint","company":"Match Group"}
+{"key":"BREEZY:pwc","via":"name","company":"PwC"}
+{"key":"WORKDAY:wonder|wd1|grubhub_careers","via":"fingerprint","company":"Grubhub"}
+{"key":"WORKDAY:wonder|wd1|grubhub_careers&quot;,","via":"fingerprint","company":"Grubhub"}
+{"key":"WORKDAY:overstock|wd5|bedbathandbeyond_careers","via":"fingerprint","company":"Bed Bath & Beyond (online retailer)"}
+{"key":"WORKDAY:cdk|wd1|cdk","via":"fingerprint","company":"CDK Global"}
+{"key":"BREEZY:recruit","via":"name","company":"Recruit (company)"}
+{"key":"PERSONIO:einride","via":"name","company":"Einride"}
+{"key":"WORKDAY:rackspace|wd1|external","via":"fingerprint","company":"Rackspace"}
+{"key":"GREENHOUSE:flexport","via":"fingerprint","company":"Flexport"}
+{"key":"WORKDAY:goto|wd5|gotocareers","via":"fingerprint","company":"LogMeIn"}
+{"key":"WORKDAY:unitytech|wd1|unity","via":"fingerprint","company":"Unity Technologies"}
+{"key":"JOBVITE:__assets__","via":"fingerprint","company":"J2 Global"}
+{"key":"ASHBY:snowflake","via":"fingerprint","company":"Snowflake"}
+{"key":"ICIMS:careers-americas","via":"fingerprint","company":"Atlassian"}
+{"key":"ICIMS:careers-apac-atlassian","via":"fingerprint","company":"Atlassian"}
+{"key":"ICIMS:globalcareers-atlassian","via":"fingerprint","company":"Atlassian"}
+{"key":"ICIMS:globalmobility-careers-atlassian","via":"fingerprint","company":"Atlassian"}
+{"key":"ICIMS:campus-americas","via":"fingerprint","company":"Atlassian"}
+{"key":"ICIMS:campus-globalcareers-atlassian","via":"fingerprint","company":"Atlassian"}
+{"key":"WORKDAY:cisco|wd5|cisco_careers","via":"fingerprint","company":"Splunk"}
+{"key":"WORKDAY:kyndryl|wd5|kyndrylprofessionalcareers","via":"fingerprint","company":"Kyndryl"}
+{"key":"WORKDAY:kyndryl|wd5|kyndrylearlycareers","via":"fingerprint","company":"Kyndryl"}
+{"key":"WORKDAY:ringcentral|wd1|ringcentral_careers","via":"fingerprint","company":"RingCentral"}
+{"key":"WORKDAY:tibco|wd5|cloud_software_group","via":"fingerprint","company":"Citrix Systems"}
+{"key":"BREEZY:shopee","via":"name","company":"Shopee"}
+{"key":"BREEZY:tcl","via":"name","company":"TCL Technology"}
+{"key":"BREEZY:telefonica","via":"name","company":"Telefonica"}
+{"key":"BREEZY:unilever","via":"name","company":"Unilever"}
+{"key":"BREEZY:vestas","via":"name","company":"Vestas"}
+{"key":"BREEZY:visa","via":"name","company":"Visa"}
+{"key":"BREEZY:yandex","via":"name","company":"Yandex"}
+{"key":"BREEZY:shoprite","via":"name","company":"Shoprite Holdings"}
+{"key":"GREENHOUSE:anthropic","via":"fingerprint","company":"Anthropic"}
+{"key":"ASHBY:ethereum-foundation","via":"fingerprint","company":"Ethereum"}
+{"key":"ASHBY:ssi","via":"fingerprint","company":"Safe Superintelligence"}
+{"key":"ASHBY:cognition","via":"fingerprint","company":"Cognition AI"}
+{"key":"ASHBY:helion","via":"fingerprint","company":"Helion Energy"}
+{"key":"ASHBY:mistral.ai","via":"fingerprint","company":"Mistral AI"}
+{"key":"ASHBY:plaid","via":"fingerprint","company":"Plaid (company)"}
+{"key":"ASHBY:thinkingmachines","via":"fingerprint","company":"Thinking Machines Lab"}
+{"key":"ASHBY:checkout.com","via":"fingerprint","company":"Checkout.com"}
+{"key":"BREEZY:tcl","via":"name","company":"TCL"}
+{"key":"LEVER:rupa","via":"name","company":"Rupa & Company"}
+{"key":"ASHBY:notion","via":"fingerprint","company":"Notion (productivity software)"}
+{"key":"GREENHOUSE:colossalbiosciences","via":"fingerprint","company":"Colossal Biosciences"}
+{"key":"LEVER:goodleap","via":"fingerprint","company":"GoodLeap"}
+{"key":"LEVER:shieldai","via":"fingerprint","company":"Shield AI"}
+{"key":"GREENHOUSE:aechelontechnology","via":"fingerprint","company":"Shield AI"}
+{"key":"GREENHOUSE:tanium","via":"fingerprint","company":"Tanium"}
+{"key":"ASHBY:replit","via":"fingerprint","company":"Replit"}
+{"key":"GREENHOUSE:vercel","via":"fingerprint","company":"Vercel"}
+{"key":"ASHBY:mercor","via":"fingerprint","company":"Mercor"}
+{"key":"WORKDAY:outsystems|wd503|outsystems","via":"fingerprint","company":"OutSystems"}
+{"key":"ASHBY:snyk","via":"fingerprint","company":"Snyk"}
+{"key":"ASHBY:1password","via":"fingerprint","company":"1Password"}
+{"key":"ASHBY:cohere","via":"fingerprint","company":"Cohere"}
+{"key":"GREENHOUSE:psiquantum","via":"fingerprint","company":"PsiQuantum"}
+{"key":"LEVER:cred","via":"fingerprint","company":"CRED"}
+{"key":"WORKDAY:automationanywhere|wd5|automationanywherejobs","via":"fingerprint","company":"Automation Anywhere"}
+{"key":"GREENHOUSE:icapitalnetwork","via":"fingerprint","company":"ICapital"}
+{"key":"GREENHOUSE:yuma","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"BREEZY:djamo","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"ASHBY:paxos","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"GREENHOUSE:openzeppelin","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"ASHBY:kraken.com","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"GREENHOUSE:coinbase","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"GREENHOUSE:figure","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"GREENHOUSE:blockchain","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"ASHBY:elliptic","via":"fingerprint","company":"Digital Currency Group"}
+{"key":"ASHBY:hopper","via":"fingerprint","company":"Hopper (company)"}
+{"key":"GREENHOUSE:oura","via":"fingerprint","company":"Oura Health"}
+{"key":"LEVER:qonto","via":"fingerprint","company":"Qonto"}
+{"key":"LEVER:animocabrands","via":"fingerprint","company":"Animoca Brands"}
+{"key":"ASHBY:chainalysis-careers","via":"fingerprint","company":"Chainalysis"}
+{"key":"ASHBY:chainalysis-government-solutions","via":"fingerprint","company":"Chainalysis"}
+{"key":"WORKDAY:arcticwolf|wd1|external","via":"fingerprint","company":"Arctic Wolf Networks"}
+{"key":"GREENHOUSE:quince","via":"fingerprint","company":"Quince (company)"}
+{"key":"GREENHOUSE:dataiku","via":"fingerprint","company":"Dataiku"}
+{"key":"PERSONIO:homeserve","via":"name","company":"Homeserve"}
+{"key":"WORKDAY:dataminr|wd12|dataminr","via":"fingerprint","company":"Dataminr"}
+{"key":"PERSONIO:lucas","via":"name","company":"Lucas Industries"}
+{"key":"LEVER:houzz","via":"fingerprint","company":"Houzz"}
+{"key":"WORKDAY:browserstack|wd3|external","via":"fingerprint","company":"BrowserStack"}
+{"key":"ASHBY:clubhouse","via":"fingerprint","company":"Clubhouse (app)"}
+{"key":"PERSONIO:pando","via":"name","company":"P&O"}
+{"key":"GREENHOUSE:n26","via":"fingerprint","company":"N26"}
+{"key":"GREENHOUSE:mirakl","via":"fingerprint","company":"Mirakl"}
+{"key":"GREENHOUSE:mirakllabs","via":"fingerprint","company":"Mirakl"}
+{"key":"GREENHOUSE:miraklamer","via":"fingerprint","company":"Mirakl"}
+{"key":"GREENHOUSE:miraklfr","via":"fingerprint","company":"Mirakl"}
+{"key":"GREENHOUSE:japan","via":"fingerprint","company":"Mirakl"}
+{"key":"ASHBY:blockstream","via":"fingerprint","company":"Blockstream"}
+{"key":"LEVER:plus-2","via":"fingerprint","company":"Plus (autonomous trucking)"}
+{"key":"GREENHOUSE:verkada2","via":"fingerprint","company":"Verkada"}
+{"key":"GREENHOUSE:verkada","via":"fingerprint","company":"Verkada"}
+{"key":"ASHBY:consensys","via":"fingerprint","company":"ConsenSys"}
+{"key":"GREENHOUSE:calendly","via":"fingerprint","company":"Calendly"}
+{"key":"GREENHOUSE:grafanalabs","via":"fingerprint","company":"Grafana"}
+{"key":"TEAMTAILOR:tradingview","via":"fingerprint","company":"TradingView"}
+{"key":"GREENHOUSE:lucidsoftware","via":"fingerprint","company":"Lucidchart"}
+{"key":"GREENHOUSE:astranis","via":"fingerprint","company":"Astranis"}
+{"key":"ORACLE_RECRUITING:iaaviz.fa.ocs.oraclecloud.com|jobs-at-icertis","via":"fingerprint","company":"Icertis"}
+{"key":"LEVER:oaknorth.ai","via":"fingerprint","company":"OakNorth Bank"}
+{"key":"WORKDAY:applyboard|wd3|applyboardnh","via":"fingerprint","company":"ApplyBoard"}
+{"key":"ASHBY:illumio","via":"fingerprint","company":"Illumio"}
+{"key":"GREENHOUSE:ageoflearninginc","via":"fingerprint","company":"Age of Learning"}
+{"key":"GREENHOUSE:sourcegraph91","via":"fingerprint","company":"Sourcegraph"}
+{"key":"ASHBY:suno","via":"fingerprint","company":"Suno (platform)"}
+{"key":"GREENHOUSE:monzo","via":"fingerprint","company":"Monzo (bank)"}
+{"key":"JOBVITE:exabeam","via":"fingerprint","company":"Exabeam"}
+{"key":"GREENHOUSE:honeybook","via":"fingerprint","company":"HoneyBook"}
+{"key":"ASHBY:paxos-technology-solutions","via":"fingerprint","company":"Paxos Trust Company"}
+{"key":"GREENHOUSE:forter","via":"fingerprint","company":"Forter"}
+{"key":"BREEZY:saif","via":"name","company":"Saif Group"}
+{"key":"GREENHOUSE:tipaltisolutions","via":"fingerprint","company":"Tipalti"}
+{"key":"LEVER:hive","via":"fingerprint","company":"Hive (artificial intelligence company)"}
+{"key":"GREENHOUSE:druva","via":"fingerprint","company":"Druva"}
+{"key":"GREENHOUSE:transmitsecurity","via":"fingerprint","company":"Transmit Security"}
+{"key":"GREENHOUSE:calm","via":"fingerprint","company":"Calm (company)"}
+{"key":"WORKABLE:exotec","via":"fingerprint","company":"Exotec"}
+{"key":"GREENHOUSE:instabase","via":"fingerprint","company":"Instabase"}
+{"key":"WORKDAY:thoughtspot|wd5|careers","via":"fingerprint","company":"ThoughtSpot"}
+{"key":"BREEZY:iljin","via":"name","company":"ILJIN Group"}
+{"key":"PERSONIO:sika","via":"name","company":"Sika"}
+{"key":"LEVER:prosper","via":"fingerprint","company":"Prosper Marketplace"}
+{"key":"WORKDAY:avant|wd503|external_careers","via":"fingerprint","company":"Avant (company)"}
+{"key":"WORKDAY:nant|wd5|nant","via":"fingerprint","company":"NantOmics"}
+{"key":"ASHBY:trulioo","via":"fingerprint","company":"Trulioo"}
+{"key":"GREENHOUSE:paxlabs","via":"fingerprint","company":"Pax Labs"}
+{"key":"ASHBY:wayflyer","via":"fingerprint","company":"Wayflyer"}
+{"key":"BREEZY:koc","via":"name","company":"Koç Holding"}
+{"key":"PERSONIO:kbc","via":"name","company":"KBC Group"}
+{"key":"GREENHOUSE:solarisbank","via":"fingerprint","company":"Solarisbank"}
+{"key":"BREEZY:landmark","via":"name","company":"Landmark Group"}
+{"key":"GREENHOUSE:cognite","via":"fingerprint","company":"Cognite"}
+{"key":"GREENHOUSE:homelight","via":"fingerprint","company":"HomeLight"}
+{"key":"ASHBY:vanta","via":"fingerprint","company":"Vanta (company)"}
+{"key":"ASHBY:andela","via":"fingerprint","company":"Andela"}
+{"key":"GREENHOUSE:cultureamp","via":"fingerprint","company":"Culture Amp"}
+{"key":"GREENHOUSE:unqork","via":"fingerprint","company":"Unqork"}
+{"key":"GREENHOUSE:podium81","via":"fingerprint","company":"Podium (company)"}
+{"key":"SMARTRECRUITERS:m1finance","via":"fingerprint","company":"M1 Finance"}
+{"key":"BREEZY:orange","via":"name","company":"Orange Group"}
+{"key":"GREENHOUSE:netdocuments","via":"fingerprint","company":"NetDocuments"}
+{"key":"ASHBY:away","via":"fingerprint","company":"Away (luggage)"}
+{"key":"ASHBY:epidemic-sound","via":"fingerprint","company":"Epidemic Sound"}
+{"key":"ASHBY:slash-financial","via":"fingerprint","company":"Slash (company)"}
+{"key":"BREEZY:simple","via":"name","company":"SIMPLE Group"}
+{"key":"GREENHOUSE:yugabyte","via":"fingerprint","company":"Yugabyte"}
+{"key":"BREEZY:telenor","via":"name","company":"Telenor"}
+{"key":"WORKDAY:alation|wd503|externalsite","via":"fingerprint","company":"Alation"}
+{"key":"LEVER:$%7boptions.accountname%7d","via":"fingerprint","company":"FloQast"}
+{"key":"GREENHOUSE:intercom","via":"fingerprint","company":"Intercom (company)"}
+{"key":"ASHBY:sisense","via":"fingerprint","company":"Sisense"}
+{"key":"ASHBY:workhuman","via":"fingerprint","company":"Workhuman"}
+{"key":"ASHBY:benevity","via":"fingerprint","company":"Benevity"}
+{"key":"RECRUITEE:aikidosecurity","via":"fingerprint","company":"Aikido Security"}
+{"key":"GREENHOUSE:emplifi","via":"fingerprint","company":"Emplifi"}
+{"key":"BREEZY:scm","via":"name","company":"SCM Holdings"}
+{"key":"WORKDAY:acronis|wd502|acronis_careers","via":"fingerprint","company":"Acronis"}
+{"key":"ASHBY:classdojo","via":"fingerprint","company":"ClassDojo"}
+{"key":"GREENHOUSE:glance","via":"fingerprint","company":"Glance (company)"}
+{"key":"WORKDAY:infobip|wd3|infobipcareers","via":"fingerprint","company":"Infobip"}
+{"key":"BREEZY:telus","via":"name","company":"Telus"}
+{"key":"LEVER:nium","via":"fingerprint","company":"Nium"}
+{"key":"ASHBY:morningconsult","via":"fingerprint","company":"Morning Consult"}
+{"key":"BREEZY:pemex","via":"name","company":"Pemex"}
+{"key":"GREENHOUSE:smartasset","via":"fingerprint","company":"SmartAsset"}
+{"key":"BREEZY:comcast","via":"name","company":"Comcast"}
+{"key":"BREEZY:edge","via":"name","company":"EDGE Tech"}
+{"key":"ASHBY:trustly","via":"fingerprint","company":"Trustly"}
+{"key":"LEVER:trustly","via":"fingerprint","company":"Trustly"}
+{"key":"ASHBY:tractable","via":"fingerprint","company":"Tractable (company)"}
+{"key":"GREENHOUSE:voxmedia","via":"fingerprint","company":"Vox Media"}
+{"key":"BREEZY:itt","via":"name","company":"ITT"}
+{"key":"WORKDAY:reliaquest|wd5|reliaquest_careers","via":"fingerprint","company":"ReliaQuest"}
+{"key":"GREENHOUSE:scandit","via":"fingerprint","company":"Scandit"}
+{"key":"ASHBY:neofinancial","via":"fingerprint","company":"Neo Financial"}
+{"key":"ASHBY:cursor","via":"fingerprint","company":"Cursor (company)"}
+{"key":"ASHBY:nubank","via":"fingerprint","company":"Nubank"}
+{"key":"ASHBY:uipath","via":"fingerprint","company":"UiPath"}
+{"key":"LEVER:paytm","via":"fingerprint","company":"Paytm"}
+{"key":"GREENHOUSE:figma","via":"fingerprint","company":"Figma"}
+{"key":"WORKDAY:salesforce|wd12|slack","via":"fingerprint","company":"Slack (software)"}
+{"key":"GREENHOUSE:roivantsciences","via":"fingerprint","company":"Roivant Sciences"}
+{"key":"BREEZY:synergy","via":"name","company":"Synergy Group"}
+{"key":"ASHBY:amplitude","via":"fingerprint","company":"Amplitude (company)"}
+{"key":"WORKDAY:lendingclub|wd1|external","via":"fingerprint","company":"Lending Club"}
+{"key":"GREENHOUSE:ginkgobioworks","via":"fingerprint","company":"Ginkgo Bioworks"}
+{"key":"WORKABLE:esr-group","via":"fingerprint","company":"E-Shang Redwood"}
+{"key":"GREENHOUSE:purestorage","via":"fingerprint","company":"Pure Storage"}
+{"key":"BREEZY:woolworths","via":"name","company":"Woolworths Group"}
+{"key":"BREEZY:bond","via":"name","company":"Bond"}
+{"key":"WORKDAY:cisco|wd5|cisco_careers","via":"fingerprint","company":"AppDynamics"}
+{"key":"BREEZY:psa","via":"name","company":"PSA Group"}
+{"key":"GREENHOUSE:flexport","via":"fingerprint","company":"Deliverr"}
+{"key":"LEVER:mobileye","via":"fingerprint","company":"Mobileye"}
+{"key":"WORKDAY:23andme|wd5|23","via":"fingerprint","company":"23andMe"}
+{"key":"BREEZY:rover","via":"name","company":"Rover Group"}
+{"key":"ICIMS:careers-americas","via":"fingerprint","company":"Loom"}
+{"key":"ICIMS:careers-apac-atlassian","via":"fingerprint","company":"Loom"}
+{"key":"ICIMS:globalcareers-atlassian","via":"fingerprint","company":"Loom"}
+{"key":"ICIMS:globalmobility-careers-atlassian","via":"fingerprint","company":"Loom"}
+{"key":"ICIMS:campus-americas","via":"fingerprint","company":"Loom"}
+{"key":"ICIMS:campus-globalcareers-atlassian","via":"fingerprint","company":"Loom"}
+{"key":"WORKDAY:unitytech|wd1|unity","via":"fingerprint","company":"IronSource"}
+{"key":"WORKDAY:darktrace|wd3|darktaceexternal","via":"fingerprint","company":"Darktrace"}
+{"key":"BREEZY:mca","via":"name","company":"MCA"}
+{"key":"WORKDAY:bb|wd3|blackberry","via":"fingerprint","company":"Good Technology"}
+{"key":"WORKDAY:bb|wd3|qnx","via":"fingerprint","company":"Good Technology"}
+{"key":"WORKDAY:bb|wd3|student","via":"fingerprint","company":"Good Technology"}
+{"key":"WORKDAY:sunrun|wd5|sunrun_careers","via":"fingerprint","company":"Sunrun"}
+{"key":"GREENHOUSE:renttherunway","via":"fingerprint","company":"Rent the Runway"}
+{"key":"BREEZY:merck","via":"name","company":"Merck &"}
+{"key":"WORKDAY:omnissa|wd501|omnissa_external_career_site","via":"fingerprint","company":"AirWatch"}
+{"key":"BREEZY:merck","via":"name","company":"Merck Group"}
+{"key":"WORKDAY:modernatx|wd1|m_tx","via":"fingerprint","company":"Moderna Therapeutics"}
+{"key":"SUCCESSFACTORS:dboerse","via":"fingerprint","company":"Frankfurt Stock Exchange"}
+{"key":"WORKDAY:issgovernance|wd1|isscareers","via":"fingerprint","company":"STOXX Europe 600"}
+{"key":"WORKDAY:abrdn|wd3|abrdn","via":"fingerprint","company":"Aberdeen Group"}
+{"key":"ORACLE_RECRUITING:erey.fa.em3.oraclecloud.com|cx_1","via":"fingerprint","company":"Airtel Africa"}
+{"key":"BREEZY:vetster","via":"name","company":"Vetster"}
+{"key":"BREEZY:aes","via":"name","company":"AES"}
+{"key":"WORKDAY:icg|wd3|external_careers","via":"fingerprint","company":"ICG"}
+{"key":"WORKDAY:hiscox|wd3|hiscox_external_site","via":"fingerprint","company":"Hiscox"}
+{"key":"ORACLE_RECRUITING:hcog.fa.em2.oraclecloud.com|cx_2001","via":"fingerprint","company":"Intertek"}
+{"key":"ORACLE_RECRUITING:hcog.fa.em2.oraclecloud.com|cx_1","via":"fingerprint","company":"Intertek"}
+{"key":"ORACLE_RECRUITING:hcog.fa.em2.oraclecloud.com|cx_2","via":"fingerprint","company":"Intertek"}
+{"key":"ORACLE_RECRUITING:hcog.fa.em2.oraclecloud.com|cx_1003","via":"fingerprint","company":"Intertek"}
+{"key":"ORACLE_RECRUITING:hcog.fa.em2.oraclecloud.com|cx_4001","via":"fingerprint","company":"Intertek"}
+{"key":"WORKDAY:iaggbs|wd103|gti","via":"fingerprint","company":"International Airlines Group"}
+{"key":"WORKDAY:iaggbs|wd103|iaggbs","via":"fingerprint","company":"International Airlines Group"}
+{"key":"WORKDAY:landsecurities|wd3|landseccareers","via":"fingerprint","company":"Landsec"}
+{"key":"WORKDAY:lbg|wd3|lbg_careers","via":"fingerprint","company":"Lloyds Banking Group"}
+{"key":"SMARTRECRUITERS:informagroupplc","via":"fingerprint","company":"Informa"}
+{"key":"SMARTRECRUITERS:oneclick-ui","via":"fingerprint","company":"Informa"}
+{"key":"WORKDAY:lseg|wd3|careers","via":"fingerprint","company":"London Stock Exchange Group"}
+{"key":"BREEZY:booking","via":"name","company":"Booking Holdings"}
+{"key":"WORKDAY:prudential|wd3|prudential","via":"fingerprint","company":"Prudential"}
+{"key":"WORKDAY:prudential|wd3|prudential&","via":"fingerprint","company":"Prudential"}
+{"key":"BREEZY:cbre","via":"name","company":"CBRE Group"}
+{"key":"ORACLE_RECRUITING:fa-enor-saasfaprod1.fa.ocs.oraclecloud.com|cx","via":"fingerprint","company":"Standard Life"}
+{"key":"WORKDAY:weir|wd3|weir_external_careers","via":"fingerprint","company":"Weir"}
+{"key":"WORKDAY:abrdn|wd3|abrdn","via":"fingerprint","company":"Abrdn"}
+{"key":"ICIMS:uscareers-tradeandcraft","via":"fingerprint","company":"Amec Foster Wheeler"}
+{"key":"ICIMS:amecfw-canadaexternal","via":"fingerprint","company":"Amec Foster Wheeler"}
+{"key":"WORKDAY:smithnephew|wd5|external","via":"fingerprint","company":"Smith & Nephew"}
+{"key":"ICIMS:earlycareers-arm","via":"fingerprint","company":"ARM Holdings"}
+{"key":"ICIMS:experienced-arm","via":"fingerprint","company":"ARM Holdings"}
+{"key":"WORKDAY:aveva|wd3|aveva_careers","via":"fingerprint","company":"Aveva"}
+{"key":"ORACLE_RECRUITING:encd.fa.em3.oraclecloud.com|cx_3001","via":"fingerprint","company":"Heathrow Airport Holdings"}
+{"key":"BREEZY:fastenal","via":"name","company":"Fastenal"}
+{"key":"BREEZY:intuit","via":"name","company":"Intuit"}
+{"key":"BREEZY:iqvia","via":"name","company":"IQVIA"}
+{"key":"SMARTRECRUITERS:entain","via":"fingerprint","company":"Entain"}
+{"key":"SMARTRECRUITERS:informagroupplc","via":"fingerprint","company":"Ascential"}
+{"key":"SMARTRECRUITERS:oneclick-ui","via":"fingerprint","company":"Ascential"}
+{"key":"BREEZY:lowes","via":"name","company":"Lowe's"}
+{"key":"SMARTRECRUITERS:entain","via":"fingerprint","company":"GVC Holdings"}
+{"key":"LEVER:aeon","via":"name","company":"AEON (company)"}
+{"key":"LEVER:alliance","via":"name","company":"Alliance Global"}
+{"key":"BREEZY:omnicom","via":"name","company":"Omnicom Group"}
+{"key":"WORKDAY:heidelbergmaterials|wd3|heidelberg_materials_uk_career_site","via":"fingerprint","company":"Heidelberg Materials UK"}
+{"key":"WORKDAY:heidelbergmaterials|wd3|global_hm_career_site","via":"fingerprint","company":"Heidelberg Materials UK"}
+{"key":"WORKDAY:hargreaveslansdown|wd3|hargreaveslansdown","via":"fingerprint","company":"Hargreaves Lansdown"}
+{"key":"ICIMS:careers-viasat","via":"fingerprint","company":"Inmarsat"}
+{"key":"ICIMS:employees-viasat","via":"fingerprint","company":"Inmarsat"}
+{"key":"ICIMS:globalcareers-viasat","via":"fingerprint","company":"Inmarsat"}
+{"key":"GREENHOUSE:mangroup","via":"fingerprint","company":"Man Group"}
+{"key":"BREEZY:servicenow","via":"name","company":"ServiceNow"}
+{"key":"TEAMTAILOR:nobiaab-hth","via":"fingerprint","company":"Magnet Kitchens"}
+{"key":"TEAMTAILOR:nobiaab","via":"fingerprint","company":"Magnet Kitchens"}
+{"key":"ORACLE_RECRUITING:eiby.fa.em2.oraclecloud.com|cx_1","via":"fingerprint","company":"NMC Health"}
+{"key":"ORACLE_RECRUITING:eiby.fa.em2.oraclecloud.com|cx_1001","via":"fingerprint","company":"NMC Health"}
+{"key":"WORKDAY:renishaw|wd3|renishaw","via":"fingerprint","company":"Renishaw"}
+{"key":"GREENHOUSE:rightmovecareers","via":"fingerprint","company":"Rightmove"}
+{"key":"BAMBOOHR:rightmove","via":"fingerprint","company":"Rightmove"}
+{"key":"ORACLE_RECRUITING:ekbq.fa.em2.oraclecloud.com|cx_2","via":"fingerprint","company":"Schroders"}
+{"key":"LEVER:docusign","via":"name","company":"DocuSign"}
+{"key":"WORKDAY:sky|wd3|sky_careers","via":"fingerprint","company":"Sky Group"}
+{"key":"BREEZY:canada","via":"name","company":"Canada"}
+{"key":"BREEZY:healthcare","via":"name","company":"Health Care"}
+{"key":"SUCCESSFACTORS:tuiinfotec","via":"fingerprint","company":"TUI Group"}
+{"key":"SMARTRECRUITERS:informagroupplc","via":"fingerprint","company":"UBM"}
+{"key":"SUCCESSFACTORS:tullow","via":"fingerprint","company":"Tullow Oil"}
+{"key":"WORKDAY:lseg|wd3|careers","via":"fingerprint","company":"FTSE 250"}
+{"key":"BREEZY:naver","via":"name","company":"Naver"}
+{"key":"WORKDAY:heidelbergmaterials|wd3|global_hm_career_site","via":"fingerprint","company":"HeidelbergCement"}
+{"key":"WORKDAY:heidelbergmaterials|wd3|hm_career_introduce_yourself","via":"fingerprint","company":"HeidelbergCement"}
+{"key":"GREENHOUSE:nextinsurancemresandbox","via":"fingerprint","company":"Munich Re"}
+{"key":"BREEZY:compass","via":"name","company":"Compass"}
+{"key":"GREENHOUSE:nextinsurancemresandbox","via":"fingerprint","company":"Münchener Rück"}
+{"key":"SUCCESSFACTORS:rweprod","via":"fingerprint","company":"RWE"}
+{"key":"SUCCESSFACTORS:tuiinfotec","via":"fingerprint","company":"Preussag"}
+{"key":"WORKDAY:qiagen|wd502|qiagen","via":"fingerprint","company":"Qiagen"}
+{"key":"WORKDAY:qiagen|wd502|qiagen&quot;,&quot;showflatdescendants&quot;:false,&quot;skipnavigationbreak&quot;:false,&quot;items&quot;:[],&quot;teasers&quot;:[],&quot;isexternal&quot;:true%7d],&quot;teasers&quot;:[%7b&quot;title&quot;:&quot;trainee","via":"fingerprint","company":"Qiagen"}
+{"key":"WORKDAY:kpluss|wd3|career-kpluss","via":"fingerprint","company":"K+S"}
+{"key":"BREEZY:roblox","via":"name","company":"Roblox"}
+{"key":"SUCCESSFACTORS:lanxessdt2","via":"fingerprint","company":"Lanxess"}
+{"key":"WORKDAY:covestro|wd3|cov_external","via":"fingerprint","company":"Covestro"}
+{"key":"BREEZY:carsome","via":"name","company":"Carsome"}
+{"key":"WORKDAY:airliquidehr|wd3|airliquideexternalcareer","via":"fingerprint","company":"Air Liquide"}
+{"key":"WORKDAY:freseniusmedicalcare|wd3|fme","via":"fingerprint","company":"Fresenius Medical Care"}
+{"key":"LEVER:kpmg","via":"name","company":"KPMG"}
+{"key":"WORKDAY:hrhub|wd3|euronext_career_page","via":"fingerprint","company":"Euronext"}
+{"key":"SMARTRECRUITERS:eurofins","via":"fingerprint","company":"Eurofins Scientific"}
+{"key":"BREEZY:grab","via":"name","company":"Grab (company)"}
+{"key":"WORKDAY:roche|wd3|roche-ext","via":"fingerprint","company":"Roche Holding"}
+{"key":"WORKDAY:alcon|wd5|careers_alcon","via":"fingerprint","company":"Alcon"}
+{"key":"WORKDAY:logitech|wd5|logitech","via":"fingerprint","company":"Logitech"}
+{"key":"WORKDAY:galderma|wd3|external","via":"fingerprint","company":"Galderma"}
+{"key":"WORKDAY:deepwater|wd1|globalexternalcareersite","via":"fingerprint","company":"Transocean"}
+{"key":"WORKDAY:deepwater|wd1|norwayexternalcareersite","via":"fingerprint","company":"Transocean"}
+{"key":"WORKDAY:deepwater|wd1|brazilexternalcareersite","via":"fingerprint","company":"Transocean"}
+{"key":"WORKDAY:deepwater|wd1|mexicoexternalcareersite","via":"fingerprint","company":"Transocean"}
+{"key":"WORKDAY:mufgub|wd3|mufg-careers","via":"fingerprint","company":"MUFG"}
+{"key":"WORKDAY:mizuho|wd1|mizuhoamericas","via":"fingerprint","company":"Mizuho Financial Group"}
+{"key":"WORKDAY:cba|wd3|commbank_careers","via":"fingerprint","company":"Commonwealth Bank"}
+{"key":"WORKDAY:cibc|wd3|search","via":"fingerprint","company":"Canadian Imperial Bank of Commerce"}
+{"key":"WORKDAY:cibc|wd3|campus","via":"fingerprint","company":"Canadian Imperial Bank of Commerce"}
+{"key":"BREEZY:databricks","via":"name","company":"Databricks"}
+{"key":"ORACLE_RECRUITING:ebuu.fa.ap1.oraclecloud.com|cx","via":"fingerprint","company":"Westpac"}
+{"key":"TALEO:ocbc","via":"fingerprint","company":"OCBC Bank"}
+{"key":"WORKDAY:ocbc|wd102|external","via":"fingerprint","company":"OCBC Bank"}
+{"key":"BREEZY:gopuff","via":"name","company":"GoPuff"}
+{"key":"BREEZY:opensea","via":"name","company":"OpenSea"}
+{"key":"BREEZY:goodleap","via":"name","company":"GoodLeap"}
+{"key":"BREEZY:gusto","via":"name","company":"Gusto (software)"}
+{"key":"LEVER:spotify","via":"name","company":"Spotify"}
+{"key":"SUCCESSFACTORS:dboerse","via":"fingerprint","company":"Deutsche Börse"}
+{"key":"BREEZY:vinted","via":"name","company":"Vinted"}
+{"key":"BREEZY:bitpanda","via":"name","company":"Bitpanda"}
+{"key":"BREEZY:moonpay","via":"name","company":"MoonPay"}
+{"key":"BREEZY:blockstream","via":"name","company":"Blockstream"}
+{"key":"BREEZY:flutterwave","via":"name","company":"Flutterwave"}
+{"key":"SUCCESSFACTORS:dboerse","via":"fingerprint","company":"SDAX"}
+{"key":"BREEZY:pax","via":"name","company":"Pax Labs"}
+{"key":"BREEZY:nexthink","via":"name","company":"Nexthink"}
+{"key":"SUCCESSFACTORS:dboerse","via":"fingerprint","company":"TecDAX"}
+{"key":"BREEZY:glance","via":"name","company":"Glance (company)"}
+{"key":"BREEZY:vagaro","via":"name","company":"Vagaro"}
+{"key":"DARWINBOX:allcargologistics","via":"fingerprint","company":"Allcargo Logistics"}
+{"key":"BREEZY:sportradar","via":"name","company":"Sportradar"}
+{"key":"BREEZY:whatsapp","via":"name","company":"WhatsApp"}
+{"key":"BREEZY:duolingo","via":"name","company":"Duolingo"}
+{"key":"BREEZY:sunrun","via":"name","company":"Sunrun"}
+{"key":"BREEZY:glovo","via":"name","company":"Glovo"}
+{"key":"BREEZY:compass","via":"name","company":"Compass Group"}
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC (company)"}
+{"key":"BREEZY:arise","via":"name","company":"Arise India"}
+{"key":"GREENHOUSE:air","via":"name","company":"Air India"}
+{"key":"BREEZY:hcltech","via":"name","company":"HCLTech"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Group"}
+{"key":"BREEZY:lava","via":"name","company":"Lava International"}
+{"key":"PERSONIO:max","via":"name","company":"Max Group"}
+{"key":"PERSONIO:max","via":"name","company":"Max Ventures and Industries"}
+{"key":"GREENHOUSE:indigo","via":"name","company":"IndiGo"}
+{"key":"ASHBY:indigo","via":"name","company":"IndiGo"}
+{"key":"GREENHOUSE:inmobi","via":"name","company":"InMobi"}
+{"key":"BREEZY:sun","via":"name","company":"Sun Group"}
+{"key":"BREEZY:wapcos","via":"name","company":"WAPCOS"}
+{"key":"BREEZY:zeta","via":"name","company":"Zeta (company)"}
+{"key":"ASHBY:mercator","via":"name","company":"Mercator (company)"}
+{"key":"BREEZY:construction","via":"name","company":"Construction"}
+{"key":"BREEZY:microsoft","via":"name","company":"Microsoft India"}
+{"key":"LEVER:zeta","via":"name","company":"Zeta (company)"}
+{"key":"GREENHOUSE:india","via":"name","company":"India"}
+{"key":"GREENHOUSE:nasdaq","via":"name","company":"Nasdaq"}
+{"key":"ASHBY:lumen","via":"name","company":"Lumen Technologies"}
+{"key":"BREEZY:aaa","via":"name","company":"AAA Technologies"}
+{"key":"PERSONIO:acs","via":"name","company":"ACS Technologies"}
+{"key":"BREEZY:acs","via":"name","company":"ACS Technologies"}
+{"key":"PERSONIO:avance","via":"name","company":"Avance Technologies"}
+{"key":"BREEZY:avance","via":"name","company":"Avance Technologies"}
+{"key":"PERSONIO:bls","via":"name","company":"BLS International Services"}
+{"key":"BREEZY:bls","via":"name","company":"BLS International Services"}
+{"key":"PERSONIO:choice","via":"name","company":"Choice International"}
+{"key":"BREEZY:coforge","via":"name","company":"Coforge"}
+{"key":"BREEZY:crest","via":"name","company":"Crest Ventures"}
+{"key":"PERSONIO:disa","via":"name","company":"Disa India"}
+{"key":"BREEZY:e2e","via":"name","company":"E2E Networks"}
+{"key":"GREENHOUSE:acc","via":"name","company":"ACC"}
+{"key":"ASHBY:addi","via":"name","company":"Addi Industries"}
+{"key":"GREENHOUSE:allied","via":"name","company":"Allied Digital Services"}
+{"key":"PERSONIO:everest","via":"name","company":"Everest Industries"}
+{"key":"ASHBY:alembic","via":"name","company":"Alembic"}
+{"key":"ASHBY:amber","via":"name","company":"Amber Enterprises India"}
+{"key":"BREEZY:aion","via":"name","company":"AION-TECH SOLUTIONS"}
+{"key":"BREEZY:healthcare","via":"name","company":"Healthcare Global Enterprises"}
+{"key":"ASHBY:astral","via":"name","company":"Astral"}
+{"key":"BREEZY:itc","via":"name","company":"ITC"}
+{"key":"BREEZY:iti","via":"name","company":"ITI"}
+{"key":"PERSONIO:kaya","via":"name","company":"Kaya"}
+{"key":"GREENHOUSE:castrol","via":"name","company":"Castrol India"}
+{"key":"ASHBY:coastal","via":"name","company":"Coastal"}
+{"key":"BREEZY:ltm","via":"name","company":"LTM"}
+{"key":"LEVER:cura","via":"name","company":"Cura Technologies"}
+{"key":"PERSONIO:max","via":"name","company":"Max India"}
+{"key":"GREENHOUSE:drc","via":"name","company":"DRC Systems India"}
+{"key":"PERSONIO:newgen","via":"name","company":"Newgen Software Technologies"}
+{"key":"BREEZY:nile","via":"name","company":"Nile"}
+{"key":"BREEZY:ntc","via":"name","company":"NTC Industries"}
+{"key":"BREEZY:odyssey","via":"name","company":"Odyssey"}
+{"key":"LEVER:eternal","via":"name","company":"ETERNAL"}
+{"key":"GREENHOUSE:ethos","via":"name","company":"Ethos"}
+{"key":"GREENHOUSE:excel","via":"name","company":"Excel Industries"}
+{"key":"GREENHOUSE:future","via":"name","company":"Future Enterprises"}
+{"key":"BREEZY:page","via":"name","company":"Page Industries"}
+{"key":"PERSONIO:phoenix","via":"name","company":"Phoenix International"}
+{"key":"GREENHOUSE:gacm","via":"name","company":"GACM Technologies"}
+{"key":"BREEZY:premier","via":"name","company":"Premier"}
+{"key":"GREENHOUSE:education","via":"name","company":"Global Education"}
+{"key":"ASHBY:graphite","via":"name","company":"Graphite India"}
+{"key":"BREEZY:sjs","via":"name","company":"S.J.S. Enterprises"}
+{"key":"BREEZY:skipper","via":"name","company":"Skipper"}
+{"key":"LEVER:healthcare","via":"name","company":"Healthcare Global Enterprises"}
+{"key":"BREEZY:symphony","via":"name","company":"Symphony"}
+{"key":"BREEZY:tembo","via":"name","company":"Tembo Global Industries"}
+{"key":"BREEZY:titan","via":"name","company":"Titan Company"}
+{"key":"PERSONIO:vaibhav","via":"name","company":"Vaibhav Global"}
+{"key":"BREEZY:wipro","via":"name","company":"Wipro"}
+{"key":"BREEZY:wsi","via":"name","company":"W S Industries (I)"}
+{"key":"BREEZY:accenture","via":"name","company":"Accenture"}
+{"key":"BREEZY:alliance","via":"name","company":"Alliance Global"}
+{"key":"PERSONIO:amazon","via":"name","company":"Amazon (company)"}
+{"key":"BREEZY:amazon","via":"name","company":"Amazon (company)"}
+{"key":"BREEZY:capgemini","via":"name","company":"Capgemini"}
+{"key":"BREEZY:concentrix","via":"name","company":"Concentrix"}
+{"key":"BREEZY:embraer","via":"name","company":"Embraer"}
+{"key":"BREEZY:exxonmobil","via":"name","company":"ExxonMobil"}
+{"key":"PERSONIO:fairphone","via":"name","company":"Fairphone"}
+{"key":"BREEZY:fedex","via":"name","company":"FedEx"}
+{"key":"BREEZY:globallogic","via":"name","company":"GlobalLogic"}
+{"key":"BREEZY:gopro","via":"name","company":"GoPro"}
+{"key":"BREEZY:hankook","via":"name","company":"Hankook"}
+{"key":"BREEZY:huawei","via":"name","company":"Huawei"}
+{"key":"BREEZY:ibm","via":"name","company":"IBM"}
+{"key":"BREEZY:indeed","via":"name","company":"Indeed"}
+{"key":"BREEZY:intel","via":"name","company":"Intel"}
+{"key":"BREEZY:isuzu","via":"name","company":"Isuzu"}
+{"key":"BREEZY:kirin","via":"name","company":"Kirin Company"}
+{"key":"BREEZY:lazada","via":"name","company":"Lazada Group"}
+{"key":"BREEZY:lindt","via":"name","company":"Lindt"}
+{"key":"BREEZY:lopez","via":"name","company":"Lopez Holdings"}
+{"key":"PERSONIO:maxxis","via":"name","company":"Maxxis"}
+{"key":"PERSONIO:mcdonalds","via":"name","company":"McDonald's"}
+{"key":"BREEZY:microsoft","via":"name","company":"Microsoft"}
+{"key":"BREEZY:nike","via":"name","company":"Nike"}
+{"key":"BREEZY:ooredoo","via":"name","company":"Ooredoo"}
+{"key":"BREEZY:oracle","via":"name","company":"Oracle"}
+{"key":"BREEZY:orange","via":"name","company":"Orange"}
+{"key":"BREEZY:paypal","via":"name","company":"PayPal"}
+{"key":"BREEZY:pioneer","via":"name","company":"Pioneer"}
+{"key":"BREEZY:pwc","via":"name","company":"PwC"}
+{"key":"BREEZY:recruit","via":"name","company":"Recruit (company)"}
+{"key":"BREEZY:shopee","via":"name","company":"Shopee"}
+{"key":"BREEZY:tcl","via":"name","company":"TCL Technology"}
+{"key":"BREEZY:telefonica","via":"name","company":"Telefonica"}
+{"key":"BREEZY:unilever","via":"name","company":"Unilever"}
+{"key":"BREEZY:vestas","via":"name","company":"Vestas"}
+{"key":"BREEZY:visa","via":"name","company":"Visa"}
+{"key":"PERSONIO:wawa","via":"name","company":"Wawa (company)"}
+{"key":"BREEZY:yandex","via":"name","company":"Yandex"}
+{"key":"BREEZY:shoprite","via":"name","company":"Shoprite Holdings"}
+{"key":"PERSONIO:bmk","via":"name","company":"BMK Group"}
+{"key":"GREENHOUSE:leap","via":"name","company":"LEAP India"}
+{"key":"ASHBY:leap","via":"name","company":"LEAP India"}
+{"key":"GREENHOUSE:lgelectronics","via":"name","company":"LG Electronics India"}
+{"key":"BREEZY:tcl","via":"name","company":"TCL"}
+{"key":"PERSONIO:atlas","via":"name","company":"Atlas Group"}
+{"key":"BREEZY:saif","via":"name","company":"Saif Group"}
+{"key":"BREEZY:iljin","via":"name","company":"ILJIN Group"}
+{"key":"BREEZY:koc","via":"name","company":"Koç Holding"}
+{"key":"BREEZY:landmark","via":"name","company":"Landmark Group"}
+{"key":"BREEZY:orange","via":"name","company":"Orange Group"}
+{"key":"BREEZY:simple","via":"name","company":"SIMPLE Group"}
+{"key":"LEVER:meesho","via":"name","company":"Meesho"}
+{"key":"BREEZY:telenor","via":"name","company":"Telenor"}
+{"key":"BREEZY:scm","via":"name","company":"SCM Holdings"}
+{"key":"BREEZY:telus","via":"name","company":"Telus"}
+{"key":"BREEZY:pemex","via":"name","company":"Pemex"}
+{"key":"BREEZY:comcast","via":"name","company":"Comcast"}
+{"key":"BREEZY:edge","via":"name","company":"EDGE Tech"}
+{"key":"BREEZY:itt","via":"name","company":"ITT"}
+{"key":"BREEZY:synergy","via":"name","company":"Synergy Group"}
+{"key":"PERSONIO:enersis","via":"name","company":"Enersis"}
+{"key":"PERSONIO:grupocartes","via":"name","company":"Grupo Cartes"}
+{"key":"LEVER:nava","via":"name","company":"NAVA"}
+{"key":"BREEZY:woolworths","via":"name","company":"Woolworths Group"}
+{"key":"BREEZY:bond","via":"name","company":"Bond"}
+{"key":"BREEZY:psa","via":"name","company":"PSA Group"}
+{"key":"BREEZY:rover","via":"name","company":"Rover Group"}
+{"key":"BREEZY:mca","via":"name","company":"MCA"}
+{"key":"BREEZY:merck","via":"name","company":"Merck &"}
+{"key":"BREEZY:merck","via":"name","company":"Merck Group"}
+{"key":"PERSONIO:shpock","via":"name","company":"Shpock"}
+{"key":"BREEZY:vetster","via":"name","company":"Vetster"}
+{"key":"BREEZY:aes","via":"name","company":"AES"}
+{"key":"BREEZY:booking","via":"name","company":"Booking Holdings"}
+{"key":"ASHBY:odyssey","via":"name","company":"Odyssey"}
+{"key":"BREEZY:cbre","via":"name","company":"CBRE Group"}
+{"key":"PERSONIO:everest","via":"name","company":"Everest Group"}
+{"key":"BREEZY:fastenal","via":"name","company":"Fastenal"}
+{"key":"BREEZY:intuit","via":"name","company":"Intuit"}
+{"key":"BREEZY:iqvia","via":"name","company":"IQVIA"}
+{"key":"BREEZY:lowes","via":"name","company":"Lowe's"}
+{"key":"BREEZY:omnicom","via":"name","company":"Omnicom Group"}
+{"key":"PERSONIO:ppl","via":"name","company":"PPL"}
+{"key":"BREEZY:servicenow","via":"name","company":"ServiceNow"}
+{"key":"ASHBY:pearl","via":"name","company":"Pearl Global Industries"}
+{"key":"ASHBY:phoenix","via":"name","company":"Phoenix International"}
+{"key":"GREENHOUSE:pine","via":"name","company":"Pine Labs"}
+{"key":"BREEZY:canada","via":"name","company":"Canada"}
+{"key":"BREEZY:healthcare","via":"name","company":"Health Care"}
+{"key":"BREEZY:naver","via":"name","company":"Naver"}
+{"key":"BREEZY:compass","via":"name","company":"Compass"}
+{"key":"BREEZY:roblox","via":"name","company":"Roblox"}
+{"key":"BREEZY:carsome","via":"name","company":"Carsome"}
+{"key":"BREEZY:grab","via":"name","company":"Grab (company)"}
+{"key":"PERSONIO:ssc","via":"name","company":"SS&C Technologies"}
+{"key":"BREEZY:databricks","via":"name","company":"Databricks"}
+{"key":"BREEZY:gopuff","via":"name","company":"GoPuff"}
+{"key":"BREEZY:opensea","via":"name","company":"OpenSea"}
+{"key":"BREEZY:goodleap","via":"name","company":"GoodLeap"}
+{"key":"PERSONIO:alchemy","via":"name","company":"Alchemy (company)"}
+{"key":"BREEZY:gusto","via":"name","company":"Gusto (software)"}
+{"key":"ASHBY:rain","via":"name","company":"Rain Industries"}
+{"key":"PERSONIO:bolt","via":"name","company":"Bolt (company)"}
+{"key":"PERSONIO:personio","via":"name","company":"Personio"}
+{"key":"BREEZY:vinted","via":"name","company":"Vinted"}
+{"key":"BREEZY:bitpanda","via":"name","company":"Bitpanda"}
+{"key":"BREEZY:moonpay","via":"name","company":"MoonPay"}
+{"key":"BREEZY:blockstream","via":"name","company":"Blockstream"}
+{"key":"BREEZY:flutterwave","via":"name","company":"Flutterwave"}
+{"key":"ASHBY:rec","via":"name","company":"REC"}
+{"key":"BREEZY:pax","via":"name","company":"Pax Labs"}
+{"key":"PERSONIO:einride","via":"name","company":"Einride"}
+{"key":"BREEZY:nexthink","via":"name","company":"Nexthink"}
+{"key":"BREEZY:glance","via":"name","company":"Glance (company)"}
+{"key":"BREEZY:vagaro","via":"name","company":"Vagaro"}
+{"key":"LEVER:rupa","via":"name","company":"Rupa & Company"}
+{"key":"BREEZY:sportradar","via":"name","company":"Sportradar"}
+{"key":"BREEZY:whatsapp","via":"name","company":"WhatsApp"}
+{"key":"BREEZY:duolingo","via":"name","company":"Duolingo"}
+{"key":"BREEZY:sunrun","via":"name","company":"Sunrun"}
+{"key":"BREEZY:glovo","via":"name","company":"Glovo"}
+{"key":"BREEZY:compass","via":"name","company":"Compass Group"}
+{"key":"PERSONIO:homeserve","via":"name","company":"Homeserve"}
+{"key":"PERSONIO:lucas","via":"name","company":"Lucas Industries"}
+{"key":"PERSONIO:pando","via":"name","company":"P&O"}
+{"key":"GREENHOUSE:signpost","via":"name","company":"Signpost India"}
+{"key":"PERSONIO:sika","via":"name","company":"Sika"}
+{"key":"PERSONIO:kbc","via":"name","company":"KBC Group"}
+{"key":"GREENHOUSE:supreme","via":"name","company":"Supreme Industries"}
+{"key":"ASHBY:swan","via":"name","company":"SWAN"}
+{"key":"GREENHOUSE:symphony","via":"name","company":"Symphony"}
+{"key":"ASHBY:titan","via":"name","company":"Titan Company"}
+{"key":"GREENHOUSE:updater","via":"name","company":"Updater Services"}
+{"key":"GREENHOUSE:abinbev","via":"name","company":"AB InBev"}
+{"key":"LEVER:aeon","via":"name","company":"AEON (company)"}
+{"key":"GREENHOUSE:airbnb","via":"name","company":"Airbnb"}
+{"key":"LEVER:alliance","via":"name","company":"Alliance Global"}
+{"key":"GREENHOUSE:alliance","via":"name","company":"Alliance Global"}
+{"key":"GREENHOUSE:baidu","via":"name","company":"Baidu"}
+{"key":"LEVER:docusign","via":"name","company":"DocuSign"}
+{"key":"GREENHOUSE:dudeperfect","via":"name","company":"Dude Perfect"}
+{"key":"GREENHOUSE:godaddy","via":"name","company":"GoDaddy"}
+{"key":"GREENHOUSE:hasbro","via":"name","company":"Hasbro"}
+{"key":"GREENHOUSE:hearst","via":"name","company":"Hearst"}
+{"key":"GREENHOUSE:indeed","via":"name","company":"Indeed"}
+{"key":"GREENHOUSE:kingston","via":"name","company":"Kingston Technology"}
+{"key":"ASHBY:kirin","via":"name","company":"Kirin Company"}
+{"key":"LEVER:kpmg","via":"name","company":"KPMG"}
+{"key":"GREENHOUSE:lgelectronics","via":"name","company":"LG Electronics"}
+{"key":"GREENHOUSE:nintendo","via":"name","company":"Nintendo"}
+{"key":"GREENHOUSE:nothing","via":"name","company":"Nothing (company)"}
+{"key":"ASHBY:novo","via":"name","company":"Novo (company)"}
+{"key":"ASHBY:olympus","via":"name","company":"Olympus"}
+{"key":"ASHBY:pioneer","via":"name","company":"Pioneer"}
+{"key":"GREENHOUSE:sas","via":"name","company":"SAS Group"}
+{"key":"LEVER:spotify","via":"name","company":"Spotify"}
+{"key":"GREENHOUSE:tcl","via":"name","company":"TCL Technology"}
+{"key":"GREENHOUSE:unilever","via":"name","company":"Unilever"}
+{"key":"GREENHOUSE:byd","via":"name","company":"BYD Company"}
+{"key":"GREENHOUSE:tcl","via":"name","company":"TCL"}
+{"key":"ASHBY:astra","via":"name","company":"Astra International"}
+{"key":"GREENHOUSE:israel","via":"name","company":"Israel"}
+{"key":"GREENHOUSE:bandainamco","via":"name","company":"Bandai Namco Holdings"}
+{"key":"GREENHOUSE:kao","via":"name","company":"Kao"}
+{"key":"ASHBY:atlas","via":"name","company":"Atlas Group"}
+{"key":"ASHBY:kingdom","via":"name","company":"Kingdom Holding"}
+{"key":"GREENHOUSE:landmark","via":"name","company":"Landmark Group"}
+{"key":"GREENHOUSE:scm","via":"name","company":"SCM Holdings"}
+{"key":"ASHBY:libra","via":"name","company":"Libra Group"}
+{"key":"GREENHOUSE:aylo","via":"name","company":"Aylo"}
+{"key":"ASHBY:access","via":"name","company":"Access Industries"}
+{"key":"ASHBY:brunswick","via":"name","company":"Brunswick"}
+{"key":"GREENHOUSE:fox","via":"name","company":"Fox"}
+{"key":"ASHBY:iac","via":"name","company":"IAC (company)"}
+{"key":"GREENHOUSE:koch","via":"name","company":"Koch Industries"}
+{"key":"GREENHOUSE:raven","via":"name","company":"Raven Industries"}
+{"key":"GREENHOUSE:vizmedia","via":"name","company":"Viz Media"}
+{"key":"ASHBY:wonderful","via":"name","company":"Wonderful Company"}
+{"key":"GREENHOUSE:shein","via":"name","company":"Shein"}
+{"key":"GREENHOUSE:taskrabbit","via":"name","company":"Taskrabbit"}
+{"key":"GREENHOUSE:udemy","via":"name","company":"Udemy"}
+{"key":"GREENHOUSE:upwork","via":"name","company":"Upwork"}
+{"key":"GREENHOUSE:zocdoc","via":"name","company":"Zocdoc"}
+{"key":"GREENHOUSE:align","via":"name","company":"Align Technology"}
+{"key":"GREENHOUSE:applovin","via":"name","company":"AppLovin"}
+{"key":"GREENHOUSE:axon","via":"name","company":"Axon Enterprise"}
+{"key":"GREENHOUSE:block","via":"name","company":"Block"}
+{"key":"GREENHOUSE:carvana","via":"name","company":"Carvana"}
+{"key":"GREENHOUSE:coinbase","via":"name","company":"Coinbase"}
+{"key":"GREENHOUSE:costar","via":"name","company":"CoStar Group"}
+{"key":"GREENHOUSE:datadog","via":"name","company":"Datadog"}
+{"key":"GREENHOUSE:edison","via":"name","company":"Edison International"}
+{"key":"GREENHOUSE:flex","via":"name","company":"Flex"}
+{"key":"ASHBY:flex","via":"name","company":"Flex"}
+{"key":"ASHBY:mosaic","via":"name","company":"The Mosaic Company"}
+{"key":"GREENHOUSE:public","via":"name","company":"Public Service Enterprise Group"}
+{"key":"ASHBY:quanta","via":"name","company":"Quanta Services"}
+{"key":"GREENHOUSE:reddit","via":"name","company":"Reddit"}
+{"key":"ASHBY:reddit","via":"name","company":"Reddit"}
+{"key":"GREENHOUSE:twilio","via":"name","company":"Twilio"}
+{"key":"GREENHOUSE:verisign","via":"name","company":"Verisign"}
+{"key":"GREENHOUSE:unitedstates","via":"name","company":"United States"}
+{"key":"GREENHOUSE:japan","via":"name","company":"Japan"}
+{"key":"GREENHOUSE:unitedkingdom","via":"name","company":"United Kingdom"}
+{"key":"GREENHOUSE:canada","via":"name","company":"Canada"}
+{"key":"GREENHOUSE:switzerland","via":"name","company":"Switzerland"}
+{"key":"GREENHOUSE:netherlands","via":"name","company":"Netherlands"}
+{"key":"GREENHOUSE:technology","via":"name","company":"Technology"}
+{"key":"GREENHOUSE:taiwan","via":"name","company":"Taiwan"}
+{"key":"ASHBY:netease","via":"name","company":"NetEase"}
+{"key":"GREENHOUSE:coupang","via":"name","company":"Coupang"}
+{"key":"GREENHOUSE:epicgames","via":"name","company":"Epic Games"}
+{"key":"GREENHOUSE:stripe","via":"name","company":"Stripe (company)"}
+{"key":"GREENHOUSE:lyft","via":"name","company":"Lyft"}
+{"key":"GREENHOUSE:instacart","via":"name","company":"Instacart"}
+{"key":"GREENHOUSE:roblox","via":"name","company":"Roblox"}
+{"key":"GREENHOUSE:dropbox","via":"name","company":"Dropbox (service)"}
+{"key":"GREENHOUSE:stitchfix","via":"name","company":"Stitch Fix"}
+{"key":"GREENHOUSE:pinterest","via":"name","company":"Pinterest"}
+{"key":"ASHBY:farfetch","via":"name","company":"Farfetch"}
+{"key":"GREENHOUSE:groupon","via":"name","company":"Groupon"}
+{"key":"GREENHOUSE:flexport","via":"name","company":"Flexport"}
+{"key":"ASHBY:snowflake","via":"name","company":"Snowflake"}
+{"key":"GREENHOUSE:mongodb","via":"name","company":"MongoDB"}
+{"key":"GREENHOUSE:okta","via":"name","company":"Okta"}
+{"key":"GREENHOUSE:forbes","via":"name","company":"Forbes"}
+{"key":"GREENHOUSE:australia","via":"name","company":"Australia"}
+{"key":"GREENHOUSE:portugal","via":"name","company":"Portugal"}
+{"key":"GREENHOUSE:unitedarabemirates","via":"name","company":"United Arab Emirates"}
+{"key":"GREENHOUSE:spain","via":"name","company":"Spain"}
+{"key":"GREENHOUSE:philippines","via":"name","company":"Philippines"}
+{"key":"GREENHOUSE:chile","via":"name","company":"Chile"}
+{"key":"GREENHOUSE:colombia","via":"name","company":"Colombia"}
+{"key":"ASHBY:malta","via":"name","company":"Malta"}
+{"key":"GREENHOUSE:bulgaria","via":"name","company":"Bulgaria"}
+{"key":"GREENHOUSE:anthropic","via":"name","company":"Anthropic"}
+{"key":"ASHBY:openai","via":"name","company":"OpenAI"}
+{"key":"GREENHOUSE:databricks","via":"name","company":"Databricks"}
+{"key":"GREENHOUSE:figureai","via":"name","company":"Figure AI"}
+{"key":"ASHBY:ramp","via":"name","company":"Ramp (company)"}
+{"key":"GREENHOUSE:scaleai","via":"name","company":"Scale AI"}
+{"key":"ASHBY:elevenlabs","via":"name","company":"ElevenLabs"}
+{"key":"GREENHOUSE:kalshi","via":"name","company":"Kalshi"}
+{"key":"ASHBY:kalshi","via":"name","company":"Kalshi"}
+{"key":"ASHBY:harvey","via":"name","company":"Harvey (software)"}
+{"key":"GREENHOUSE:discord","via":"name","company":"Discord (software)"}
+{"key":"GREENHOUSE:helsing","via":"name","company":"Helsing (company)"}
+{"key":"ASHBY:plaid","via":"name","company":"Plaid (company)"}
+{"key":"GREENHOUSE:lovable","via":"name","company":"Lovable (company)"}
+{"key":"ASHBY:lovable","via":"name","company":"Lovable (company)"}
+{"key":"ASHBY:opensea","via":"name","company":"OpenSea"}
+{"key":"ASHBY:thinkingmachines","via":"name","company":"Thinking Machines Lab"}
+{"key":"ASHBY:openevidence","via":"name","company":"OpenEvidence"}
+{"key":"GREENHOUSE:celonis","via":"name","company":"Celonis"}
+{"key":"GREENHOUSE:colossalbiosciences","via":"name","company":"Colossal Biosciences"}
+{"key":"ASHBY:alchemy","via":"name","company":"Alchemy (company)"}
+{"key":"ASHBY:whoop","via":"name","company":"WHOOP (company)"}
+{"key":"GREENHOUSE:gusto","via":"name","company":"Gusto (software)"}
+{"key":"ASHBY:mercor","via":"name","company":"Mercor"}
+{"key":"GREENHOUSE:ripple","via":"name","company":"Ripple Labs"}
+{"key":"GREENHOUSE:vercel","via":"name","company":"Vercel"}
+{"key":"ASHBY:vercel","via":"name","company":"Vercel"}
+{"key":"GREENHOUSE:neuralink","via":"name","company":"Neuralink"}
+{"key":"ASHBY:replit","via":"name","company":"Replit"}
+{"key":"GREENHOUSE:tanium","via":"name","company":"Tanium"}
+{"key":"GREENHOUSE:nuro","via":"name","company":"Nuro"}
+{"key":"ASHBY:snyk","via":"name","company":"Snyk"}
+{"key":"ASHBY:bolt","via":"name","company":"Bolt (company)"}
+{"key":"ASHBY:airwallex","via":"name","company":"Airwallex"}
+{"key":"ASHBY:dapper","via":"name","company":"Dapper Labs"}
+{"key":"GREENHOUSE:carta","via":"name","company":"Carta (software company)"}
+{"key":"ASHBY:carta","via":"name","company":"Carta (software company)"}
+{"key":"GREENHOUSE:psiquantum","via":"name","company":"PsiQuantum"}
+{"key":"ASHBY:1password","via":"name","company":"1Password"}
+{"key":"ASHBY:cohere","via":"name","company":"Cohere"}
+{"key":"ASHBY:sandboxaq","via":"name","company":"SandboxAQ"}
+{"key":"ASHBY:legora","via":"name","company":"Legora"}
+{"key":"GREENHOUSE:traderepublic","via":"name","company":"Trade Republic"}
+{"key":"GREENHOUSE:onetrust","via":"name","company":"OneTrust"}
+{"key":"ASHBY:cloudkitchens","via":"name","company":"CloudKitchens"}
+{"key":"ASHBY:hopper","via":"name","company":"Hopper (company)"}
+{"key":"ASHBY:qonto","via":"name","company":"Qonto"}
+{"key":"ASHBY:pleo","via":"name","company":"Pleo"}
+{"key":"GREENHOUSE:dataiku","via":"name","company":"Dataiku"}
+{"key":"ASHBY:sorare","via":"name","company":"Sorare"}
+{"key":"GREENHOUSE:quince","via":"name","company":"Quince (company)"}
+{"key":"GREENHOUSE:bitpanda","via":"name","company":"Bitpanda"}
+{"key":"GREENHOUSE:branchmetrics","via":"name","company":"Branch Metrics"}
+{"key":"ASHBY:patreon","via":"name","company":"Patreon"}
+{"key":"ASHBY:niantic","via":"name","company":"Niantic (company)"}
+{"key":"GREENHOUSE:stockx","via":"name","company":"StockX"}
+{"key":"GREENHOUSE:mirakl","via":"name","company":"Mirakl"}
+{"key":"GREENHOUSE:n26","via":"name","company":"N26"}
+{"key":"ASHBY:blockstream","via":"name","company":"Blockstream"}
+{"key":"GREENHOUSE:consensys","via":"name","company":"ConsenSys"}
+{"key":"ASHBY:consensys","via":"name","company":"ConsenSys"}
+{"key":"GREENHOUSE:verkada","via":"name","company":"Verkada"}
+{"key":"ASHBY:verkada","via":"name","company":"Verkada"}
+{"key":"GREENHOUSE:calendly","via":"name","company":"Calendly"}
+{"key":"GREENHOUSE:contentful","via":"name","company":"Contentful"}
+{"key":"GREENHOUSE:forter","via":"name","company":"Forter"}
+{"key":"GREENHOUSE:astranis","via":"name","company":"Astranis"}
+{"key":"ASHBY:abridge","via":"name","company":"Abridge"}
+{"key":"ASHBY:illumio","via":"name","company":"Illumio"}
+{"key":"GREENHOUSE:masterclass","via":"name","company":"MasterClass"}
+{"key":"GREENHOUSE:dreamgames","via":"name","company":"Dream Games"}
+{"key":"GREENHOUSE:nextiva","via":"name","company":"Nextiva"}
+{"key":"ASHBY:honeybook","via":"name","company":"HoneyBook"}
+{"key":"GREENHOUSE:exabeam","via":"name","company":"Exabeam"}
+{"key":"GREENHOUSE:algolia","via":"name","company":"Algolia"}
+{"key":"ASHBY:keeptruckin","via":"name","company":"KeepTruckin"}
+{"key":"ASHBY:acorns","via":"name","company":"Acorns (company)"}
+{"key":"GREENHOUSE:transmitsecurity","via":"name","company":"Transmit Security"}
+{"key":"GREENHOUSE:webflow","via":"name","company":"Webflow"}
+{"key":"ASHBY:webflow","via":"name","company":"Webflow"}
+{"key":"GREENHOUSE:appsflyer","via":"name","company":"AppsFlyer"}
+{"key":"GREENHOUSE:calm","via":"name","company":"Calm (company)"}
+{"key":"ASHBY:clickhouse","via":"name","company":"ClickHouse"}
+{"key":"GREENHOUSE:druva","via":"name","company":"Druva"}
+{"key":"GREENHOUSE:formlabs","via":"name","company":"Formlabs"}
+{"key":"GREENHOUSE:swordhealth","via":"name","company":"Sword Health"}
+{"key":"GREENHOUSE:unqork","via":"name","company":"Unqork"}
+{"key":"ASHBY:zilch","via":"name","company":"Zilch (company)"}
+{"key":"ASHBY:musinsa","via":"name","company":"Musinsa"}
+{"key":"GREENHOUSE:lightricks","via":"name","company":"Lightricks"}
+{"key":"ASHBY:quora","via":"name","company":"Quora"}
+{"key":"ASHBY:trulioo","via":"name","company":"Trulioo"}
+{"key":"ASHBY:voodoo","via":"name","company":"Voodoo (company)"}
+{"key":"GREENHOUSE:workato","via":"name","company":"Workato"}
+{"key":"GREENHOUSE:solarisbank","via":"name","company":"Solarisbank"}
+{"key":"ASHBY:wayflyer","via":"name","company":"Wayflyer"}
+{"key":"GREENHOUSE:cognite","via":"name","company":"Cognite"}
+{"key":"GREENHOUSE:homelight","via":"name","company":"HomeLight"}
+{"key":"ASHBY:vanta","via":"name","company":"Vanta (company)"}
+{"key":"ASHBY:airbyte","via":"name","company":"Airbyte"}
+{"key":"ASHBY:andela","via":"name","company":"Andela"}
+{"key":"GREENHOUSE:cultureamp","via":"name","company":"Culture Amp"}
+{"key":"GREENHOUSE:idme","via":"name","company":"ID.me"}
+{"key":"ASHBY:podium","via":"name","company":"Podium (company)"}
+{"key":"GREENHOUSE:cabify","via":"name","company":"Cabify"}
+{"key":"GREENHOUSE:netdocuments","via":"name","company":"NetDocuments"}
+{"key":"ASHBY:stash","via":"name","company":"Stash (company)"}
+{"key":"GREENHOUSE:distrokid","via":"name","company":"DistroKid"}
+{"key":"GREENHOUSE:feedzai","via":"name","company":"Feedzai"}
+{"key":"GREENHOUSE:yugabyte","via":"name","company":"Yugabyte"}
+{"key":"GREENHOUSE:airtable","via":"name","company":"Airtable"}
+{"key":"ASHBY:airtable","via":"name","company":"Airtable"}
+{"key":"ASHBY:deel","via":"name","company":"Deel (company)"}
+{"key":"ASHBY:marshmallow","via":"name","company":"Marshmallow (company)"}
+{"key":"ASHBY:forto","via":"name","company":"Forto"}
+{"key":"GREENHOUSE:intercom","via":"name","company":"Intercom (company)"}
+{"key":"GREENHOUSE:blockchain","via":"name","company":"Blockchain"}
+{"key":"ASHBY:workhuman","via":"name","company":"Workhuman"}
+{"key":"ASHBY:sisense","via":"name","company":"Sisense"}
+{"key":"ASHBY:substack","via":"name","company":"Substack"}
+{"key":"ASHBY:benevity","via":"name","company":"Benevity"}
+{"key":"ASHBY:zego","via":"name","company":"Zego"}
+{"key":"GREENHOUSE:emplifi","via":"name","company":"Emplifi"}
+{"key":"GREENHOUSE:gymshark","via":"name","company":"Gymshark"}
+{"key":"GREENHOUSE:clara","via":"name","company":"Clara (company)"}
+{"key":"ASHBY:classdojo","via":"name","company":"ClassDojo"}
+{"key":"ASHBY:gelato","via":"name","company":"Gelato"}
+{"key":"GREENHOUSE:getyourguide","via":"name","company":"GetYourGuide"}
+{"key":"GREENHOUSE:glance","via":"name","company":"Glance (company)"}
+{"key":"GREENHOUSE:grover","via":"name","company":"Grover"}
+{"key":"ASHBY:improbable","via":"name","company":"Improbable (company)"}
+{"key":"GREENHOUSE:lookout","via":"name","company":"Lookout"}
+{"key":"ASHBY:morningconsult","via":"name","company":"Morning Consult"}
+{"key":"GREENHOUSE:pandadoc","via":"name","company":"PandaDoc"}
+{"key":"GREENHOUSE:pantheon","via":"name","company":"Pantheon Systems"}
+{"key":"GREENHOUSE:picsart","via":"name","company":"Picsart"}
+{"key":"ASHBY:redis","via":"name","company":"Redis Labs"}
+{"key":"ASHBY:sift","via":"name","company":"Sift"}
+{"key":"GREENHOUSE:smartasset","via":"name","company":"SmartAsset"}
+{"key":"ASHBY:synthesia","via":"name","company":"Synthesia (company)"}
+{"key":"GREENHOUSE:tenstorrent","via":"name","company":"Tenstorrent"}
+{"key":"ASHBY:tractable","via":"name","company":"Tractable (company)"}
+{"key":"ASHBY:trustly","via":"name","company":"Trustly"}
+{"key":"GREENHOUSE:voxmedia","via":"name","company":"Vox Media"}
+{"key":"GREENHOUSE:scandit","via":"name","company":"Scandit"}
+{"key":"ASHBY:neofinancial","via":"name","company":"Neo Financial"}
+{"key":"GREENHOUSE:spacex","via":"name","company":"SpaceX"}
+{"key":"GREENHOUSE:didi","via":"name","company":"DiDi"}
+{"key":"ASHBY:cursor","via":"name","company":"Cursor (company)"}
+{"key":"ASHBY:uipath","via":"name","company":"UiPath"}
+{"key":"GREENHOUSE:nubank","via":"name","company":"Nubank"}
+{"key":"ASHBY:nubank","via":"name","company":"Nubank"}
+{"key":"GREENHOUSE:coreweave","via":"name","company":"CoreWeave"}
+{"key":"GREENHOUSE:adyen","via":"name","company":"Adyen"}
+{"key":"GREENHOUSE:robinhood","via":"name","company":"Robinhood (company)"}
+{"key":"GREENHOUSE:figma","via":"name","company":"Figma"}
+{"key":"ASHBY:figma","via":"name","company":"Figma"}
+{"key":"GREENHOUSE:squarespace","via":"name","company":"Squarespace"}
+{"key":"GREENHOUSE:wolt","via":"name","company":"Wolt"}
+{"key":"GREENHOUSE:toast","via":"name","company":"Toast"}
+{"key":"GREENHOUSE:deliveroo","via":"name","company":"Deliveroo"}
+{"key":"ASHBY:deliveroo","via":"name","company":"Deliveroo"}
+{"key":"GREENHOUSE:roivantsciences","via":"name","company":"Roivant Sciences"}
+{"key":"GREENHOUSE:gitlab","via":"name","company":"GitLab"}
+{"key":"GREENHOUSE:sofi","via":"name","company":"SoFi"}
+{"key":"GREENHOUSE:samsara","via":"name","company":"Samsara (company)"}
+{"key":"GREENHOUSE:krafton","via":"name","company":"Krafton"}
+{"key":"ASHBY:amplitude","via":"name","company":"Amplitude (company)"}
+{"key":"GREENHOUSE:ginkgobioworks","via":"name","company":"Ginkgo Bioworks"}
+{"key":"GREENHOUSE:wise","via":"name","company":"Wise (company)"}
+{"key":"GREENHOUSE:cloudflare","via":"name","company":"Cloudflare"}
+{"key":"GREENHOUSE:purestorage","via":"name","company":"Pure Storage"}
+{"key":"ASHBY:purestorage","via":"name","company":"Pure Storage"}
+{"key":"ASHBY:pivotal","via":"name","company":"Pivotal Software"}
+{"key":"GREENHOUSE:coursera","via":"name","company":"Coursera"}
+{"key":"GREENHOUSE:mercari","via":"name","company":"Mercari"}
+{"key":"GREENHOUSE:roku","via":"name","company":"Roku"}
+{"key":"GREENHOUSE:careem","via":"name","company":"Careem"}
+{"key":"ASHBY:loom","via":"name","company":"Loom"}
+{"key":"GREENHOUSE:onemedical","via":"name","company":"One Medical"}
+{"key":"GREENHOUSE:duolingo","via":"name","company":"Duolingo"}
+{"key":"ASHBY:sonder","via":"name","company":"Sonder"}
+{"key":"GREENHOUSE:vonage","via":"name","company":"Vonage"}
+{"key":"GREENHOUSE:truecaller","via":"name","company":"Truecaller"}
+{"key":"GREENHOUSE:newrelic","via":"name","company":"New Relic"}
+{"key":"GREENHOUSE:autotrader","via":"name","company":"Autotrader Group"}
+{"key":"GREENHOUSE:imi","via":"name","company":"IMI"}
+{"key":"GREENHOUSE:jdsports","via":"name","company":"JD Sports"}
+{"key":"GREENHOUSE:wpp","via":"name","company":"WPP"}
+{"key":"GREENHOUSE:emi","via":"name","company":"EMI"}
+{"key":"GREENHOUSE:lattice","via":"name","company":"Lattice Group"}
+{"key":"ASHBY:resolution","via":"name","company":"Resolution"}
+{"key":"ASHBY:eon","via":"name","company":"E.ON"}
+{"key":"GREENHOUSE:scout24","via":"name","company":"Scout24"}
+{"key":"GREENHOUSE:metro","via":"name","company":"Metro"}
+{"key":"GREENHOUSE:hellofresh","via":"name","company":"HelloFresh"}
+{"key":"ASHBY:vinci","via":"name","company":"Vinci"}
+{"key":"BREEZY:sage","via":"name","company":"Sage Group"}
+{"key":"BREEZY:wpp","via":"name","company":"WPP"}
+{"key":"BREEZY:avast","via":"name","company":"Avast"}
+{"key":"BREEZY:power","via":"name","company":"International Power"}
+{"key":"BREEZY:microfocus","via":"name","company":"Micro Focus"}
+{"key":"BREEZY:rmc","via":"name","company":"RMC Group"}
+{"key":"GREENHOUSE:duolingo","via":"fingerprint","company":"Duolingo"}
+{"key":"BREEZY:duolingo","via":"fingerprint","company":"Duolingo"}
+{"key":"DARWINBOX:ais","via":"fingerprint","company":"Asahi India Glass"}
+{"key":"DARWINBOX:ashokleyland","via":"fingerprint","company":"Ashok Leyland"}
+{"key":"BREEZY:stagecoach","via":"name","company":"Stagecoach Group"}
+{"key":"DARWINBOX:bel","via":"fingerprint","company":"Bajaj Electricals"}
+{"key":"LEVER:rover","via":"name","company":"Rover Group"}
+{"key":"BREEZY:vinci","via":"name","company":"Vinci"}
+{"key":"BREEZY:adecco","via":"name","company":"Adecco"}
+{"key":"ORACLE_RECRUITING:iaamcp.fa.ocs.oraclecloud.com|csb","via":"fingerprint","company":"CSB Bank"}
+{"key":"LEVER:metlife","via":"name","company":"MetLife"}
+{"key":"SMARTRECRUITERS:my-applications","via":"fingerprint","company":"Dr. Reddy's Laboratories"}
+{"key":"LEVER:skydance","via":"name","company":"Skydance"}
+{"key":"DARWINBOX:oberoiconnect","via":"fingerprint","company":"EIH Associated Hotels"}
+{"key":"DARWINBOX:oberoiconnect","via":"fingerprint","company":"EIH"}
+{"key":"LEVER:veeva","via":"name","company":"Veeva Systems"}
+{"key":"DARWINBOX:epl","via":"fingerprint","company":"EPL"}
+{"key":"LEVER:healthcare","via":"name","company":"Health Care"}
+{"key":"DARWINBOX:oneeverest","via":"fingerprint","company":"Everest Industries"}
+{"key":"LEVER:rackspace","via":"name","company":"Rackspace"}
+{"key":"LEVER:farfetch","via":"name","company":"Farfetch"}
+{"key":"DARWINBOX:glenmarkspring","via":"fingerprint","company":"Glenmark Pharmaceuticals"}
+{"key":"LEVER:gopuff","via":"name","company":"GoPuff"}
+{"key":"LEVER:goodleap","via":"name","company":"GoodLeap"}
+{"key":"LEVER:whoop","via":"name","company":"WHOOP (company)"}
+{"key":"LEVER:lalamove","via":"name","company":"Lalamove"}
+{"key":"LEVER:kavak","via":"name","company":"Kavak (company)"}
+{"key":"LEVER:cred","via":"name","company":"CRED"}
+{"key":"LEVER:qonto","via":"name","company":"Qonto"}
+{"key":"LEVER:animocabrands","via":"name","company":"Animoca Brands"}
+{"key":"LEVER:houzz","via":"name","company":"Houzz"}
+{"key":"LEVER:moonpay","via":"name","company":"MoonPay"}
+{"key":"LEVER:activecampaign","via":"name","company":"ActiveCampaign"}
+{"key":"LEVER:veepee","via":"name","company":"Veepee"}
+{"key":"DARWINBOX:hester","via":"fingerprint","company":"Hester Biosciences"}
+{"key":"DARWINBOX:hifi","via":"fingerprint","company":"HFCL"}
+{"key":"LEVER:dreamgames","via":"name","company":"Dream Games"}
+{"key":"LEVER:blablacar","via":"name","company":"BlaBlaCar"}
+{"key":"LEVER:swordhealth","via":"name","company":"Sword Health"}
+{"key":"LEVER:vestiairecollective","via":"name","company":"Vestiaire Collective"}
+{"key":"LEVER:clari","via":"name","company":"Clari"}
+{"key":"LEVER:ezcater","via":"name","company":"EzCater"}
+{"key":"LEVER:floqast","via":"name","company":"FloQast"}
+{"key":"LEVER:deputy","via":"name","company":"Deputy (company)"}
+{"key":"ORACLE_RECRUITING:ebig.fa.us2.oraclecloud.com|cx","via":"fingerprint","company":"Indus Towers"}
+{"key":"LEVER:ninjavan","via":"name","company":"Ninja Van"}
+{"key":"LEVER:trustly","via":"name","company":"Trustly"}
+{"key":"LEVER:paytm","via":"name","company":"Paytm"}
+{"key":"ZOHO_RECRUIT:itcportal","via":"fingerprint","company":"ITC"}
+{"key":"LEVER:dlocal","via":"name","company":"DLocal"}
+{"key":"LEVER:freshworks","via":"name","company":"Freshworks"}
+{"key":"LEVER:zoox","via":"name","company":"Zoox (company)"}
+{"key":"LEVER:pivotal","via":"name","company":"Pivotal Software"}
+{"key":"LEVER:walkme","via":"name","company":"WalkMe"}
+{"key":"DARWINBOX:jslhrms","via":"fingerprint","company":"Jindal Stainless"}
+{"key":"DARWINBOX:myjsw","via":"fingerprint","company":"JSW Steel"}
+{"key":"LEVER:coupa","via":"name","company":"Coupa"}
+{"key":"LEVER:kabam","via":"name","company":"Kabam"}
+{"key":"LEVER:linkedin","via":"name","company":"LinkedIn"}
+{"key":"LEVER:peakgames","via":"name","company":"Peak Games"}
+{"key":"ORACLE_RECRUITING:hcbt.fa.em2.oraclecloud.com|cx","via":"fingerprint","company":"Kotak Mahindra Bank"}
+{"key":"ORACLE_RECRUITING:hcbt.fa.em2.oraclecloud.com|cx_4001","via":"fingerprint","company":"Kotak Mahindra Bank"}
+{"key":"ZOHO_RECRUIT:nucleussoftware","via":"fingerprint","company":"Nucleus Software Exports"}
+{"key":"DARWINBOX:orientelectric","via":"fingerprint","company":"Orient Electric"}
+{"key":"DARWINBOX:panaceabiotec","via":"fingerprint","company":"Panacea Biotec"}
+{"key":"JOBVITE:double-negative-visual-effects","via":"fingerprint","company":"Prime Focus"}
+{"key":"DARWINBOX:piramalgroup","via":"fingerprint","company":"Piramal Finance"}
+{"key":"DARWINBOX:polycab","via":"fingerprint","company":"Polycab India"}
+{"key":"DARWINBOX:ptcil","via":"fingerprint","company":"PTC Industries"}
+{"key":"DARWINBOX:purvapeoplefirst","via":"fingerprint","company":"Puravankara"}
+{"key":"DARWINBOX:lifecycleqhtl","via":"fingerprint","company":"Quick Heal Technologies"}
+{"key":"DARWINBOX:sailifesciences","via":"fingerprint","company":"Sai Life Sciences"}
+{"key":"DARWINBOX:shemaroo","via":"fingerprint","company":"Shemaroo Entertainment"}
+{"key":"WORKDAY:gafsgi|wd5|standard_careers","via":"fingerprint","company":"Standard Industries"}
+{"key":"WORKDAY:gafsgi|wd5|gaf_careers","via":"fingerprint","company":"Standard Industries"}
+{"key":"WORKDAY:gafsgi|wd5|bmi","via":"fingerprint","company":"Standard Industries"}
+{"key":"WORKDAY:gafsgi|wd5|siplast_careers","via":"fingerprint","company":"Standard Industries"}
+{"key":"DARWINBOX:sonataone","via":"fingerprint","company":"Sonata Software"}
+{"key":"DARWINBOX:subex","via":"fingerprint","company":"Subex"}
+{"key":"DARWINBOX:sfempower","via":"fingerprint","company":"Sundaram Finance"}
+{"key":"DARWINBOX:mysupreme","via":"fingerprint","company":"Supreme Industries"}
+{"key":"DARWINBOX:tclmywow","via":"fingerprint","company":"Tata Chemicals"}
+{"key":"ORACLE_RECRUITING:iablcp.fa.ocs.oraclecloud.com|tejasnetworks","via":"fingerprint","company":"Tejas Networks"}
+{"key":"SUCCESSFACTORS:upllimited","via":"fingerprint","company":"UPL"}
+{"key":"ORACLE_RECRUITING:rjcorphcm-iacbiz.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Varun Beverages"}
+{"key":"DARWINBOX:vguard","via":"fingerprint","company":"V-Guard Industries"}
+{"key":"ORACLE_RECRUITING:iabqiz.fa.ocs.oraclecloud.com|cx_1","via":"fingerprint","company":"Vikram Solar"}
+{"key":"DARWINBOX:zeemedia","via":"fingerprint","company":"Zee Media"}

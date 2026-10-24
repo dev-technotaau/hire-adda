@@ -1,35 +1,18 @@
 'use client';
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-  MapPin,
   Filter,
   Briefcase,
-  Building2,
-  Clock,
-  Bookmark,
-  BookmarkCheck,
-  ShieldCheck,
   Star,
   Sparkles,
   WandSparkles,
   Bell,
   LayoutList,
   LayoutGrid,
-  Users,
-  Navigation,
   Map as MapIcon,
-  Flame,
-  Zap,
   X,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  Send,
-  GitCompareArrows,
-  CheckCircle,
   Crown,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
@@ -37,8 +20,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import Badge from '@/components/ui/Badge';
-import Tag from '@/components/ui/Tag';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -77,9 +58,10 @@ import {
   useToggleSaveJob,
   useSavedJobs,
   useApplyJob,
-  useAppliedJobs,
+  useAppliedJobIds,
 } from '@/hooks/use-jobs';
 import { useSuggestLocations, useDidYouMean } from '@/hooks/use-search';
+import { analytics } from '@/lib/analytics/track';
 import { useSuggest, useStaticSuggestions } from '@/hooks/use-suggestions';
 import {
   useFieldHistory,
@@ -92,7 +74,7 @@ import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { savedSearchService } from '@/services/saved-search.service';
 import { candidateService } from '@/services/candidate.service';
 import { recommendationService } from '@/services/recommendation.service';
-import { ROUTES } from '@/constants/routes';
+
 import {
   JOB_TYPE_LABELS,
   WORK_MODE_LABELS,
@@ -103,8 +85,7 @@ import {
   EDUCATION_LEVEL_LABELS,
   FUNCTIONAL_AREA_LABELS,
 } from '@/constants/enums';
-import { formatSalaryRange, formatRelativeDate, truncate } from '@/lib/utils';
-import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
+
 import RadiusSlider from '@/components/jobs/RadiusSlider';
 import CompareBar from '@/components/jobs/CompareBar';
 import CompareModal from '@/components/jobs/CompareModal';
@@ -120,7 +101,6 @@ const MapView = dynamic(() => import('@/components/jobs/MapView'), {
   ),
 });
 import { cn } from '@/lib/utils';
-import HighlightText from '@/components/ui/HighlightText';
 import Select from '@/components/ui/Select';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import { PAGINATION, QUERY_KEYS, EXPERIENCE_BUCKETS } from '@/constants/config';
@@ -157,11 +137,6 @@ function daysToPostedAfter(days: string): string | undefined {
   const d = new Date();
   d.setDate(d.getDate() - Number(days));
   return d.toISOString();
-}
-
-/** Check if a job was posted less than N hours ago. */
-function isPostedWithin(createdAt: string, hours: number): boolean {
-  return Date.now() - new Date(createdAt).getTime() < hours * 3600000;
 }
 
 /** Salary range bucket key → { salaryMin, salaryMax } filter values. */
@@ -216,6 +191,15 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: EXPERIENCE_LEVEL_LABELS,
       facets: facets.experienceLevel,
+      collapsible: true,
+      defaultOpen: true,
+    },
+    // Jobs that take applications here, not on another site (task 2.8).
+    {
+      key: 'easyApply',
+      label: 'How to apply',
+      type: 'select' as const,
+      options: { '': 'Every job', true: 'Easy apply on Hire Adda' },
       collapsible: true,
       defaultOpen: true,
     },
@@ -434,6 +418,12 @@ const FLAT_FILTER_SECTIONS: FilterSection[] = [
     type: 'multiselect',
     options: FUNCTIONAL_AREA_LABELS,
   },
+  {
+    key: 'easyApply',
+    label: 'How to apply',
+    type: 'select',
+    options: { true: 'Easy apply on Hire Adda' },
+  },
   { key: 'isPwdFriendly', label: 'PwD Friendly', type: 'select' },
   { key: 'isWalkIn', label: 'Walk-in Interview', type: 'select' },
   { key: 'visaSponsorshipAvailable', label: 'Visa Sponsorship', type: 'select' },
@@ -466,6 +456,7 @@ const FILTER_URL_KEYS = [
   'department',
   'isFeatured',
   'isWalkIn',
+  'easyApply',
   'isPwdFriendly',
   'visaSponsorshipAvailable',
   'genderPreference',
@@ -536,7 +527,6 @@ export default function JobSearchPage() {
   const [locationQuery, setLocationQuery] = useState(filters.location || '');
   const [showSidebar, setShowSidebar] = useState(false);
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
-  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
   const [showSaveSearch, setShowSaveSearch] = useState(false);
   const [saveSearchName, setSaveSearchName] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -566,7 +556,7 @@ export default function JobSearchPage() {
   // ── Queries ──
   const { data, isLoading } = useJobSearch(filters);
   const { data: savedJobsData } = useSavedJobs(1, 200);
-  const { data: appliedJobsData } = useAppliedJobs(1, 500);
+  const { applied: appliedJobIds, appliedElsewhere, markApplied } = useAppliedJobIds();
   const toggleSave = useToggleSaveJob();
   const applyJob = useApplyJob();
   const { data: didYouMeanData } = useDidYouMean(keyword, 'jobs');
@@ -641,16 +631,6 @@ export default function JobSearchPage() {
       queueMicrotask(() => setSavedJobIds(new Set(savedItems.map((j: Job) => j.id))));
     }
   }, [savedJobsData]);
-
-  // ── Applied job IDs ──
-  useEffect(() => {
-    const appliedItems = appliedJobsData?.data?.items;
-    if (appliedItems && appliedItems.length > 0) {
-      queueMicrotask(() =>
-        setAppliedJobIds(new Set(appliedItems.map((a: { jobId: string }) => a.jobId))),
-      );
-    }
-  }, [appliedJobsData]);
 
   // ── Sync filters → URL (skip first render) ──
   useEffect(() => {
@@ -965,9 +945,14 @@ export default function JobSearchPage() {
   };
 
   const handleQuickApply = async (jobId: string) => {
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId, origin: 'NATIVE', surface: 'card' },
+    });
     try {
       await applyJob.mutateAsync({ jobId });
-      setAppliedJobIds((prev) => new Set(prev).add(jobId));
+      analytics.track({ name: 'job_apply', props: { jobId } });
+      markApplied(jobId);
       showToast.success('Application submitted successfully!');
     } catch (err) {
       const error = err as unknown as ApiError;
@@ -1369,6 +1354,7 @@ export default function JobSearchPage() {
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
                           isApplied={appliedJobIds.has(job.id)}
+                          appliedOnSite={appliedElsewhere.has(job.id)}
                           onSave={() => handleSaveJob(job.id)}
                           isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                         />
@@ -1438,6 +1424,7 @@ export default function JobSearchPage() {
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
                           isApplied={appliedJobIds.has(job.id)}
+                          appliedOnSite={appliedElsewhere.has(job.id)}
                           onSave={() => handleSaveJob(job.id)}
                           isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                         />
@@ -1471,6 +1458,7 @@ export default function JobSearchPage() {
                             userLng={userLng}
                             isSaved={savedJobIds.has(job.id)}
                             isApplied={appliedJobIds.has(job.id)}
+                            appliedOnSite={appliedElsewhere.has(job.id)}
                             onSave={() => handleSaveJob(job.id)}
                             isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                             isComparing={compareIds.includes(job.id)}
@@ -1488,6 +1476,7 @@ export default function JobSearchPage() {
                             onSave={() => handleSaveJob(job.id)}
                             isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                             isApplied={appliedJobIds.has(job.id)}
+                            appliedOnSite={appliedElsewhere.has(job.id)}
                             onQuickApply={() => handleQuickApply(job.id)}
                             isApplying={applyJob.isPending && applyJob.variables?.jobId === job.id}
                             isComparing={compareIds.includes(job.id)}
@@ -1559,6 +1548,9 @@ export default function JobSearchPage() {
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
+                          isApplied={appliedJobIds.has(job.id)}
+                          appliedOnSite={appliedElsewhere.has(job.id)}
+                          applySurface="recommendation"
                           onSave={() => handleSaveJob(job.id)}
                           isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                           isComparing={compareIds.includes(job.id)}
@@ -1572,6 +1564,9 @@ export default function JobSearchPage() {
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
+                          isApplied={appliedJobIds.has(job.id)}
+                          appliedOnSite={appliedElsewhere.has(job.id)}
+                          applySurface="recommendation"
                           onSave={() => handleSaveJob(job.id)}
                           isSaving={toggleSave.isPending && toggleSave.variables === job.id}
                           onQuickApply={() => handleQuickApply(job.id)}

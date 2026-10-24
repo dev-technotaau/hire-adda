@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
+import { serverRenderHeaders } from '@/lib/server-api';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
@@ -17,6 +18,12 @@ import { generateMetadata as buildMetadata, PaginationLinks } from '@/components
 import { getPublicJobsFaqs } from '@/data/faqs';
 
 const PAGE_SIZE = 20;
+/**
+ * Page numbers reach OpenSearch's 10,000-result window and no further (the
+ * API answers deeper pages only through its cursor), so pagination links stop
+ * there.
+ */
+const MAX_PAGES = Math.floor(10_000 / PAGE_SIZE);
 
 export const revalidate = 300;
 
@@ -25,6 +32,8 @@ interface PublicJobListItem {
   slug?: string | null;
   title: string;
   company?: { companyName?: string | null } | null;
+  /** NOINDEX: an external job search engines may not index yet */
+  seoMode?: string | null;
 }
 
 interface PublicJobsResponse {
@@ -38,7 +47,9 @@ async function fetchPublicJobs(page: number, limit = 10): Promise<PublicJobsResp
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
+    // A server render: real totals and every page, not the guest cap.
     const res = await fetch(`${apiBase}/public/jobs?limit=${limit}&page=${page}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
     if (!res.ok) return { items: [], total: 0 };
@@ -63,7 +74,7 @@ export async function generateMetadata({
   // tags (handled inline below) AND set canonical to page 1 to avoid
   // "thin/duplicate content" penalties on later pages.
   const total = (await fetchPublicJobs(pageNum, 1)).total;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const prev = pageNum > 1 ? (pageNum === 2 ? '/jobs' : `/jobs?page=${pageNum - 1}`) : undefined;
   const next = pageNum < totalPages ? `/jobs?page=${pageNum + 1}` : undefined;
 
@@ -73,7 +84,7 @@ export async function generateMetadata({
         ? `Find Jobs in India — Page ${pageNum} of ${totalPages}`
         : 'Find Jobs in India — Latest openings',
     description:
-      'Browse the latest jobs in India on Hire Adda. Filter by role, location, experience and skills. Verified employers, fast applications, no scams.',
+      'Browse the latest jobs in India on Hire Adda. Filter by role, location, experience and skills, save jobs and set alerts for new openings.',
     url: '/jobs',
     keywords: ['jobs in India', 'job search', 'latest jobs', 'find jobs', 'hire adda jobs'],
     pagination: { prev, next },
@@ -92,7 +103,7 @@ export default async function JobsListingPage({
     fetchPublicJobs(1, 10),
     Promise.resolve(getPublicJobsFaqs('en', 8)),
   ]);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const prevHref =
     pageNum > 1 ? (pageNum === 2 ? '/jobs' : `/jobs?page=${pageNum - 1}`) : undefined;
   const nextHref = pageNum < totalPages ? `/jobs?page=${pageNum + 1}` : undefined;
@@ -103,16 +114,14 @@ export default async function JobsListingPage({
     collectionPageSchema({
       url: '/jobs',
       name: 'Find Jobs in India — Hire Adda',
-      description:
-        'Browse the latest jobs in India. Verified employers, fast applications, no scams.',
+      description: 'Browse the latest jobs in India on Hire Adda, updated daily.',
       numberOfItems: total,
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     webPageSchema({
       url: '/jobs',
       name: 'Find Jobs in India — Hire Adda',
-      description:
-        'Browse the latest jobs in India. Verified employers, fast applications, no scams.',
+      description: 'Browse the latest jobs in India on Hire Adda, updated daily.',
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     breadcrumbSchema([
@@ -123,11 +132,13 @@ export default async function JobsListingPage({
     // for the rich "Jobs" SERP carousel (jobs-list rich result).
     jobPostingListSchema(
       '/jobs',
-      topJobs.map((j) => ({
-        url: j.slug ? `/jobs/${j.slug}` : `/jobs`,
-        title: j.title,
-        hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
-      })),
+      topJobs
+        .filter((j) => j.seoMode !== 'NOINDEX')
+        .map((j) => ({
+          url: j.slug ? `/jobs/${j.slug}` : `/jobs`,
+          title: j.title,
+          hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
+        })),
     ),
     // FAQPage — surfaces the 8 most-relevant candidate FAQs as a
     // SERP rich result. Same corpus the help center uses.
@@ -140,7 +151,7 @@ export default async function JobsListingPage({
       url: '/jobs',
       name: 'Hire Adda — Public Job Board (India)',
       description:
-        'Continuously-updated dataset of verified job postings across India. Includes role, company, location, salary range, employment type, and posted date for every active listing.',
+        'Continuously-updated dataset of job postings across India. Includes role, company, location, salary range, employment type, and posted date for every active listing.',
       dateModified: new Date().toISOString(),
       datePublished: '2024-01-01',
       spatialCoverage: 'India',
@@ -165,8 +176,8 @@ export default async function JobsListingPage({
       <PaginationLinks prev={prevHref} next={nextHref} />
       <PublicJobListingShell
         heroH1="Find Your Next Job"
-        heroSubtitle="Browse 12,000+ openings across India — verified employers, fast hiring, no scams"
-        seoIntro="Hire Adda lists jobs across every Indian city and state, from freshers to senior roles. Search by job title, skills, or company; filter by location, experience, salary, work mode, shift, and more. Apply with one click, save jobs for later, and set alerts so the right roles find you."
+        heroSubtitle="Browse the latest openings across India, updated daily"
+        seoIntro="Hire Adda lists jobs across every Indian city and state, from freshers to senior roles. Search by job title, skills, or company; filter by location, experience, salary, work mode, shift, and more. Save jobs for later, and set alerts so the right roles find you."
       />
 
       {/* ── Server-rendered job links ──

@@ -1,0 +1,341 @@
+import type { Prisma } from '@prisma/client';
+import { ExternalJobState, JobSourceCategory, LivenessStatus } from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import { redis } from '../../config/redis';
+import logger from '../../config/logger';
+import { ingestHttp } from '../http/client';
+import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
+import { getGlobalSettings } from '../policy/global-settings';
+import { ingestDeadLinkRate, livenessChecksTotal } from '../metrics';
+import { ingestLivenessQueue } from '../queues';
+import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
+import { promoteDuplicate } from '../warehouse/actions';
+import { notifyAdmins } from '../notify/admin';
+import { connectorFor } from '../connectors/registry';
+
+/** Whether a source's apply links are paid tracking links (aggregators, tracked feeds). */
+function tracksClicks(source: {
+  category: JobSourceCategory;
+  kind: Parameters<typeof connectorFor>[0];
+  config: Prisma.JsonValue;
+}): boolean {
+  if (source.category === JobSourceCategory.AGGREGATOR) return true;
+  try {
+    return connectorFor(source.kind).capabilities((source.config ?? {}) as Record<string, unknown>)
+      .clickUrlIsTracking;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Is the job still open at the employer's end? (master §6.4, §10.4; tasks 1.21, 2.6)
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * A robots-checked GET of the apply link, following up to three redirects,
+ * paced per host. GONE on a 404 or 410, a redirect to the careers home page,
+ * a JobPosting that has expired or vanished from a page that had one, or
+ * wording such as "no longer accepting applications". Two GONE results at
+ * least an hour apart close the job (LINK_GONE). Paid tracking links are
+ * never checked (they would count as clicks). A daily budget caps the checks.
+ *
+ * The daily dead-link sampler measures each source's rate on jobs clicked in
+ * the last week; above 5% for two days it alerts and drops the source's
+ * ranking weight to 0.1 until the rate recovers (master §10.4).
+ */
+
+const GONE_TEXT =
+  /(no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (has )?(expired|closed)|this (job|position|vacancy) (is|has been) (closed|filled|removed)|(job|page|posting) (not found|no longer exists)|applications (are )?closed|we('| a)re no longer hiring for this)/i;
+const RECHECK_AFTER_MS = 60 * 60_000;
+const BUDGET_KEY = (day: string) => `ingest:liveness:budget:${day}`;
+
+function istDay(): string {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** Take one check from today's budget. */
+async function takeBudget(): Promise<boolean> {
+  const settings = await getGlobalSettings();
+  try {
+    const used = await redis.incr(BUDGET_KEY(istDay()));
+    if (used === 1) await redis.expire(BUDGET_KEY(istDay()), 2 * 86_400);
+    return used <= settings.livenessBudgetPerDay;
+  } catch {
+    return true;
+  }
+}
+
+export type LivenessResult = 'LIVE' | 'GONE' | 'UNKNOWN';
+
+/** Check one URL. */
+export async function probeUrl(url: string): Promise<{ result: LivenessResult; detail: string }> {
+  const original = new URL(url);
+  const res = await ingestHttp.request(url, {
+    accept: 'text/html,application/xhtml+xml',
+    maxBytes: 3 * 1024 * 1024,
+    timeoutMs: 45_000,
+    maxRedirects: 3,
+    retries: 1,
+  });
+  if (res.outcome === 'http_error' && (res.status === 404 || res.status === 410)) {
+    return { result: 'GONE', detail: `HTTP ${res.status}` };
+  }
+  if (res.outcome !== 'ok') return { result: 'UNKNOWN', detail: res.error ?? res.outcome };
+  const final = new URL(res.url);
+  const originalDepth = original.pathname.split('/').filter(Boolean).length;
+  const finalDepth = final.pathname.split('/').filter(Boolean).length;
+  if (originalDepth >= 2 && finalDepth <= 1 && final.toString() !== original.toString()) {
+    return { result: 'GONE', detail: `Redirected to ${final.pathname || '/'}` };
+  }
+  const postings = extractJobPostingNodes(res.body);
+  for (const p of postings) {
+    const until = typeof p.validThrough === 'string' ? Date.parse(p.validThrough) : NaN;
+    if (Number.isFinite(until) && until < Date.now()) {
+      return { result: 'GONE', detail: 'validThrough has passed' };
+    }
+  }
+  if (GONE_TEXT.test(res.body.slice(0, 200_000))) {
+    return { result: 'GONE', detail: 'The page says the job is closed' };
+  }
+  return { result: 'LIVE', detail: `HTTP ${res.status}` };
+}
+
+/** Check one record and act on the result. */
+export async function checkLink(linkId: string): Promise<LivenessResult | null> {
+  const link = await prisma.externalJobLink.findUnique({
+    where: { id: linkId },
+    include: { source: { select: { key: true, category: true, kind: true, config: true } } },
+  });
+  if (
+    !link ||
+    (link.state !== ExternalJobState.ACTIVE && link.state !== ExternalJobState.HIDDEN_TEMP)
+  ) {
+    return null;
+  }
+  // Paid tracking links are never fetched server-side (L21), whatever the category.
+  if (tracksClicks(link.source)) return null;
+  if (!(await takeBudget())) return null;
+  let outcome: { result: LivenessResult; detail: string };
+  try {
+    outcome = await probeUrl(link.applyUrl);
+  } catch (err) {
+    outcome = { result: 'UNKNOWN', detail: err instanceof Error ? err.message : String(err) };
+  }
+  livenessChecksTotal.inc({ result: outcome.result });
+  const now = new Date();
+  if (outcome.result === 'GONE') {
+    if (link.livenessGoneAt && now.getTime() - link.livenessGoneAt.getTime() >= RECHECK_AFTER_MS) {
+      await prisma.externalJobLink.update({
+        where: { id: link.id },
+        data: { livenessStatus: LivenessStatus.GONE, lastLivenessAt: now },
+      });
+      await closeRecord({
+        link,
+        reason: ExternalCloseReason.LINK_GONE,
+        sourceKey: link.source.key,
+        note: outcome.detail,
+      });
+      if (link.clusterId) await promoteDuplicate(link.clusterId).catch(() => null);
+    } else {
+      await prisma.externalJobLink.update({
+        where: { id: link.id },
+        data: {
+          livenessStatus: LivenessStatus.GONE,
+          lastLivenessAt: now,
+          livenessGoneAt: link.livenessGoneAt ?? now,
+        },
+      });
+      // Candidates reported it closed and the check agrees: hidden now,
+      // closed by the confirming check.
+      const { hideIfReportedClosed } = await import('../reports');
+      await hideIfReportedClosed(link).catch(() => false);
+      await queueLivenessCheck(link.id, 'confirm', RECHECK_AFTER_MS + 5 * 60_000);
+    }
+  } else {
+    await prisma.externalJobLink.update({
+      where: { id: link.id },
+      data: {
+        livenessStatus: outcome.result === 'LIVE' ? LivenessStatus.LIVE : LivenessStatus.ERROR,
+        lastLivenessAt: now,
+        ...(outcome.result === 'LIVE' ? { livenessGoneAt: null } : {}),
+      },
+    });
+  }
+  return outcome.result;
+}
+
+/** Queue one check (deduplicated per record and hour). */
+export async function queueLivenessCheck(
+  linkId: string,
+  reason: string,
+  delayMs = 0
+): Promise<void> {
+  const slot = Math.floor((Date.now() + delayMs) / 3_600_000);
+  await ingestLivenessQueue
+    .add('check', { linkId, reason }, { jobId: `live-${linkId}-${slot}`, delay: delayMs })
+    .catch(() => {});
+}
+
+/**
+ * Queue the checks a source is due (master §6.4): jobs clicked in the last
+ * 7 days not checked for a day, and jobs over 30 days old not checked for
+ * `everyHours`.
+ */
+export async function queueLivenessChecks(args: {
+  sourceId: string;
+  everyHours: number;
+}): Promise<number> {
+  const now = Date.now();
+  const clicked = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT l."id" FROM "ExternalJobLink" l
+    WHERE l."sourceId" = ${args.sourceId}
+      AND l."state" = 'ACTIVE'
+      AND (l."lastLivenessAt" IS NULL OR l."lastLivenessAt" < ${new Date(now - 24 * 3_600_000)})
+      AND EXISTS (
+        SELECT 1 FROM "JobOutboundClick" c
+        WHERE c."jobPostId" = l."jobPostId" AND c."createdAt" > ${new Date(now - 7 * 86_400_000)}
+      )
+    LIMIT 2000`;
+  const old = await prisma.externalJobLink.findMany({
+    where: {
+      sourceId: args.sourceId,
+      state: ExternalJobState.ACTIVE,
+      firstSeenAt: { lt: new Date(now - 30 * 86_400_000) },
+      OR: [
+        { lastLivenessAt: null },
+        { lastLivenessAt: { lt: new Date(now - args.everyHours * 3_600_000) } },
+      ],
+    },
+    select: { id: true },
+    take: 2000,
+  });
+  const ids = [...new Set([...clicked.map((r) => r.id), ...old.map((r) => r.id)])];
+  for (const id of ids) await queueLivenessCheck(id, 'scheduled');
+  return ids.length;
+}
+
+/**
+ * The daily dead-link sample (task 1.21): up to 200 live jobs per source,
+ * clicked in the last week, checked directly; the rate is recorded on the
+ * source's daily stats and reported as a metric.
+ */
+export async function sampleDeadLinks(): Promise<
+  Array<{ source: string; sampled: number; dead: number }>
+> {
+  const day = new Date(istDay());
+  const sources = await prisma.jobSource.findMany({
+    where: { status: 'ACTIVE', category: { not: JobSourceCategory.AGGREGATOR } },
+    select: {
+      id: true,
+      key: true,
+      displayName: true,
+      policy: true,
+      config: true,
+      category: true,
+      kind: true,
+    },
+  });
+  const out: Array<{ source: string; sampled: number; dead: number }> = [];
+  for (const source of sources) {
+    // A tracked feed's links are paid clicks: never sampled.
+    if (tracksClicks(source)) continue;
+    const sample = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT l."id" FROM "ExternalJobLink" l
+      WHERE l."sourceId" = ${source.id} AND l."state" = 'ACTIVE'
+        AND EXISTS (
+          SELECT 1 FROM "JobOutboundClick" c
+          WHERE c."jobPostId" = l."jobPostId" AND c."createdAt" > now() - interval '7 days'
+        )
+      ORDER BY random()
+      LIMIT 200`;
+    let dead = 0;
+    let sampled = 0;
+    for (const { id } of sample) {
+      const link = await prisma.externalJobLink.findUnique({
+        where: { id },
+        select: { applyUrl: true },
+      });
+      if (!link) continue;
+      const { result } = await probeUrl(link.applyUrl).catch(() => ({
+        result: 'UNKNOWN' as LivenessResult,
+      }));
+      if (result === 'UNKNOWN') continue;
+      sampled++;
+      if (result === 'GONE') {
+        dead++;
+        await queueLivenessCheck(id, 'sample');
+      }
+    }
+    if (sampled === 0) continue;
+    await prisma.jobSourceDailyStat.upsert({
+      where: { sourceId_day: { sourceId: source.id, day } },
+      create: { sourceId: source.id, day, deadLinkSamples: sampled, deadLinkHits: dead },
+      update: { deadLinkSamples: sampled, deadLinkHits: dead },
+    });
+    ingestDeadLinkRate.set({ source: source.key }, dead / sampled);
+    out.push({ source: source.key, sampled, dead });
+    await applyDeadLinkPenalty(source, day);
+  }
+  return out;
+}
+
+/** Above 5% for two days: alert and weight 0.1; restored below 3% for two days. */
+async function applyDeadLinkPenalty(
+  source: {
+    id: string;
+    key: string;
+    displayName: string;
+    policy: Prisma.JsonValue;
+    config: Prisma.JsonValue;
+  },
+  day: Date
+): Promise<void> {
+  const recent = await prisma.jobSourceDailyStat.findMany({
+    where: { sourceId: source.id, day: { lte: day }, deadLinkSamples: { gt: 0 } },
+    orderBy: { day: 'desc' },
+    take: 2,
+  });
+  if (recent.length < 2) return;
+  const rates = recent.map((r) => r.deadLinkHits / r.deadLinkSamples);
+  const config = (source.config ?? {}) as Record<string, unknown>;
+  const policy = (source.policy ?? {}) as Record<string, unknown>;
+  const penalty = config.deadLinkPenalty as
+    | { since: string; previousWeight: number | null }
+    | undefined;
+  if (!penalty && rates.every((r) => r > 0.05)) {
+    const ranking = (policy.ranking ?? {}) as Record<string, unknown>;
+    await prisma.jobSource.update({
+      where: { id: source.id },
+      data: {
+        policy: { ...policy, ranking: { ...ranking, weight: 0.1 } } as Prisma.InputJsonValue,
+        config: {
+          ...config,
+          deadLinkPenalty: {
+            since: day.toISOString(),
+            previousWeight: typeof ranking.weight === 'number' ? ranking.weight : null,
+          },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    await notifyAdmins({
+      kind: 'SOURCE_HEALTH',
+      title: `${source.displayName}: dead links above 5% for two days`,
+      message: `Sampled dead-link rate ${(rates[0] * 100).toFixed(1)}%. Its ranking weight is down to 0.1 and its jobs won't be promoted to search engines until the rate recovers.`,
+      link: `/super-admin/external-jobs/sources/${source.id}`,
+      metadata: { sourceId: source.id },
+    });
+    logger.warn(`Dead-link penalty on ${source.key}`);
+  } else if (penalty && rates.every((r) => r < 0.03)) {
+    const ranking = { ...((policy.ranking ?? {}) as Record<string, unknown>) };
+    if (penalty.previousWeight === null) delete ranking.weight;
+    else ranking.weight = penalty.previousWeight;
+    const { deadLinkPenalty: _removed, ...rest } = config;
+    await prisma.jobSource.update({
+      where: { id: source.id },
+      data: {
+        policy: { ...policy, ranking } as Prisma.InputJsonValue,
+        config: rest as Prisma.InputJsonValue,
+      },
+    });
+  }
+}

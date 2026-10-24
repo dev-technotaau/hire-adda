@@ -6,8 +6,14 @@
  * Renders all the public-safe job information (sanitised by the
  * backend). Apply / Save / Contact CTAs route through useAuthGate so
  * guests bounce to login/register with the action intent encoded.
+ *
+ * A job from another source (`job.external`) shows where it comes from,
+ * applies on the employer's site through /go/job/{id}, and says so when
+ * it's out of search for now or its company hasn't joined Hire Adda
+ * (external-jobs-free-routes-scope.md §3.8, task 1.10).
  */
 
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { isOptimisableImageHost } from '@/lib/image-host';
@@ -23,20 +29,30 @@ import {
   ExternalLink,
   Sparkles,
   ChevronRight,
+  Flag,
+  Globe,
+  AlertTriangle,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
+import Button, { buttonVariants } from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Tag from '@/components/ui/Tag';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicJobCard from './PublicJobCard';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
+import ReportJobModal from '@/components/jobs/ReportJobModal';
 import { useAuthGate } from '@/hooks/use-auth-gate';
+import { resolveApplyAction } from '@/lib/job-apply';
+import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
+import { publicJobUrl, shareLink } from '@/lib/share';
+import { analytics } from '@/lib/analytics/track';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 interface Props {
   data: PublicJobDetailResult;
@@ -45,6 +61,29 @@ interface Props {
 export default function PublicJobDetailView({ data }: Props) {
   const { gatedAction, isAuthenticated } = useAuthGate();
   const { job, related } = data;
+  const applyAction = resolveApplyAction(job, 'detail');
+  const external = job.external ?? null;
+  const attribution = external?.attribution ?? null;
+  const typeKnown = jobTypeKnown(job);
+  const experienceKnown = external?.experienceKnown ?? true;
+  const [reportOpen, setReportOpen] = useState(false);
+
+  // One job_view per job page, with where the job comes from.
+  const viewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (viewed.current === job.id) return;
+    viewed.current = job.id;
+    analytics.track({
+      name: 'job_view',
+      props: {
+        jobId: job.id,
+        title: job.title,
+        companyName: job.company?.companyName,
+        origin: external ? 'EXTERNAL' : 'NATIVE',
+        source: attribution?.sourceName,
+      },
+    });
+  }, [job.id, job.title, job.company?.companyName, external, attribution?.sourceName]);
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const salaryNumMin =
@@ -53,6 +92,10 @@ export default function PublicJobDetailView({ data }: Props) {
     typeof job.salaryMax === 'string' ? Number(job.salaryMax) : (job.salaryMax ?? null);
 
   const onApply = () => {
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId: job.id, origin: 'NATIVE', surface: 'detail' },
+    });
     if (gatedAction('apply')) return;
     // Auth users — the dashboard would handle the actual apply form.
     // For consistency we still bounce to the dashboard detail page
@@ -70,6 +113,20 @@ export default function PublicJobDetailView({ data }: Props) {
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           {/* Main column */}
           <div className="min-w-0 space-y-6">
+            {external?.softHidden && (
+              <div
+                role="status"
+                className="flex items-start gap-3 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning-light)] p-4 text-sm text-[var(--text)]"
+              >
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-dark)]" />
+                <p>
+                  <span className="font-semibold">Temporarily unavailable.</span> We couldn&apos;t
+                  confirm this job with {attribution?.sourceName ?? 'its source'} recently, so
+                  it&apos;s out of search while we check. It may have closed: check the
+                  employer&apos;s site before you apply.
+                </p>
+              </div>
+            )}
             <Card padding="lg">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-1 gap-4">
@@ -128,13 +185,31 @@ export default function PublicJobDetailView({ data }: Props) {
                         />
                       )}
                     </p>
+                    {attribution && (
+                      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                        {attribution.linkUrl ? (
+                          <a
+                            href={attribution.linkUrl}
+                            target="_blank"
+                            rel={`${attribution.rel} noopener`}
+                            className="hover:text-primary hover:underline"
+                          >
+                            {attribution.detailLine}
+                          </a>
+                        ) : (
+                          <span>{attribution.detailLine}</span>
+                        )}
+                        {/* The logo the source's licence requires, at its minimum size. */}
+                        <SourceLogo logo={sourceLogoOf({ external: { attribution } })} />
+                      </p>
+                    )}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                       <span className="flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5" /> {job.location}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Briefcase className="h-3.5 w-3.5" /> {job.experienceMin}-
-                        {job.experienceMax ?? job.experienceMin}+ yrs
+                        <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
                       </span>
                       <span className="flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" /> Posted{' '}
@@ -142,7 +217,7 @@ export default function PublicJobDetailView({ data }: Props) {
                       </span>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      {job.type && (
+                      {job.type && typeKnown && (
                         <Badge variant="info" size="sm">
                           {JOB_TYPE_LABELS[job.type] || job.type}
                         </Badge>
@@ -178,26 +253,39 @@ export default function PublicJobDetailView({ data }: Props) {
                         ? formatSalaryAsLPA(salaryNumMin, salaryNumMax)
                         : formatSalaryRange(salaryNumMin, salaryNumMax, job.currency ?? 'INR')}
                   </p>
-                  {job.applyMethod === 'EXTERNAL_URL' && job.externalApplyUrl ? (
+                  {applyAction.kind === 'source' ? (
+                    // Through /go/job: it logs the click and checks the job is still open.
+                    <ExternalApplyLink
+                      jobId={job.id}
+                      surface="detail"
+                      source={attribution?.sourceName}
+                      className={buttonVariants({ variant: 'primary', size: 'md' })}
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                      {applyAction.label}
+                    </ExternalApplyLink>
+                  ) : applyAction.kind === 'external' ? (
                     <Button
                       variant="primary"
                       size="md"
                       leftIcon={<ExternalLink className="h-4 w-4" />}
                       onClick={() => {
                         if (gatedAction('apply')) return;
-                        window.open(job.externalApplyUrl ?? '#', '_blank');
+                        window.open(applyAction.url, '_blank', 'noopener,noreferrer');
                       }}
                     >
                       Apply on company site
                     </Button>
                   ) : (
+                    // Email and walk-in details are for signed-in candidates: the
+                    // candidate job page shows them (?action=apply picks the right one).
                     <Button
                       variant="primary"
                       size="md"
                       leftIcon={<Send className="h-4 w-4" />}
                       onClick={onApply}
                     >
-                      Apply now
+                      {applyAction.kind === 'in_platform' ? 'Apply now' : 'How to apply'}
                     </Button>
                   )}
                   <Button
@@ -208,21 +296,26 @@ export default function PublicJobDetailView({ data }: Props) {
                   >
                     Save job
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    leftIcon={<Share2 className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      if (typeof navigator !== 'undefined' && navigator.share) {
-                        void navigator.share({
-                          title: job.title,
-                          url: typeof window !== 'undefined' ? window.location.href : undefined,
-                        });
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Share2 className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        void shareLink(job.title, publicJobUrl(job) ?? window.location.href)
                       }
-                    }}
-                  >
-                    Share
-                  </Button>
+                    >
+                      Share
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Flag className="h-3.5 w-3.5" />}
+                      onClick={() => setReportOpen(true)}
+                    >
+                      Report
+                    </Button>
+                  </div>
                 </div>
               </div>
             </Card>
@@ -238,18 +331,24 @@ export default function PublicJobDetailView({ data }: Props) {
             >
               {`${job.title} at ${job.company?.companyName ?? 'a verified employer'}`}
               {job.location ? ` based in ${job.location}` : ''}
-              {job.experienceMin != null
+              {experienceKnown && job.experienceMin != null
                 ? `. Requires ${job.experienceMin}${
                     job.experienceMax && job.experienceMax !== job.experienceMin
                       ? `–${job.experienceMax}`
                       : '+'
                   } years of experience`
                 : ''}
-              {job.type ? `, ${(JOB_TYPE_LABELS[job.type] || job.type).toLowerCase()}` : ''}
+              {job.type && typeKnown
+                ? `, ${(JOB_TYPE_LABELS[job.type] || job.type).toLowerCase()}`
+                : ''}
               {job.workMode
                 ? ` (${(WORK_MODE_LABELS[job.workMode] || job.workMode).toLowerCase()})`
                 : ''}
-              . Apply on Hire Adda — verified employer, fast hiring, no scams.
+              {external
+                ? `. Listed from ${attribution?.sourceName ?? 'another site'}; you apply on ${
+                    attribution?.destinationHost ?? "the employer's site"
+                  }.`
+                : '. Apply on Hire Adda — verified employer, fast hiring, no scams.'}
             </p>
 
             {/* Job description */}
@@ -321,14 +420,24 @@ export default function PublicJobDetailView({ data }: Props) {
                     <Sparkles className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-[var(--text)]">Apply with one click</p>
+                    <p className="text-sm font-bold text-[var(--text)]">
+                      {external ? 'Never miss a job like this' : 'Apply with one click'}
+                    </p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Sign up free — apply faster, save jobs, set alerts
+                      {external
+                        ? 'Sign up free — save jobs, track where you applied, set alerts'
+                        : 'Sign up free — apply faster, save jobs, set alerts'}
                     </p>
                   </div>
                 </div>
-                <Button variant="primary" size="md" fullWidth className="mt-3" onClick={onApply}>
-                  Sign in to apply
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  className="mt-3"
+                  onClick={external ? onSave : onApply}
+                >
+                  {external ? 'Sign in to save' : 'Sign in to apply'}
                 </Button>
               </Card>
             )}
@@ -392,6 +501,12 @@ export default function PublicJobDetailView({ data }: Props) {
                     )}
                   </div>
                 </div>
+                {external?.unclaimedCompany && (
+                  <p className="mt-3 rounded-lg bg-[var(--bg-secondary)] p-2.5 text-xs text-[var(--text-secondary)]">
+                    {job.company.companyName} hasn&apos;t joined Hire Adda. Its jobs come from{' '}
+                    {attribution?.sourceName ?? 'public sources'}, and you apply on its own site.
+                  </p>
+                )}
                 <Link
                   href={
                     job.company.slug
@@ -435,6 +550,13 @@ export default function PublicJobDetailView({ data }: Props) {
           />
         </div>
       </div>
+
+      <ReportJobModal
+        jobId={job.id}
+        jobTitle={job.title}
+        isOpen={reportOpen}
+        onClose={() => setReportOpen(false)}
+      />
     </div>
   );
 }

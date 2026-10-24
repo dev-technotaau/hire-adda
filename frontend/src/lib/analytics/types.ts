@@ -104,11 +104,30 @@ export type AnalyticsEvent =
   | { name: 'logout'; props?: Record<string, never> }
   | {
       name: 'job_view';
-      props: { jobId: string; title?: string; companyName?: string; value?: number };
+      props: {
+        jobId: string;
+        title?: string;
+        companyName?: string;
+        value?: number;
+        /** NATIVE (posted here) or EXTERNAL (from another source) */
+        origin?: 'NATIVE' | 'EXTERNAL';
+        /** An external job's source */
+        source?: string;
+      };
     }
   | {
       name: 'job_apply';
       props: { jobId: string; title?: string; companyName?: string; value?: number };
+    }
+  | {
+      /** Any apply button: the apply form here, or the employer's site */
+      name: 'job_apply_click';
+      props: { jobId: string; origin: 'NATIVE' | 'EXTERNAL'; source?: string; surface?: string };
+    }
+  | {
+      /** Through /go/job to the employer's site (a job from another source) */
+      name: 'job_apply_external';
+      props: { jobId: string; origin: 'EXTERNAL'; source?: string; surface: string };
     }
   | { name: 'search'; props: { query: string; resultsCount?: number } }
   | {

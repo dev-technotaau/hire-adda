@@ -1,0 +1,147 @@
+# External jobs engine — runbook
+
+How to switch on, run and look after the external jobs engine: jobs read from employers' careers sites and applicant tracking systems, partner feeds, the push API and official notices, and shown on Hire Adda with the employer's apply link. Design and rules: `external-jobs-free-routes-scope.md`. The console is **Super Admin → External Jobs**.
+
+## What runs where
+
+| Part                                       | Where                                                           | What it does                                                                                                                                                                |
+| ------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API (`backend` Rollout)                    | `hire-adda` namespace                                           | Public routes (`/go/job/{id}`, "Report this job", `/bot` opt-out, notice links, "Applied elsewhere"), the console API, the push API (`/api/v1/partner`), "Connect your ATS" |
+| Ingest worker (`ingest-worker` Deployment) | `hire-adda` namespace, same image, `node dist/ingest-worker.js` | Every engine queue: dispatch, fetch, process, reconcile, liveness checks, employer notices, housekeeping. One replica; metrics and `/healthz` on port 9464                  |
+| Search                                     | OpenSearch                                                      | Fed only by the live search sync (database triggers → `SearchSyncQueue`). The engine never writes to the index                                                              |
+
+The worker waits for its migration (`20261022120000_external_jobs`) before it starts, so a deploy that rolls the image before CD's migration finishes is harmless.
+
+## Listed until the employer opts out (owner decision, 23 Oct 2026)
+
+An external job and its company work like an employer's own on Hire Adda until the employer opts out:
+
+- **Jobs are indexed when published**, if they pass the quality gate (enough description, not snippet-only, quality score, scam score under 30, company resolved), within each source's and the global daily quota of new indexable pages. They go in the sitemaps and to IndexNow, and pages with JobPosting markup to Google's Indexing API. Jobs over the quota wait for the next day's promotion.
+- **JobPosting markup needs the full description.** A public-careers-API job shows a snippet until counsel allows full text (Settings → `publicApiFullText`) or the employer consents, so it is indexed without markup.
+- **Unclaimed company pages** are indexed and listed in the directory, the sitemaps and the featured companies (after employers on Hire Adda, unless the homepage mode is mixed). Reviews are on, as on any company page (Settings → Reviews on unclaimed company pages).
+- **Boards go live when approved.** A public-API board's employer is sent the notice (listed now; opt out or consent with one click). A route or source can still set a notice period (policy → Boards) to wait first.
+- **An opt-out** (notice link, `/bot`, a request a super-admin actions) purges the employer's jobs, hides its unclaimed company page (it 404s and leaves search engines), and blocks its domain, or its name when it has none, across every source.
+- **Consent** shows the full descriptions with JobPosting markup (the ingest worker updates the live jobs).
+
+What stays limited: external jobs rank below native ones (weight 0.6, native boost), they reach candidates through daily digests only, public-API jobs never go to Cloud Talent or partners' webhooks, and aggregators stay out of search engines and feeds unless their publisher agreement allows them (the source's policy).
+
+## Switches, from the biggest to the smallest
+
+1. **Code master**: Remote Config `enableJobIngestion` (off by default). Off: nothing runs, not even dry runs.
+2. **The worker**: `kubectl -n hire-adda scale deploy/ingest-worker --replicas=0` stops everything (no alert fires for a deliberate scale to zero).
+3. **Engine state** (Settings): `STOPPED` (the default: runs in progress are cancelled, only dry runs and connection tests go), `PAUSED` (nothing new starts on a schedule; runs a person starts still go), `RUNNING`.
+4. **Counsel cleared** (Settings): until it is recorded, nothing goes live (records wait with reason `COUNSEL_GATE`). Dry runs work.
+5. **Hide all external jobs** (Overview): soft-hides every live external job at once. Reversible; their pages stay up with a "Temporarily unavailable" notice.
+6. **Go-live share** (Settings, `publishSharePct`): the share of eligible records published, by a stable hash. Starts at **10%**. Lowering it hides the records that fall outside it (the page asks first).
+7. **Caps**: global (`globalMaxActive`, 25,000), per city and category (Settings), per source and per board (Sources → source → Caps).
+8. **Pause** a route, a source or a board from its page. Live jobs stay until the staleness fuse soft-hides them.
+
+## Go-live checklist (once)
+
+- [ ] **Deploy.** CD applied the migration before the image. `kubectl -n hire-adda get deploy ingest-worker` shows 1/1 ready, and its log says `Ingest worker started: … workers`.
+- [ ] **Census employers.** On its first start the worker imports the census list as discovery seeds, once: its log says `Census employers imported as discovery seeds (2026-10-22): … added`, and Boards → Discovery seeds shows them with origin `census` (see Board discovery).
+- [ ] **Grafana dashboard.** Create its ConfigMap (Ansible does this too):
+  ```bash
+  cd infra/k8s/monitoring/grafana-dashboards
+  kubectl create configmap tb-dashboard-external-jobs -n monitoring \
+    --from-file=external-jobs.json --dry-run=client -o yaml | kubectl apply -f -
+  kubectl label configmap tb-dashboard-external-jobs -n monitoring \
+    grafana_dashboard="1" grafana_folder="Hire Adda" --overwrite
+  ```
+- [x] **Mail aliases** (added 23 Oct 2026). `takedown@hireadda.in` (takedowns, 3-hour SLA) and `bot@hireadda.in` (the crawler's `From` address) reach the polled system inbox, `support@hireadda.in`. `infra/mail/setup.sh` creates them on a rebuild. To re-add them by hand:
+  ```bash
+  sudo docker exec hireadda_mailserver setup alias add takedown@hireadda.in support@hireadda.in
+  sudo docker exec hireadda_mailserver setup alias add bot@hireadda.in support@hireadda.in
+  ```
+  docker-mailserver applies an alias change with graceful Postfix/Dovecot reloads; nothing restarts.
+- [ ] **Turnstile** keys are set (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` for the frontend build, `CF_TURNSTILE_SECRET_KEY` for the backend). In production the `/bot` form and guests' job reports need them.
+- [ ] **Remote Config:** `enableJobIngestion` on.
+- [ ] **Notice template:** Employer Notices → Template. Read it, then mark the version counsel-approved. Until then, notices wait; approved boards are listed all the same, so approve the template before the first board.
+- [ ] **Counsel clearance:** Settings → record the counsel reference.
+- [ ] **Dry run every source** (Sources → source → Dry run). Check the sample jobs, the mapping coverage, the rejection reasons and what would close. Fix mappings in Rules.
+- [ ] **Activate** the sources. New ones publish `REVIEW_FIRST` by default.
+- [ ] **Engine → RUNNING** (Settings).
+
+## Staged go-live (10% → 100%)
+
+1. **Day 0:** go-live share 10%. For 2–3 days, watch:
+   - the Grafana dashboard: list and remove lag, items by outcome, dead links;
+   - Review (quarantine, held, staged), Reports & Takedowns, and the change feed;
+   - Search Console.
+2. **Raise to 25%, then 50%, then 100%** while:
+   - the dead-link rate stays under 3%;
+   - no `IngestSourceErrorRate` or `IngestMassDropSuspected` alerts are open;
+   - the quarantine queue is being cleared;
+   - reports are few and handled within their SLAs.
+3. **Search engines** (Settings → Search engines): **Index external jobs** is on from the start. Jobs that pass the quality gate are indexed when published, within the daily quotas (global 2,000; per source 500, in the source's policy → SEO); the daily promotion catches up the rest. Indexing pauses by itself while the sampled dead-link rate is 3% or more (over at least 100 samples in 14 days), and when **Search Console is healthy** is set to No after a manual action. Switching **Index external jobs** off publishes new external jobs `NOINDEX`; pages already indexed stay (use Hide all for an emergency).
+
+## Daily work
+
+- **Overview:** source health, open SLAs, live jobs, engine state.
+- **Review:** decide quarantined, held and staged records. Unmapped values become Rules.
+- **Reports & Takedowns:** rights-holder takedowns within 3 hours, other reports by their deadlines. Enough verified reports of a scam or fee hide a job pending review.
+- **Employer Notices → Requests:** opt-outs within 24 hours. A request confirmed from the company's own domain is carried out at once. Otherwise pick the boards and unclaimed companies it means (matched by domain and name), and tick **Everything on {domain}** to take the whole domain out.
+- **Duplicates, Companies:** merge clusters, confirm company matches, merge an unclaimed profile into a registered employer's.
+- **Government Notices:** flags from the change watcher, and second checks before an official notice goes live.
+- **Weekly (Mondays), page-one audit:** the Overview's External share card shows the share of employers' jobs on page one of a search for their own title and city (target 95%). Below it, super-admins get a notification with the jobs that missed: lower Settings → ranking → default external weight or the first-page share.
+
+## Board discovery
+
+Boards are found three ways, and every one lands in Boards → To review for a super-admin to approve:
+
+- **The census list**: 6,415 employers the census gathered (Wikipedia's lists of Indian companies, NSE listings), imported by the worker on its first start with origin `census` (`backend/src/data/census-seeds.json`). Employers already on record, by domain or name, are skipped.
+- **Discovery on its own**: the Workable feed and name probes (source runs), and careers-page fingerprinting of every seed, 150 a day at 03:30 IST. All of it needs the code master on and the engine `RUNNING`.
+- **By hand**: Boards → Discovery seeds → **Add employers**, one per line (`name, website`), up to 5,000 at a time (origin `admin`).
+
+To go through the census list again (only employers not on record are added): `kubectl -n hire-adda exec deploy/ingest-worker -- node dist/scripts/import-census-seeds.js --force`.
+
+## Alerts
+
+All are in `infra/k8s/monitoring/alerting-rules/app-alerts.yaml`, group `hire-adda.ingest`.
+
+| Alert                                                           | What to do                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IngestWorkerDown` (critical)                                   | `kubectl -n hire-adda describe deploy/ingest-worker` and `logs deploy/ingest-worker --previous`. Usual causes: Redis or Postgres unreachable (the worker exits so the pod restarts), out of memory on a huge feed (raise the limit), image pull |
+| `IngestSourceSilent`                                            | Sources → source → Runs: read the last errors. Check the source's site, robots.txt and terms before re-enabling                                                                                                                                 |
+| `IngestSourceErrorRate`                                         | As above. A format change at the source shows up as parse issues on the run                                                                                                                                                                     |
+| `IngestMassDropSuspected`                                       | Runs & Logs → the held run: **Confirm** applies its changes (the source really closed those jobs), **Ignore** discards them                                                                                                                     |
+| `IngestCircuitOpen`                                             | The host keeps answering 403, 429 or a challenge page. Never work around it; check robots.txt and terms, and wait or pause the source                                                                                                           |
+| `IngestDeadLinkRate`                                            | Sources → source: lower its weight or pause it. The SEO ramp skips it until it is fixed                                                                                                                                                         |
+| `IngestQuarantineSpike` / `IngestQuarantineBacklog`             | Review → quarantine: a scam wave, or a rule firing wrongly after a source change                                                                                                                                                                |
+| `IngestGlobalOutage` (critical)                                 | Several sources went quiet together. Check the worker, Redis and Postgres before any source. The staleness fuse is held back while this lasts                                                                                                   |
+| `IngestJobReportSlaAtRisk` / `IngestOptOutSlaAtRisk` (critical) | Decide the item in Reports & Takedowns or Employer Notices → Requests                                                                                                                                                                           |
+| `JobReportSpike`                                                | Reports & Takedowns: a scam wave on a source, or abusive reporting                                                                                                                                                                              |
+| `NotificationVolumeAnomaly`                                     | Email and WhatsApp sends are running at over 3× yesterday. Check the alert and digest workers, and `notifications_dispatched_total` by category                                                                                                 |
+
+## Partners (push API)
+
+1. Sources → New → **Push** source on route R3. Set the publisher agreement in its licence.
+2. Generate its key (shown once; only a hash is kept). Set the partner's IP allow-list and rate limit.
+3. Send the partner `https://hireadda.in/employers/feeds`. They check the key with `GET https://api.hireadda.in/api/v1/partner/ping`.
+4. The WAF exempts `/api/v1/partner/` (rule id 1014 on `api-ingress`): batches of up to 500 jobs carry HTML descriptions.
+
+## Employers
+
+- **Opt-out** from `/bot`: the requester confirms by email. A confirmed request from the company's own domain is carried out at once, boards or not: every board and unclaimed company on the domain is removed, the company page hidden, the domain blocked. Anything else lands in Employer Notices → Requests with the 24-hour SLA.
+- **Notice links** (opt out or consent) need a click on the page, so mail scanners can't answer for the employer.
+- **Connect your ATS** (`/employer/ats-connections`, company owner only):
+  - a board joins its ATS source and syncs at once;
+  - a feed becomes its own `TESTING` source with a dry run queued, and you get a notification to activate it;
+  - synced jobs are read-only for the employer.
+
+## Incidents
+
+- **Wrong data went live:** Hide all external jobs, or pause the source. Then close or purge from Warehouse (bulk actions; destructive ones need the purge permission).
+- **A source closed jobs by mistake:** the mass-drop guard holds such a run. If one slipped through, Warehouse → filter by source and state → **Restore** (back to staged), then publish. The next complete run also re-decides them.
+- **Takedown order (government or court, 3 hours):** Reports & Takedowns, or Warehouse → record → **Purge**. The page goes (404) and indexable pages get the IndexNow and Google deletions. To keep a company's future jobs off as well, add a blocklist entry (Rules → Blocklist) or record its opt-out. Hiding a company (Companies → company → Hide) takes its page out of search engines; its live jobs stay, and new ones wait in the warehouse while it is hidden.
+- **Roll back the engine:** engine `STOPPED`, then scale the worker to 0. Live external jobs stay up until you hide them.
+
+## Useful commands
+
+```bash
+kubectl -n hire-adda logs deploy/ingest-worker --tail=200        # the worker's log
+kubectl -n hire-adda logs deploy/ingest-worker --previous         # after a restart
+kubectl -n hire-adda scale deploy/ingest-worker --replicas=0      # stop all ingestion
+kubectl -n hire-adda scale deploy/ingest-worker --replicas=1      # start it again
+kubectl -n hire-adda port-forward deploy/ingest-worker 9464:9464  # then curl localhost:9464/metrics
+```

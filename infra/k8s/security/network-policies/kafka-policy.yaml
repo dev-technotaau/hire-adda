@@ -34,6 +34,14 @@ spec:
       ports:
         - port: 9092
           protocol: TCP
+    # From the external jobs engine's worker (run-summary events)
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ingest-worker
+      ports:
+        - port: 9092
+          protocol: TCP
     # Allow Prometheus to scrape kafka-exporter
     - from:
         - namespaceSelector:

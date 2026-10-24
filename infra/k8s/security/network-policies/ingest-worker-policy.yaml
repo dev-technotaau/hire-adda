@@ -1,0 +1,114 @@
+# ============================================================
+# Ingest worker — Network Policy (external jobs engine)
+# Ingress: Prometheus only (metrics on 9464). Nothing else calls it.
+# Egress: postgres, redis, opensearch, kafka, OTel, Loki, DNS, the public
+# internet on 80/443 — the engine reads employers' ATS APIs, feeds and careers
+# sites (HTTP for the odd feed that redirects to HTTPS) — and SMTP for the
+# employer notices. Private ranges stay closed: the HTTP client also refuses
+# them (SSRF guard).
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingest-worker-netpol
+  namespace: hire-adda
+spec:
+  podSelector:
+    matchLabels:
+      app: ingest-worker
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # From Prometheus (metrics scraping)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 9464
+          protocol: TCP
+  egress:
+    # To PostgreSQL
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+    # To Redis (queues, locks, caches)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis
+      ports:
+        - port: 6379
+          protocol: TCP
+    # To OpenSearch (the search sync applies the engine's changes)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: opensearch
+      ports:
+        - port: 9200
+          protocol: TCP
+    # To Kafka (one run-summary event per run)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kafka
+      ports:
+        - port: 9092
+          protocol: TCP
+    # To OTel Collector (monitoring namespace)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 4318
+          protocol: TCP
+        - port: 4317
+          protocol: TCP
+    # To Loki (logging namespace)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: logging
+      ports:
+        - port: 3100
+          protocol: TCP
+    # DNS resolution
+    - to: []
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Sources on the public internet, plus the cloud data services the
+    # backend also uses (object storage, Kafka/Redis/Postgres when external).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 80
+          protocol: TCP
+        # SMTP: the pre-listing notices go out from the worker (the mail
+        # server is reached at the host's public IP).
+        - port: 587
+          protocol: TCP
+        - port: 465
+          protocol: TCP
+        - port: 5432 # Neon PostgreSQL
+          protocol: TCP
+        - port: 12609 # Redis Cloud
+          protocol: TCP
+        - port: 13983 # Aiven Kafka
+          protocol: TCP

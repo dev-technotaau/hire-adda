@@ -1,6 +1,10 @@
 # ============================================================
-# Backup Cleanup — CronJob (Weekly, Sunday 4AM UTC)
-# Removes database backups older than 30 days
+# Backup Cleanup — CronJob (Daily, 4AM UTC)
+# Removes local database backups older than 7 days. R2 keeps 30 days
+# (db-backup.yaml prunes there). Sized for the external-jobs planning
+# ceiling (task 0.12): a 1.5–2 GB compressed dump a day, so at most
+# 8 local copies (~16 GB) on the 20Gi backups-pvc. With the old weekly
+# 30-day rule up to 37 copies would have filled it.
 # ============================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -11,7 +15,7 @@ metadata:
     app: backup-cleanup
     tier: maintenance
 spec:
-  schedule: '0 4 * * 0'
+  schedule: '0 4 * * *'
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 2
@@ -46,7 +50,7 @@ spec:
                 - |
                   set -e
                   BACKUP_DIR="/backups/db"
-                  RETENTION_DAYS=30
+                  RETENTION_DAYS=7
 
                   if [ ! -d "$BACKUP_DIR" ]; then
                     echo "Backup directory does not exist. Nothing to clean."

@@ -57,7 +57,18 @@ export function sanitiseJobForPublic(job: any, opts: SanitiseOptions = {}): any 
   // We expose only what's appropriate for any logged-in candidate.
   void opts;
 
-  return maskConfidentialCompany(safe);
+  return maskConfidentialCompany(withoutExternalApplyUrl(safe));
+}
+
+/**
+ * An external job is applied to through /go/job/{id}, which logs the click
+ * and checks the job is still open; its raw apply link (often a paid
+ * aggregator click) never leaves the server.
+ */
+function withoutExternalApplyUrl(job: any): any {
+  if (job?.origin !== 'EXTERNAL' || !('externalApplyUrl' in job)) return job;
+  const { externalApplyUrl: _externalApplyUrl, ...rest } = job;
+  return rest;
 }
 
 /**
@@ -128,7 +139,9 @@ export function candidateContactChannels(job: any): Record<string, unknown> {
  */
 export function sanitiseJobForCandidate(job: any): any {
   if (!job) return job;
-  return maskConfidentialCompany({ ...stripJobContacts(job), ...candidateContactChannels(job) });
+  return maskConfidentialCompany(
+    withoutExternalApplyUrl({ ...stripJobContacts(job), ...candidateContactChannels(job) })
+  );
 }
 
 /** What a confidential posting shows in place of its employer. */

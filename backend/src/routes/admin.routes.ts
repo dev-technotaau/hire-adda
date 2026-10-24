@@ -36,6 +36,7 @@ import { kafkaEventsService } from '../services/kafka-events.service';
 import { validate } from '../validators/validate';
 
 // Import all BullMQ queues for Bull Board monitoring
+import { ALL_INGEST_QUEUES } from '../ingest/queues';
 import { emailQueue } from '../jobs/email.queue';
 import { smsQueue } from '../jobs/sms.queue';
 import { fcmQueue } from '../jobs/fcm.queue';
@@ -75,6 +76,8 @@ createBullBoard({
     new BullMQAdapter(schedulerQueue),
     new BullMQAdapter(onboardingDripQueue),
     new BullMQAdapter(imageProcessingQueue),
+    // The external jobs engine's queues (run by the ingest worker).
+    ...ALL_INGEST_QUEUES.map((q) => new BullMQAdapter(q)),
   ],
   serverAdapter,
 });

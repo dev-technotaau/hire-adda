@@ -6,12 +6,61 @@
  * added in Phase 4). For detail, we hit Prisma + Cloudinary URLs and
  * include up to 6 active jobs from the same company.
  */
+import type { CompanyClaimStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { sanitiseCompanyForPublic, applyGuestResultCap } from './public-sanitiser';
 import { sanitiseJobForPublic } from './public-sanitiser';
 import { NotFoundError } from '../exceptions';
 import { searchService } from './search.service';
 import logger from '../config/logger';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
+import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
+
+/**
+ * What a company page's job cards read beyond the card fields: an external
+ * job's source (for its chip) and its apply link (for the chip's wording;
+ * never sent).
+ */
+export const COMPANY_JOB_CARD_SELECT = {
+  applyMethod: true,
+  origin: true,
+  status: true,
+  seoMode: true,
+  sourcePostedAt: true,
+  experienceKnown: true,
+  jobTypeKnown: true,
+  externalApplyUrl: true,
+  ...EXTERNAL_JOB_INCLUDE,
+} as const;
+
+type CompanyJobRow = Parameters<typeof externalJobBlock>[0] & {
+  source?: unknown;
+  externalLink?: unknown;
+  externalApplyUrl?: string | null;
+  publishedAt: Date | null;
+  createdAt: Date;
+};
+
+/** A company page's job card: an external job's source chip and real posted date. */
+export function companyJobCard<T extends CompanyJobRow>(
+  row: T,
+  company: { companyName: string; claimStatus: CompanyClaimStatus }
+) {
+  const block = externalJobBlock({ ...row, company });
+  const {
+    source: _source,
+    externalLink: _externalLink,
+    externalApplyUrl: _externalApplyUrl,
+    status: _status,
+    seoMode: _seoMode,
+    ...card
+  } = row;
+  return {
+    ...card,
+    sourceLabel: block?.attribution?.cardLabel ?? null,
+    postedAt: block?.postedAt ?? card.publishedAt ?? card.createdAt,
+  };
+}
 
 export interface PublicCompanySearchInput {
   query?: string;
@@ -33,12 +82,19 @@ export interface PublicCompanySearchInput {
   page?: number;
   limit?: number;
   authenticated?: boolean;
+  /**
+   * A server-side render (feeds, sitemaps, landing pages; see
+   * `isServerRender`): no guest cap, but sanitised like a guest.
+   */
+  serverRender?: boolean;
 }
 
 const GUEST_RESULT_CAP = 30;
 const MAX_PAGE_SIZE = 30;
 
 export async function searchPublicCompanies(input: PublicCompanySearchInput) {
+  // The cap is a sign-in prompt for people; server renders aren't people.
+  const capExempt = Boolean(input.authenticated || input.serverRender);
   const limit = Math.min(input.limit ?? 20, MAX_PAGE_SIZE);
   const page = Math.max(input.page ?? 1, 1);
 
@@ -56,7 +112,7 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     return applyGuestResultCap(
       sanitised,
       { page, limit, total },
-      { authenticated: input.authenticated, guestResultCap: GUEST_RESULT_CAP }
+      { authenticated: capExempt, guestResultCap: GUEST_RESULT_CAP }
     );
   }
 
@@ -136,7 +192,7 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     sanitised,
     { page, limit, total: result.total },
     {
-      authenticated: input.authenticated,
+      authenticated: capExempt,
       guestResultCap: GUEST_RESULT_CAP,
     }
   );
@@ -147,7 +203,11 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
  * fails. Fewer features than the ES path but still functional.
  */
 async function prismaCompanyFallback(input: PublicCompanySearchInput, page: number, limit: number) {
-  const where: any = { publicSearchable: true };
+  // Unclaimed profiles (external jobs) are listed until the employer opts out (§3.18).
+  const where: any = {
+    publicSearchable: true,
+    OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+  };
   if (input.query) {
     where.OR = [
       { companyName: { contains: input.query, mode: 'insensitive' } },
@@ -208,7 +268,25 @@ export async function getPublicCompanyBySlug(
       publicSearchable: true,
     },
   });
-  if (!company) throw new NotFoundError('Company not found');
+  if (!company) {
+    // A profile merged into a registered employer's own: its page moves there.
+    const merged = await prisma.companyProfile.findFirst({
+      where: { slug, mergedIntoId: { not: null } },
+      select: { mergedInto: { select: { slug: true, publicSearchable: true } } },
+    });
+    if (merged?.mergedInto?.slug && merged.mergedInto.publicSearchable) {
+      return { redirectTo: { slug: merged.mergedInto.slug } };
+    }
+    throw new NotFoundError('Company not found');
+  }
+  // An unclaimed profile the external jobs engine created: shown with a
+  // "hasn't joined Hire Adda" note, indexed and reviewed like any company
+  // page until the employer opts out, unless a super-admin turned its
+  // reviews off (external-jobs-free-routes-scope.md §3.18).
+  const unclaimed = company.claimStatus === 'UNCLAIMED';
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  const reviewsOpen = !unclaimed || (await getGlobalSettings()).unclaimedReviews !== 'off';
+  const onCompanyPages = await jobSurfaceWhere('companyPages');
 
   // Confidential postings are never listed or counted under their employer:
   // the company page itself would name the company they hide.
@@ -218,6 +296,7 @@ export async function getPublicCompanyBySlug(
       publicSearchable: true,
       status: 'OPEN',
       isConfidential: false,
+      AND: [onCompanyPages],
     },
     select: {
       id: true,
@@ -237,10 +316,12 @@ export async function getPublicCompanyBySlug(
       isFeatured: true,
       isPremium: true,
       urgencyLevel: true,
+      ...COMPANY_JOB_CARD_SELECT,
     },
     orderBy: { publishedAt: 'desc' },
     take: 6,
   });
+  const jobCards = jobs.map((row) => companyJobCard(row, company));
 
   // Follow stats — followersCount is public (same for all viewers,
   // safe to share through CDN/Redis caches). `isFollowing` is
@@ -266,21 +347,47 @@ export async function getPublicCompanyBySlug(
     },
   });
 
+  // "Claim this company": an unclaimed profile, or a registered company whose
+  // account was never verified (services/company-claim.service.ts).
+  const { claimabilityOf } = await import('./company-claim.service');
+  const owner = company.userId
+    ? await prisma.user.findUnique({
+        where: { id: company.userId },
+        select: {
+          id: true,
+          role: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          isActive: true,
+          isSuspended: true,
+        },
+      })
+    : null;
+  const claimable = claimabilityOf({ ...company, user: owner }).claimable;
+
   return {
     company: sanitiseCompanyForPublic(company),
-    jobs: jobs.map((j) => sanitiseJobForPublic(j, { authenticated })),
+    unclaimed,
+    claimable,
+    // Search engines: an unclaimed profile is indexed until the employer opts out (§3.18).
+    noindex: unclaimed && !company.seoIndexable,
+    reviewsOpen,
+    jobs: jobCards.map((j) => sanitiseJobForPublic(j, { authenticated })),
     openJobsCount: await prisma.jobPost.count({
       where: {
         companyId: company.id,
         publicSearchable: true,
         status: 'OPEN',
         isConfidential: false,
+        AND: [onCompanyPages],
       },
     }),
     followersCount: followStatus.followersCount,
-    averageRating: aggregate?.averageOverall ?? 0,
-    totalReviews: aggregate?.totalReviews ?? 0,
-    topJobProfiles: Array.isArray(aggregate?.topJobProfiles) ? aggregate.topJobProfiles : [],
+    averageRating: reviewsOpen ? (aggregate?.averageOverall ?? 0) : 0,
+    totalReviews: reviewsOpen ? (aggregate?.totalReviews ?? 0) : 0,
+    topJobProfiles:
+      reviewsOpen && Array.isArray(aggregate?.topJobProfiles) ? aggregate.topJobProfiles : [],
   };
 }
 
@@ -320,7 +427,7 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
 
   const company = await prisma.companyProfile.findFirst({
     where: { slug: input.slug, publicSearchable: true },
-    select: { id: true },
+    select: { id: true, companyName: true, claimStatus: true },
   });
   if (!company) throw new NotFoundError('Company not found');
 
@@ -346,12 +453,15 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
     publicSearchable: true,
     status: 'OPEN' as const,
     isConfidential: false, // see getPublicCompanyBySlug
+    // External jobs only where their source allows company pages.
+    AND: [await jobSurfaceWhere('companyPages')],
   };
 
   // Filtered where — the actual results query.
   const filteredWhere = {
     ...baseWhere,
-    ...(jobTypes ? { type: { in: jobTypes as any } } : {}),
+    // A job whose source states no job type isn't counted as one.
+    ...(jobTypes ? { type: { in: jobTypes as any }, jobTypeKnown: true } : {}),
     ...(workModes ? { workMode: { in: workModes as any } } : {}),
     ...(locations ? { location: { in: locations } } : {}),
     ...(expLevels ? { experienceLevel: { in: expLevels as any } } : {}),
@@ -382,6 +492,7 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
         urgencyLevel: true,
         experienceLevel: true,
         department: true,
+        ...COMPANY_JOB_CARD_SELECT,
       },
       orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
       skip: (page - 1) * limit,
@@ -400,7 +511,7 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
   ): Promise<FacetBucket[]> => {
     const groups = await prisma.jobPost.groupBy({
       by: [field],
-      where: baseWhere,
+      where: field === 'type' ? { ...baseWhere, jobTypeKnown: true } : baseWhere,
       _count: { _all: true },
       orderBy: { _count: { id: 'desc' } },
     });
@@ -419,7 +530,9 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
     ]);
 
   return {
-    items: items.map((j) => sanitiseJobForPublic(j, { authenticated: input.authenticated })),
+    items: items.map((j) =>
+      sanitiseJobForPublic(companyJobCard(j, company), { authenticated: input.authenticated })
+    ),
     pagination: {
       page,
       limit,
@@ -444,7 +557,12 @@ export async function listPublicCompaniesForSitemap(
 ) {
   const pageSize = Math.min(opts.pageSize ?? 50_000, 50_000);
   const rows = await prisma.companyProfile.findMany({
-    where: { publicSearchable: true, slug: { not: null } },
+    // Unclaimed profiles are in until the employer opts out (tasks 1.20, 2.9).
+    where: {
+      publicSearchable: true,
+      slug: { not: null },
+      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+    },
     select: { id: true, slug: true, updatedAt: true },
     orderBy: { id: 'asc' },
     take: pageSize,
@@ -455,6 +573,10 @@ export async function listPublicCompaniesForSitemap(
 
 export async function countPublicCompanies(): Promise<number> {
   return prisma.companyProfile.count({
-    where: { publicSearchable: true, slug: { not: null } },
+    where: {
+      publicSearchable: true,
+      slug: { not: null },
+      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+    },
   });
 }

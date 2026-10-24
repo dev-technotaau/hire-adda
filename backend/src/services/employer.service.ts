@@ -194,8 +194,11 @@ export class EmployerService {
       const { buildCompanySlug } = await import('../lib/slugs');
       companySlug = await buildCompanySlug(safeData.companyName || 'My Company', {
         isTaken: async (candidate) => {
+          // Taken by any other company, including an unclaimed one with no
+          // owner: in SQL, NOT ("userId" = $1) is NULL for those, so a bare
+          // NOT would offer their slug and the save would hit the unique index.
           const taken = await prisma.companyProfile.findFirst({
-            where: { slug: candidate, NOT: { userId } },
+            where: { slug: candidate, OR: [{ userId: null }, { NOT: { userId } }] },
             select: { id: true },
           });
           return Boolean(taken);
@@ -224,6 +227,21 @@ export class EmployerService {
       userId,
       profileId: profile.id,
     }).catch(() => {});
+
+    // An unclaimed company the external jobs engine created with the same
+    // domain or name is flagged to the super-admin (never claimed here).
+    if (data.companyName !== undefined || data.website !== undefined) {
+      import('../ingest/companies/registration-match')
+        .then(({ flagRegistrationMatch }) =>
+          flagRegistrationMatch({
+            userId,
+            companyId: profile.id,
+            companyName: profile.companyName,
+            website: profile.website,
+          })
+        )
+        .catch(() => {});
+    }
 
     // Trigger geocoding if address fields changed
     const geoAddress = [data.city, data.state, data.country, data.headquarters]
@@ -477,8 +495,11 @@ export class EmployerService {
       const { buildCompanySlug } = await import('../lib/slugs');
       logoUploadSlug = await buildCompanySlug('My Company', {
         isTaken: async (candidate) => {
+          // Taken by any other company, including an unclaimed one with no
+          // owner: in SQL, NOT ("userId" = $1) is NULL for those, so a bare
+          // NOT would offer their slug and the save would hit the unique index.
           const taken = await prisma.companyProfile.findFirst({
-            where: { slug: candidate, NOT: { userId } },
+            where: { slug: candidate, OR: [{ userId: null }, { NOT: { userId } }] },
             select: { id: true },
           });
           return Boolean(taken);

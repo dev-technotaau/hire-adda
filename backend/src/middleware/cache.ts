@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
+import { tagVersions } from '../services/cache-tags';
 
 interface CacheOptions {
   /** TTL in seconds (default: 300 = 5 minutes) */
@@ -11,6 +12,13 @@ interface CacheOptions {
   perUser?: boolean;
   /** Query param that bypasses cache when present (e.g. 'fresh') */
   bypassParam?: string;
+  /**
+   * Cache tags the response depends on (services/cache-tags.ts). Their
+   * versions go into the key, so bumping a tag — the search sync does it for
+   * every job or company it applies — makes the entry stale at once instead
+   * of after `ttl`.
+   */
+  tags?: (req: Request) => string[];
 }
 
 /**
@@ -18,7 +26,7 @@ interface CacheOptions {
  * Caches JSON responses and serves them on subsequent requests.
  */
 export const cache = (options: CacheOptions = {}) => {
-  const { ttl = 300, keyGenerator, perUser = false, bypassParam } = options;
+  const { ttl = 300, keyGenerator, perUser = false, bypassParam, tags } = options;
 
   return async (req: Request, res: Response, next: NextFunction) => {
     // Only cache GET requests
@@ -41,7 +49,17 @@ export const cache = (options: CacheOptions = {}) => {
 
     const baseKey = keyGenerator ? keyGenerator(req) : req.originalUrl;
     const userId = perUser && (req as any).user?.id ? `:u:${(req as any).user.id}` : '';
-    const cacheKey = `cache:${baseKey}${userId}`;
+    let versions = '';
+    if (tags) {
+      const current = await tagVersions(tags(req));
+      // Versions unknown (Redis trouble): an unversioned entry could be stale.
+      if (current === null) {
+        next();
+        return;
+      }
+      versions = `:${current}`;
+    }
+    const cacheKey = `cache:${baseKey}${userId}${versions}`;
 
     try {
       const cached = await redis.get(cacheKey);
@@ -71,29 +89,6 @@ export const cache = (options: CacheOptions = {}) => {
 
     next();
   };
-};
-
-/**
- * Invalidate cache entries matching a pattern.
- * Call this after mutations (POST/PUT/DELETE) to clear stale data.
- *
- * @param pattern - Redis key pattern (e.g. "cache:/api/v1/jobs*")
- */
-export const invalidateCache = async (pattern: string): Promise<void> => {
-  if (redis.status !== 'ready') return;
-
-  try {
-    let cursor = '0';
-    do {
-      const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
-      cursor = nextCursor;
-      if (keys.length > 0) {
-        await redis.del(...keys);
-      }
-    } while (cursor !== '0');
-  } catch (error) {
-    logger.warn(`Cache invalidation error for pattern ${pattern}:`, (error as Error).message);
-  }
 };
 
 export default cache;

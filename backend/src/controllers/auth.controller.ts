@@ -6,6 +6,7 @@ import prisma from '../config/prisma';
 import { env } from '../config/env';
 import { auth as firebaseAuth } from '../config/firebase';
 import { setTokenCookies, clearTokenCookies, COOKIE_NAMES } from '../utils/cookie-helpers';
+import { runSignInChecks } from '../utils/sign-in-checks';
 
 // Helper to get client info
 const getClientInfo = (req: Request) => ({
@@ -50,6 +51,8 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
       });
       return;
     }
+
+    runSignInChecks(result.user.id, req);
 
     // Set httpOnly cookies (BFF reads these; body tokens kept for backward compat)
     if (result.accessToken && result.refreshToken) {
@@ -176,6 +179,8 @@ export const verifyEmail = async (
     }
 
     const result = await authService.verifyEmail(token, req.headers['user-agent'], req.ip);
+    // A new account's first device: remembered, not announced
+    runSignInChecks(result.user.id, req);
 
     // Set httpOnly cookies (BFF will also handle this, but belt-and-suspenders)
     setTokenCookies(res, result.accessToken, result.refreshToken, true, result.sessionId);
@@ -504,6 +509,7 @@ export const mfaRecoveryVerify = async (
     const { email, otp } = req.body;
     const { userAgent, ipAddress } = getClientInfo(req);
     const result = await mfaService.verifyMfaRecovery(email, otp, userAgent, ipAddress);
+    runSignInChecks(result.user.id, req);
 
     // Set httpOnly cookies
     setTokenCookies(res, result.accessToken, result.refreshToken, true, result.sessionId);
@@ -657,6 +663,7 @@ export const socialCallback = async (
       userAgent,
       ipAddress
     );
+    runSignInChecks(user.id, req);
 
     // Set httpOnly cookies (works when backend and frontend share a domain)
     setTokenCookies(res, accessToken, refreshToken, true, sessionId);

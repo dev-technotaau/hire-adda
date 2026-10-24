@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -5,9 +6,33 @@ import {
   BFF_SECRET,
   COOKIE_NAMES,
   accessTokenCookieOptions,
+  deviceIdCookieOptions,
   refreshTokenCookieOptions,
   sessionCookieOptions,
 } from './config';
+
+// Strict v4-UUID match, as for the guest search session: a malformed value
+// is replaced, never forwarded.
+const DEVICE_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * This browser's device ID (`ha_device`), minted on the first auth call.
+ * Next merges a cookie set here into whatever response the route handler
+ * returns, so every BFF auth route carries it without its own code. Null
+ * outside a route handler, where cookies can't be written.
+ */
+async function deviceId(): Promise<string | null> {
+  try {
+    const store = await cookies();
+    const existing = store.get(COOKIE_NAMES.DEVICE_ID)?.value;
+    if (existing && DEVICE_ID_REGEX.test(existing)) return existing;
+    const minted = randomUUID();
+    store.set(COOKIE_NAMES.DEVICE_ID, minted, deviceIdCookieOptions());
+    return minted;
+  } catch {
+    return null;
+  }
+}
 
 // Hard timeout per attempt — undici's default headersTimeout is 5 min,
 // which lets a stale socket hang the BFF route forever. 30 s is well
@@ -96,10 +121,11 @@ export async function backendFetch(
 
     const ua = request.headers.get('user-agent');
     if (ua) headers.set('user-agent', ua);
-
-    const fingerprint = request.headers.get('x-device-fingerprint');
-    if (fingerprint) headers.set('x-device-fingerprint', fingerprint);
   }
+
+  // The backend tells the account owner about sign-ins from new devices
+  const device = await deviceId();
+  if (device) headers.set('x-device-id', device);
 
   return fetchWithRetry(url, {
     ...fetchInit,

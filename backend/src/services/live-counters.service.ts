@@ -38,7 +38,8 @@ export async function getLiveCounters(now = new Date()): Promise<LiveCounters> {
   const [activeUsers, newUsersToday, jobsPostedToday, applicationsToday] = await Promise.all([
     prisma.user.count({ where: { lastActiveAt: { gte: activeSince } } }),
     prisma.user.count({ where: { createdAt: { gte: today } } }),
-    prisma.jobPost.count({ where: { createdAt: { gte: today } } }),
+    // Jobs employers posted here: external listings are counted by the engine.
+    prisma.jobPost.count({ where: { createdAt: { gte: today }, origin: 'NATIVE' } }),
     prisma.jobApplication.count({ where: { appliedAt: { gte: today } } }),
   ]);
   return { activeUsers, newUsersToday, jobsPostedToday, applicationsToday };

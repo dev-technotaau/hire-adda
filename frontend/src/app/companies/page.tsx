@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
+import { serverRenderHeaders } from '@/lib/server-api';
 import PublicCompanyListingShell from '@/components/company-search/PublicCompanyListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
@@ -36,7 +37,9 @@ async function fetchPublicCompanies(page: number, limit = 10): Promise<PublicCom
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
+    // A server render: real totals and every page, not the guest cap.
     const res = await fetch(`${apiBase}/public/companies?limit=${limit}&page=${page}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
     if (!res.ok) return { items: [], total: 0 };

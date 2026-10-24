@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Save, X, Plus } from 'lucide-react';
+import { ArrowLeft, Save, Plus } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -44,7 +44,6 @@ import {
   APPLY_METHOD_LABELS,
   SPECIFIC_DEGREE_LABELS,
   DIVERSITY_TAG_OPTIONS,
-  SALARY_CURRENCY_LABELS,
   getDegreesForLevel,
 } from '@/constants/enums';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
@@ -398,6 +397,38 @@ export default function EditJobPage() {
               </Button>
             </Link>
           </Tooltip>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  // A job from an external source is edited in its warehouse record: an
+  // edit there is locked against the next sync, one here would be undone
+  // by it (and the API refuses it).
+  if (job.origin === 'EXTERNAL') {
+    return (
+      <DashboardLayout
+        requiredRole={['ADMIN', 'SUPER_ADMIN']}
+        requiredPermission="jobs.authoring.edit"
+      >
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <h2 className="text-lg font-semibold text-[var(--text)]">This job comes from a source</h2>
+          <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
+            {job.external?.attribution?.sourceName ?? 'Its source'} keeps it up to date. Edit it in
+            its warehouse record, where an edited field is locked against syncs.
+          </p>
+          <div className="mt-4 flex gap-2">
+            {job.externalLinkId && (
+              <Link href={ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLinkId)}>
+                <Button size="sm">Open the warehouse record</Button>
+              </Link>
+            )}
+            <Link href={ROUTES.SUPER_ADMIN.JOB_DETAIL(id)}>
+              <Button variant="outline" size="sm">
+                Back to Job Details
+              </Button>
+            </Link>
+          </div>
         </div>
       </DashboardLayout>
     );

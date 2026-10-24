@@ -22,6 +22,14 @@ spec:
       ports:
         - port: 6379
           protocol: TCP
+    # The external jobs engine's worker
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ingest-worker
+      ports:
+        - port: 6379
+          protocol: TCP
     # Allow backup CronJobs
     - from:
         - podSelector:

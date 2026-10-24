@@ -56,16 +56,29 @@ export interface FollowedCompanyJob {
   salaryMax?: number | string | null;
   salaryDisclosed?: boolean;
   currency?: string | null;
+  salaryType?: string | null;
   createdAt: string;
+  publishedAt?: string | null;
   isFeatured?: boolean | null;
   isPremium?: boolean | null;
   urgencyLevel?: string | null;
+  applyMethod?: string | null;
+  /** EXTERNAL: a job from another source, applied to on the employer's site. */
+  origin?: 'NATIVE' | 'EXTERNAL' | null;
+  /** An external job's source chip ("Company site", "via …"). */
+  sourceLabel?: string | null;
+  /** Posted at the source for an external job, else when it went live. */
+  postedAt?: string | null;
+  sourcePostedAt?: string | null;
+  experienceKnown?: boolean;
+  jobTypeKnown?: boolean;
   company: {
     id: string;
     slug: string | null;
     companyName: string;
     logo: string | null;
     isVerified: boolean;
+    claimStatus?: string | null;
   };
 }
 

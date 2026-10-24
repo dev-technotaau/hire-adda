@@ -1,5 +1,5 @@
 import { prisma } from '../config/prisma';
-import { Role, JobStatus } from '@prisma/client';
+import { CompanyClaimStatus, JobOrigin, JobStatus, Role } from '@prisma/client';
 import { describeDatasets, getDataset } from './report-datasets';
 import { EXPORTABLE_USER_ROLES } from './report-dataset-kit';
 import type { ReportColumnDef, ReportDatasetDef } from './report-dataset-kit';
@@ -229,6 +229,10 @@ class ReportService {
     const range = buildCreatedAtRange(filters);
     const scoped = <T extends Record<string, unknown>>(where: T) =>
       range ? { ...where, createdAt: range } : where;
+    // Job metrics are employers' jobs: the external jobs engine's are counted
+    // apart (master §8 row 52) and analysed on its own page.
+    const native = <T extends Record<string, unknown>>(where: T) =>
+      scoped({ ...where, origin: JobOrigin.NATIVE });
 
     // JobApplication stamps `appliedAt`, not `createdAt`.
     const appWhere = range ? { appliedAt: range } : {};
@@ -245,6 +249,9 @@ class ReportService {
       totalApplications,
       verifiedEmployers,
       totalCompanies,
+      externalJobs,
+      externalActiveJobs,
+      unclaimedCompanies,
     ] = await prisma.$transaction([
       prisma.user.count({ where: scoped({}) }),
       prisma.user.count({ where: scoped({ role: Role.CANDIDATE }) }),
@@ -252,11 +259,18 @@ class ReportService {
       prisma.user.count({ where: scoped({ role: Role.ADMIN }) }),
       prisma.user.count({ where: scoped({ isSuspended: true }) }),
       prisma.user.count({ where: scoped({ isEmailVerified: true }) }),
-      prisma.jobPost.count({ where: scoped({}) }),
-      prisma.jobPost.count({ where: scoped({ status: JobStatus.OPEN }) }),
+      prisma.jobPost.count({ where: native({}) }),
+      prisma.jobPost.count({ where: native({ status: JobStatus.OPEN }) }),
       prisma.jobApplication.count({ where: appWhere }),
       prisma.companyProfile.count({ where: scoped({ isVerified: true }) }),
-      prisma.companyProfile.count({ where: scoped({}) }),
+      prisma.companyProfile.count({
+        where: scoped({ claimStatus: { not: CompanyClaimStatus.UNCLAIMED } }),
+      }),
+      prisma.jobPost.count({ where: scoped({ origin: JobOrigin.EXTERNAL }) }),
+      prisma.jobPost.count({
+        where: scoped({ origin: JobOrigin.EXTERNAL, status: JobStatus.OPEN }),
+      }),
+      prisma.companyProfile.count({ where: scoped({ claimStatus: CompanyClaimStatus.UNCLAIMED }) }),
     ]);
 
     // ── Breakdowns ──
@@ -264,9 +278,9 @@ class ReportService {
     // 4–9, and it stays correct when an enum gains a value.
     const [jobsByStatus, jobsByType, jobsByWorkMode, appsByStatus, verificationsByStatus] =
       await Promise.all([
-        prisma.jobPost.groupBy({ by: ['status'], where: scoped({}), _count: { _all: true } }),
-        prisma.jobPost.groupBy({ by: ['type'], where: scoped({}), _count: { _all: true } }),
-        prisma.jobPost.groupBy({ by: ['workMode'], where: scoped({}), _count: { _all: true } }),
+        prisma.jobPost.groupBy({ by: ['status'], where: native({}), _count: { _all: true } }),
+        prisma.jobPost.groupBy({ by: ['type'], where: native({}), _count: { _all: true } }),
+        prisma.jobPost.groupBy({ by: ['workMode'], where: native({}), _count: { _all: true } }),
         prisma.jobApplication.groupBy({
           by: ['status'],
           where: appWhere,
@@ -283,14 +297,14 @@ class ReportService {
     const [topLocationsRaw, topCompaniesRaw] = await Promise.all([
       prisma.jobPost.groupBy({
         by: ['location'],
-        where: scoped({}),
+        where: native({}),
         _count: { _all: true },
         orderBy: { _count: { location: 'desc' } },
         take: 10,
       }),
       prisma.jobPost.groupBy({
         by: ['companyId'],
-        where: scoped({}),
+        where: native({}),
         _count: { _all: true },
         orderBy: { _count: { companyId: 'desc' } },
         take: 10,
@@ -321,7 +335,7 @@ class ReportService {
         select: { createdAt: true },
       }),
       prisma.jobPost.findMany({
-        where: { createdAt: { gte: trendStart, lte: trendEnd } },
+        where: { origin: JobOrigin.NATIVE, createdAt: { gte: trendStart, lte: trendEnd } },
         select: { createdAt: true },
       }),
       prisma.jobApplication.findMany({
@@ -364,6 +378,9 @@ class ReportService {
         activeJobs,
         totalApplications,
         applicationsPerJob: totalJobs > 0 ? +(totalApplications / totalJobs).toFixed(2) : 0,
+        externalJobs,
+        externalActiveJobs,
+        unclaimedCompanies,
       },
       jobsByStatus: count(jobsByStatus, 'status'),
       jobsByType: count(jobsByType, 'type'),
@@ -551,18 +568,21 @@ class ReportService {
       row('Email-Verified Users', s.verifiedEmailUsers);
       row('Companies', s.totalCompanies);
       row('  Verified Companies', s.verifiedEmployers);
-      row('Total Jobs', s.totalJobs);
+      row('Employer Jobs', s.totalJobs);
       row('  Active (open) Jobs', s.activeJobs);
       row('Total Applications', s.totalApplications);
       row('Applications per Job', s.applicationsPerJob);
+      row('External Jobs', s.externalJobs);
+      row('  Active (open) External Jobs', s.externalActiveJobs);
+      row('Unclaimed Company Profiles', s.unclaimedCompanies);
 
-      breakdown('Jobs by Status', summary.jobsByStatus);
-      breakdown('Jobs by Type', summary.jobsByType);
-      breakdown('Jobs by Work Mode', summary.jobsByWorkMode);
+      breakdown('Employer Jobs by Status', summary.jobsByStatus);
+      breakdown('Employer Jobs by Type', summary.jobsByType);
+      breakdown('Employer Jobs by Work Mode', summary.jobsByWorkMode);
       breakdown('Applications by Status', summary.applicationsByStatus);
       breakdown('Verifications by Status', summary.verificationsByStatus);
-      breakdown('Top Locations by Job Count', summary.topLocations);
-      breakdown('Top Companies by Job Count', summary.topCompanies);
+      breakdown('Top Locations by Employer Job Count', summary.topLocations);
+      breakdown('Top Companies by Employer Job Count', summary.topCompanies);
 
       // Daily trend last, because it is the longest table.
       section(`Daily Activity (${summary.trendFrom} to ${summary.trendTo})`);
@@ -576,7 +596,7 @@ class ReportService {
         const col = (RIGHT - LEFT) / 4;
         doc.text('Date', LEFT, hy, { width: col });
         doc.text('New Users', LEFT + col, hy, { width: col, align: 'right' });
-        doc.text('New Jobs', LEFT + col * 2, hy, { width: col, align: 'right' });
+        doc.text('New Employer Jobs', LEFT + col * 2, hy, { width: col, align: 'right' });
         doc.text('Applications', LEFT + col * 3, hy, { width: col, align: 'right' });
         doc.y = hy + 14;
         doc.font('Helvetica');

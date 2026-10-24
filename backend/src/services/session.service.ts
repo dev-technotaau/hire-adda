@@ -22,7 +22,9 @@ export type SessionEndReason =
   | 'account_suspended'
   | 'account_deactivated'
   | 'account_deleted'
-  | 'role_changed';
+  | 'role_changed'
+  // A verified company claim took the account over (company-claim.service).
+  | 'account_claimed';
 
 const SESSION_CACHE_TTL = 60; // 1 minute
 const FULL_SESSION_TTL = 86400; // 24 hours

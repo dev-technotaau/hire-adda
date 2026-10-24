@@ -182,3 +182,24 @@ export const hrContactRevealLimiter = rateLimit({
   store: createRedisStore('hr-contact-reveal'),
   message: { status: 'fail', message: 'Too many HR contact requests. Please slow down.' },
 });
+
+/**
+ * Partner push API (/api/v1/partner): per-IP cap on failed requests, so a
+ * guessed or revoked key can't be hammered. Successful calls are limited per
+ * partner instead (JobSource.pushRateLimitPerMin).
+ */
+export const partnerFailureLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  store: createRedisStore('partner-fail'),
+  message: {
+    success: false,
+    error: {
+      code: 'PUSH_RATE_LIMIT',
+      message: 'Too many failed requests from this address, try again later.',
+    },
+  },
+});

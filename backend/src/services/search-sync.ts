@@ -1,7 +1,7 @@
 import elasticClient from '../config/elasticsearch';
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
-import { invalidateCache } from '../middleware/cache';
+import { bumpTags } from './cache-tags';
 import {
   searchSyncApplied,
   searchSyncOldestPendingSeconds,
@@ -81,17 +81,17 @@ export async function drainSearchSync(kinds: IndexKind[]): Promise<number> {
     });
     if (notes.length === 0) return applied;
 
-    const touched = new Map<string, SyncedKind>();
+    const touched = new Map<string, { kind: SyncedKind; ids: string[] }>();
     for (const [name, ids] of groupIds(notes)) {
       const kind = byKind.get(name)!;
       await applyNotes(kind, ids);
-      touched.set(kind.alias, kind);
+      touched.set(kind.alias, { kind, ids });
     }
-    // Searchable before the cache is cleared, so a search in between can't
-    // cache the old results again.
+    // Searchable before the caches go stale, so a search in between can't
+    // cache the old results under the new versions.
     await elasticClient.indices.refresh({ index: [...touched.keys()].join(',') });
-    for (const kind of touched.values()) {
-      if (kind.sync.cache) await invalidateCache(kind.sync.cache);
+    for (const { kind, ids } of touched.values()) {
+      if (kind.sync.tags) await bumpTags(await kind.sync.tags(ids));
     }
 
     // Clear the notes just applied, except any renewed meanwhile (new seq) or

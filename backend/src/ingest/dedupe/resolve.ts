@@ -1,0 +1,398 @@
+import type { Prisma } from '@prisma/client';
+import {
+  DuplicateClusterStatus,
+  DuplicateMatchType,
+  ExternalJobState,
+  JobOrigin,
+  JobSourceCategory,
+  JobSourceLegalBasis,
+  JobStatus,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import { hammingDistance, normaliseCompanyName, normaliseTitle } from '../pipeline/dedupe-keys';
+
+/**
+ * Only one copy of a job is ever public (free-routes §3.16, master §10.1)
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * A record is compared with every other copy the engine holds, and with
+ * native jobs: the same ATS job, the same canonical apply URL (exact), the
+ * same company + title + city posted within 14 days, or the same company
+ * with a description within simhash distance 3 (medium). The copy that wins:
+ *   1 native · 2 employer-consented feed or push · 3 ATS partner feed ·
+ *   4 ATS public endpoint · 5 careers-site connector · 6 aggregator
+ * then the longer description, then the earlier first sighting. Copies are
+ * grouped in a JobDuplicateCluster; exact matches resolve themselves, medium
+ * ones are applied and listed for review. A pair marked "not a duplicate"
+ * is never clustered again.
+ */
+
+/** States in which a record still counts as a copy of something. */
+const LIVE_OR_PENDING: ExternalJobState[] = [
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+  ExternalJobState.STAGED,
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+  ExternalJobState.DUPLICATE,
+];
+
+export function precedenceOf(args: {
+  category: JobSourceCategory;
+  legalBasis: JobSourceLegalBasis;
+  boardLegalBasis?: JobSourceLegalBasis | null;
+}): number {
+  const basis = args.boardLegalBasis ?? args.legalBasis;
+  if (
+    basis === JobSourceLegalBasis.EMPLOYER_CONSENT ||
+    args.category === JobSourceCategory.EMPLOYER_FEED ||
+    args.category === JobSourceCategory.STAFFING_FEED ||
+    args.category === JobSourceCategory.GOVERNMENT
+  ) {
+    return 2;
+  }
+  if (
+    basis === JobSourceLegalBasis.PARTNER_PROGRAMME ||
+    args.category === JobSourceCategory.ATS_PARTNER
+  ) {
+    return 3;
+  }
+  if (args.category === JobSourceCategory.ATS_PUBLIC) return 4;
+  if (args.category === JobSourceCategory.CAREERS_SITE) return 5;
+  return 6;
+}
+
+export interface DedupeSubject {
+  linkId: string | null;
+  sourceId: string;
+  externalId: string;
+  precedence: number;
+  descriptionLength: number;
+  firstSeenAt: Date;
+  atsIdentity: string | null;
+  canonicalApplyUrl: string | null;
+  fingerprint: string;
+  simhash: bigint | null;
+  simhashBands: string[];
+  companyId: string | null;
+  companyName: string;
+  title: string;
+  city: string | null;
+  postedAt: Date | null;
+}
+
+export interface DedupeMatch {
+  kind: 'link' | 'native';
+  linkId: string | null;
+  jobPostId: string | null;
+  clusterId: string | null;
+  state: ExternalJobState | null;
+  precedence: number;
+  descriptionLength: number;
+  firstSeenAt: Date;
+  matchType: DuplicateMatchType;
+  confidence: number;
+  key: string;
+}
+
+export interface DedupeVerdict {
+  /** The copy that should be public; null means the subject itself */
+  winner: DedupeMatch | null;
+  /** Live copies the subject beats (to be demoted once it goes live) */
+  beaten: DedupeMatch[];
+  matches: DedupeMatch[];
+  /** The same text across more than five companies */
+  templateSpam: boolean;
+}
+
+export const recordKey = (sourceId: string, externalId: string) => `${sourceId}:${externalId}`;
+export const nativeKey = (jobPostId: string) => `native:${jobPostId}`;
+
+function pairKeys(a: string, b: string): [string, string] {
+  return a < b ? [a, b] : [b, a];
+}
+
+const STRENGTH: Record<DuplicateMatchType, number> = {
+  ATS_IDENTITY: 100,
+  APPLY_URL: 95,
+  NATIVE: 80,
+  FINGERPRINT: 75,
+  SIMHASH: 70,
+  MANUAL: 100,
+};
+
+/** Is `a` the better copy than `b`? */
+function beats(
+  a: { precedence: number; descriptionLength: number; firstSeenAt: Date },
+  b: { precedence: number; descriptionLength: number; firstSeenAt: Date }
+): boolean {
+  if (a.precedence !== b.precedence) return a.precedence < b.precedence;
+  if (a.descriptionLength !== b.descriptionLength) return a.descriptionLength > b.descriptionLength;
+  return a.firstSeenAt.getTime() <= b.firstSeenAt.getTime();
+}
+
+type LinkRow = {
+  id: string;
+  sourceId: string;
+  externalId: string;
+  jobPostId: string | null;
+  clusterId: string | null;
+  state: ExternalJobState;
+  firstSeenAt: Date;
+  simhash: bigint | null;
+  companyId: string | null;
+  sourcePostedAt: Date | null;
+  normalised: Prisma.JsonValue;
+  source: { category: JobSourceCategory; legalBasis: JobSourceLegalBasis };
+  board: { legalBasis: JobSourceLegalBasis | null } | null;
+};
+
+const LINK_SELECT = {
+  id: true,
+  sourceId: true,
+  externalId: true,
+  jobPostId: true,
+  clusterId: true,
+  state: true,
+  firstSeenAt: true,
+  simhash: true,
+  companyId: true,
+  sourcePostedAt: true,
+  normalised: true,
+  source: { select: { category: true, legalBasis: true } },
+  board: { select: { legalBasis: true } },
+} satisfies Prisma.ExternalJobLinkSelect;
+
+function descLength(normalised: Prisma.JsonValue): number {
+  const text = (normalised as { descriptionText?: unknown } | null)?.descriptionText;
+  return typeof text === 'string' ? text.length : 0;
+}
+
+/** Find the subject's copies and decide which one is public. */
+export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerdict> {
+  const matches = new Map<string, DedupeMatch>();
+  const add = (row: LinkRow, matchType: DuplicateMatchType) => {
+    if (row.sourceId === subject.sourceId && row.externalId === subject.externalId) return;
+    const key = recordKey(row.sourceId, row.externalId);
+    const existing = matches.get(key);
+    if (existing && STRENGTH[existing.matchType] >= STRENGTH[matchType]) return;
+    matches.set(key, {
+      kind: 'link',
+      linkId: row.id,
+      jobPostId: row.jobPostId,
+      clusterId: row.clusterId,
+      state: row.state,
+      precedence: precedenceOf({
+        category: row.source.category,
+        legalBasis: row.source.legalBasis,
+        boardLegalBasis: row.board?.legalBasis,
+      }),
+      descriptionLength: descLength(row.normalised),
+      firstSeenAt: row.firstSeenAt,
+      matchType,
+      confidence: STRENGTH[matchType],
+      key,
+    });
+  };
+  const notSelf: Prisma.ExternalJobLinkWhereInput = subject.linkId
+    ? { id: { not: subject.linkId } }
+    : {};
+  const base: Prisma.ExternalJobLinkWhereInput = { ...notSelf, state: { in: LIVE_OR_PENDING } };
+
+  if (subject.atsIdentity) {
+    const rows = await prisma.externalJobLink.findMany({
+      where: { ...base, atsIdentity: subject.atsIdentity },
+      select: LINK_SELECT,
+      take: 20,
+    });
+    rows.forEach((r) => add(r, DuplicateMatchType.ATS_IDENTITY));
+  }
+  if (subject.canonicalApplyUrl) {
+    const rows = await prisma.externalJobLink.findMany({
+      where: { ...base, canonicalApplyUrl: subject.canonicalApplyUrl },
+      select: LINK_SELECT,
+      take: 20,
+    });
+    rows.forEach((r) => add(r, DuplicateMatchType.APPLY_URL));
+  }
+  {
+    const rows = await prisma.externalJobLink.findMany({
+      where: { ...base, fingerprint: subject.fingerprint },
+      select: LINK_SELECT,
+      take: 20,
+    });
+    for (const r of rows) {
+      const a = subject.postedAt?.getTime();
+      const b = r.sourcePostedAt?.getTime();
+      if (a && b && Math.abs(a - b) > 14 * 86_400_000) continue;
+      add(r, DuplicateMatchType.FINGERPRINT);
+    }
+  }
+  let templateSpam = false;
+  if (subject.simhash !== null && subject.simhashBands.length) {
+    const rows = await prisma.externalJobLink.findMany({
+      where: { ...base, simhashBands: { hasSome: subject.simhashBands } },
+      select: LINK_SELECT,
+      take: 200,
+    });
+    const companies = new Set<string>();
+    for (const r of rows) {
+      if (r.simhash === null || hammingDistance(subject.simhash, r.simhash) > 3) continue;
+      if (r.companyId) companies.add(r.companyId);
+      if (subject.companyId && r.companyId === subject.companyId) {
+        add(r, DuplicateMatchType.SIMHASH);
+      }
+    }
+    if (subject.companyId) companies.add(subject.companyId);
+    templateSpam = companies.size > 5;
+  }
+
+  // Native jobs: a consultancy's own posting for the same client, title and city.
+  const nameKey = normaliseCompanyName(subject.companyName);
+  const titleKey = normaliseTitle(subject.title);
+  const natives = await prisma.jobPost.findMany({
+    where: {
+      origin: JobOrigin.NATIVE,
+      status: JobStatus.OPEN,
+      OR: [
+        { clientCompanyName: { equals: subject.companyName, mode: 'insensitive' } },
+        ...(subject.companyId ? [{ companyId: subject.companyId }] : []),
+      ],
+      title: { contains: subject.title.split(' ')[0] ?? subject.title, mode: 'insensitive' },
+    },
+    select: {
+      id: true,
+      title: true,
+      location: true,
+      clientCompanyName: true,
+      description: true,
+      createdAt: true,
+    },
+    take: 20,
+  });
+  for (const n of natives) {
+    if (normaliseTitle(n.title) !== titleKey) continue;
+    if (
+      n.clientCompanyName &&
+      normaliseCompanyName(n.clientCompanyName) !== nameKey &&
+      !subject.companyId
+    ) {
+      continue;
+    }
+    if (subject.city && !n.location.toLowerCase().includes(subject.city.toLowerCase())) continue;
+    const key = nativeKey(n.id);
+    matches.set(key, {
+      kind: 'native',
+      linkId: null,
+      jobPostId: n.id,
+      clusterId: null,
+      state: null,
+      precedence: 1,
+      descriptionLength: n.description.length,
+      firstSeenAt: n.createdAt,
+      matchType: DuplicateMatchType.NATIVE,
+      confidence: STRENGTH.NATIVE,
+      key,
+    });
+  }
+
+  // Drop pairs a person marked "not a duplicate".
+  if (matches.size) {
+    const self = recordKey(subject.sourceId, subject.externalId);
+    const pairs = [...matches.keys()].map((k) => pairKeys(self, k));
+    const decided = await prisma.jobDuplicateDecision.findMany({
+      where: { OR: pairs.map(([keyA, keyB]) => ({ keyA, keyB })) },
+      select: { keyA: true, keyB: true },
+    });
+    for (const d of decided) {
+      const other = d.keyA === self ? d.keyB : d.keyA;
+      matches.delete(other);
+    }
+  }
+
+  const all = [...matches.values()];
+  const me = {
+    precedence: subject.precedence,
+    descriptionLength: subject.descriptionLength,
+    firstSeenAt: subject.firstSeenAt,
+  };
+  // The public copy among the others: native, or a live record.
+  const contenders = all.filter(
+    (m) =>
+      m.kind === 'native' ||
+      m.state === ExternalJobState.ACTIVE ||
+      m.state === ExternalJobState.HIDDEN_TEMP
+  );
+  let winner: DedupeMatch | null = null;
+  for (const c of contenders) {
+    if (!beats(me, c) && (!winner || beats(c, winner))) winner = c;
+  }
+  const beaten = winner ? [] : contenders.filter((c) => c.kind === 'link' && beats(me, c));
+  return { winner, beaten, matches: all, templateSpam };
+}
+
+/**
+ * Put the subject and its matches in one cluster (an existing one if any
+ * member has it), with the canonical copy and the strongest match type.
+ */
+export async function upsertCluster(args: {
+  subjectLinkId: string;
+  verdict: DedupeVerdict;
+  canonical: { linkId: string | null; jobPostId: string | null };
+}): Promise<string | null> {
+  const { verdict } = args;
+  if (verdict.matches.length === 0) return null;
+  const strongest = verdict.matches.reduce((a, b) =>
+    STRENGTH[a.matchType] >= STRENGTH[b.matchType] ? a : b
+  );
+  const exact =
+    strongest.matchType === DuplicateMatchType.ATS_IDENTITY ||
+    strongest.matchType === DuplicateMatchType.APPLY_URL;
+  const existingClusterId = verdict.matches.find((m) => m.clusterId)?.clusterId ?? null;
+  const linkIds = [
+    args.subjectLinkId,
+    ...verdict.matches.map((m) => m.linkId).filter((id): id is string => Boolean(id)),
+  ];
+  const existingCluster = existingClusterId
+    ? await prisma.jobDuplicateCluster.findUnique({
+        where: { id: existingClusterId },
+        select: { status: true },
+      })
+    : null;
+  // A person's decision on a cluster (its canonical copy) is kept.
+  const reviewed = existingCluster?.status === DuplicateClusterStatus.REVIEWED;
+  const data = {
+    ...(reviewed
+      ? {}
+      : { canonicalLinkId: args.canonical.linkId, canonicalJobPostId: args.canonical.jobPostId }),
+    matchType: strongest.matchType,
+    confidence: strongest.confidence,
+    status: reviewed
+      ? DuplicateClusterStatus.REVIEWED
+      : exact
+        ? DuplicateClusterStatus.AUTO_RESOLVED
+        : DuplicateClusterStatus.NEEDS_REVIEW,
+  };
+  const clusterId = existingCluster
+    ? (
+        await prisma.jobDuplicateCluster.update({
+          where: { id: existingClusterId! },
+          data,
+          select: { id: true },
+        })
+      ).id
+    : (
+        await prisma.jobDuplicateCluster.create({
+          data: {
+            ...data,
+            canonicalLinkId: args.canonical.linkId,
+            canonicalJobPostId: args.canonical.jobPostId,
+          },
+          select: { id: true },
+        })
+      ).id;
+  await prisma.externalJobLink.updateMany({ where: { id: { in: linkIds } }, data: { clusterId } });
+  const memberCount = await prisma.externalJobLink.count({ where: { clusterId } });
+  await prisma.jobDuplicateCluster.update({ where: { id: clusterId }, data: { memberCount } });
+  return clusterId;
+}

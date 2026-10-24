@@ -1,0 +1,15 @@
+{
+  "fetchedAt": "2026-10-21T14:23:06.008Z",
+  "feedBytes": 28097018,
+  "totalJobs": 7122,
+  "indiaJobs": 79,
+  "india45d": 0,
+  "india60d": 0,
+  "indiaUndated": 0,
+  "companies": 0,
+  "companiesWithFresh": 0,
+  "accountsResolved": 0,
+  "topCities": [],
+  "expectedBytes": 857839990,
+  "error": "stream: terminated"
+}

@@ -49,6 +49,8 @@ interface RawStatsData {
     expired?: number;
     newThisWeek?: number;
     newThisMonth?: number;
+    /** The external jobs engine's jobs, apart from employers' (the fields above) */
+    external?: { total?: number; active?: number; newThisWeek?: number };
   };
   applications?: { total?: number; thisWeek?: number; conversionRate?: number };
   verifications?: { pending?: number; approved?: number; rejected?: number };
@@ -88,6 +90,9 @@ function transformStats(body: ApiResponse<RawStatsData>): ApiResponse<AdminStats
       expiredJobs: d?.jobs?.expired,
       newJobsThisWeek: d?.jobs?.newThisWeek,
       newJobsThisMonth: d?.jobs?.newThisMonth,
+      externalJobs: d?.jobs?.external?.total,
+      externalActiveJobs: d?.jobs?.external?.active,
+      externalNewJobsThisWeek: d?.jobs?.external?.newThisWeek,
       applicationsThisWeek: d?.applications?.thisWeek,
       applicationConversionRate: d?.applications?.conversionRate,
       verificationsApproved: d?.verifications?.approved,

@@ -48,6 +48,8 @@ export async function handleReviewReminder(job: Job) {
 
       for (const app of pendingApplications) {
         const employerUserId = app.job.company.userId;
+        // An unclaimed company has no owner to remind.
+        if (!employerUserId) continue;
         if (!byEmployer.has(employerUserId)) {
           byEmployer.set(employerUserId, {
             userId: employerUserId,

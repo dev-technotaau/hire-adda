@@ -24,6 +24,8 @@ export async function handleWeeklyDigest(job: Job) {
 
   let sentCount = 0;
   for (const employer of employers) {
+    // The relation filter above already leaves out unclaimed companies.
+    if (!employer.user) continue;
     try {
       const prefs = employer.notificationPreferences as Record<string, boolean> | null;
       if (prefs?.weeklyDigest === false) continue;

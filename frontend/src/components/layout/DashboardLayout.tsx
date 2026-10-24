@@ -14,6 +14,7 @@ import AdminMfaRequired from '@/components/auth/AdminMfaRequired';
 import SuperAdminMfaSetup from '@/components/auth/SuperAdminMfaSetup';
 import PermissionDenied from '@/components/admin/PermissionDenied';
 import { ROUTES } from '@/constants/routes';
+import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -133,6 +134,8 @@ export default function DashboardLayout({
           {needsEmployerGuard ? <EmployerPlanGuard>{children}</EmployerPlanGuard> : children}
         </main>
       </div>
+      {/* Back from an employer's site: "Did you apply?" (candidates only) */}
+      <ApplyReturnPrompt />
     </div>
   );
 }

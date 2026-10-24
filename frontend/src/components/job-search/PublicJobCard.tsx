@@ -28,6 +28,7 @@ import {
   Users,
   Send,
   ExternalLink,
+  Globe,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -38,8 +39,20 @@ import HighlightText from '@/components/ui/HighlightText';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, cn, jobPostedAt } from '@/lib/utils';
+import {
+  experienceText,
+  isExternalJob,
+  jobTypeKnown,
+  sourceLogoOf,
+  type ApplySurface,
+} from '@/lib/external-jobs';
+import type { SourceLogoInfo } from '@/types/job';
+import SourceLogo from '@/components/jobs/SourceLogo';
+import { candidateApplyHref } from '@/lib/job-apply';
+import { analytics } from '@/lib/analytics/track';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 /**
  * The public JobCard accepts a relaxed Job shape — server-side
@@ -77,12 +90,24 @@ export interface PublicJobCardData {
   createdAt: string;
   clientCompanyName?: string | null;
   _applicationCount?: number;
+  /** EXTERNAL: a job from another source, applied to on the employer's site. */
+  origin?: 'NATIVE' | 'EXTERNAL' | null;
+  /** An external job's source chip ("Company site", "via …"). */
+  sourceLabel?: string | null;
+  /** The logo the source's licence requires on every advert (Adzuna's label) */
+  sourceLogo?: SourceLogoInfo | null;
+  /** Posted at the source for an external job, else when it went live. */
+  postedAt?: string | null;
+  experienceKnown?: boolean;
+  jobTypeKnown?: boolean;
   company?: {
     id?: string;
     slug?: string | null;
     companyName?: string;
     logo?: string | null;
     isVerified?: boolean | null;
+    /** UNCLAIMED: a company page the external jobs engine created. */
+    claimStatus?: string | null;
     averageRating?: number;
     totalReviews?: number;
   } | null;
@@ -99,6 +124,8 @@ interface Props {
    * users see the action-label variant instead of "Sign in to apply".
    */
   isGuest?: boolean;
+  /** Where an external job's apply click comes from (the /go/job surface) */
+  applySurface?: ApplySurface;
 }
 
 function isPostedWithin(postedAt: string, hours: number): boolean {
@@ -111,7 +138,12 @@ function jobDetailHref(job: PublicJobCardData): string {
   return job.slug ? `/jobs/${job.slug}` : `/jobs/${job.id}`;
 }
 
-export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
+export default function PublicJobCard({
+  job,
+  searchKeyword,
+  isGuest,
+  applySurface = 'card',
+}: Props) {
   const { gatedAction, isAuthenticated } = useAuthGate();
   // Resolved guest flag — explicit prop wins, otherwise derive from
   // live auth state. Means callers can keep passing `isGuest` for
@@ -119,16 +151,23 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
   const guest = isGuest ?? !isAuthenticated;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
-  const isNew = isPostedWithin(jobPostedAt(job), 24);
+  const external = isExternalJob(job);
+  const posted = jobPostedAt(job);
+  const isNew = isPostedWithin(posted, 24);
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
-    isPostedWithin(jobPostedAt(job), 72);
-  const canQuickApply = job.applyMethod === 'IN_PLATFORM';
+    isPostedWithin(posted, 72);
+  const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
     // Guest → bounce to register/login with action=apply preserved.
     if (guest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
-    // Auth users — let the link handle navigation.
+    // Signed in: the candidate job page opens the apply flow.
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
+    });
+    window.location.href = candidateApplyHref(job.id);
   };
   const handleSave = () => {
     if (guest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
@@ -204,7 +243,19 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
                       highlight={searchKeyword}
                     />
                   )}
-                  {job.company?.isVerified ? (
+                  {external ? (
+                    // A job from another source: say where it comes from, not
+                    // whether we verified a company that never signed up.
+                    <>
+                      <Tooltip content="Listed from another site; you apply on the employer's site">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                          <Globe className="h-3 w-3" />
+                          {job.sourceLabel || 'External job'}
+                        </span>
+                      </Tooltip>
+                      <SourceLogo logo={sourceLogoOf(job)} />
+                    </>
+                  ) : job.company?.isVerified ? (
                     <Tooltip content="This company has been verified via GST registration">
                       <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
                         <ShieldCheck className="h-3 w-3" />
@@ -243,13 +294,13 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
                 )}
               </span>
               <span className="flex items-center gap-1">
-                <Briefcase className="h-3.5 w-3.5" /> {job.experienceMin}-
-                {job.experienceMax ?? job.experienceMin}+ yrs
+                <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
               </span>
               <span className="flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
+                <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(posted)}
               </span>
-              {typeof job._applicationCount === 'number' && (
+              {/* Applicants apply elsewhere for an external job: no count. */}
+              {!external && typeof job._applicationCount === 'number' && (
                 <span className="flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" />
                   {job._applicationCount > 50
@@ -270,7 +321,7 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
 
             {/* Badges */}
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {job.type && (
+              {job.type && jobTypeKnown(job) && (
                 <Badge variant="info" size="sm">
                   {JOB_TYPE_LABELS[job.type] || job.type}
                 </Badge>
@@ -372,7 +423,21 @@ export default function PublicJobCard({ job, searchKeyword, isGuest }: Props) {
               </Button>
             )}
 
-            {job.applyMethod === 'EXTERNAL_URL' && (
+            {external && (
+              <Tooltip content="Apply on the employer's site">
+                <ExternalApplyLink
+                  jobId={job.id}
+                  surface={applySurface}
+                  source={job.sourceLabel}
+                  className="bg-primary/10 text-primary hover:bg-primary/20 flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Apply
+                </ExternalApplyLink>
+              </Tooltip>
+            )}
+
+            {!external && job.applyMethod === 'EXTERNAL_URL' && (
               <Tooltip content="View details + apply on external website">
                 <Link
                   href={jobDetailHref(job)}

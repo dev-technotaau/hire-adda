@@ -18,6 +18,7 @@ import type {
 } from '@prisma/client';
 import {
   Prisma,
+  JobOrigin,
   JobStatus,
   ApplicationStatus,
   Role,
@@ -45,12 +46,14 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { notificationService } from './notification.service';
-import { firstPublishPatch } from '../utils/job-publish';
+import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
+import { assertAppliesOnPlatform } from '../utils/apply-guard';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
 import { withLock } from '../utils/distributed-lock';
 import redis from '../config/redis';
 import { trackJobView } from '../utils/trending';
+import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 
 interface ScreeningQuestionInput {
   question: string;
@@ -185,6 +188,16 @@ interface JobSearchFilters {
   genderPreference?: GenderPreference;
   diversityTags?: string[];
   postingVisibility?: PostingVisibility;
+  // External jobs (external-jobs-free-routes-scope.md §3.8): NATIVE or
+  // EXTERNAL only, or only jobs allowed on a surface (alerts, homepage…).
+  origin?: 'NATIVE' | 'EXTERNAL';
+  surface?: string;
+  // Listed on Hire Adda in this window (publishedAt), where "posted" is
+  // when the job was posted, at its source for an external job (§3.5).
+  listedAfter?: string;
+  listedBefore?: string;
+  /** "Easy apply on Hire Adda": only jobs that take applications here */
+  easyApply?: boolean;
 }
 
 /**
@@ -229,12 +242,77 @@ export async function closeJobIfFilled(jobId: string): Promise<boolean> {
 
   // Search drops it within seconds: the database notes the change
   // (services/search-sync.ts).
-  await prisma.jobPost.update({
+  const closed = await prisma.jobPost.update({
     where: { id: jobId },
-    data: { status: JobStatus.CLOSED, closedReason: 'FILLED', closedAt: new Date() },
+    data: { status: JobStatus.CLOSED, closedReason: JobCloseReason.FILLED, closedAt: new Date() },
   });
+  announceJobClosed(closed, JobCloseReason.FILLED);
 
   return true;
+}
+
+/**
+ * What every path that ends a job does besides the status update (task 0.4):
+ * a `job.closed` event with the reason (webhook subscribers, BigQuery), and
+ * the job leaves Cloud Talent. Search and the cached pages follow the
+ * database by themselves: the search sync bumps the job's cache tags.
+ */
+export function announceJobClosed(
+  job: {
+    id: string;
+    title: string;
+    skillsRequired?: string[] | null;
+    salaryMin?: unknown;
+    salaryMax?: unknown;
+    industry?: string | null;
+    location?: string | null;
+  },
+  reason: JobCloseReason,
+  actorUserId?: string | null
+): void {
+  publishEvent(KafkaTopics.JOB_CLOSED, job.id, {
+    jobId: job.id,
+    ...(actorUserId ? { userId: actorUserId } : {}),
+    reason,
+    title: job.title,
+    skills: job.skillsRequired ?? [],
+    salary_min: job.salaryMin ? Number(job.salaryMin) : null,
+    salary_max: job.salaryMax ? Number(job.salaryMax) : null,
+    industry: job.industry ?? null,
+    location: job.location ?? null,
+  }).catch(() => {});
+  talentMatchingService.deleteJobFromTalent(job.id).catch(() => {});
+}
+
+/**
+ * External jobs (origin EXTERNAL) come from their source through the ingest
+ * engine, which would overwrite a direct edit on its next sync. They are
+ * edited from the External Jobs console instead, where an edited field is
+ * locked against syncs.
+ */
+function assertNotExternal(job: { origin: JobOrigin }): void {
+  if (job.origin === JobOrigin.EXTERNAL) {
+    throw new AppError(
+      'This job comes from an external source. Edit it from External Jobs, where edited fields are locked against syncs.',
+      409,
+      'EXTERNAL_JOB_READ_ONLY'
+    );
+  }
+}
+
+/**
+ * The employer's side of the same rule: a job synced from its own ATS
+ * ("Connect your ATS") is edited and closed there; a change here would be
+ * undone by the next sync.
+ */
+function assertNotSynced(job: { origin: JobOrigin }): void {
+  if (job.origin === JobOrigin.EXTERNAL) {
+    throw new AppError(
+      'This job syncs from your applicant tracking system. Edit or close it there, or disconnect the ATS.',
+      409,
+      'EXTERNAL_JOB_READ_ONLY'
+    );
+  }
 }
 
 export class JobService {
@@ -673,6 +751,7 @@ export class JobService {
         screeningQuestions: {
           orderBy: { displayOrder: 'asc' },
         },
+        ...EXTERNAL_JOB_INCLUDE,
       },
     });
 
@@ -685,7 +764,26 @@ export class JobService {
       (viewer.role === Role.ADMIN ||
         viewer.role === Role.SUPER_ADMIN ||
         job.company?.userId === viewer.id);
-    if (!canSeeFullRecord && job.status !== JobStatus.OPEN) {
+    // A soft-hidden external job keeps its page, with a notice (master §6.4).
+    const softHiddenExternal = job.origin === JobOrigin.EXTERNAL && job.status === JobStatus.PAUSED;
+    if (!canSeeFullRecord && job.status !== JobStatus.OPEN && !softHiddenExternal) {
+      if (job.status === JobStatus.CLOSED || job.status === JobStatus.EXPIRED) {
+        // A job that has ended says so (alerts and saved lists link here),
+        // with just enough to look for similar open ones.
+        const closed = new AppError(
+          'This job is no longer accepting applications',
+          410,
+          'JOB_CLOSED'
+        );
+        Object.assign(closed, {
+          details: {
+            title: job.title,
+            location: job.location,
+            companyName: job.isConfidential ? null : (job.company?.companyName ?? null),
+          },
+        });
+        throw closed;
+      }
       throw new AppError('Job not found', 404);
     }
 
@@ -702,8 +800,15 @@ export class JobService {
     // The company's contact fields only feed the hiring team and the Call-HR
     // flag, then leave the payload: a job record carries no company contact,
     // whoever views it (admins read those under their own permission).
-    const hiringTeam = hiringTeamFor(job);
-    const directHrContact = directHrContactAvailable(job);
+    // An external job: its attribution and the apply route through /go/job;
+    // the raw apply link stays server-side (free-routes §3.8).
+    const { source: _source, externalLink: _externalLink, ...jobRow } = job;
+    const external = externalJobBlock(job);
+    if (external && !canSeeFullRecord) {
+      delete (jobRow as { externalApplyUrl?: string | null }).externalApplyUrl;
+    }
+    const hiringTeam = external ? null : hiringTeamFor(job);
+    const directHrContact = external ? false : directHrContactAvailable(job);
     const {
       contactPersonName: _contactPersonName,
       contactPersonDesignation: _contactPersonDesignation,
@@ -730,13 +835,25 @@ export class JobService {
     }
 
     const result = {
-      ...job,
+      ...jobRow,
       company: companyWithReviews,
       _hiredCount,
       hiringTeam,
       directHrContact,
+      external,
     };
-    if (canSeeFullRecord) return result;
+    if (canSeeFullRecord) {
+      // Admins edit an external job through its warehouse record (edits there
+      // are locked against syncs), so they get its id.
+      const admin = viewer?.role === Role.ADMIN || viewer?.role === Role.SUPER_ADMIN;
+      return admin
+        ? {
+            ...result,
+            externalLinkId: job.externalLink?.id ?? null,
+            externalSourceUrl: job.externalLink?.sourceUrl ?? null,
+          }
+        : result;
+    }
 
     const publicJob = sanitiseJobForPublic(result, { authenticated: !!viewer });
     // Logged-in candidates also get the contact channels the employer published
@@ -780,6 +897,11 @@ export class JobService {
 
     // 2. Prisma Fallback
     const where: any = { status: JobStatus.OPEN };
+    // The database doesn't know an external job's surfaces: a surface-limited
+    // query (alerts, homepage…) falls back to native jobs only.
+    if (filters.easyApply) where.applyMethod = 'IN_PLATFORM';
+    if (filters.origin === 'EXTERNAL') where.origin = JobOrigin.EXTERNAL;
+    else if (filters.origin === 'NATIVE' || filters.surface) where.origin = JobOrigin.NATIVE;
 
     if (filters.keyword) {
       where.OR = [
@@ -793,6 +915,8 @@ export class JobService {
     }
     if (filters.type) {
       where.type = filters.type;
+      // A job whose source states no job type isn't counted as one.
+      where.jobTypeKnown = true;
     }
     if (filters.industry) {
       where.industry = { contains: filters.industry, mode: 'insensitive' };
@@ -831,6 +955,8 @@ export class JobService {
         const num = Number(expStr);
         if (!isNaN(num)) where.experienceMin = { lte: num };
       }
+      // A job that states no experience would match every value (stored as 0).
+      where.experienceKnown = true;
     }
     if (filters.urgencyLevel) {
       where.urgencyLevel = filters.urgencyLevel;
@@ -851,6 +977,12 @@ export class JobService {
     }
     if (filters.postedBefore) {
       where.publishedAt = { ...where.publishedAt, lte: new Date(filters.postedBefore) };
+    }
+    if (filters.listedAfter) {
+      where.publishedAt = { ...where.publishedAt, gte: new Date(filters.listedAfter) };
+    }
+    if (filters.listedBefore) {
+      where.publishedAt = { ...where.publishedAt, lte: new Date(filters.listedBefore) };
     }
     if (filters.tags && filters.tags.length > 0) {
       where.tags = { hasSome: filters.tags };
@@ -940,6 +1072,7 @@ export class JobService {
       where: { id: jobId },
       select: {
         status: true,
+        applyMethod: true,
         numberOfOpenings: true,
         offlineHiresCount: true,
         companyId: true,
@@ -950,6 +1083,8 @@ export class JobService {
     if (jobPost.status !== 'OPEN') {
       throw new AppError('This job is no longer accepting applications', 400);
     }
+    // Only jobs that take applications here (task 0.6, rule L8).
+    assertAppliesOnPlatform(jobPost.applyMethod);
     if (jobPost.numberOfOpenings) {
       // Counts offline hires as well — previously an employer who filled the
       // role off-platform still had to accept applications for a seat that no
@@ -1445,15 +1580,18 @@ export class JobService {
           await closeJobIfFilled(application.job.id).catch((err) =>
             logger.error('Auto-close after hire failed', err)
           );
-          notificationService
-            .notifyAllOpeningsFilled(
-              application.job.company.userId,
-              application.job.title,
-              application.job.id,
-              filled,
-              application.job.numberOfOpenings
-            )
-            .catch(() => {});
+          const ownerId: string | null = application.job.company.userId;
+          if (ownerId) {
+            notificationService
+              .notifyAllOpeningsFilled(
+                ownerId,
+                application.job.title,
+                application.job.id,
+                filled,
+                application.job.numberOfOpenings
+              )
+              .catch(() => {});
+          }
         }
       }
 
@@ -1474,6 +1612,39 @@ export class JobService {
   /**
    * Get Applied Jobs (Candidate)
    */
+  /**
+   * Every job the candidate applied to here, and every external job they
+   * told us they applied to on the employer's site: ids only, for the
+   * "Applied" badges. The paged list caps at 100, which left candidates with
+   * more applications seeing "Apply" on jobs they had applied to.
+   */
+  async getAppliedJobIds(
+    userId: string
+  ): Promise<{ applied: string[]; appliedElsewhere: string[] }> {
+    const candidate = await prisma.candidateProfile.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (!candidate) return { applied: [], appliedElsewhere: [] };
+    const [applications, external] = await Promise.all([
+      prisma.jobApplication.findMany({
+        where: { candidateId: candidate.id },
+        select: { jobId: true },
+        orderBy: { appliedAt: 'desc' },
+        take: 10_000,
+      }),
+      prisma.externalApplication.findMany({
+        where: { userId, status: 'APPLIED' },
+        select: { jobPostId: true },
+        take: 10_000,
+      }),
+    ]);
+    return {
+      applied: applications.map((a) => a.jobId),
+      appliedElsewhere: external.map((e) => e.jobPostId),
+    };
+  }
+
   async getAppliedJobs(
     userId: string,
     page: number = PAGINATION.DEFAULT_PAGE,
@@ -1574,8 +1745,16 @@ export class JobService {
         include: {
           job: {
             include: {
+              // An external job's attribution and soft-hidden state.
+              ...EXTERNAL_JOB_INCLUDE,
               company: {
-                select: { id: true, companyName: true, logo: true, locations: true },
+                select: {
+                  id: true,
+                  companyName: true,
+                  logo: true,
+                  locations: true,
+                  claimStatus: true,
+                },
               },
             },
           },
@@ -1587,9 +1766,15 @@ export class JobService {
       prisma.savedJob.count({ where: { userId } }),
     ]);
 
-    const items = saved.map((s) =>
-      sanitiseJobForCandidate({ ...s.job, savedAt: s.createdAt, savedJobId: s.id })
-    );
+    const items = saved.map((s) => {
+      const { source: _source, externalLink: _externalLink, ...job } = s.job;
+      return sanitiseJobForCandidate({
+        ...job,
+        external: externalJobBlock(s.job),
+        savedAt: s.createdAt,
+        savedJobId: s.id,
+      });
+    });
     const totalPages = Math.ceil(total / cappedLimit) || 1;
     return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
   }
@@ -1629,12 +1814,15 @@ export class JobService {
       const candidateName =
         [candidateUser?.firstName, candidateUser?.lastName].filter(Boolean).join(' ') ||
         'A candidate';
-      await notificationService.notifyApplicationWithdrawn(
-        application.job.company.userId,
-        candidateName,
-        application.job.title,
-        application.jobId
-      );
+      const ownerId = application.job.company.userId;
+      if (ownerId) {
+        await notificationService.notifyApplicationWithdrawn(
+          ownerId,
+          candidateName,
+          application.job.title,
+          application.jobId
+        );
+      }
     } catch {
       /* non-critical */
     }
@@ -1696,7 +1884,8 @@ export class JobService {
   async updateJob(userId: string, jobId: string, data: any) {
     const job = await prisma.jobPost.findFirst({ where: { id: jobId, company: { userId } } });
     if (!job) throw new AppError('Job not found or access denied', 404);
-    return this._persistJobUpdate(jobId, data, userId);
+    assertNotSynced(job);
+    return this._persistJobUpdate(jobId, data, userId, JobCloseReason.BY_EMPLOYER);
   }
 
   /**
@@ -1708,11 +1897,20 @@ export class JobService {
   async updateJobForCompany(jobId: string, data: any, actorUserId: string) {
     const job = await prisma.jobPost.findFirst({ where: { id: jobId } });
     if (!job) throw new AppError('Job not found', 404);
-    return this._persistJobUpdate(jobId, data, actorUserId);
+    assertNotExternal(job);
+    return this._persistJobUpdate(jobId, data, actorUserId, JobCloseReason.BY_ADMIN);
   }
 
-  /** Shared core for job updates — used by both employer + super-admin paths. */
-  private async _persistJobUpdate(jobId: string, data: any, actorUserId: string) {
+  /**
+   * Shared core for job updates — used by both employer + super-admin paths.
+   * `closeReason` is recorded if the update closes the job.
+   */
+  private async _persistJobUpdate(
+    jobId: string,
+    data: any,
+    actorUserId: string,
+    closeReason: JobCloseReason
+  ) {
     // Extract screening questions for separate handling
     const { screeningQuestions: sqInput, ...updateData } = data;
 
@@ -1742,10 +1940,13 @@ export class JobService {
       }
     }
 
-    // Publishing a draft: it goes live now, which is when alerts count it as new.
-    Object.assign(updateData, await firstPublishPatch(jobId, updateData.status));
+    // Publishing a draft: it goes live now, which is when alerts count it as
+    // new. Closing records when and why; reopening clears that (task 0.4).
+    const statusPatch = await statusChangePatch(jobId, updateData.status, closeReason);
+    Object.assign(updateData, statusPatch);
 
     const updated = await prisma.jobPost.update({ where: { id: jobId }, data: updateData });
+    if (statusPatch.closedReason) announceJobClosed(updated, closeReason, actorUserId);
 
     // Replace screening questions if provided (delete all + recreate)
     if (sqInput !== undefined) {
@@ -1836,25 +2037,21 @@ export class JobService {
   async deactivateJob(userId: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: { userId } },
-      select: { id: true, title: true, company: { select: { companyName: true } } },
+      select: { id: true, title: true, origin: true, company: { select: { companyName: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
+    assertNotSynced(job);
 
+    const patch = await statusChangePatch(jobId, JobStatus.CLOSED, JobCloseReason.BY_EMPLOYER);
     const updated = await prisma.jobPost.update({
       where: { id: jobId },
-      data: { status: JobStatus.CLOSED },
+      data: { status: JobStatus.CLOSED, ...patch },
     });
+    // A job that had already ended keeps its first closure; nothing to announce.
+    if (!patch.closedReason) return updated;
 
-    publishEvent(KafkaTopics.JOB_CLOSED, jobId, {
-      jobId,
-      userId,
-      title: job.title,
-      skills: (updated as any).skillsRequired || [],
-      salary_min: (updated as any).salaryMin ? Number((updated as any).salaryMin) : null,
-      salary_max: (updated as any).salaryMax ? Number((updated as any).salaryMax) : null,
-      industry: (updated as any).industry || null,
-      location: (updated as any).location || null,
-    });
+    // job.closed event + out of Cloud Talent
+    announceJobClosed(updated, JobCloseReason.BY_EMPLOYER, userId);
 
     // GA4: track job_closed
     trackEvent(getClientId(userId), { name: 'job_closed', params: { job_id: jobId } }).catch(
@@ -1863,9 +2060,6 @@ export class JobService {
 
     // Notify applicants (email + in-app)
     notificationService.notifyJobClosed(jobId, job.title, job.company.companyName).catch(() => {});
-
-    // Remove from Cloud Talent index
-    talentMatchingService.deleteJobFromTalent(jobId).catch(() => {});
 
     return updated;
   }

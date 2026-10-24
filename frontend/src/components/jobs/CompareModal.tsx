@@ -1,8 +1,8 @@
 'use client';
 
-import { X, MapPin, Building2, Clock, Briefcase, GraduationCap, IndianRupee } from 'lucide-react';
+import { X, ExternalLink } from 'lucide-react';
+import Link from 'next/link';
 import Modal from '@/components/ui/Modal';
-import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import { formatSalaryRange, formatRelativeDate, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
@@ -13,6 +13,9 @@ import {
   SHIFT_TYPE_LABELS,
   URGENCY_LEVEL_LABELS,
 } from '@/constants/enums';
+import { ROUTES } from '@/constants/routes';
+import { isExternalJob, jobTypeKnown } from '@/lib/external-jobs';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import type { Job } from '@/types/job';
 
 interface CompareModalProps {
@@ -121,6 +124,14 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
                 j.isConfidential ? 'Confidential' : j.company?.companyName || '—',
               )}
             />
+            <CompareRow
+              label="Source"
+              values={jobs.map((j) =>
+                isExternalJob(j)
+                  ? j.sourceLabel || j.external?.attribution?.cardLabel || 'Another site'
+                  : 'Hire Adda',
+              )}
+            />
             <CompareRow label="Location" values={jobs.map((j) => j.location || '—')} />
             <CompareRow
               label="Work Mode"
@@ -128,7 +139,7 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
             />
             <CompareRow
               label="Job Type"
-              values={jobs.map((j) => (j.type ? JOB_TYPE_LABELS[j.type] : '—'))}
+              values={jobs.map((j) => (j.type && jobTypeKnown(j) ? JOB_TYPE_LABELS[j.type] : '—'))}
             />
             <CompareRow
               label="Posted"
@@ -137,7 +148,12 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
             <CompareRow
               label="Urgency"
               values={jobs.map((j) =>
-                j.urgencyLevel ? URGENCY_LEVEL_LABELS[j.urgencyLevel] : 'Normal',
+                // An external job's urgency isn't known (L9: no made-up signals).
+                isExternalJob(j)
+                  ? '—'
+                  : j.urgencyLevel
+                    ? URGENCY_LEVEL_LABELS[j.urgencyLevel]
+                    : 'Normal',
               )}
             />
 
@@ -159,7 +175,11 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
             <CompareRow
               label="Experience"
               values={jobs.map((j) =>
-                j.experienceLevel ? EXPERIENCE_LEVEL_LABELS[j.experienceLevel] : '—',
+                j.external && !j.external.experienceKnown
+                  ? 'Not given'
+                  : j.experienceLevel
+                    ? EXPERIENCE_LEVEL_LABELS[j.experienceLevel]
+                    : '—',
               )}
             />
             <CompareRow label="Education" values={jobs.map((j) => j.educationRequired || '—')} />
@@ -197,21 +217,51 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
             <CompareRow
               label="Applicants"
               values={jobs.map((j) =>
-                j._applicationCount != null ? String(j._applicationCount) : '—',
+                // Applicants of an external job apply on the employer's site.
+                !isExternalJob(j) && j._applicationCount != null
+                  ? String(j._applicationCount)
+                  : '—',
               )}
             />
             <CompareRow
               label="Apply Method"
               values={jobs.map((j) =>
-                j.applyMethod === 'IN_PLATFORM'
-                  ? 'In-platform'
-                  : j.applyMethod === 'EXTERNAL_URL'
-                    ? 'External link'
-                    : j.applyMethod === 'EMAIL'
-                      ? 'Email'
-                      : j.applyMethod === 'WALK_IN'
-                        ? 'Walk-in'
-                        : '—',
+                isExternalJob(j)
+                  ? "On the employer's site"
+                  : j.applyMethod === 'IN_PLATFORM'
+                    ? 'In-platform'
+                    : j.applyMethod === 'EXTERNAL_URL'
+                      ? 'External link'
+                      : j.applyMethod === 'EMAIL'
+                        ? 'Email'
+                        : j.applyMethod === 'WALK_IN'
+                          ? 'Walk-in'
+                          : '—',
+              )}
+            />
+            <CompareRow
+              label="Apply"
+              highlight={false}
+              values={jobs.map((j) =>
+                isExternalJob(j) ? (
+                  <ExternalApplyLink
+                    key={j.id}
+                    jobId={j.id}
+                    surface="compare"
+                    source={j.sourceLabel}
+                    className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+                  >
+                    Apply on employer&apos;s site <ExternalLink className="h-3.5 w-3.5" />
+                  </ExternalApplyLink>
+                ) : (
+                  <Link
+                    key={j.id}
+                    href={ROUTES.CANDIDATE.JOB_DETAIL(j.id)}
+                    className="text-primary text-sm font-medium hover:underline"
+                  >
+                    View &amp; apply
+                  </Link>
+                ),
               )}
             />
           </tbody>

@@ -34,6 +34,10 @@ interface CompanyDetailLite {
   };
   averageRating?: number;
   totalReviews?: number;
+  /** False on an unclaimed profile while its reviews are switched off */
+  reviewsOpen?: boolean;
+  /** The company page is kept out of search engines */
+  noindex?: boolean;
 }
 
 async function fetchCompanyBySlug(slug: string): Promise<CompanyDetailLite | null> {
@@ -126,10 +130,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const data = await fetchCompanyBySlug(slug);
-  if (!data?.company) {
+  if (!data?.company || data.reviewsOpen === false) {
     return buildMetadata({
       title: 'Company reviews not found',
       url: `/companies/${slug}/reviews`,
+      noindex: true,
     });
   }
   const c = data.company;
@@ -143,6 +148,8 @@ export async function generateMetadata({
         : `Be the first to share an honest review of ${c.companyName} on Hire Adda.`,
     url: `/companies/${slug}/reviews`,
     image: c.logo || undefined,
+    // Indexed when the company page is.
+    noindex: Boolean(data.noindex),
   });
 }
 
@@ -157,7 +164,8 @@ export default async function CompanyReviewsPage({
     fetchStats(slug),
     fetchTopReviews(slug),
   ]);
-  if (!data?.company) notFound();
+  // An unclaimed company's reviews are open unless the setting turns them off.
+  if (!data?.company || data.reviewsOpen === false) notFound();
 
   const company = data.company;
   const totalReviews = stats?.totalReviews ?? 0;

@@ -1,0 +1,649 @@
+import os from 'os';
+import path from 'path';
+import fs from 'fs';
+import type { Prisma } from '@prisma/client';
+import {
+  ExternalJobState,
+  IngestBulkJobStatus,
+  IngestOperation,
+  IngestRunStatus,
+  IngestTrigger,
+  JobOrigin,
+  JobReportStatus,
+  JobScheduledRunStatus,
+  JobSourceStatus,
+  JobStatus,
+  OptOutRequestStatus,
+} from '@prisma/client';
+import { prisma } from '../config/prisma';
+import { redis } from '../config/redis';
+import logger from '../config/logger';
+import { ingestDispatchQueue } from './queues';
+import { dispatchDue } from './scheduler/dispatcher';
+import { ttlSweep } from './reconcile/expiry';
+import { runStaleFuse } from './reconcile/stale-fuse';
+import { sampleDeadLinks } from './reconcile/liveness';
+import { processNoticePeriods } from './notices/notices';
+import { flushChangeNotifications, maybeSendDailyDigest, notifyAdmins } from './notify/admin';
+import { reevaluateStaged } from './warehouse/actions';
+import { expirePins } from './warehouse/edit';
+import { fingerprintSeeds } from './discovery/discover';
+import { reportEngineState, runAllowed } from './engine';
+import {
+  ingestActiveJobs,
+  ingestBacklog,
+  ingestCadenceSeconds,
+  ingestLastSuccess,
+  ingestSlaAtRisk,
+} from './metrics';
+import { getGlobalSettings } from './policy/global-settings';
+
+/**
+ * The engine's recurring housekeeping (free-routes §3.1): repeatable jobs on
+ * the ingest-dispatch queue, run by the ingest worker. They live on the
+ * engine's own queue, so the API's recurring-job sync never touches them.
+ */
+
+export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
+  { name: 'dispatch', pattern: '* * * * *' },
+  { name: 'metrics', pattern: '* * * * *' },
+  { name: 'change-notify', pattern: '*/5 * * * *' },
+  { name: 'stale-fuse', pattern: '*/10 * * * *' },
+  { name: 'sla-check', pattern: '*/10 * * * *' },
+  { name: 'stuck-runs', pattern: '*/10 * * * *' },
+  { name: 'ttl-sweep', pattern: '*/15 * * * *' },
+  { name: 'notices', pattern: '*/15 * * * *' },
+  { name: 'change-digest', pattern: '2 * * * *' },
+  { name: 'staged-reeval', pattern: '17 * * * *' },
+  { name: 'pin-expiry', pattern: '23 * * * *' },
+  { name: 'resolve-closed-reports', pattern: '41 * * * *' },
+  { name: 'daily-stats', pattern: '25 0 * * *' },
+  { name: 'retention', pattern: '15 3 * * *' },
+  { name: 'discovery-fingerprint', pattern: '30 3 * * *' },
+  { name: 'dead-link-sample', pattern: '30 4 * * *' },
+  { name: 'licence-check', pattern: '0 10 * * *' },
+  { name: 'weekly-report', pattern: '0 9 * * 1' },
+  { name: 'indexnow-flush', pattern: '*/10 * * * *' },
+  { name: 'google-indexing', pattern: '7 * * * *' },
+  { name: 'seo-promote', pattern: '30 5 * * *' },
+  { name: 'staged-pool', pattern: '45 3 * * *' },
+  { name: 'gov-watch', pattern: '15 */3 * * *' },
+  // Mondays: are employers' jobs still on page one of their own searches? (§3.8)
+  { name: 'page-one-audit', pattern: '45 4 * * 1' },
+];
+
+/** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
+export async function registerHousekeeping(): Promise<number> {
+  const names = new Set(HOUSEKEEPING.map((h) => h.name));
+  for (const h of HOUSEKEEPING) {
+    await ingestDispatchQueue.upsertJobScheduler(
+      h.name,
+      { pattern: h.pattern, tz: 'Asia/Kolkata' },
+      { name: h.name, data: {} }
+    );
+  }
+  for (const s of await ingestDispatchQueue.getJobSchedulers()) {
+    if (!names.has(s.key)) await ingestDispatchQueue.removeJobScheduler(s.key).catch(() => {});
+  }
+  return HOUSEKEEPING.length;
+}
+
+function workDir(name: string): string {
+  const dir = path.join(
+    process.env.INGEST_WORK_DIR ?? path.join(os.tmpdir(), 'ingest'),
+    `hk-${name}-${Date.now()}`
+  );
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Run one housekeeping job by name. */
+export async function runHousekeeping(name: string): Promise<unknown> {
+  switch (name) {
+    case 'dispatch':
+      return dispatchDue();
+    case 'metrics':
+      return updateGauges();
+    case 'change-notify':
+      return flushChangeNotifications();
+    case 'stale-fuse':
+      return runStaleFuse();
+    case 'sla-check':
+      return slaCheck();
+    case 'stuck-runs':
+      return abortStuckRuns();
+    case 'ttl-sweep':
+      return ttlSweep();
+    case 'notices':
+      return processNoticePeriods();
+    case 'change-digest':
+      return maybeSendDailyDigest();
+    case 'staged-reeval':
+      return reevaluateStaged();
+    case 'pin-expiry':
+      return expirePins();
+    case 'daily-stats':
+      return rollupDailyStats();
+    case 'retention':
+      return retention();
+    case 'discovery-fingerprint': {
+      // It crawls employers' sites, so it follows the switches a scheduled
+      // run does: the code master on and the engine RUNNING.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { seeds: 0, boards: 0, skipped: allowed.reason };
+      const dir = workDir(name);
+      try {
+        return await fingerprintSeeds({ workDir: dir });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    case 'dead-link-sample':
+      return sampleDeadLinks();
+    case 'licence-check':
+      return licenceCheck();
+    case 'resolve-closed-reports': {
+      const { resolveReportsOnClosedJobs } = await import('./reports');
+      return resolveReportsOnClosedJobs();
+    }
+    case 'weekly-report': {
+      const { sendWeeklyReport } = await import('./notify/weekly-report');
+      return sendWeeklyReport();
+    }
+    case 'indexnow-flush': {
+      const { flushIndexNow } = await import('./seo/ramp');
+      return flushIndexNow();
+    }
+    case 'google-indexing': {
+      const { flushGoogleIndexing } = await import('./seo/ramp');
+      return flushGoogleIndexing();
+    }
+    case 'seo-promote': {
+      const { promoteIndexable } = await import('./seo/ramp');
+      return promoteIndexable();
+    }
+    case 'staged-pool':
+      return trimStagedPool();
+    case 'page-one-audit': {
+      const { runPageOneAudit } = await import('./seo/page-one-audit');
+      return runPageOneAudit();
+    }
+    case 'gov-watch': {
+      const { runGovWatches } = await import('./government/watch');
+      return runGovWatches();
+    }
+    default:
+      logger.warn(`Unknown ingest housekeeping job "${name}"`);
+      return null;
+  }
+}
+
+/** Gauges for the dashboard and alerts. */
+async function updateGauges(): Promise<void> {
+  await reportEngineState();
+  const [quarantine, staged, held, review] = await Promise.all([
+    prisma.externalJobLink.count({ where: { state: ExternalJobState.QUARANTINED } }),
+    prisma.externalJobLink.count({ where: { state: ExternalJobState.STAGED } }),
+    prisma.externalJobLink.count({ where: { state: ExternalJobState.HELD } }),
+    prisma.externalJobLink.count({
+      where: {
+        state: ExternalJobState.STAGED,
+        decisions: { path: ['stagedReason'], equals: 'COMPANY_REVIEW' },
+      },
+    }),
+  ]);
+  ingestBacklog.set({ queue: 'quarantine' }, quarantine);
+  ingestBacklog.set({ queue: 'staged' }, staged);
+  ingestBacklog.set({ queue: 'held' }, held);
+  ingestBacklog.set({ queue: 'company_review' }, review);
+  const perSource = await prisma.externalJobLink.groupBy({
+    by: ['sourceId'],
+    where: { state: ExternalJobState.ACTIVE },
+    _count: { _all: true },
+  });
+  const keys = await prisma.jobSource.findMany({
+    select: {
+      id: true,
+      key: true,
+      status: true,
+      lastSuccessAt: true,
+      operations: {
+        where: { operation: IngestOperation.FETCH_NEW },
+        select: { enabled: true, intervalMinutes: true },
+      },
+    },
+  });
+  const count = new Map(perSource.map((p) => [p.sourceId, p._count._all]));
+  for (const s of keys) {
+    ingestActiveJobs.set({ source: s.key }, count.get(s.id) ?? 0);
+    // Freshness from the database, so the SourceSilent alert survives a worker
+    // restart and stops for a paused source (or one fetched on no schedule).
+    const fetch = s.operations[0];
+    if (s.status === JobSourceStatus.ACTIVE && fetch?.enabled && fetch.intervalMinutes) {
+      ingestCadenceSeconds.set({ source: s.key }, fetch.intervalMinutes * 60);
+      if (s.lastSuccessAt) {
+        ingestLastSuccess.set({ source: s.key }, Math.floor(s.lastSuccessAt.getTime() / 1000));
+      }
+    } else {
+      ingestCadenceSeconds.remove({ source: s.key });
+      ingestLastSuccess.remove({ source: s.key });
+    }
+  }
+}
+
+/** Opt-out requests and job reports near their deadline: a gauge, and one alert each. */
+async function slaCheck(): Promise<{ optOuts: number; reports: number }> {
+  const now = Date.now();
+  const optOuts = await prisma.employerOptOutRequest.findMany({
+    where: { status: OptOutRequestStatus.OPEN },
+    select: { id: true, dueAt: true, createdAt: true, kind: true, requesterEmail: true },
+  });
+  const reports = await prisma.jobReport.findMany({
+    where: { status: JobReportStatus.OPEN },
+    select: { id: true, dueAt: true, createdAt: true, reason: true, jobPostId: true },
+  });
+  const atRisk = <T extends { dueAt: Date; createdAt: Date }>(rows: T[]) =>
+    rows.filter((r) => {
+      const total = r.dueAt.getTime() - r.createdAt.getTime();
+      return r.dueAt.getTime() - now <= total * 0.25;
+    });
+  const riskyOptOuts = atRisk(optOuts);
+  const riskyReports = atRisk(reports);
+  ingestSlaAtRisk.set({ kind: 'opt_out' }, riskyOptOuts.length);
+  ingestSlaAtRisk.set({ kind: 'report' }, riskyReports.length);
+  for (const r of riskyOptOuts) {
+    const fresh = await redis
+      .set(`ingest:sla-alert:optout:${r.id}`, '1', 'EX', 7 * 86_400, 'NX')
+      .catch(() => 'OK');
+    if (fresh !== 'OK') continue;
+    await notifyAdmins({
+      kind: 'OPT_OUT',
+      title: `${r.kind === 'TAKEDOWN' ? 'Takedown' : 'Opt-out'} request due ${r.dueAt.toISOString().slice(11, 16)} UTC`,
+      message: `From ${r.requesterEmail}. Decide it before its deadline.`,
+      link: '/super-admin/external-jobs/notices?tab=requests',
+    });
+  }
+  for (const r of riskyReports) {
+    const fresh = await redis
+      .set(`ingest:sla-alert:report:${r.id}`, '1', 'EX', 7 * 86_400, 'NX')
+      .catch(() => 'OK');
+    if (fresh !== 'OK') continue;
+    await notifyAdmins({
+      kind: 'REPORT',
+      title: `A job report is near its deadline (${r.reason.toLowerCase().replace('_', ' ')})`,
+      message: `Due ${r.dueAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
+      link: '/super-admin/external-jobs/reports',
+    });
+  }
+  return { optOuts: riskyOptOuts.length, reports: riskyReports.length };
+}
+
+/** Runs left RUNNING by a crashed worker (no lock held, no progress for 30 minutes). */
+export async function abortStuckRuns(): Promise<number> {
+  const stale = await prisma.jobIngestRun.findMany({
+    where: {
+      status: IngestRunStatus.RUNNING,
+      startedAt: { lt: new Date(Date.now() - 30 * 60_000) },
+    },
+    select: { id: true, sourceId: true, boardId: true, operation: true },
+  });
+  let aborted = 0;
+  for (const run of stale) {
+    const held = await redis
+      .exists(`lock:ingest:${run.sourceId}:${run.boardId ?? 'source'}:${run.operation}`)
+      .catch(() => 1);
+    if (held) continue;
+    await prisma.jobIngestRun.update({
+      where: { id: run.id },
+      data: {
+        status: IngestRunStatus.ABORTED,
+        finishedAt: new Date(),
+        errorMessage: 'The worker stopped during the run',
+      },
+    });
+    aborted++;
+  }
+  // Scheduled runs whose run row finished long ago stay as history; their queue entries are gone.
+  await prisma.jobScheduledRun.deleteMany({
+    where: {
+      status: { in: [JobScheduledRunStatus.DISPATCHED, JobScheduledRunStatus.CANCELLED] },
+      updatedAt: { lt: new Date(Date.now() - 90 * 86_400_000) },
+    },
+  });
+  return aborted;
+}
+
+/** Licences ending within 30 days warn (weekly); an ended licence purges the source. */
+async function licenceCheck(): Promise<void> {
+  const soon = await prisma.jobSource.findMany({
+    where: {
+      licenceEndsAt: { not: null, lte: new Date(Date.now() + 30 * 86_400_000) },
+      status: { notIn: [JobSourceStatus.REMOVED, JobSourceStatus.PURGING] },
+    },
+    select: { id: true, displayName: true, licenceEndsAt: true },
+  });
+  for (const s of soon) {
+    if (s.licenceEndsAt! < new Date()) {
+      await prisma.jobSource.update({
+        where: { id: s.id },
+        data: { status: JobSourceStatus.PURGING, pauseReason: 'The licence ended' },
+      });
+      const { purgeRecords, ExternalCloseReason } = await import('./persist/lifecycle');
+      await purgeRecords({ sourceId: s.id }, ExternalCloseReason.PURGED);
+      await notifyAdmins({
+        kind: 'SOURCE_HEALTH',
+        title: `${s.displayName}: licence ended — purged`,
+        message: 'Its jobs are closed and their descriptions purged.',
+        link: `/super-admin/external-jobs/sources/${s.id}`,
+      });
+      continue;
+    }
+    const fresh = await redis
+      .set(`ingest:licence-warn:${s.id}`, '1', 'EX', 7 * 86_400, 'NX')
+      .catch(() => 'OK');
+    if (fresh !== 'OK') continue;
+    await notifyAdmins({
+      kind: 'SOURCE_HEALTH',
+      title: `${s.displayName}: licence ends ${s.licenceEndsAt!.toISOString().slice(0, 10)}`,
+      message: 'Renew it, or the source is purged on that day.',
+      link: `/super-admin/external-jobs/sources/${s.id}`,
+    });
+  }
+}
+
+const STUB = 'This job is no longer available.';
+
+/**
+ * Retention (D16; master §7.5): raw items and descriptions go 30 days (per
+ * source) after a record ends; old issues (30 days), runs (90), clicks (13
+ * months), bulk jobs (30) are pruned; a closed external job nothing refers to
+ * is deleted after 180 days. Records and version summaries stay.
+ */
+async function retention(): Promise<Record<string, number>> {
+  const day = 86_400_000;
+  const now = Date.now();
+  const out: Record<string, number> = { rawDropped: 0, descriptionsPurged: 0 };
+  const ended: ExternalJobState[] = [
+    ExternalJobState.CLOSED,
+    ExternalJobState.REJECTED,
+    ExternalJobState.SUPPRESSED,
+    ExternalJobState.DUPLICATE,
+  ];
+  // Each source keeps raw items and descriptions for its own retention
+  // (policy permissions.retentionDays; 30 days by default, D16).
+  const { loadSource, policiesFor } = await import('./runner/context');
+  const settings = await getGlobalSettings();
+  for (const { id } of await prisma.jobSource.findMany({ select: { id: true } })) {
+    const source = await loadSource(id);
+    if (!source) continue;
+    const { policy } = await policiesFor(source, null, settings);
+    const cutoff = new Date(now - policy.permissions.retentionDays * day);
+    out.rawDropped += await prisma.$executeRaw`
+      UPDATE "ExternalJobLink"
+      SET "rawPayload" = NULL,
+          "normalised" = ("normalised"::jsonb - 'descriptionHtml' - 'descriptionText' - 'requirements' - 'benefits'),
+          "rawDroppedAt" = now()
+      WHERE "sourceId" = ${id}
+        AND "rawDroppedAt" IS NULL
+        AND "state"::text = ANY(${ended as string[]}::text[])
+        AND COALESCE("closedAt", "rejectedAt", "updatedAt") < ${cutoff}`;
+    const descriptions = await prisma.jobPost.updateMany({
+      where: {
+        origin: JobOrigin.EXTERNAL,
+        sourceId: id,
+        status: { in: [JobStatus.CLOSED, JobStatus.EXPIRED] },
+        closedAt: { lt: cutoff },
+        NOT: { description: STUB },
+      },
+      data: { description: STUB, requirements: null, benefits: null },
+    });
+    out.descriptionsPurged += descriptions.count;
+  }
+  out.issues = (
+    await prisma.jobIngestIssue.deleteMany({
+      where: { createdAt: { lt: new Date(now - 30 * day) } },
+    })
+  ).count;
+  out.runs = (
+    await prisma.jobIngestRun.deleteMany({ where: { startedAt: { lt: new Date(now - 90 * day) } } })
+  ).count;
+  out.clicks = (
+    await prisma.jobOutboundClick.deleteMany({
+      where: { createdAt: { lt: new Date(now - 396 * day) } },
+    })
+  ).count;
+  out.bulkJobs = (
+    await prisma.ingestBulkJob.deleteMany({
+      where: {
+        createdAt: { lt: new Date(now - 30 * day) },
+        status: {
+          in: [IngestBulkJobStatus.DONE, IngestBulkJobStatus.FAILED, IngestBulkJobStatus.CANCELLED],
+        },
+      },
+    })
+  ).count;
+  // Closed external jobs nothing refers to, after 180 days (master §7.3).
+  const old = await prisma.jobPost.findMany({
+    where: {
+      origin: JobOrigin.EXTERNAL,
+      status: { in: [JobStatus.CLOSED, JobStatus.EXPIRED] },
+      closedAt: { lt: new Date(now - 180 * day) },
+      savedBy: { none: {} },
+      externalApplications: { none: {} },
+      reports: { none: { status: JobReportStatus.OPEN } },
+      applications: { none: {} },
+    },
+    select: { id: true },
+    take: 2000,
+  });
+  if (old.length) {
+    out.jobsDeleted = (
+      await prisma.jobPost.deleteMany({ where: { id: { in: old.map((o) => o.id) } } })
+    ).count;
+  }
+  logger.info('Ingest retention', out);
+  return out;
+}
+
+/** The nightly per-source rollup (master §9.15; task 2.13's data). */
+export async function rollupDailyStats(target?: Date): Promise<number> {
+  const ist = new Date((target ?? new Date(Date.now() - 86_400_000)).getTime() + 330 * 60_000);
+  const dayStr = ist.toISOString().slice(0, 10);
+  const day = new Date(dayStr);
+  const start = new Date(day.getTime() - 330 * 60_000);
+  const end = new Date(start.getTime() + 86_400_000);
+  const sources = await prisma.jobSource.findMany({ select: { id: true, key: true } });
+  const { bigqueryService } = await import('../services/bigquery.service');
+  for (const { id, key } of sources) {
+    const [activeJobs, newJobs, closedJobs, purgedJobs, runs, clicks, saves, reports] =
+      await Promise.all([
+        prisma.externalJobLink.count({ where: { sourceId: id, state: ExternalJobState.ACTIVE } }),
+        prisma.externalJobLink.count({
+          where: { sourceId: id, publishedAt: { gte: start, lt: end } },
+        }),
+        prisma.externalJobLink.count({
+          where: {
+            sourceId: id,
+            closedAt: { gte: start, lt: end },
+            state: ExternalJobState.CLOSED,
+          },
+        }),
+        prisma.externalJobLink.count({
+          where: {
+            sourceId: id,
+            rawDroppedAt: { gte: start, lt: end },
+            state: ExternalJobState.PURGED,
+          },
+        }),
+        prisma.jobIngestRun.findMany({
+          where: { sourceId: id, startedAt: { gte: start, lt: end }, dryRun: false },
+          select: {
+            status: true,
+            fetched: true,
+            published: true,
+            held: true,
+            rejected: true,
+            quarantined: true,
+            duplicates: true,
+            updated: true,
+          },
+        }),
+        prisma.jobOutboundClick.findMany({
+          where: { sourceId: id, createdAt: { gte: start, lt: end }, outcome: 'REDIRECTED' },
+          select: { userId: true, anonId: true, ipHash: true },
+        }),
+        prisma.savedJob.count({
+          where: { job: { sourceId: id }, createdAt: { gte: start, lt: end } },
+        }),
+        prisma.jobReport.count({
+          where: { jobPost: { sourceId: id }, createdAt: { gte: start, lt: end } },
+        }),
+      ]);
+    const sum = (k: keyof (typeof runs)[number]) =>
+      runs.reduce((s, r) => s + (typeof r[k] === 'number' ? (r[k] as number) : 0), 0);
+    const lags = await prisma.$queryRaw<Array<{ p50: number | null; p95: number | null }>>`
+      SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (l."publishedAt" - l."sourcePostedAt"))) AS p50,
+             percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (l."publishedAt" - l."sourcePostedAt"))) AS p95
+      FROM "ExternalJobLink" l
+      WHERE l."sourceId" = ${id} AND l."publishedAt" >= ${start} AND l."publishedAt" < ${end}
+        AND l."sourcePostedAt" IS NOT NULL AND l."publishedAt" > l."sourcePostedAt"`;
+    const removeLag = await prisma.$queryRaw<Array<{ p95: number | null }>>`
+      SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (l."closedAt" - l."lastSeenAt"))) AS p95
+      FROM "ExternalJobLink" l
+      WHERE l."sourceId" = ${id} AND l."closedAt" >= ${start} AND l."closedAt" < ${end}
+        AND l."closedReason" = 'SOURCE_CLOSED'`;
+    const viewsNow = await prisma.jobPost.aggregate({
+      where: { sourceId: id },
+      _sum: { views: true },
+    });
+    const cumulativeKey = `ingest:views-cum:${id}`;
+    const previous = Number((await redis.get(cumulativeKey).catch(() => null)) ?? NaN);
+    const total = viewsNow._sum.views ?? 0;
+    const detailViews = Number.isFinite(previous) ? Math.max(0, total - previous) : 0;
+    await redis.set(cumulativeKey, String(total)).catch(() => {});
+    const unique = new Set(clicks.map((c) => c.userId ?? c.anonId ?? c.ipHash ?? '')).size;
+    const data = {
+      activeJobs,
+      newJobs,
+      updatedJobs: sum('updated'),
+      closedJobs,
+      purgedJobs,
+      fetched: sum('fetched'),
+      published: sum('published'),
+      held: sum('held'),
+      rejected: sum('rejected'),
+      quarantined: sum('quarantined'),
+      duplicates: sum('duplicates'),
+      runs: runs.length,
+      failedRuns: runs.filter(
+        (r) => r.status === IngestRunStatus.FAILED || r.status === IngestRunStatus.PARTIAL
+      ).length,
+      suspectRuns: runs.filter((r) => r.status === IngestRunStatus.SUSPECT).length,
+      detailViews,
+      outboundClicks: clicks.length,
+      uniqueClickers: unique,
+      saves,
+      reports,
+      listLagP50Sec:
+        lags[0]?.p50 !== null && lags[0]?.p50 !== undefined
+          ? Math.round(Number(lags[0].p50))
+          : null,
+      listLagP95Sec:
+        lags[0]?.p95 !== null && lags[0]?.p95 !== undefined
+          ? Math.round(Number(lags[0].p95))
+          : null,
+      removeLagP95Sec:
+        removeLag[0]?.p95 !== null && removeLag[0]?.p95 !== undefined
+          ? Math.round(Number(removeLag[0].p95))
+          : null,
+    } satisfies Prisma.JobSourceDailyStatUncheckedUpdateInput;
+    await prisma.jobSourceDailyStat.upsert({
+      where: { sourceId_day: { sourceId: id, day } },
+      create: { sourceId: id, day, ...data },
+      update: data,
+    });
+    // The warehouse copy for analytics (best-effort, like the run summaries).
+    void bigqueryService.insertEvent('ingest_source_daily', {
+      event_type: 'ingest.source_daily',
+      day: dayStr,
+      sourceId: id,
+      sourceKey: key,
+      ...data,
+    });
+  }
+  return sources.length;
+}
+
+/** Settings read for the worker's log line. */
+export async function engineSummary(): Promise<string> {
+  const s = await getGlobalSettings({ fresh: true });
+  return `engine ${s.state}, counsel ${s.counselCleared ? 'cleared' : 'not cleared'}, global cap ${s.globalMaxActive}`;
+}
+
+/** A source's waiting pool holds at most this many times its live cap. */
+const STAGED_POOL_FACTOR = 2;
+
+/**
+ * The staged pool (task 2.12): records waiting to be published leave it when
+ * the source stopped showing them for longer than their TTL, and a source's
+ * pool is capped at twice its live cap (the weakest go first). Held and
+ * quarantined records wait for a person and are left alone.
+ */
+export async function trimStagedPool(): Promise<{ stale: number; overCap: number }> {
+  const { addVersion, ExternalCloseReason } = await import('./persist/lifecycle');
+  const { loadSource, policiesFor } = await import('./runner/context');
+  const settings = await getGlobalSettings({ fresh: true });
+  const out = { stale: 0, overCap: 0 };
+  const sources = await prisma.jobSource.findMany({
+    where: { status: { not: 'REMOVED' } },
+    select: { id: true },
+  });
+  const close = async (ids: string[], reason: string, note: string) => {
+    for (const id of ids) {
+      await prisma.$transaction(async (tx) => {
+        const row = await tx.externalJobLink.update({
+          where: { id },
+          data: { state: ExternalJobState.CLOSED, closedAt: new Date(), closedReason: reason },
+          select: { id: true, version: true },
+        });
+        await addVersion(tx, row, { changeType: 'REMOVED', action: 'CLOSED', note });
+      });
+    }
+    return ids.length;
+  };
+  for (const { id } of sources) {
+    const source = await loadSource(id);
+    if (!source) continue;
+    const { policy } = await policiesFor(source, null, settings);
+    const staleBefore = new Date(Date.now() - policy.expiry.ttlDays * 86_400_000);
+    const stale = await prisma.externalJobLink.findMany({
+      where: { sourceId: id, state: ExternalJobState.STAGED, lastSeenAt: { lt: staleBefore } },
+      select: { id: true },
+      take: 5000,
+    });
+    out.stale += await close(
+      stale.map((s) => s.id),
+      ExternalCloseReason.TTL,
+      'Waited past its TTL without being seen'
+    );
+    const cap = policy.caps.maxActive * STAGED_POOL_FACTOR;
+    const pool = await prisma.externalJobLink.count({
+      where: { sourceId: id, state: ExternalJobState.STAGED },
+    });
+    if (pool > cap) {
+      const excess = await prisma.externalJobLink.findMany({
+        where: { sourceId: id, state: ExternalJobState.STAGED, pinned: false },
+        orderBy: [{ qualityScore: 'asc' }, { lastSeenAt: 'asc' }],
+        select: { id: true },
+        take: Math.min(pool - cap, 5000),
+      });
+      out.overCap += await close(
+        excess.map((s) => s.id),
+        ExternalCloseReason.CAP_REDUCED,
+        'The staged pool is full'
+      );
+    }
+  }
+  if (out.stale || out.overCap) logger.info('Ingest staged pool trimmed', out);
+  return out;
+}

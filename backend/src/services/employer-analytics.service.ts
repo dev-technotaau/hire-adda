@@ -193,7 +193,8 @@ export const employerAnalyticsService = {
       }),
       prisma.jobPost.aggregate({
         _avg: { salaryMin: true, salaryMax: true },
-        where: { salaryMin: { not: null }, status: 'OPEN' },
+        // Employers' own postings: external jobs aren't a pay benchmark.
+        where: { salaryMin: { not: null }, status: 'OPEN', origin: 'NATIVE' },
       }),
 
       // All applications with source+status (for source effectiveness & day-of-week)

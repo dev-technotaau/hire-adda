@@ -15,6 +15,8 @@
 import { prisma } from '../config/prisma';
 import { NotFoundError } from '../exceptions';
 import logger from '../config/logger';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
+import { COMPANY_JOB_CARD_SELECT, companyJobCard } from './public-companies.service';
 
 export interface FollowStatus {
   isFollowing: boolean;
@@ -28,7 +30,7 @@ export interface FollowStatus {
 export async function resolveCompanyRef(ref: {
   id?: string;
   slug?: string;
-}): Promise<{ id: string; userId: string; companyName: string } | null> {
+}): Promise<{ id: string; userId: string | null; companyName: string } | null> {
   if (!ref.id && !ref.slug) return null;
   const company = await prisma.companyProfile.findFirst({
     where: ref.id ? { id: ref.id } : { slug: ref.slug },
@@ -275,15 +277,40 @@ export async function listFollowedCompanyJobs(input: ListFollowedCompanyJobsInpu
     };
   }
 
-  // Step 2 — paged job feed, OPEN + publicSearchable.
-  const [items, total] = await prisma.$transaction([
+  // Step 2 — paged job feed: OPEN, public, not confidential (its company
+  // would name the employer), and external jobs only where their source
+  // allows company pages. Card fields only: contact details and an external
+  // job's apply URL never leave the server.
+  const where = {
+    companyId: { in: companyIds },
+    status: 'OPEN' as const,
+    publicSearchable: true,
+    isConfidential: false,
+    AND: [await jobSurfaceWhere('companyPages')],
+  };
+  const [rows, total] = await prisma.$transaction([
     prisma.jobPost.findMany({
-      where: {
-        companyId: { in: companyIds },
-        status: 'OPEN',
-        publicSearchable: true,
-      },
-      include: {
+      where,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        location: true,
+        workMode: true,
+        experienceMin: true,
+        experienceMax: true,
+        type: true,
+        salaryMin: true,
+        salaryMax: true,
+        salaryDisclosed: true,
+        salaryType: true,
+        currency: true,
+        createdAt: true,
+        publishedAt: true,
+        isFeatured: true,
+        isPremium: true,
+        urgencyLevel: true,
+        ...COMPANY_JOB_CARD_SELECT,
         company: {
           select: {
             id: true,
@@ -291,21 +318,18 @@ export async function listFollowedCompanyJobs(input: ListFollowedCompanyJobsInpu
             companyName: true,
             logo: true,
             isVerified: true,
+            claimStatus: true,
           },
         },
       },
-      orderBy: [{ isFeatured: 'desc' }, { publishedAt: 'desc' }],
+      // Native jobs first (D5), then the featured and the newest.
+      orderBy: [{ origin: 'asc' }, { isFeatured: 'desc' }, { publishedAt: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),
-    prisma.jobPost.count({
-      where: {
-        companyId: { in: companyIds },
-        status: 'OPEN',
-        publicSearchable: true,
-      },
-    }),
+    prisma.jobPost.count({ where }),
   ]);
+  const items = rows.map((row) => companyJobCard(row, row.company));
 
   return {
     items,
@@ -432,7 +456,8 @@ async function notifyEmployerOfNewFollower(
       select: { firstName: true, lastName: true, avatar: true, email: true },
     }),
   ]);
-  if (!company || !follower) return;
+  // An unclaimed company (external jobs) has no owner to tell.
+  if (!company?.userId || !follower) return;
 
   const followerName =
     [follower.firstName, follower.lastName].filter(Boolean).join(' ').trim() || 'A candidate';

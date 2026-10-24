@@ -15,11 +15,12 @@ import {
   AlertCircle,
   Users,
   Trash2,
-  TrendingUp,
   DollarSign,
   Zap,
   Star,
   Pencil,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -35,6 +36,10 @@ import Modal from '@/components/ui/Modal';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import { xjService } from '@/services/super-admin-external-jobs.service';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
+import { ROUTES } from '@/constants/routes';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { JOB_STATUS_LABELS } from '@/constants/enums';
 import { formatDate, jobPostedAt } from '@/lib/utils';
@@ -48,6 +53,12 @@ const statusOptions = [
   { value: 'CLOSED', label: 'Closed' },
   { value: 'DRAFT', label: 'Draft' },
   { value: 'EXPIRED', label: 'Expired' },
+];
+
+const originOptions = [
+  { value: '', label: 'All sources' },
+  { value: 'NATIVE', label: 'Posted on Hire Adda' },
+  { value: 'EXTERNAL', label: 'External jobs' },
 ];
 
 const urgencyOptions = [
@@ -99,6 +110,17 @@ export default function SuperAdminJobsPage() {
   const [urgencyFilter, setUrgencyFilter] = useState('');
   const [featuredFilter, setFeaturedFilter] = useState('');
   const [confidentialFilter, setConfidentialFilter] = useState('');
+  // Where jobs come from: posted here, or an external jobs source.
+  const [originFilter, setOriginFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const { can } = usePermissions();
+  const canSeeSources = can(PERM.EXTERNAL_JOBS_SOURCES_VIEW);
+  const { data: sources } = useQuery({
+    queryKey: ['xj', 'sources', 'job-filter'],
+    queryFn: () => xjService.sources(),
+    enabled: canSeeSources && originFilter === 'EXTERNAL',
+    staleTime: 5 * 60 * 1000,
+  });
 
   // Bulk operations
   const [selectedJobs, setSelectedJobs] = useState<Set<string>>(new Set());
@@ -121,6 +143,8 @@ export default function SuperAdminJobsPage() {
     urgencyLevel: urgencyFilter || undefined,
     isFeatured: featuredFilter || undefined,
     isConfidential: confidentialFilter || undefined,
+    origin: originFilter || undefined,
+    sourceId: (originFilter === 'EXTERNAL' && sourceFilter) || undefined,
     page,
     limit: pageSize,
   };
@@ -414,6 +438,35 @@ export default function SuperAdminJobsPage() {
                   }}
                 />
               </div>
+              <div className="w-full sm:w-48">
+                <Select
+                  label="Source"
+                  options={originOptions}
+                  value={originFilter}
+                  onChange={(val) => {
+                    setOriginFilter(val);
+                    setSourceFilter('');
+                    setPage(1);
+                  }}
+                />
+              </div>
+              {originFilter === 'EXTERNAL' && canSeeSources && (
+                <div className="w-full sm:w-56">
+                  <Select
+                    label="External source"
+                    options={[
+                      { value: '', label: 'Every source' },
+                      ...(sources ?? []).map((s) => ({ value: s.id, label: s.displayName })),
+                    ]}
+                    value={sourceFilter}
+                    onChange={(val) => {
+                      setSourceFilter(val);
+                      setPage(1);
+                    }}
+                    searchable
+                  />
+                </div>
+              )}
               <div className="w-full sm:w-40">
                 <DatePicker
                   label="From"
@@ -526,7 +579,21 @@ export default function SuperAdminJobsPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="truncate font-medium text-[var(--text)]">{job.title}</h3>
+                      <h3 className="flex flex-wrap items-center gap-2 font-medium text-[var(--text)]">
+                        <span className="truncate">{job.title}</span>
+                        {job.origin === 'EXTERNAL' && (
+                          <Tooltip
+                            content={`From ${job.source?.displayName ?? 'an external source'}: edited from External Jobs`}
+                          >
+                            <span>
+                              <Badge variant="info" size="sm">
+                                <Globe className="mr-0.5 h-3 w-3" />
+                                {job.source?.displayName ?? 'External'}
+                              </Badge>
+                            </span>
+                          </Tooltip>
+                        )}
+                      </h3>
                       <p className="text-sm text-[var(--text-muted)]">
                         {job.company?.companyName || 'Unknown Company'}
                         {job.company?.isVerified ? (
@@ -552,10 +619,33 @@ export default function SuperAdminJobsPage() {
                           <Eye className="h-3 w-3" />
                           {job.views ?? 0} views
                         </span>
-                        <span className="flex items-center gap-1">
-                          <Users className="h-3 w-3" />
-                          {job._applicationCount ?? 0} applications
-                        </span>
+                        {job.origin === 'EXTERNAL' ? (
+                          <>
+                            {job.externalLink?.sourceUrl && (
+                              <a
+                                href={job.externalLink.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary flex items-center gap-1 hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" /> At its source
+                              </a>
+                            )}
+                            {job.externalLink?.id && canSeeSources && (
+                              <Link
+                                href={ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLink.id)}
+                                className="text-primary hover:underline"
+                              >
+                                Warehouse record
+                              </Link>
+                            )}
+                          </>
+                        ) : (
+                          <span className="flex items-center gap-1">
+                            <Users className="h-3 w-3" />
+                            {job._applicationCount ?? 0} applications
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -578,8 +668,20 @@ export default function SuperAdminJobsPage() {
                           </Button>
                         </Link>
                       </Tooltip>
-                      <Tooltip content="Edit this job">
-                        <Link href={`/super-admin/jobs/${job.id}/edit`}>
+                      <Tooltip
+                        content={
+                          job.origin === 'EXTERNAL'
+                            ? 'Edit it in its warehouse record, where edits are locked against syncs'
+                            : 'Edit this job'
+                        }
+                      >
+                        <Link
+                          href={
+                            job.origin === 'EXTERNAL' && job.externalLink?.id
+                              ? ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLink.id)
+                              : `/super-admin/jobs/${job.id}/edit`
+                          }
+                        >
                           <Button
                             variant="outline"
                             size="sm"

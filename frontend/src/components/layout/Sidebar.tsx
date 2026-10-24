@@ -17,6 +17,7 @@ import { useSocket } from '@/hooks/use-socket';
 import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.service';
 import { superAdminEmailService } from '@/services/super-admin-email.service';
 import {
+  BadgeCheck,
   LayoutDashboard,
   User,
   Briefcase,
@@ -68,6 +69,22 @@ import {
   Stamp,
   KeyRound,
   X,
+  Globe,
+  Gauge,
+  Route,
+  Rss,
+  LayoutGrid,
+  CalendarClock,
+  Database,
+  ListChecks,
+  Copy,
+  Radio,
+  History,
+  MailCheck,
+  Filter,
+  Landmark,
+  Flag,
+  PlugZap,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -325,6 +342,8 @@ function employerStructure(): NavStructure {
             icon: ClipboardList,
             requiresFeature: 'feature.job_post',
           },
+          // Jobs synced from the employer's own ATS: no job-post plan needed.
+          { label: 'Connect your ATS', href: ROUTES.EMPLOYER.ATS_CONNECTIONS, icon: PlugZap },
           {
             label: 'Find Candidates',
             href: ROUTES.EMPLOYER.CANDIDATES,
@@ -513,6 +532,13 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
               PERM.VERIFICATIONS_CANDIDATE_VIEW,
               PERM.VERIFICATIONS_EMPLOYER_VIEW,
             ],
+          },
+          {
+            label: 'Company Claims',
+            href: ROUTES.SUPER_ADMIN.COMPANY_CLAIMS,
+            icon: BadgeCheck,
+            notificationCategory: 'company_claim',
+            requiresPermission: PERM.COMPANY_CLAIMS_VIEW,
           },
           {
             label: 'Moderation',
@@ -723,6 +749,121 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.EMAIL_SETTINGS,
             icon: Settings,
             requiresPermission: PERM.EMAIL_SETTINGS_VIEW,
+          },
+        ],
+      },
+      {
+        // The external jobs engine console (external-jobs-free-routes-scope.md §3.10).
+        label: 'External Jobs',
+        icon: Globe,
+        items: [
+          {
+            label: 'Overview',
+            href: ROUTES.SUPER_ADMIN.XJ,
+            icon: Gauge,
+            requiresPermission: PERM.EXTERNAL_JOBS_OVERVIEW_VIEW,
+          },
+          {
+            label: 'Routes',
+            href: ROUTES.SUPER_ADMIN.XJ_ROUTES,
+            icon: Route,
+            requiresPermission: PERM.EXTERNAL_JOBS_ROUTES_VIEW,
+          },
+          {
+            label: 'Sources',
+            href: ROUTES.SUPER_ADMIN.XJ_SOURCES,
+            icon: Rss,
+            requiresPermission: PERM.EXTERNAL_JOBS_SOURCES_VIEW,
+          },
+          {
+            label: 'Boards',
+            href: ROUTES.SUPER_ADMIN.XJ_BOARDS,
+            icon: LayoutGrid,
+            requiresPermission: PERM.EXTERNAL_JOBS_BOARDS_VIEW,
+          },
+          {
+            label: 'Schedules',
+            href: ROUTES.SUPER_ADMIN.XJ_SCHEDULES,
+            icon: CalendarClock,
+            requiresPermission: PERM.EXTERNAL_JOBS_SCHEDULES_VIEW,
+          },
+          {
+            label: 'Runs & Logs',
+            href: ROUTES.SUPER_ADMIN.XJ_RUNS,
+            icon: Activity,
+            requiresPermission: PERM.EXTERNAL_JOBS_RUNS_VIEW,
+          },
+          {
+            label: 'Warehouse',
+            href: ROUTES.SUPER_ADMIN.XJ_WAREHOUSE,
+            icon: Database,
+            requiresPermission: PERM.EXTERNAL_JOBS_WAREHOUSE_VIEW,
+          },
+          {
+            label: 'Review',
+            href: ROUTES.SUPER_ADMIN.XJ_REVIEW,
+            icon: ListChecks,
+            requiresPermission: PERM.EXTERNAL_JOBS_REVIEW_VIEW,
+          },
+          {
+            label: 'Duplicates',
+            href: ROUTES.SUPER_ADMIN.XJ_DUPLICATES,
+            icon: Copy,
+            requiresPermission: PERM.EXTERNAL_JOBS_DUPLICATES_VIEW,
+          },
+          {
+            label: 'Live Jobs',
+            href: ROUTES.SUPER_ADMIN.XJ_JOBS,
+            icon: Radio,
+            requiresPermission: PERM.EXTERNAL_JOBS_JOBS_VIEW,
+          },
+          {
+            label: 'Change Feed',
+            href: ROUTES.SUPER_ADMIN.XJ_CHANGES,
+            icon: History,
+            requiresPermission: PERM.EXTERNAL_JOBS_CHANGES_VIEW,
+          },
+          {
+            label: 'Employer Notices',
+            href: ROUTES.SUPER_ADMIN.XJ_NOTICES,
+            icon: MailCheck,
+            requiresPermission: PERM.EXTERNAL_JOBS_NOTICES_VIEW,
+          },
+          {
+            label: 'Companies',
+            href: ROUTES.SUPER_ADMIN.XJ_COMPANIES,
+            icon: Building2,
+            requiresPermission: PERM.EXTERNAL_JOBS_COMPANIES_VIEW,
+          },
+          {
+            label: 'Rules',
+            href: ROUTES.SUPER_ADMIN.XJ_RULES,
+            icon: Filter,
+            requiresPermission: PERM.EXTERNAL_JOBS_RULES_VIEW,
+          },
+          {
+            label: 'Government Notices',
+            href: ROUTES.SUPER_ADMIN.XJ_GOVERNMENT,
+            icon: Landmark,
+            requiresPermission: PERM.EXTERNAL_JOBS_GOVERNMENT_VIEW,
+          },
+          {
+            label: 'Reports & Takedowns',
+            href: ROUTES.SUPER_ADMIN.XJ_REPORTS,
+            icon: Flag,
+            requiresPermission: PERM.EXTERNAL_JOBS_REPORTS_VIEW,
+          },
+          {
+            label: 'Analytics',
+            href: ROUTES.SUPER_ADMIN.XJ_ANALYTICS,
+            icon: BarChart3,
+            requiresPermission: PERM.EXTERNAL_JOBS_ANALYTICS_VIEW,
+          },
+          {
+            label: 'Settings',
+            href: ROUTES.SUPER_ADMIN.XJ_SETTINGS,
+            icon: Settings,
+            requiresPermission: PERM.EXTERNAL_JOBS_SETTINGS_VIEW,
           },
         ],
       },

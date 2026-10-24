@@ -46,6 +46,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   CLOSED: 'neutral',
   DRAFT: 'warning',
   EXPIRED: 'error',
+  PAUSED: 'warning',
 };
 
 const statusTabs = [
@@ -255,6 +256,8 @@ export default function MyJobsPage() {
 
 function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) {
   const badgeVariant = statusBadgeMap[job.status] || 'neutral';
+  // Synced from the employer's ATS ("Connect your ATS"): edited and closed there.
+  const synced = job.origin === 'EXTERNAL';
 
   const dropdownItems = [
     {
@@ -270,7 +273,7 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
         window.location.href = ROUTES.EMPLOYER.JOB_EDIT(job.id);
       },
       icon: Pencil,
-      disabled: job.status === 'CLOSED' || job.status === 'EXPIRED',
+      disabled: synced || job.status === 'CLOSED' || job.status === 'EXPIRED',
     },
     {
       label: 'View Applications',
@@ -285,7 +288,7 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
       onClick: onDeactivate,
       icon: Power,
       destructive: true,
-      disabled: job.status !== 'OPEN',
+      disabled: synced || job.status !== 'OPEN',
     },
   ];
 
@@ -342,6 +345,15 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
                 <Badge variant={badgeVariant} size="sm">
                   {JOB_STATUS_LABELS[job.status] || job.status}
                 </Badge>
+                {synced && (
+                  <Tooltip content="Edit or close it in your applicant tracking system">
+                    <span>
+                      <Badge variant="info" size="sm">
+                        Synced from your ATS
+                      </Badge>
+                    </span>
+                  </Tooltip>
+                )}
                 {job.type && (
                   <Badge variant="info" size="sm">
                     {JOB_TYPE_LABELS[job.type] || job.type}
@@ -380,18 +392,20 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
               </Button>
             </Link>
           </Tooltip>
-          <Tooltip content="Edit this job listing">
-            <Link href={ROUTES.EMPLOYER.JOB_EDIT(job.id)}>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={job.status === 'CLOSED' || job.status === 'EXPIRED'}
-                tooltip="Edit job listing"
-              >
-                Edit
-              </Button>
-            </Link>
-          </Tooltip>
+          {!synced && (
+            <Tooltip content="Edit this job listing">
+              <Link href={ROUTES.EMPLOYER.JOB_EDIT(job.id)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={job.status === 'CLOSED' || job.status === 'EXPIRED'}
+                  tooltip="Edit job listing"
+                >
+                  Edit
+                </Button>
+              </Link>
+            </Tooltip>
+          )}
           <Dropdown
             trigger={
               <Tooltip content="More actions">

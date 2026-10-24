@@ -212,8 +212,10 @@ function redirectToLogin() {
   if (typeof window === 'undefined' || redirectPending) return;
 
   const path = window.location.pathname;
-  const isProtected = protectedPrefixes.some((p) => path.startsWith(p));
-  const isAdminRoute = adminPrefixes.some((p) => path.startsWith(p));
+  // Whole path segments: `/employer` is the dashboard, `/employers/*` is public.
+  const under = (p: string) => path === p || path.startsWith(`${p}/`);
+  const isProtected = protectedPrefixes.some(under);
+  const isAdminRoute = adminPrefixes.some(under);
 
   if (isProtected && !path.startsWith('/auth/') && !path.startsWith('/portal/')) {
     redirectPending = true;

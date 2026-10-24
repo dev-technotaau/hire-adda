@@ -74,7 +74,7 @@ export async function handleScheduledPublish(job: Job) {
               where: { id: sj.companyId },
               select: { userId: true },
             });
-            if (company) {
+            if (company?.userId) {
               const { notificationService } = await import('../services/notification.service');
               await notificationService.notifyJobPosted(company.userId, sj.title, sj.id);
             }

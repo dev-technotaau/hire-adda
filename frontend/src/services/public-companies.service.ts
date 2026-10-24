@@ -40,6 +40,16 @@ export interface PublicCompanySearchResult {
 }
 
 export interface PublicCompanyDetailResult {
+  /** A company merged into another: its page moved there for good. */
+  redirectTo?: { slug: string };
+  /** A profile the external jobs engine created; its employer hasn't joined. */
+  unclaimed?: boolean;
+  /** Kept out of search engines (an unclaimed profile not yet indexed). */
+  noindex?: boolean;
+  /** False on an unclaimed profile while its reviews are switched off. */
+  reviewsOpen?: boolean;
+  /** The company can be claimed: unclaimed, or registered but not verified. */
+  claimable?: boolean;
   company: PublicCompanyCardData & {
     description?: string | null;
     website?: string | null;
@@ -89,6 +99,14 @@ export interface PublicCompanyDetailResult {
     isFeatured?: boolean | null;
     isPremium?: boolean | null;
     urgencyLevel?: string | null;
+    applyMethod?: string | null;
+    publishedAt?: string | null;
+    /** EXTERNAL: a job from another source, applied to on the employer's site */
+    origin?: 'NATIVE' | 'EXTERNAL' | null;
+    sourceLabel?: string | null;
+    postedAt?: string | null;
+    experienceKnown?: boolean;
+    jobTypeKnown?: boolean;
   }>;
   openJobsCount: number;
 }

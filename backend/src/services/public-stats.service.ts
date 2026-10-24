@@ -11,9 +11,10 @@
  *   - GET /api/v1/public/companies/featured
  *   - GET /api/v1/public/role-counts
  */
-import { CuratedType, JobStatus, ReviewStatus } from '@prisma/client';
+import { CuratedType, JobStatus, ReviewStatus, type Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
 
 // ─────────────────────────────────────────────────────────────────────
 // Section 2 — top company categories with per-category stats
@@ -100,6 +101,9 @@ export async function listCompanyCategoryStats(): Promise<CompanyCategoryStat[]>
     const where = {
       ...baseWhere,
       publicSearchable: true,
+      // Unclaimed profiles (external jobs) are listed until the employer
+      // opts out (§3.18).
+      OR: [{ claimStatus: { not: 'UNCLAIMED' as const } }, { seoIndexable: true }],
       // Active hiring = at least one OPEN, publicSearchable job
       jobs: {
         some: {
@@ -204,24 +208,49 @@ export async function listFeaturedCompanies(
   limit = FEATURED_DEFAULT_LIMIT
 ): Promise<FeaturedCompany[]> {
   const since = new Date(Date.now() - FEATURED_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  const homepageMode = (await getGlobalSettings()).ranking.homepageMode;
+  const onCompanyPages = await jobSurfaceWhere('companyPages');
 
   // Step 1 — rank companies by recent posting activity (groupBy + count).
   // We over-fetch (limit × 3) so we still have candidates after filtering
   // out companies that since the count have closed their last job.
-  const grouped = await prisma.jobPost.groupBy({
-    by: ['companyId'],
-    where: {
-      createdAt: { gte: since },
-      publicSearchable: true,
-      status: { in: ['OPEN', 'CLOSED'] }, // recent posting activity counts even if some closed
-      // Confidential postings never count toward a company: doing so would
-      // show the employer they hide is hiring (applies to every count here).
-      isConfidential: false,
-    },
-    _count: { _all: true },
-    orderBy: { _count: { id: 'desc' } },
-    take: limit * 3,
-  });
+  const activity = async (where: Prisma.JobPostWhereInput) =>
+    (
+      await prisma.jobPost.groupBy({
+        by: ['companyId'],
+        where: {
+          createdAt: { gte: since },
+          publicSearchable: true,
+          status: { in: ['OPEN', 'CLOSED'] }, // recent posting activity counts even if some closed
+          // Confidential postings never count toward a company: doing so would
+          // show the employer they hide is hiring (applies to every count here).
+          isConfidential: false,
+          ...where,
+        },
+        _count: { _all: true },
+        orderBy: { _count: { id: 'desc' } },
+        take: limit * 3,
+      })
+    ).map((g) => ({ companyId: g.companyId, _count: { _all: g._count._all } }));
+  // Employers on Hire Adda by their own postings; companies listed from
+  // their careers sites (unclaimed, until they opt out) by those listings,
+  // after the employers unless the homepage is mixed, and not at all when
+  // it shows native jobs only.
+  const [nativeActivity, listedActivity] = await Promise.all([
+    activity({ origin: 'NATIVE' }),
+    homepageMode === 'native_only'
+      ? Promise.resolve([])
+      : activity({
+          origin: 'EXTERNAL',
+          company: { claimStatus: 'UNCLAIMED' },
+          AND: [onCompanyPages],
+        }),
+  ]);
+  const grouped = [...nativeActivity, ...listedActivity];
+  const tierById = new Map(
+    listedActivity.map((g) => [g.companyId, homepageMode === 'mixed' ? 0 : 1] as const)
+  );
 
   if (grouped.length === 0) {
     // Cold-start fallback — verified companies with at least one open
@@ -231,6 +260,7 @@ export async function listFeaturedCompanies(
       where: {
         publicSearchable: true,
         slug: { not: null },
+        claimStatus: { not: 'UNCLAIMED' },
         jobs: { some: { status: 'OPEN', publicSearchable: true } },
       },
       orderBy: [{ isVerified: 'desc' }, { updatedAt: 'desc' }],
@@ -282,6 +312,8 @@ export async function listFeaturedCompanies(
       id: { in: companyIds },
       publicSearchable: true,
       slug: { not: null },
+      // As in the directory: an unclaimed profile is listed until the employer opts out.
+      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
     },
     select: {
       id: true,
@@ -297,6 +329,7 @@ export async function listFeaturedCompanies(
 
   // Open-jobs count for the badge. Only counted when a job is currently
   // OPEN — so we don't show "0 jobs" on a company that's just gone cold.
+  // External jobs count where their company page lists them.
   const openCounts = await prisma.jobPost.groupBy({
     by: ['companyId'],
     where: {
@@ -304,6 +337,7 @@ export async function listFeaturedCompanies(
       status: 'OPEN',
       publicSearchable: true,
       isConfidential: false,
+      AND: [onCompanyPages],
     },
     _count: { _all: true },
   });
@@ -326,17 +360,20 @@ export async function listFeaturedCompanies(
       averageRating: aggMap.get(c.id)?.averageRating ?? 0,
       totalReviews: aggMap.get(c.id)?.totalReviews ?? 0,
       _updatedAt: c.updatedAt.getTime(),
+      _tier: tierById.get(c.id) ?? 0,
     }))
     .filter((c) => c.openJobsCount > 0) // hide dormant companies
     .sort((a, b) => {
+      if (a._tier !== b._tier) return a._tier - b._tier;
       if (a.recentActivityScore !== b.recentActivityScore) {
         return b.recentActivityScore - a.recentActivityScore;
       }
       return b._updatedAt - a._updatedAt;
     })
     .slice(0, limit)
-    .map(({ _updatedAt, ...rest }) => {
+    .map(({ _updatedAt, _tier, ...rest }) => {
       void _updatedAt;
+      void _tier;
       return rest;
     });
 }
@@ -369,6 +406,8 @@ export async function countJobsForRoles(roles: string[]): Promise<RoleCount[]> {
 
   // Single transaction — N count queries in parallel. Each query
   // looks for the role keyword in title (preferred) or skills array.
+  // External jobs count only where their source allows landing counts.
+  const onLandingCounts = await jobSurfaceWhere('landingCounts');
   const counts = await prisma.$transaction(
     cleaned.map((role) =>
       prisma.jobPost.count({
@@ -379,6 +418,7 @@ export async function countJobsForRoles(roles: string[]): Promise<RoleCount[]> {
             { title: { contains: role, mode: 'insensitive' } },
             { skillsRequired: { has: role } },
           ],
+          AND: [onLandingCounts],
         },
       })
     )
@@ -405,11 +445,14 @@ export async function countJobsForRoles(roles: string[]): Promise<RoleCount[]> {
 export async function getSitemapLastmods(): Promise<Record<string, string | null>> {
   const [jobs, companies, curated, reviews, vendors, aggregates] = await prisma.$transaction([
     prisma.jobPost.aggregate({
-      where: { status: JobStatus.OPEN, publicSearchable: true },
+      where: { status: JobStatus.OPEN, publicSearchable: true, ...INDEXABLE_JOB_WHERE },
       _max: { updatedAt: true },
     }),
     prisma.companyProfile.aggregate({
-      where: { publicSearchable: true },
+      where: {
+        publicSearchable: true,
+        OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+      },
       _max: { updatedAt: true },
     }),
     prisma.curatedListing.aggregate({

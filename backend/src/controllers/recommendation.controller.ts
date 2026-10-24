@@ -3,6 +3,8 @@ import { talentMatchingService } from '../services/talent-matching.service';
 import { sanitiseJobForCandidate } from '../services/public-sanitiser';
 import { AppError } from '../middleware/error';
 import prisma from '../config/prisma';
+import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
 
 /**
  * GET /api/v1/recommendations/jobs
@@ -71,8 +73,13 @@ export const getRecommendedJobs = async (
     const filteredRecs = recommendations.filter((r) => !dismissedIds.has(r.jobId));
     const jobIds = filteredRecs.map((r) => r.jobId);
 
-    // Build Prisma where clause with optional filters
-    const whereClause: Record<string, unknown> = { id: { in: jobIds }, status: 'OPEN' };
+    // Build Prisma where clause with optional filters. External jobs only where
+    // their source allows recommendations, whichever engine suggested them.
+    const whereClause: Record<string, unknown> = {
+      id: { in: jobIds },
+      status: 'OPEN',
+      AND: [await jobSurfaceWhere('recommendations')],
+    };
     if (req.query.workMode && typeof req.query.workMode === 'string') {
       whereClause.workMode = req.query.workMode;
     }
@@ -83,16 +90,22 @@ export const getRecommendedJobs = async (
 
     const jobs = await prisma.jobPost.findMany({
       where: whereClause,
-      include: { company: { select: { companyName: true, logo: true } } },
+      include: {
+        // An external job's source and apply route (it's applied to on the employer's site).
+        ...EXTERNAL_JOB_INCLUDE,
+        company: { select: { companyName: true, logo: true, claimStatus: true } },
+      },
     });
 
     // Internal contacts stripped; a confidential posting hides its employer.
-    const jobsWithScores = jobs.map((job) =>
-      sanitiseJobForCandidate({
+    const jobsWithScores = jobs.map((row) => {
+      const { source: _source, externalLink: _externalLink, ...job } = row;
+      return sanitiseJobForCandidate({
         ...job,
+        external: externalJobBlock(row),
         matchScore: filteredRecs.find((r) => r.jobId === job.id)?.matchScore || 0,
-      })
-    );
+      });
+    });
 
     jobsWithScores.sort((a, b) => b.matchScore - a.matchScore);
 

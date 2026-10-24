@@ -60,6 +60,10 @@ export enum KafkaTopics {
   WHATSAPP_CONTACT_CREATED = 'whatsapp.contact.created',
   WHATSAPP_CONTACT_OPTED_OUT = 'whatsapp.contact.opted_out',
   WHATSAPP_CAMPAIGN_COMPLETED = 'whatsapp.campaign.completed',
+
+  // External jobs engine: one summary per ingest run, never per job
+  // (external-jobs-free-routes-scope.md §3.6, task 2.13)
+  INGEST_RUN_COMPLETED = 'ingest.run_completed',
 }
 
 export const ConsolidatedTopics = {

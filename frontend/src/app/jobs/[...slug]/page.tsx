@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { serverRenderHeaders } from '@/lib/server-api';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
 import PublicJobDetailView from '@/components/job-search/PublicJobDetailView';
@@ -14,6 +15,7 @@ import {
   jobPostingListSchema,
   webPageSchema,
   jobPostingSchema,
+  employmentTypeFor,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 
@@ -26,17 +28,24 @@ import {
 } from '@/lib/job-slug-resolver';
 import { getPublicJobsFaqs } from '@/data/faqs';
 import { jobPostedAt } from '@/lib/utils';
+import type { PublicJobDetailResult } from '@/services/public-jobs.service';
+import type { ExternalJobInfo } from '@/types/job';
 
 export const revalidate = 300;
 
-async function fetchJobBySlug(slug: string) {
+/** A landing page with fewer jobs than this is thin: out of the index (task 1.20). */
+const MIN_LANDING_JOBS_TO_INDEX = 5;
+
+async function fetchJobBySlug(slug: string): Promise<PublicJobDetailResult | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/jobs/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 300 },
+      // A minute, not five: a job its source closed should leave quickly
+      // (task 1.18). The backend's own cache is purged on every change.
+      next: { revalidate: 60 },
     });
     if (!res.ok) return null;
     const body = await res.json();
@@ -46,11 +55,24 @@ async function fetchJobBySlug(slug: string) {
   }
 }
 
+/**
+ * Whether search engines may index a job page. A job from another source
+ * follows its SEO mode (NOINDEX when it failed the quality gate, or waits
+ * for a place in the day's quota of new indexable pages).
+ * A soft-hidden job keeps its page, its index state and its sitemap entry
+ * (it is usually back within hours); it only loses its JobPosting markup.
+ */
+function jobIndexable(external: ExternalJobInfo | null | undefined): boolean {
+  return !external || external.seoMode !== 'NOINDEX';
+}
+
 interface PublicJobListItem {
   id: string;
   slug?: string | null;
   title: string;
   company?: { companyName?: string | null } | null;
+  /** NOINDEX: an external job search engines may not index yet */
+  seoMode?: string | null;
 }
 
 async function fetchTopJobsForPreset(
@@ -63,7 +85,9 @@ async function fetchTopJobsForPreset(
     'http://localhost:5000/api/v1';
   const qs = new URLSearchParams({ limit: String(limit), page: '1', ...preset });
   try {
+    // A server render: not held to the guest cap (lib/server-api.ts).
     const res = await fetch(`${apiBase}/public/jobs?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
     if (!res.ok) return [];
@@ -74,21 +98,37 @@ async function fetchTopJobsForPreset(
   }
 }
 
-async function fetchTotalForPreset(preset: Record<string, string>): Promise<number> {
+/**
+ * The preset's job count, or null when it couldn't be read. `landingCounts`
+ * counts external jobs only where their source allows landing counts: the
+ * number that decides whether the page is thin (and noindex).
+ */
+async function fetchTotalForPreset(
+  preset: Record<string, string>,
+  surface?: 'landingCounts',
+): Promise<number | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  const qs = new URLSearchParams({ limit: '1', page: '1', ...preset });
+  const qs = new URLSearchParams({
+    limit: '1',
+    page: '1',
+    ...preset,
+    ...(surface ? { surface } : {}),
+  });
   try {
+    // The real total: a guest's is capped at 30 (lib/server-api.ts).
     const res = await fetch(`${apiBase}/public/jobs?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
-    if (!res.ok) return 0;
+    if (!res.ok) return null;
     const body = await res.json();
-    return Number(body?.data?.pagination?.total ?? 0);
+    const total = Number(body?.data?.pagination?.total);
+    return Number.isFinite(total) ? total : null;
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -110,13 +150,22 @@ export async function generateMetadata({
       return buildMetadata({ title: 'Job not found', url: `/jobs/${segments.join('/')}` });
     }
     const j = data.job;
-    return buildMetadata({
+    const external = j.external ?? null;
+    const metadata = buildMetadata({
       title: `${j.title} at ${j.company?.companyName ?? 'Hire Adda'}`,
       description:
         j.description?.replace(/<[^>]+>/g, '').slice(0, 160) ??
-        `Apply for ${j.title} at ${j.company?.companyName ?? 'Hire Adda'} — verified employer, fast hiring.`,
+        (external
+          ? `${j.title} at ${j.company?.companyName ?? 'the employer'}. Apply on the employer's site.`
+          : `Apply for ${j.title} at ${j.company?.companyName ?? 'Hire Adda'}${j.company?.isVerified ? ' — verified employer' : ''}.`),
       url: `/jobs/${match.fullSlug}`,
+      noindex: !jobIndexable(external),
     });
+    // CANONICAL_SOURCE: search engines credit the posting at its source.
+    if (external?.seoMode === 'CANONICAL_SOURCE' && external.canonicalUrl) {
+      metadata.alternates = { canonical: external.canonicalUrl };
+    }
+    return metadata;
   }
 
   const hero = defaultHeroFromSlug(match);
@@ -132,17 +181,23 @@ export async function generateMetadata({
   // adjacent pages so Bing/Yandex/screen-readers can navigate.
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
   const preset = presetFromSlug(match);
-  const total = await fetchTotalForPreset(preset);
-  const totalPages = Math.max(1, Math.ceil(total / LISTING_PAGE_SIZE));
+  const [total, landingTotal] = await Promise.all([
+    fetchTotalForPreset(preset),
+    fetchTotalForPreset(preset, 'landingCounts'),
+  ]);
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prev =
     pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
   const next = pageNum < totalPages ? `${canonical}?page=${pageNum + 1}` : undefined;
 
   return buildMetadata({
     title: pageNum > 1 ? `${hero.h1} — Page ${pageNum} of ${totalPages}` : hero.h1,
-    description: `${hero.h1}. ${hero.subtitle}. Apply on Hire Adda — verified employers, no scams.`,
+    description: `${hero.h1}. ${hero.subtitle}. Search, save and set job alerts on Hire Adda.`,
     url: canonical,
     pagination: { prev, next },
+    // Thin landings stay out of the index (and the sitemap); a count we
+    // couldn't read never de-indexes a page.
+    noindex: landingTotal !== null && landingTotal < MIN_LANDING_JOBS_TO_INDEX,
   });
 }
 
@@ -167,6 +222,19 @@ export default async function JobsCatchAllPage({
   if (match.kind === 'detail') {
     const data = await fetchJobBySlug(match.fullSlug);
     if (!data?.job) notFound();
+    const external = data.job.external ?? null;
+    const employer = data.job.company?.companyName;
+    // JobPosting markup: every native job; a job from another source only
+    // when its SEO mode is INDEX_MARKUP and it isn't soft-hidden. Never with
+    // Hire Adda standing in for an employer we can't name.
+    const withJobPosting =
+      Boolean(employer) &&
+      (!external || (external.seoMode === 'INDEX_MARKUP' && !external.softHidden));
+    const remote = data.job.workMode === 'REMOTE' || Boolean(data.job.isRemote);
+    const employmentType =
+      external && external.jobTypeKnown === false
+        ? undefined
+        : (employmentTypeFor(data.job.type) ?? 'FULL_TIME');
     const jsonLd = graph(
       // Speakable on the detail page → voice answer query is "tell me about
       // <job title> at <company>". Read H1 + intro + the job-summary card.
@@ -178,38 +246,66 @@ export default async function JobsCatchAllPage({
           `Apply for ${data.job.title} on Hire Adda`,
         speakableCssSelectors: ['h1', '[data-speakable]'],
       }),
-      jobPostingSchema({
-        url: `/jobs/${match.fullSlug}`,
-        title: data.job.title,
-        description: data.job.description ?? '',
-        // When it went live — Google for Jobs ranks and labels by this.
-        datePosted: jobPostedAt(data.job),
-        validThrough: (data.job as { expiresAt?: string }).expiresAt,
-        employmentType: (data.job.type ?? 'FULL_TIME') as 'FULL_TIME',
-        hiringOrganization: {
-          name: data.job.company?.companyName ?? 'Hire Adda',
-          url: data.job.company?.slug ? `/companies/${data.job.company.slug}` : undefined,
-          logo: data.job.company?.logo ?? undefined,
-        },
-        jobLocation: {
-          addressLocality: data.job.location,
-          addressCountry: 'IN',
-        },
-        baseSalary:
-          data.job.salaryMin && data.job.salaryMax
-            ? {
-                currency: data.job.currency ?? 'INR',
-                min: Number(data.job.salaryMin),
-                max: Number(data.job.salaryMax),
-                unitText:
-                  data.job.salaryType === 'MONTHLY'
-                    ? 'MONTH'
-                    : data.job.salaryType === 'HOURLY'
-                      ? 'HOUR'
-                      : 'YEAR',
-              }
-            : undefined,
-      }),
+      ...(withJobPosting
+        ? [
+            jobPostingSchema({
+              url: `/jobs/${match.fullSlug}`,
+              title: data.job.title,
+              description: data.job.description ?? '',
+              // When it was posted (at its source for an external job) —
+              // Google for Jobs ranks and labels by this.
+              datePosted: jobPostedAt(data.job),
+              // The real deadline; for a job from another source, else the
+              // longest its source lets it stay listed (always set).
+              validThrough:
+                data.job.applicationDeadline ??
+                data.job.expiresAt ??
+                external?.validThrough ??
+                undefined,
+              employmentType,
+              hiringOrganization: {
+                name: employer!,
+                url: data.job.company?.slug ? `/companies/${data.job.company.slug}` : undefined,
+                logo: data.job.company?.logo ?? undefined,
+                sameAs: data.job.company?.website ? [data.job.company.website] : undefined,
+              },
+              jobLocation: {
+                addressLocality: data.job.location,
+                addressRegion: data.job.region ?? undefined,
+                addressCountry: 'IN',
+              },
+              ...(remote
+                ? {
+                    jobLocationType: 'TELECOMMUTE' as const,
+                    applicantLocationRequirements: [{ name: 'India' }],
+                  }
+                : {}),
+              baseSalary:
+                data.job.salaryMin && data.job.salaryMax
+                  ? {
+                      currency: data.job.currency ?? 'INR',
+                      min: Number(data.job.salaryMin),
+                      max: Number(data.job.salaryMax),
+                      unitText:
+                        data.job.salaryType === 'MONTHLY'
+                          ? 'MONTH'
+                          : data.job.salaryType === 'HOURLY'
+                            ? 'HOUR'
+                            : 'YEAR',
+                    }
+                  : undefined,
+              // Applied to on the employer's site, not here.
+              ...(external
+                ? {
+                    directApply: false,
+                    ...(external.identifier
+                      ? { identifier: { name: employer!, value: external.identifier } }
+                      : {}),
+                  }
+                : {}),
+            }),
+          ]
+        : []),
       // Standalone Organization payload for the hiring company —
       // §8.2 of the master plan calls for both JobPosting (with inline
       // hiringOrganization) AND a top-level Organization so Google
@@ -258,7 +354,7 @@ export default async function JobsCatchAllPage({
     Promise.resolve(getPublicJobsFaqs('en', 6)),
     fetchTotalForPreset(preset),
   ]);
-  const totalPages = Math.max(1, Math.ceil(total / LISTING_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prevHref =
     pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
   const nextHref = pageNum < totalPages ? `${canonical}?page=${pageNum + 1}` : undefined;
@@ -295,11 +391,13 @@ export default async function JobsCatchAllPage({
     // jobs-rich-result SERP carousel.
     jobPostingListSchema(
       canonical,
-      topJobs.map((j) => ({
-        url: j.slug ? `/jobs/${j.slug}` : `/jobs`,
-        title: j.title,
-        hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
-      })),
+      topJobs
+        .filter((j) => j.seoMode !== 'NOINDEX')
+        .map((j) => ({
+          url: j.slug ? `/jobs/${j.slug}` : `/jobs`,
+          title: j.title,
+          hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
+        })),
     ),
     // FAQPage on every listing variant — boosts AEO/SERP rich results.
     faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer }))),
@@ -371,24 +469,24 @@ function composeSeoIntro(match: JobSearchSlugMatch): string {
   const dehyphen = (s: string) => s.replace(/-/g, ' ').trim();
   switch (match.kind) {
     case 'role-city':
-      return `Browse the latest ${dehyphen(match.role)} jobs in ${dehyphen(match.city)} on Hire Adda. Apply to verified employers in seconds — Indian salary ranges, GST-compliant employers, fast hiring. Filter by experience, work mode, salary, and shift to find your perfect match.`;
+      return `Browse the latest ${dehyphen(match.role)} jobs in ${dehyphen(match.city)} on Hire Adda, with salary ranges in Indian rupees. Filter by experience, work mode, salary and shift to find your match, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'role-experience':
-      return `Looking for ${dehyphen(match.role)} jobs with ${match.experienceYears}+ years of experience? Hire Adda has verified openings across India tailored to your seniority. Filter by location, salary, and work mode. Apply with your saved profile in one click — no scams, no recruiter spam.`;
+      return `Looking for ${dehyphen(match.role)} jobs with ${match.experienceYears}+ years of experience? Hire Adda lists openings across India that match your seniority. Filter by location, salary and work mode, save the search, and get alerts when new openings arrive. Free for candidates.`;
     case 'city':
-      return `Find the latest jobs in ${dehyphen(match.city)} on Hire Adda. Verified employers across IT, sales, marketing, finance, healthcare, manufacturing and more. Apply with one click, save jobs, and get email alerts for new openings — all free for candidates.`;
+      return `Find the latest jobs in ${dehyphen(match.city)} on Hire Adda, across IT, sales, marketing, finance, healthcare, manufacturing and more. Filter by experience, salary and work mode, save jobs, and get email alerts for new openings. Free for candidates.`;
     case 'role':
-      return `Looking for ${dehyphen(match.role)} jobs? Hire Adda lists verified ${dehyphen(match.role)} openings across India, from freshers to senior leadership. Filter by city, experience, and salary to narrow the results. Apply with your saved profile in one click — no scams, no spam.`;
+      return `Looking for ${dehyphen(match.role)} jobs? Hire Adda lists ${dehyphen(match.role)} openings across India, from freshers to senior leadership. Filter by city, experience and salary to narrow the results, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'curated':
-      return `Browse ${dehyphen(match.preset)} on Hire Adda — a hand-curated collection of verified job openings across India. Filter by location, experience, and salary. Save searches, set alerts, apply with one click — all free for candidates.`;
+      return `Browse ${dehyphen(match.preset)} on Hire Adda: a curated collection of job openings across India. Filter by location, experience and salary, save searches, and set alerts for new openings. Free for candidates.`;
     case 'category':
-      return `Explore ${dehyphen(match.category)} jobs across India on Hire Adda. Verified employers in ${dehyphen(match.category)} hire freshers and experienced candidates here. Filter by city, salary, and work mode; apply in one click using your saved Hire Adda profile.`;
+      return `Explore ${dehyphen(match.category)} jobs across India on Hire Adda, for freshers and experienced candidates alike. Filter by city, salary and work mode, save the jobs you like, and set alerts for new ${dehyphen(match.category)} openings. Free for candidates.`;
     case 'department':
-      return `Browse ${dehyphen(match.department)} jobs across India on Hire Adda. Verified companies hire ${dehyphen(match.department)} talent at every level — from junior roles to leadership. Filter by location, salary, and work mode. Save jobs, set alerts, apply in one click — all free.`;
+      return `Browse ${dehyphen(match.department)} jobs across India on Hire Adda, at every level from junior roles to leadership. Filter by location, salary and work mode, save jobs, and set alerts for new openings. Free for candidates.`;
     case 'qualification':
-      return `Find jobs requiring ${dehyphen(match.qualification)} qualifications on Hire Adda. Verified employers hiring across IT, finance, healthcare, sales, and more. Filter by city, experience, and salary; apply in one click with your saved profile — no scams, no recruiter spam.`;
+      return `Find jobs that ask for ${dehyphen(match.qualification)} on Hire Adda, across IT, finance, healthcare, sales and more. Filter by city, experience and salary, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'collection':
-      return `Explore the ${dehyphen(match.collection)} collection on Hire Adda — a hand-picked set of verified openings updated daily. Filter by location, experience, and salary. Save the search to revisit, set alerts, and apply with one click using your saved profile.`;
+      return `Explore the ${dehyphen(match.collection)} collection on Hire Adda: a hand-picked set of openings, updated daily. Filter by location, experience and salary, save the search to come back to, and set alerts for new openings.`;
     default:
-      return 'Browse the latest jobs on Hire Adda — India’s leading job portal with verified employers, no scams, GST-compliant companies, and one-click applications. Search by job title, skills, or company; filter by location, experience, salary, and work mode. Free for all candidates.';
+      return 'Browse the latest jobs on Hire Adda, India’s job portal. Search by job title, skills or company, and filter by location, experience, salary and work mode. Save jobs and set alerts for new openings. Free for all candidates.';
   }
 }

@@ -1,47 +1,59 @@
-interface EmailTemplate {
-  subject: string;
-  html: string;
-}
+import type { EmailTemplate } from '../../types/notification-templates';
+import {
+  emailLayout,
+  heading,
+  subtitle,
+  paragraph,
+  greeting,
+  signature,
+  button,
+  infoBox,
+  dangerBox,
+  divider,
+  iconCircle,
+  smallText,
+} from './_layout';
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
- * Email template for new device login alerts.
+ * An account was signed in to from a device it hasn't used before (the
+ * device check after every sign-in; see device-security.service). The first
+ * device an account is seen on is remembered without an email.
  */
-export const newDeviceLoginEmail = (
-  name: string,
-  deviceName: string,
-  location: string,
-  time: string
-): EmailTemplate => {
-  const logoUrl = `${process.env.FRONTEND_URL || 'https://hireadda.in'}/icons/logo.png`;
-  return {
-    subject: 'New Device Login Detected - Hire Adda',
-    html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <a href="${process.env.FRONTEND_URL || 'https://hireadda.in'}" style="display:inline-block;text-decoration:none;margin-bottom:16px;">
-              <img src="${logoUrl}" alt="Hire Adda" width="150" height="43" style="display:block;border:0;height:auto;max-width:150px;" />
-            </a>
-            <h2 style="color: #333;">New Device Login</h2>
-            <p>Hi ${name},</p>
-            <p>We noticed a login to your account from a new device:</p>
-            <table style="border-collapse: collapse; width: 100%; margin: 16px 0;">
-                <tr>
-                    <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Device</td>
-                    <td style="padding: 8px; border: 1px solid #ddd;">${deviceName}</td>
-                </tr>
-                <tr>
-                    <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Location</td>
-                    <td style="padding: 8px; border: 1px solid #ddd;">${location}</td>
-                </tr>
-                <tr>
-                    <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Time</td>
-                    <td style="padding: 8px; border: 1px solid #ddd;">${time}</td>
-                </tr>
-            </table>
-            <p>If this was you, no action is needed.</p>
-            <p style="color: #DC2626;"><strong>If you don't recognize this login, please change your password immediately and enable MFA.</strong></p>
-            <hr style="margin: 24px 0; border: none; border-top: 1px solid #eee;" />
-            <p style="color: #999; font-size: 12px;">Hire Adda Security Team</p>
-        </div>
-    `,
-  };
-};
+export const newDeviceLoginEmail = (args: {
+  name: string;
+  /** "Chrome on Windows" */
+  device: string;
+  /** "Bengaluru, India", when the IP address could be placed */
+  location: string | null;
+  ipAddress: string | null;
+  /** When it happened, as shown to the reader */
+  time: string;
+  /** The account's security settings: sessions, password, two-factor */
+  securityUrl: string;
+}): EmailTemplate => ({
+  subject: `New sign-in on ${args.device} — Hire Adda`,
+  html: emailLayout(
+    `
+    ${iconCircle('&#128241;', '#eef2ff')}
+    ${heading('New device sign-in')}
+    ${subtitle("Your Hire Adda account was just signed in to from a device we haven't seen before.")}
+    ${greeting(esc(args.name))}
+    ${infoBox([
+      { label: 'Device', value: esc(args.device) },
+      ...(args.location ? [{ label: 'Approximate location', value: esc(args.location) }] : []),
+      ...(args.ipAddress ? [{ label: 'IP address', value: esc(args.ipAddress) }] : []),
+      { label: 'When', value: esc(args.time) },
+    ])}
+    ${paragraph("If this was you, there's nothing to do: we'll recognise this device from now on.")}
+    ${dangerBox("<strong>Not you?</strong> Change your password straight away, then sign out of your other devices and turn on two-factor authentication. You'll find all three in your security settings.")}
+    ${button('Review security settings', args.securityUrl)}
+    ${divider()}
+    ${smallText('The location is estimated from the IP address and may not be exact.')}
+    ${signature()}
+  `,
+    `New sign-in on ${esc(args.device)}${args.location ? ` near ${esc(args.location)}` : ''}.`
+  ),
+  text: `Hi ${args.name},\n\nYour Hire Adda account was just signed in to from a new device.\n\nDevice: ${args.device}${args.location ? `\nApproximate location: ${args.location}` : ''}${args.ipAddress ? `\nIP address: ${args.ipAddress}` : ''}\nWhen: ${args.time}\n\nIf this was you, there's nothing to do. If it wasn't, change your password straight away and sign out of your other devices: ${args.securityUrl}`,
+});

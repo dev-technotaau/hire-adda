@@ -17,31 +17,10 @@ import type {
 } from '@/types/auth';
 
 /**
- * Generate a device fingerprint from browser properties.
- * Used for new-device detection on the backend.
- */
-function getDeviceFingerprint(): string {
-  if (typeof window === 'undefined') return '';
-  const raw = [
-    navigator.userAgent,
-    screen.width,
-    screen.height,
-    screen.colorDepth,
-    Intl.DateTimeFormat().resolvedOptions().timeZone,
-    navigator.language,
-  ].join('|');
-  let hash = 5381;
-  for (let i = 0; i < raw.length; i++) {
-    hash = ((hash << 5) + hash + raw.charCodeAt(i)) & 0xffffffff;
-  }
-  return hash.toString(16);
-}
-
-/**
  * Extract a meaningful error from raw axios errors (used by BFF auth calls
  * that bypass the api interceptor).
  */
-function toBffError(err: unknown): never {
+export function toBffError(err: unknown): never {
   const axiosErr = err as AxiosError;
   const data = axiosErr.response?.data as Record<string, unknown> | undefined;
   const nested = data?.error as Record<string, unknown> | undefined;
@@ -89,10 +68,8 @@ export const authService = {
           ...data,
           ...(turnstileToken && { 'cf-turnstile-response': turnstileToken }),
         },
-        {
-          withCredentials: true,
-          headers: { 'X-Device-Fingerprint': getDeviceFingerprint() },
-        },
+        // New-device detection rides on the BFF's httpOnly device cookie
+        { withCredentials: true },
       );
       return res.data;
     } catch (err) {

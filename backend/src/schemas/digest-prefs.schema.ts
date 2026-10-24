@@ -26,6 +26,8 @@ export const digestPrefsShape = {
   digests: z
     .object({
       job_recommendations: cadence.optional(),
+      job_match: cadence.optional(),
+      similar_jobs: cadence.optional(),
       followed_company_jobs: cadence.optional(),
       profile_views: cadence.optional(),
       saved_jobs_closing: cadence.optional(),

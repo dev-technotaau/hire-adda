@@ -8,13 +8,17 @@
 # ArgoCD excludes *.json files (not K8s resources) and this file
 # is just a reference — not applied as a K8s resource.
 #
-# Dashboard JSON source files (6 total):
+# Dashboard JSON source files (8 total):
 #   1. hire-adda-overview.json — HTTP rates, latency, errors, queues
 #   2. node-resources.json — CPU, memory, disk, network
 #   3. redis-dashboard.json — Memory, hit rate, ops/s, evictions
 #   4. opensearch-dashboard.json — Cluster health, index sizes, query latency
 #   5. nginx-ingress.json — Request rates, upstream latency, SSL, 4xx/5xx
 #   6. kafka-dashboard.json — Messages/s, consumer lag, DLQ, partitions
+#   7. slo-dashboard.json — SLOs and error budgets
+#   8. external-jobs.json — the external jobs engine: runs, items, sources,
+#      list/remove lag, circuits, dead links, review queues, apply clicks,
+#      reports, notification volume (task 1.13)
 #
 # Manual provisioning (if not using Ansible):
 #   for f in *.json; do

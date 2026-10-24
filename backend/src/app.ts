@@ -192,6 +192,16 @@ app.post(
   smsStatusCallback
 );
 
+// ----------------------------------------------------------
+// Partner push API for external jobs (external-jobs-free-routes-scope.md
+// §6.2) — mounted BEFORE the global JSON parser (its batches outgrow the
+// 10 KB limit), the per-IP API limiter and CSRF: partners carry a key, not a
+// session. The router authenticates the key, checks the partner's IP
+// allow-list and applies the partner's own rate limit.
+// ----------------------------------------------------------
+import partnerJobsRoutes from './routes/partner-jobs.routes';
+app.use('/api/v1/partner', partnerJobsRoutes);
+
 // Apply rate limits
 // authLimiter is applied inside auth.routes.ts via router.use(authLimiter)
 app.use('/api', apiLimiter);
@@ -451,6 +461,9 @@ apiV1Router.use('/super-admin/admin-control', adminPermissionRoutes);
 apiV1Router.use('/super-admin', superAdminRoutes);
 apiV1Router.use('/saved-candidates', savedCandidateRoutes);
 apiV1Router.use('/employer/team', teamRoutes);
+// "Connect your ATS" (external-jobs-free-routes-scope.md §5.3).
+import employerAtsRoutes from './routes/employer-ats.routes';
+apiV1Router.use('/employer/ats-connections', employerAtsRoutes);
 apiV1Router.use('/vendor', vendorRoutes);
 apiV1Router.use('/vendors', vendorPublicRoutes);
 apiV1Router.use('/candidate-lists', candidateListRoutes);
@@ -471,6 +484,18 @@ import superAdminWhatsappRoutes from './routes/super-admin-whatsapp.routes';
 apiV1Router.use('/super-admin/whatsapp', superAdminWhatsappRoutes);
 import superAdminEmailRoutes from './routes/super-admin-email.routes';
 apiV1Router.use('/super-admin/email', superAdminEmailRoutes);
+// The External Jobs console (external-jobs-free-routes-scope.md §3.10).
+import superAdminExternalJobsRoutes from './routes/super-admin-external-jobs.routes';
+apiV1Router.use('/super-admin/external-jobs', superAdminExternalJobsRoutes);
+// Its public side: /go/job, "Report this job", /bot opt-out, notice links,
+// and a candidate's "applied elsewhere" list.
+import externalJobsPublicRoutes from './routes/external-jobs-public.routes';
+apiV1Router.use('/external-jobs', externalJobsPublicRoutes);
+// Company claims: the claimant's side (signed out) and the reviewers' console.
+import companyClaimRoutes from './routes/company-claim.routes';
+import superAdminCompanyClaimsRoutes from './routes/super-admin-company-claims.routes';
+apiV1Router.use('/company-claims', companyClaimRoutes);
+apiV1Router.use('/super-admin/company-claims', superAdminCompanyClaimsRoutes);
 import whatsappOptinRoutes from './routes/whatsapp-optin.routes';
 apiV1Router.use('/whatsapp-optin', whatsappOptinRoutes);
 apiV1Router.use('/billing/orders', orderRoutes);

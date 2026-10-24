@@ -99,4 +99,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
 Button.displayName = 'Button';
 
+/** The button look, for a link that must be a real `<a>` (never a button inside a link). */
+export { buttonVariants };
+
 export default Button;

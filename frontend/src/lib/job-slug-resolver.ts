@@ -192,12 +192,12 @@ export function defaultHeroFromSlug(match: JobSearchSlugMatch): {
     case 'city':
       return {
         h1: `Jobs in ${titleCase(match.city)}`,
-        subtitle: 'Verified employers, fast applications',
+        subtitle: 'Latest openings, updated daily',
       };
     case 'role-city':
       return {
         h1: `${match.modifier ? titleCase(match.modifier) + ' ' : ''}${titleCase(match.role)} Jobs in ${titleCase(match.city)}`,
-        subtitle: 'Apply on Hire Adda — verified employers, fast hiring',
+        subtitle: 'Latest openings, updated daily',
       };
     case 'role-experience':
       return {

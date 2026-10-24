@@ -7,6 +7,7 @@
  *
  * @see https://www.jsonfeed.org/version/1.1/
  */
+import { serverRenderHeaders } from '@/lib/server-api';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 const SITE_NAME = 'Hire Adda';
@@ -43,9 +44,15 @@ async function fetchLatestPublicJobs(): Promise<PublicJobItem[]> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
-    const res = await fetch(`${apiBase}/public/jobs?limit=${FEED_LIMIT}&page=1&sort=recent`, {
-      next: { revalidate: REVALIDATE_SECONDS },
-    });
+    // Newest first (`sortBy`; a `sort=` param was ignored), all 100 — a server
+    // render isn't held to the guest cap (lib/server-api.ts).
+    const res = await fetch(
+      `${apiBase}/public/jobs?limit=${FEED_LIMIT}&page=1&sortBy=date&surface=rssFeeds`,
+      {
+        headers: serverRenderHeaders(),
+        next: { revalidate: REVALIDATE_SECONDS },
+      },
+    );
     if (!res.ok) return [];
     const body = await res.json();
     return (body?.data?.items ?? []) as PublicJobItem[];

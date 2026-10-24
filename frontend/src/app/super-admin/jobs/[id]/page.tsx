@@ -11,14 +11,12 @@ import {
   Users,
   Clock,
   AlertCircle,
-  Calendar,
   CheckCircle,
   XCircle,
   Flag,
   Trash2,
   Building2,
   FileText,
-  Shield,
   Globe,
   ArrowLeft,
   Activity,
@@ -43,14 +41,13 @@ import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { jobService } from '@/services/job.service';
 import { ROUTES } from '@/constants/routes';
-import { QUERY_KEYS } from '@/constants/config';
+
 import {
   JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
   WORK_MODE_LABELS,
   SHIFT_TYPE_LABELS,
   EXPERIENCE_LEVEL_LABELS,
-  SALARY_TYPE_LABELS,
   FUNCTIONAL_AREA_LABELS,
   NOTICE_PERIOD_PREFERENCE_LABELS,
   GENDER_PREFERENCE_LABELS,
@@ -256,7 +253,41 @@ export default function SuperAdminJobDetailPage() {
               {job.isConfidential && <Badge variant="warning">Confidential</Badge>}
               {job.isFeatured && <Badge variant="info">Featured</Badge>}
               {job.isPremium && <Badge variant="success">Premium</Badge>}
+              {job.origin === 'EXTERNAL' && (
+                <Badge variant="info">
+                  From {job.external?.attribution?.sourceName ?? 'an external source'}
+                </Badge>
+              )}
             </div>
+            {job.origin === 'EXTERNAL' && (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {job.external?.attribution?.detailLine}
+                {job.externalLinkId && (
+                  <>
+                    {' · '}
+                    <Link
+                      href={ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLinkId)}
+                      className="text-primary hover:underline"
+                    >
+                      Warehouse record
+                    </Link>
+                  </>
+                )}
+                {job.externalSourceUrl && (
+                  <>
+                    {' · '}
+                    <a
+                      href={job.externalSourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline"
+                    >
+                      At its source
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
 
             {/* Company Info */}
             <div className="flex items-center gap-3">
@@ -337,12 +368,22 @@ export default function SuperAdminJobDetailPage() {
 
             {/* Moderation Actions */}
             <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-              <Link href={ROUTES.SUPER_ADMIN.JOB_EDIT(job.id)}>
+              <Link
+                href={
+                  job.origin === 'EXTERNAL' && job.externalLinkId
+                    ? ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLinkId)
+                    : ROUTES.SUPER_ADMIN.JOB_EDIT(job.id)
+                }
+              >
                 <Button
                   variant="primary"
                   size="sm"
                   leftIcon={<Pencil className="h-4 w-4" />}
-                  tooltip="Edit this job posting"
+                  tooltip={
+                    job.origin === 'EXTERNAL'
+                      ? 'Edit it in its warehouse record, where edits are locked against syncs'
+                      : 'Edit this job posting'
+                  }
                 >
                   Edit Job
                 </Button>

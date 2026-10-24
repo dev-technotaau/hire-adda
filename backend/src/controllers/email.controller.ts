@@ -20,6 +20,7 @@ import * as bulk from '../services/email-bulk.service';
 import * as attach from '../services/email-attachment.service';
 import { prisma } from '../config/prisma';
 import { formatCsv } from '../utils/email-csv';
+import { assertNoticeTemplateChange } from '../ingest/notices/template';
 
 type H = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 const ok = (res: Response, data: unknown, status = 200) =>
@@ -71,15 +72,19 @@ export const getTemplate = wrap(async (req, res) =>
 export const createTemplate = wrap(async (req, res) =>
   ok(res, await templates.createTemplate({ ...req.body, createdBy: req.user!.id }), 201)
 );
-export const updateTemplate = wrap(async (req, res) =>
-  ok(res, await templates.updateTemplate(String(req.params.id), req.body))
-);
+export const updateTemplate = wrap(async (req, res) => {
+  // The employer notice template (external jobs) is super-admin only.
+  await assertNoticeTemplateChange([String(req.params.id)], req.user!, 'edit');
+  ok(res, await templates.updateTemplate(String(req.params.id), req.body));
+});
 export const deleteTemplate = wrap(async (req, res) => {
+  await assertNoticeTemplateChange([String(req.params.id)], req.user!, 'delete');
   await templates.deleteTemplate(String(req.params.id));
   ok(res, { deleted: true });
 });
 export const bulkDeleteTemplates = wrap(async (req, res) => {
   const ids: string[] = req.body.ids ?? [];
+  await assertNoticeTemplateChange(ids, req.user!, 'delete');
   const undoToken = await bulk.createUndoSnapshot(
     'template',
     ids,
@@ -88,9 +93,10 @@ export const bulkDeleteTemplates = wrap(async (req, res) => {
   );
   ok(res, { ...(await templates.bulkDeleteTemplates(ids)), undoToken });
 });
-export const bulkTemplateStatus = wrap(async (req, res) =>
-  ok(res, await templates.bulkUpdateTemplateStatus(req.body.ids ?? [], req.body.status))
-);
+export const bulkTemplateStatus = wrap(async (req, res) => {
+  await assertNoticeTemplateChange(req.body.ids ?? [], req.user!, 'status');
+  ok(res, await templates.bulkUpdateTemplateStatus(req.body.ids ?? [], req.body.status));
+});
 export const bulkDuplicateTemplates = wrap(async (req, res) =>
   ok(res, await templates.bulkDuplicateTemplates(req.body.ids ?? [], req.user!.id), 201)
 );
@@ -144,12 +150,10 @@ export const listCampaigns = wrap(async (req, res) =>
 export const getCampaign = wrap(async (req, res) => {
   const c = await campaigns.getCampaign(String(req.params.id));
   if (!c) {
-    res
-      .status(404)
-      .json({
-        success: false,
-        error: { message: 'Campaign not found', code: 'EMAIL_CAMPAIGN_NOT_FOUND' },
-      });
+    res.status(404).json({
+      success: false,
+      error: { message: 'Campaign not found', code: 'EMAIL_CAMPAIGN_NOT_FOUND' },
+    });
     return;
   }
   ok(res, c);
@@ -245,12 +249,10 @@ export const exportRecipients = wrap(async (req, res) => {
 export const testSendCampaign = wrap(async (req, res) => {
   const c = await campaigns.getCampaign(String(req.params.id));
   if (!c || !c.templateId) {
-    res
-      .status(400)
-      .json({
-        success: false,
-        error: { message: 'Campaign has no template', code: 'EMAIL_CAMPAIGN_NO_TEMPLATE' },
-      });
+    res.status(400).json({
+      success: false,
+      error: { message: 'Campaign has no template', code: 'EMAIL_CAMPAIGN_NO_TEMPLATE' },
+    });
     return;
   }
   const tpl = await templates.getTemplate(c.templateId);
@@ -276,12 +278,10 @@ export const saveAsBlueprint = wrap(async (req, res) =>
 export const campaignAnalytics = wrap(async (req, res) => {
   const data = await analytics.campaignAnalytics(String(req.params.id));
   if (!data) {
-    res
-      .status(404)
-      .json({
-        success: false,
-        error: { message: 'Campaign not found', code: 'EMAIL_CAMPAIGN_NOT_FOUND' },
-      });
+    res.status(404).json({
+      success: false,
+      error: { message: 'Campaign not found', code: 'EMAIL_CAMPAIGN_NOT_FOUND' },
+    });
     return;
   }
   ok(res, data);
@@ -861,7 +861,8 @@ export const duplicateTemplate = wrap(async (req, res) =>
 export const templateVersions = wrap(async (req, res) =>
   ok(res, await templates.listTemplateVersions(String(req.params.id)))
 );
-export const restoreTemplate = wrap(async (req, res) =>
+export const restoreTemplate = wrap(async (req, res) => {
+  await assertNoticeTemplateChange([String(req.params.id)], req.user!, 'edit');
   ok(
     res,
     await templates.restoreTemplateVersion(
@@ -869,8 +870,8 @@ export const restoreTemplate = wrap(async (req, res) =>
       Number(req.body.version),
       req.user!.id
     )
-  )
-);
+  );
+});
 export const lintTemplateHandler = wrap(async (req, res) =>
   ok(
     res,

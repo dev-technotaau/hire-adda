@@ -30,6 +30,7 @@ import {
   Send,
   GitCompareArrows,
   CheckCircle,
+  Globe,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -50,13 +51,26 @@ import {
 import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { ROUTES } from '@/constants/routes';
+import {
+  experienceText,
+  isExternalJob,
+  jobTypeKnown,
+  sourceLogoOf,
+  type ApplySurface,
+} from '@/lib/external-jobs';
+import SourceLogo from '@/components/jobs/SourceLogo';
 import type { Job } from '@/types/job';
+import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 export interface CandidateJobCardProps {
   job: Job;
   searchKeyword?: string;
   isSaved: boolean;
   isApplied?: boolean;
+  /** An external job the candidate said they applied to on the employer's site */
+  appliedOnSite?: boolean;
+  /** Where an external job's apply click comes from (the /go/job surface) */
+  applySurface?: ApplySurface;
   onSave: () => void;
   isSaving: boolean;
   onQuickApply?: () => void;
@@ -73,6 +87,8 @@ export default function CandidateJobCard({
   searchKeyword,
   isSaved,
   isApplied,
+  appliedOnSite,
+  applySurface = 'card',
   onSave,
   isSaving,
   onQuickApply,
@@ -92,7 +108,10 @@ export default function CandidateJobCard({
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
     isPostedWithin(jobPostedAt(job), 72);
+  // A job from another source is applied to on the employer's site.
+  const external = isExternalJob(job);
   const canQuickApply =
+    !external &&
     job.applyMethod === 'IN_PLATFORM' &&
     (!job.screeningQuestions || job.screeningQuestions.length === 0);
 
@@ -167,7 +186,21 @@ export default function CandidateJobCard({
                       highlight={searchKeyword}
                     />
                   )}
-                  {job.company?.isVerified ? (
+                  {external ? (
+                    // Where it comes from, not whether we verified a company
+                    // that never signed up.
+                    <>
+                      <Tooltip content="Listed from another site; you apply on the employer's site">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                          <Globe className="h-3 w-3" />
+                          {job.sourceLabel ||
+                            job.external?.attribution?.cardLabel ||
+                            'External job'}
+                        </span>
+                      </Tooltip>
+                      <SourceLogo logo={sourceLogoOf(job)} />
+                    </>
+                  ) : job.company?.isVerified ? (
                     <Tooltip content="This company has been verified via GST registration">
                       <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
                         <ShieldCheck className="h-3 w-3" />
@@ -206,13 +239,13 @@ export default function CandidateJobCard({
                 )}
               </span>
               <span className="flex items-center gap-1">
-                <Briefcase className="h-3.5 w-3.5" /> {job.experienceMin}-
-                {job.experienceMax || job.experienceMin}+ yrs
+                <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
               </span>
               <span className="flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
               </span>
-              {typeof job._applicationCount === 'number' && (
+              {/* Applicants apply elsewhere for an external job: no count. */}
+              {!external && typeof job._applicationCount === 'number' && (
                 <span className="flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" />
                   {job._applicationCount > 50
@@ -244,7 +277,7 @@ export default function CandidateJobCard({
 
             {/* Badges */}
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {job.type && (
+              {job.type && jobTypeKnown(job) && (
                 <Badge variant="info" size="sm">
                   {JOB_TYPE_LABELS[job.type] || job.type}
                 </Badge>
@@ -372,8 +405,34 @@ export default function CandidateJobCard({
               </Button>
             ) : null}
 
+            {/* A job from another source: through /go/job to the employer's site */}
+            {external &&
+              (appliedOnSite ? (
+                <Tooltip content="You told us you applied on the employer's site">
+                  <Link
+                    href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}
+                    className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                  >
+                    <CheckCircle className="h-3 w-3" />
+                    Applied on site
+                  </Link>
+                </Tooltip>
+              ) : (
+                <Tooltip content="Apply on the employer's site">
+                  <ExternalApplyLink
+                    jobId={job.id}
+                    surface={applySurface}
+                    source={job.sourceLabel}
+                    className="bg-primary/10 text-primary hover:bg-primary/20 flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Apply
+                  </ExternalApplyLink>
+                </Tooltip>
+              ))}
+
             {/* External apply indicator */}
-            {!isApplied && job.applyMethod === 'EXTERNAL_URL' && (
+            {!external && !isApplied && job.applyMethod === 'EXTERNAL_URL' && (
               <Tooltip content="Apply on external website">
                 <Link
                   href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}

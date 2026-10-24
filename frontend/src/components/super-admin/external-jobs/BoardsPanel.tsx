@@ -1,0 +1,1007 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Check as CheckIcon,
+  ExternalLink,
+  Info,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import Button from '@/components/ui/Button';
+import Modal from '@/components/ui/Modal';
+import Select from '@/components/ui/Select';
+import { promptDialog } from '@/components/ui/dialog-service';
+import { ROUTES } from '@/constants/routes';
+import { PERM } from '@/constants/permissions';
+import { useBulkSelect } from '@/hooks/use-bulk-select';
+import { xjService } from '@/services/super-admin-external-jobs.service';
+import type {
+  BoardActionName,
+  BoardListItem,
+  BoardStatus,
+  BoardUpdate,
+} from '@/types/external-jobs';
+import {
+  Check,
+  Field,
+  FilterSelect,
+  Pager,
+  SearchBox,
+  SelectionBar,
+  StatusBadge,
+  T,
+  TableState,
+  XJ,
+  CountTabs,
+  fmtAgo,
+  fmtDate,
+  fmtDateTime,
+  fmtNum,
+  inputCls,
+  textareaCls,
+  useAct,
+  useCan,
+  useDebounced,
+  useRouteOptions,
+  useSourceOptions,
+} from './ui';
+import {
+  BOARD_STATUS_LABEL,
+  LEGAL_BASIS_LABEL,
+  NOTICE_STATUS_LABEL,
+  OPERATION_LABEL,
+  RUN_STATUS_LABEL,
+} from './labels';
+
+const R = ROUTES.SUPER_ADMIN;
+
+/** How a board was found (JobSourceBoard.discoveredVia). */
+const DISCOVERED_VIA_OPTIONS = [
+  { value: 'workable-feed', label: 'Workable feed' },
+  { value: 'fingerprint', label: 'Careers-page fingerprint' },
+  { value: 'probe', label: 'Name probe' },
+  { value: 'employer', label: 'Connect your ATS' },
+  { value: 'admin', label: 'Added by hand' },
+];
+
+const STATUS_TABS: Array<{ key: BoardStatus | 'ALL'; label: string }> = [
+  { key: 'CANDIDATE', label: 'To review' },
+  { key: 'NOTICE_PERIOD', label: 'Notice period' },
+  { key: 'ACTIVE', label: 'Active' },
+  { key: 'PAUSED', label: 'Paused' },
+  { key: 'OPTED_OUT', label: 'Opted out' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: 'DEAD', label: 'Dead' },
+  { key: 'ALL', label: 'All' },
+];
+
+const ACTION_PERMISSION: Record<BoardActionName, string> = {
+  approve: PERM.EXTERNAL_JOBS_BOARDS_APPROVE,
+  reject: PERM.EXTERNAL_JOBS_BOARDS_APPROVE,
+  pause: PERM.EXTERNAL_JOBS_BOARDS_EDIT,
+  resume: PERM.EXTERNAL_JOBS_BOARDS_EDIT,
+  run: PERM.EXTERNAL_JOBS_SOURCES_RUN,
+  purge: PERM.EXTERNAL_JOBS_SOURCES_PURGE,
+};
+
+/**
+ * Boards on multi-board providers (free-routes §4; master §9.1 "Boards"):
+ * the candidate review (approve sends the employer's notice), pause, resume,
+ * run, purge, and each board's contact, cadence and company.
+ */
+export function BoardsPanel({
+  sourceId: fixedSourceId,
+  initialStatus = 'CANDIDATE',
+  canAdd,
+}: {
+  /** Show one source's boards only */
+  sourceId?: string;
+  initialStatus?: BoardStatus | 'ALL';
+  /** The source is multi-board (boards can be added by hand) */
+  canAdd?: boolean;
+}) {
+  const [status, setStatus] = useState<BoardStatus | 'ALL'>(initialStatus);
+  const [sourceId, setSourceId] = useState(fixedSourceId ?? '');
+  const [routeId, setRouteId] = useState('');
+  const [discoveredVia, setDiscoveredVia] = useState('');
+  const [consent, setConsent] = useState('');
+  const [postsForOthers, setPostsForOthers] = useState('');
+  const [sort, setSort] = useState<'discovered' | 'name' | 'india' | 'lastRun'>('discovered');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const query = useDebounced(q);
+  const sel = useBulkSelect();
+  const { act, busy } = useAct();
+  const { can } = useCan();
+  const routeOptions = useRouteOptions();
+  const sourceOptions = useSourceOptions(routeId || undefined);
+  const [editing, setEditing] = useState<BoardListItem | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const filter = {
+    sourceId: fixedSourceId ?? (sourceId || undefined),
+    routeId: fixedSourceId ? undefined : routeId || undefined,
+    discoveredVia: discoveredVia || undefined,
+    status: status === 'ALL' ? undefined : [status],
+    consent: (consent || undefined) as 'yes' | 'no' | undefined,
+    postsForOthers: (postsForOthers || undefined) as 'yes' | 'no' | undefined,
+    q: query || undefined,
+    sort,
+  };
+  const { data, isLoading, error } = useQuery({
+    queryKey: [XJ, 'boards', filter, page, limit],
+    queryFn: () => xjService.boards({ ...filter, page, limit }),
+  });
+  const rows = data?.items ?? [];
+  const pageIds = rows.map((r) => r.id);
+  const counts = data?.statusCounts ?? {};
+
+  async function run(board: BoardListItem, action: BoardActionName) {
+    let note: string | undefined;
+    if (action === 'reject') {
+      const r = await promptDialog({
+        title: `Reject ${board.displayName ?? board.boardKey}`,
+        message: 'A rejected board is remembered: discovery never brings it back.',
+        label: 'Why (kept on the board)',
+        confirmLabel: 'Reject',
+        required: true,
+        multiline: true,
+      });
+      if (r === null) return;
+      note = r;
+    }
+    if (action === 'purge') {
+      const ok = await promptDialog({
+        title: `Purge ${board.displayName ?? board.boardKey}`,
+        message:
+          'Every job from this board is closed and its descriptions dropped. Type PURGE to confirm.',
+        label: 'Confirmation',
+        confirmLabel: 'Purge',
+        required: true,
+      });
+      if (ok !== 'PURGE') return;
+    }
+    await act(`${action}-${board.id}`, () => xjService.boardAction(board.id, action, { note }), {
+      confirm:
+        action === 'approve'
+          ? {
+              title: `Approve ${board.displayName ?? board.boardKey}`,
+              message:
+                board.effectiveLegalBasis === 'PUBLIC_CAREERS_API'
+                  ? 'The board goes live at its next run (after the notice period, if its source sets one) and stays listed until the employer opts out. The employer is sent the notice.'
+                  : 'The board goes live at its next run.',
+              confirmLabel: 'Approve',
+            }
+          : undefined,
+      success:
+        action === 'approve'
+          ? 'Approved'
+          : action === 'run'
+            ? 'Run queued'
+            : action === 'purge'
+              ? 'Purged'
+              : `Board ${action === 'resume' ? 'resumed' : action === 'pause' ? 'paused' : 'rejected'}`,
+    });
+  }
+
+  async function bulk(action: BoardActionName) {
+    let note: string | undefined;
+    if (action === 'reject') {
+      const r = await promptDialog({
+        title: `Reject ${sel.count} board(s)`,
+        label: 'Why',
+        confirmLabel: 'Reject',
+        required: true,
+      });
+      if (r === null) return;
+      note = r;
+    }
+    const res = await act(`bulk-${action}`, () => xjService.bulkBoards(sel.ids, action, { note }), {
+      confirm:
+        action === 'reject'
+          ? undefined
+          : {
+              title: `${action} ${sel.count} board(s)`,
+              message: 'Apply this to every selected board?',
+            },
+      success: (r) => `${r.succeeded} done${r.failed ? `, ${r.failed} failed` : ''}`,
+    });
+    if (res) sel.clear();
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <CountTabs
+          tabs={STATUS_TABS.map((t) => ({
+            key: t.key,
+            label: t.label,
+            count: t.key === 'ALL' ? undefined : (counts[t.key] ?? 0),
+          }))}
+          value={status}
+          onChange={(k) => {
+            setStatus(k);
+            setPage(1);
+            sel.clear();
+          }}
+        />
+        {canAdd && can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
+          <Button
+            size="sm"
+            className="ml-auto"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setAdding(true)}
+          >
+            Add board
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBox
+          value={q}
+          onChange={(v) => {
+            setQ(v);
+            setPage(1);
+          }}
+          placeholder="Board, name or domain…"
+          className="w-64"
+        />
+        {!fixedSourceId && (
+          <FilterSelect
+            value={routeId}
+            onChange={(v) => {
+              setRouteId(v);
+              setSourceId('');
+              setPage(1);
+            }}
+            options={routeOptions}
+            placeholder="All routes"
+            className="w-52"
+          />
+        )}
+        {!fixedSourceId && (
+          <FilterSelect
+            value={sourceId}
+            onChange={(v) => {
+              setSourceId(v);
+              setPage(1);
+            }}
+            options={sourceOptions}
+            placeholder="All sources"
+            className="w-60"
+          />
+        )}
+        <FilterSelect
+          value={discoveredVia}
+          onChange={(v) => {
+            setDiscoveredVia(v);
+            setPage(1);
+          }}
+          options={DISCOVERED_VIA_OPTIONS}
+          placeholder="Found by: any"
+          className="w-52"
+        />
+        <FilterSelect
+          value={consent}
+          onChange={(v) => {
+            setConsent(v);
+            setPage(1);
+          }}
+          options={[
+            { value: 'yes', label: 'Employer consented' },
+            { value: 'no', label: 'No consent' },
+          ]}
+          placeholder="Consent: any"
+        />
+        <FilterSelect
+          value={postsForOthers}
+          onChange={(v) => {
+            setPostsForOthers(v);
+            setPage(1);
+          }}
+          options={[
+            { value: 'yes', label: 'Posts for others' },
+            { value: 'no', label: 'Own jobs only' },
+          ]}
+          placeholder="Recruiter boards: any"
+        />
+        <div className="w-44">
+          <Select
+            size="sm"
+            value={sort}
+            onChange={(v) => setSort(v as typeof sort)}
+            options={[
+              { value: 'discovered', label: 'Newest first' },
+              { value: 'india', label: 'Most India jobs' },
+              { value: 'lastRun', label: 'Last run' },
+              { value: 'name', label: 'Name' },
+            ]}
+          />
+        </div>
+      </div>
+
+      {sel.active && (
+        <SelectionBar
+          count={sel.count}
+          allMatching={false}
+          total={data?.total ?? 0}
+          allOnPage={false}
+          onSelectAll={() => {}}
+          onClear={sel.clear}
+        >
+          {can(PERM.EXTERNAL_JOBS_BOARDS_APPROVE) && (
+            <>
+              <Button size="sm" isLoading={busy === 'bulk-approve'} onClick={() => bulk('approve')}>
+                Approve
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={busy === 'bulk-reject'}
+                onClick={() => bulk('reject')}
+              >
+                Reject
+              </Button>
+            </>
+          )}
+          {can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={busy === 'bulk-pause'}
+                onClick={() => bulk('pause')}
+              >
+                Pause
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={busy === 'bulk-resume'}
+                onClick={() => bulk('resume')}
+              >
+                Resume
+              </Button>
+            </>
+          )}
+          {can(PERM.EXTERNAL_JOBS_SOURCES_RUN) && (
+            <Button
+              size="sm"
+              variant="outline"
+              isLoading={busy === 'bulk-run'}
+              onClick={() => bulk('run')}
+            >
+              Run now
+            </Button>
+          )}
+        </SelectionBar>
+      )}
+
+      <div className={T.wrap}>
+        <table className={`${T.table} min-w-[1100px]`}>
+          <thead className={T.head}>
+            <tr>
+              <th className="w-10 px-3 py-2.5">
+                <Check
+                  label="Select page"
+                  checked={sel.allOnPage(pageIds)}
+                  indeterminate={sel.someOnPage(pageIds)}
+                  onChange={(on) => sel.setPage(pageIds, on)}
+                />
+              </th>
+              <th className={T.th}>Board</th>
+              {!fixedSourceId && <th className={T.th}>Source</th>}
+              <th className={T.th}>Status</th>
+              <th className={T.th}>India jobs</th>
+              <th className={T.th}>Live</th>
+              <th className={T.th}>Notice</th>
+              <th className={T.th}>Last fetch</th>
+              <th className={T.th} />
+            </tr>
+          </thead>
+          <tbody>
+            <TableState
+              colSpan={9}
+              loading={isLoading}
+              error={error}
+              empty={!rows.length}
+              emptyText="No boards here."
+            />
+            {rows.map((b) => (
+              <tr key={b.id} className={T.row}>
+                <td className="px-3 py-2.5 align-top">
+                  <Check
+                    label={`Select ${b.boardKey}`}
+                    checked={sel.isSelected(b.id)}
+                    onChange={() => sel.toggle(b.id)}
+                  />
+                </td>
+                <td className={T.td}>
+                  <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+                    {b.displayName ?? b.boardKey}
+                    {(b.boardUrl || b.careersUrl) && (
+                      <a
+                        href={b.boardUrl || b.careersUrl || undefined}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="text-[var(--text-muted)] hover:text-[var(--text)]"
+                        title="Open the board"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="font-mono text-xs text-[var(--text-muted)]">{b.boardKey}</div>
+                  <div className="text-xs text-[var(--text-muted)]">
+                    {b.primaryDomain ?? '—'}
+                    {b.company && (
+                      <>
+                        {' · '}
+                        <Link href={R.XJ_COMPANY(b.company.id)} className="hover:underline">
+                          {b.company.companyName}
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                  {b.postsForOthers && (
+                    <div className="text-xs text-amber-700">Posts for other employers</div>
+                  )}
+                </td>
+                {!fixedSourceId && (
+                  <td className={T.td}>
+                    <Link href={R.XJ_SOURCE(b.source.id)} className="hover:underline">
+                      {b.source.displayName}
+                    </Link>
+                  </td>
+                )}
+                <td className={T.td}>
+                  <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
+                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    {LEGAL_BASIS_LABEL[b.effectiveLegalBasis]}
+                  </div>
+                  {b.connectedBy && (
+                    <div className="text-xs text-emerald-700">Connected by the employer</div>
+                  )}
+                </td>
+                <td className={T.td}>
+                  {fmtNum(b.lastIndiaCount)}
+                  <div className="text-xs text-[var(--text-muted)]">
+                    {fmtNum(b.lastFreshIndiaCount)} fresh · {fmtNum(b.lastJobCount)} total
+                  </div>
+                </td>
+                <td className={T.td}>{fmtNum(b.live)}</td>
+                <td className={T.td}>
+                  <div className="text-xs">
+                    {b.noticeContact ?? (
+                      <span className="text-[var(--text-muted)]">No contact</span>
+                    )}
+                  </div>
+                  {b.noticePeriodEndsAt && (
+                    <div className="text-xs text-[var(--text-muted)]">
+                      Ends {fmtDate(b.noticePeriodEndsAt)}
+                    </div>
+                  )}
+                  {b.status === 'NOTICE_PERIOD' || b.noticeSentAt ? (
+                    <Link
+                      href={`${R.XJ_NOTICES}?boardId=${b.id}`}
+                      className="text-primary text-xs hover:underline"
+                    >
+                      Notices
+                    </Link>
+                  ) : null}
+                </td>
+                <td className={T.td}>
+                  {fmtAgo(b.lastFetchAt)}
+                  {b.lastError && (
+                    <div
+                      className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-600"
+                      title={b.lastError}
+                    >
+                      {b.lastError}
+                    </div>
+                  )}
+                </td>
+                <td className={`${T.td} text-right whitespace-nowrap`}>
+                  <div className="flex justify-end gap-1">
+                    {(b.status === 'CANDIDATE' || b.status === 'REJECTED') &&
+                      can(ACTION_PERMISSION.approve) && (
+                        <IconButton
+                          title="Approve"
+                          busy={busy === `approve-${b.id}`}
+                          onClick={() => run(b, 'approve')}
+                        >
+                          <CheckIcon className="h-4 w-4 text-emerald-600" />
+                        </IconButton>
+                      )}
+                    {b.status === 'CANDIDATE' && can(ACTION_PERMISSION.reject) && (
+                      <IconButton
+                        title="Reject"
+                        busy={busy === `reject-${b.id}`}
+                        onClick={() => run(b, 'reject')}
+                      >
+                        <X className="h-4 w-4 text-red-600" />
+                      </IconButton>
+                    )}
+                    {b.status === 'ACTIVE' && can(ACTION_PERMISSION.run) && (
+                      <IconButton
+                        title="Run now"
+                        busy={busy === `run-${b.id}`}
+                        onClick={() => run(b, 'run')}
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                      </IconButton>
+                    )}
+                    {b.status === 'ACTIVE' && can(ACTION_PERMISSION.pause) && (
+                      <IconButton
+                        title="Pause"
+                        busy={busy === `pause-${b.id}`}
+                        onClick={() => run(b, 'pause')}
+                      >
+                        <Pause className="h-4 w-4" />
+                      </IconButton>
+                    )}
+                    {b.status === 'PAUSED' && can(ACTION_PERMISSION.resume) && (
+                      <IconButton
+                        title="Resume"
+                        busy={busy === `resume-${b.id}`}
+                        onClick={() => run(b, 'resume')}
+                      >
+                        <Play className="h-4 w-4" />
+                      </IconButton>
+                    )}
+                    <IconButton title="Details" onClick={() => setViewing(b.id)}>
+                      <Info className="h-4 w-4" />
+                    </IconButton>
+                    {can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
+                      <IconButton title="Edit" onClick={() => setEditing(b)}>
+                        <Pencil className="h-4 w-4" />
+                      </IconButton>
+                    )}
+                    {can(ACTION_PERMISSION.purge) && b.live > 0 && (
+                      <IconButton
+                        title="Purge its jobs"
+                        busy={busy === `purge-${b.id}`}
+                        onClick={() => run(b, 'purge')}
+                      >
+                        <Trash2 className="h-4 w-4 text-red-600" />
+                      </IconButton>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data && (
+        <Pager
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          limit={data.limit}
+          onPage={(p) => {
+            setPage(p);
+            sel.clear();
+          }}
+          onLimit={(l) => {
+            setLimit(l);
+            setPage(1);
+          }}
+        />
+      )}
+      {editing && <BoardEditModal board={editing} onClose={() => setEditing(null)} />}
+      {viewing && <BoardDetailModal boardId={viewing} onClose={() => setViewing(null)} />}
+      {adding && fixedSourceId && (
+        <BoardAddModal sourceId={fixedSourceId} onClose={() => setAdding(false)} />
+      )}
+    </div>
+  );
+}
+
+function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+      <dd className="mt-0.5 text-[var(--text)]">{children}</dd>
+    </div>
+  );
+}
+
+/** One board: its records by state, its recent runs, and its notices with their history. */
+function BoardDetailModal({ boardId, onClose }: { boardId: string; onClose: () => void }) {
+  const {
+    data: d,
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: [XJ, 'board', boardId],
+    queryFn: () => xjService.board(boardId),
+  });
+  return (
+    <Modal isOpen onClose={onClose} size="xl" title={d ? (d.displayName ?? d.boardKey) : 'Board'}>
+      {isLoading ? (
+        <p className="text-sm text-[var(--text-muted)]">Loading…</p>
+      ) : error || !d ? (
+        <p className="text-sm text-red-600">The board could not be loaded.</p>
+      ) : (
+        <div className="space-y-6 text-sm">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            <DetailRow label="Status">
+              <StatusBadge value={d.status} label={BOARD_STATUS_LABEL[d.status]} />
+              {d.postsForOthers && (
+                <span className="ml-2 text-xs text-amber-700">Posts for other employers</span>
+              )}
+            </DetailRow>
+            <DetailRow label="Legal basis">
+              {LEGAL_BASIS_LABEL[d.effectiveLegalBasis]}
+              {d.consentAt && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {' '}
+                  · consent {fmtDate(d.consentAt)}
+                </span>
+              )}
+            </DetailRow>
+            <DetailRow label="Source">
+              <Link href={R.XJ_SOURCE(d.source.id)} className="hover:underline">
+                {d.source.displayName}
+              </Link>
+            </DetailRow>
+            <DetailRow label="Company">
+              {d.company ? (
+                <Link href={R.XJ_COMPANY(d.company.id)} className="hover:underline">
+                  {d.company.companyName}
+                </Link>
+              ) : (
+                '—'
+              )}
+            </DetailRow>
+            <DetailRow label="Board">
+              <span className="font-mono text-xs">{d.boardKey}</span>
+              {d.boardUrl && (
+                <a
+                  href={d.boardUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-2 inline-flex items-center gap-1 text-xs hover:underline"
+                >
+                  Open <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </DetailRow>
+            <DetailRow label="Discovered">
+              {d.discoveredVia ?? 'By hand'} · {fmtDate(d.discoveredAt)}
+            </DetailRow>
+            <DetailRow label="Notice contact">{d.noticeContact ?? '—'}</DetailRow>
+            <DetailRow label="Notice period ends">{fmtDate(d.noticePeriodEndsAt)}</DetailRow>
+            {d.optedOutAt && (
+              <DetailRow label="Opted out">
+                {fmtDate(d.optedOutAt)}
+                {d.optOutReason ? ` · ${d.optOutReason}` : ''}
+              </DetailRow>
+            )}
+          </dl>
+
+          <div>
+            <h3 className="mb-2 font-semibold text-[var(--text)]">Records</h3>
+            {Object.keys(d.records).length === 0 ? (
+              <p className="text-[var(--text-muted)]">No records yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(d.records).map(([state, n]) => (
+                  <Link
+                    key={state}
+                    href={`${R.XJ_WAREHOUSE}?boardId=${d.id}&state=${state}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs hover:bg-[var(--bg-secondary)]"
+                  >
+                    <StatusBadge value={state} /> {fmtNum(n)}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h3 className="mb-2 font-semibold text-[var(--text)]">Recent runs</h3>
+            {d.runs.length === 0 ? (
+              <p className="text-[var(--text-muted)]">No runs yet.</p>
+            ) : (
+              <div className={T.wrap}>
+                <table className={T.table}>
+                  <thead className={T.head}>
+                    <tr>
+                      <th className={T.th}>Started</th>
+                      <th className={T.th}>Operation</th>
+                      <th className={T.th}>Status</th>
+                      <th className={T.th}>Fetched</th>
+                      <th className={T.th}>New / updated / closed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.runs.map((r) => (
+                      <tr key={r.id} className={T.row}>
+                        <td className={T.td}>
+                          <Link href={R.XJ_RUN(r.id)} className={T.link}>
+                            {fmtDateTime(r.startedAt)}
+                          </Link>
+                        </td>
+                        <td className={T.td}>{OPERATION_LABEL[r.operation]}</td>
+                        <td className={T.td}>
+                          <StatusBadge value={r.status} label={RUN_STATUS_LABEL[r.status]} />
+                        </td>
+                        <td className={T.td}>{fmtNum(r.fetched)}</td>
+                        <td className={T.td}>
+                          {fmtNum(r.created)} / {fmtNum(r.updated)} / {fmtNum(r.closed)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="font-semibold text-[var(--text)]">Employer notices</h3>
+              <Link href={`${R.XJ_NOTICES}?boardId=${d.id}`} className="text-xs hover:underline">
+                Open in Employer notices
+              </Link>
+            </div>
+            {d.notices.length === 0 ? (
+              <p className="text-[var(--text-muted)]">No notice sent.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {d.notices.map((n) => (
+                  <li key={n.id} className="flex flex-wrap items-center gap-2">
+                    <StatusBadge value={n.status} label={NOTICE_STATUS_LABEL[n.status]} />
+                    <span>{n.recipient}</span>
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {n.sentAt ? `sent ${fmtDateTime(n.sentAt)}` : 'not sent yet'}
+                      {n.templateVersion ? ` · template v${n.templateVersion}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {d.noticeEvents.length > 0 && (
+              <ol className="mt-3 space-y-1 border-l border-[var(--border)] pl-3 text-xs">
+                {d.noticeEvents.map((e) => (
+                  <li key={e.id}>
+                    <span className="text-[var(--text-muted)]">{fmtDateTime(e.createdAt)}</span> ·{' '}
+                    {e.type.replace(/_/g, ' ').toLowerCase()} ({e.channel.toLowerCase()})
+                    {e.reason ? ` · ${e.reason}` : ''}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function IconButton({
+  title,
+  onClick,
+  busy,
+  children,
+}: {
+  title: string;
+  onClick: () => void;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      disabled={busy}
+      onClick={onClick}
+      className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+    >
+      {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : children}
+    </button>
+  );
+}
+
+function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () => void }) {
+  const { act, busy } = useAct();
+  const [form, setForm] = useState({
+    displayName: board.displayName ?? '',
+    careersUrl: board.careersUrl ?? '',
+    primaryDomain: board.primaryDomain ?? '',
+    noticeContact: board.noticeContact ?? '',
+    cadenceMinutes: board.cadenceMinutes?.toString() ?? '',
+    postsForOthers: board.postsForOthers,
+    reviewNote: board.reviewNote ?? '',
+  });
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
+    setForm((f) => ({ ...f, [k]: v }));
+
+  async function save() {
+    const body: BoardUpdate = {
+      displayName: form.displayName.trim() || null,
+      careersUrl: form.careersUrl.trim() || null,
+      primaryDomain: form.primaryDomain.trim() || null,
+      noticeContact: form.noticeContact.trim() || null,
+      cadenceMinutes: form.cadenceMinutes ? Number(form.cadenceMinutes) : null,
+      postsForOthers: form.postsForOthers,
+      reviewNote: form.reviewNote.trim() || null,
+    };
+    const done = await act('save', () => xjService.updateBoard(board.id, body), {
+      success: 'Board saved',
+    });
+    if (done) onClose();
+  }
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="lg"
+      title={`Edit ${board.displayName ?? board.boardKey}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button isLoading={busy === 'save'} onClick={save}>
+            Save
+          </Button>
+        </div>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Display name">
+          <input
+            className={inputCls}
+            value={form.displayName}
+            onChange={(e) => set('displayName', e.target.value)}
+          />
+        </Field>
+        <Field label="Notice contact" hint="Where the employer's notice goes.">
+          <input
+            type="email"
+            className={inputCls}
+            value={form.noticeContact}
+            onChange={(e) => set('noticeContact', e.target.value)}
+          />
+        </Field>
+        <Field label="Careers page">
+          <input
+            className={inputCls}
+            value={form.careersUrl}
+            onChange={(e) => set('careersUrl', e.target.value)}
+          />
+        </Field>
+        <Field label="Employer domain">
+          <input
+            className={inputCls}
+            value={form.primaryDomain}
+            onChange={(e) => set('primaryDomain', e.target.value)}
+          />
+        </Field>
+        <Field label="Cadence (minutes)" hint="Empty: the source's schedule. At least 30.">
+          <input
+            type="number"
+            min={30}
+            className={inputCls}
+            value={form.cadenceMinutes}
+            onChange={(e) => set('cadenceMinutes', e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Posts for other employers"
+          hint="A recruiter or staffing board: jobs name their real employer."
+        >
+          <Select
+            value={form.postsForOthers ? 'yes' : 'no'}
+            onChange={(v) => set('postsForOthers', v === 'yes')}
+            options={[
+              { value: 'no', label: 'No — its own jobs' },
+              { value: 'yes', label: 'Yes' },
+            ]}
+          />
+        </Field>
+        <Field label="Review note" className="sm:col-span-2">
+          <textarea
+            rows={2}
+            className={textareaCls}
+            value={form.reviewNote}
+            onChange={(e) => set('reviewNote', e.target.value)}
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function BoardAddModal({ sourceId, onClose }: { sourceId: string; onClose: () => void }) {
+  const { act, busy } = useAct();
+  const [boardKey, setBoardKey] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [careersUrl, setCareersUrl] = useState('');
+  const [approve, setApprove] = useState(false);
+
+  async function save() {
+    const done = await act(
+      'add',
+      () =>
+        xjService.createBoard({
+          sourceId,
+          boardKey: boardKey.trim(),
+          displayName: displayName.trim() || undefined,
+          careersUrl: careersUrl.trim() || undefined,
+          approve,
+        }),
+      { success: approve ? 'Board added and approved' : 'Board added for review' },
+    );
+    if (done) onClose();
+  }
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Add a board"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button isLoading={busy === 'add'} disabled={!boardKey.trim()} onClick={save}>
+            Add board
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <Field
+          label="Board key"
+          hint="The employer's account on the provider, as it appears in its board URL."
+        >
+          <input
+            className={`${inputCls} font-mono`}
+            value={boardKey}
+            onChange={(e) => setBoardKey(e.target.value)}
+          />
+        </Field>
+        <Field label="Display name">
+          <input
+            className={inputCls}
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+        </Field>
+        <Field label="Careers page">
+          <input
+            className={inputCls}
+            value={careersUrl}
+            onChange={(e) => setCareersUrl(e.target.value)}
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={approve}
+            onChange={(e) => setApprove(e.target.checked)}
+            className="accent-primary h-4 w-4"
+          />
+          Approve now (a public careers API board&apos;s employer is sent the notice)
+        </label>
+      </div>
+    </Modal>
+  );
+}

@@ -19,6 +19,10 @@ export interface AdminStats {
   expiredJobs?: number;
   newJobsThisWeek?: number;
   newJobsThisMonth?: number;
+  /** Jobs from the external jobs engine; the job fields above are employers' only */
+  externalJobs?: number;
+  externalActiveJobs?: number;
+  externalNewJobsThisWeek?: number;
   applicationsThisWeek?: number;
   applicationConversionRate?: number;
   verificationsApproved?: number;

@@ -97,7 +97,10 @@ docker compose exec -T mailserver setup alias add webmaster@hireadda.in admin@hi
 docker compose exec -T mailserver setup alias add info@hireadda.in support@hireadda.in
 docker compose exec -T mailserver setup alias add contact@hireadda.in support@hireadda.in
 docker compose exec -T mailserver setup alias add help@hireadda.in support@hireadda.in
-log "Aliases created (postmaster, abuse, webmaster → admin; info, contact, help → support)"
+# External jobs: takedown requests (3-hour SLA) and the crawler's contact address.
+docker compose exec -T mailserver setup alias add takedown@hireadda.in support@hireadda.in
+docker compose exec -T mailserver setup alias add bot@hireadda.in support@hireadda.in
+log "Aliases created (postmaster, abuse, webmaster → admin; info, contact, help, takedown, bot → support)"
 
 # ── Step 5: Generate DKIM keys ──
 log "Step 5: Generating DKIM keys..."

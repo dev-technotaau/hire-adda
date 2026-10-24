@@ -46,6 +46,13 @@ export const DIGEST_CATEGORIES = {
   /** Candidate: saved jobs about to close. */
   saved_jobs_closing: { audience: 'CANDIDATE', default: 'DAILY' },
   /**
+   * Candidate: "new jobs match your profile" — the coalesced match digest
+   * (matching.worker.ts), fed by new postings and by profile edits. Event-
+   * triggered, so the cadence is a daily cap (task 0.8): without it a stream
+   * of new jobs (external ones above all) could send one every 10 minutes.
+   */
+  job_match: { audience: 'CANDIDATE', default: 'DAILY' },
+  /**
    * Candidate: "more roles like the one you applied to".
    * Event-TRIGGERED but policy-gated, and the cadence acts as a rate limit —
    * someone who applies to ten jobs in an afternoon gets one follow-up, not
@@ -102,6 +109,21 @@ export interface DigestDecision {
   ok: boolean;
   /** Machine-readable reason, for logging and for the ops dashboard. */
   reason?: 'opted_out' | 'not_due' | 'quiet_hours' | 'rate_capped' | 'no_profile';
+  /**
+   * When a held send could go instead: when the cadence makes it due, when
+   * quiet hours end, or when the daily budget frees a slot. Event-triggered
+   * senders reschedule for it; cron senders just wait for their next tick.
+   */
+  retryAt?: Date;
+}
+
+/** The first moment after `now` (to the hour) outside the user's quiet window. */
+function quietWindowEnds(prefs: DigestPrefs, now: Date): Date {
+  for (let h = 1; h <= 24; h++) {
+    const at = new Date(now.getTime() + h * 3600_000);
+    if (!inQuietHours(prefs, at)) return at;
+  }
+  return new Date(now.getTime() + 24 * 3600_000);
 }
 
 /** Read the digest block out of the role-appropriate profile. */
@@ -197,21 +219,40 @@ export async function canSend(
     // Due yet?
     if (lastSentAt) {
       const elapsed = now.getTime() - lastSentAt.getTime();
-      if (elapsed < DUE_AFTER_MS[cadence]) return { ok: false, reason: 'not_due' };
+      if (elapsed < DUE_AFTER_MS[cadence]) {
+        return {
+          ok: false,
+          reason: 'not_due',
+          retryAt: new Date(lastSentAt.getTime() + DUE_AFTER_MS[cadence]),
+        };
+      }
     }
 
-    if (inQuietHours(loaded.prefs, now)) return { ok: false, reason: 'quiet_hours' };
+    if (inQuietHours(loaded.prefs, now)) {
+      return { ok: false, reason: 'quiet_hours', retryAt: quietWindowEnds(loaded.prefs, now) };
+    }
 
     // Shared budget across every recurring category.
     const since = new Date(now.getTime() - 24 * 3600_000);
-    const recent = await prisma.notification.count({
-      where: {
-        userId,
-        createdAt: { gte: since },
-        category: { in: Object.keys(DIGEST_CATEGORIES) },
-      },
-    });
-    if (recent >= DAILY_RECURRING_CAP) return { ok: false, reason: 'rate_capped' };
+    const counted = {
+      userId,
+      createdAt: { gte: since },
+      category: { in: Object.keys(DIGEST_CATEGORIES) },
+    };
+    const recent = await prisma.notification.count({ where: counted });
+    if (recent >= DAILY_RECURRING_CAP) {
+      // A slot frees up 24 h after the oldest send still in the window.
+      const oldest = await prisma.notification.findFirst({
+        where: counted,
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      });
+      return {
+        ok: false,
+        reason: 'rate_capped',
+        retryAt: new Date((oldest?.createdAt ?? now).getTime() + 24 * 3600_000),
+      };
+    }
 
     return { ok: true };
   } catch (error) {

@@ -399,6 +399,14 @@ async function notifyEmployerOfLeadResponse(
         : 'responded to';
   const roleRef = lead.jobPost?.title ? ` for ${lead.jobPost.title}` : '';
   const inboxUrl = `${env.FRONTEND_URL ?? 'https://hireadda.in'}/employer/vendor/requests`;
+  const { vendorLeadResponseEmail } = await import('../templates/email/vendor');
+  const tmpl = vendorLeadResponseEmail({
+    vendorName: vendorBusinessName,
+    verb,
+    jobTitle: lead.jobPost?.title ?? null,
+    responseText: lead.responseText,
+    requestsUrl: inboxUrl,
+  });
   await notificationService.send({
     userId: lead.employer.id,
     title: `${vendorBusinessName} ${verb} your hiring request`,
@@ -410,14 +418,9 @@ async function notifyEmployerOfLeadResponse(
     channels: ['in_app', 'email', 'fcm', 'web_push'],
     emailOptions: {
       to: lead.employer.email,
-      subject: `${vendorBusinessName} ${verb} your hiring request`,
-      html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
-        <h2 style="color:#2563eb;">${vendorBusinessName} ${verb} your request</h2>
-        <p>Your hiring requirement${roleRef} just got a response from a recruitment partner.</p>
-        ${lead.responseText ? `<blockquote style="border-left:3px solid #16a34a;padding-left:12px;color:#374151;">${lead.responseText}</blockquote>` : ''}
-        <a href="${inboxUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;margin-top:16px;">View your requests</a>
-      </div>`,
-      text: `${vendorBusinessName} ${verb} your hiring requirement${roleRef}.${lead.responseText ? `\n\n"${lead.responseText}"` : ''}\n\n${inboxUrl}`,
+      subject: tmpl.subject,
+      html: tmpl.html,
+      text: tmpl.text,
     },
   });
 }
@@ -1064,6 +1067,9 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
     status: JobStatus.OPEN,
     postingVisibility: { in: ['PUBLIC', 'BOTH'] },
     isConfidential: false,
+    // Jobs employers posted here only: external jobs (other sites' openings)
+    // aren't leads to sell (external-jobs-free-routes-scope.md §3.18).
+    origin: 'NATIVE',
     ...(ownCompany ? { companyId: { not: ownCompany.id } } : {}),
   };
   if (args.keyword?.trim()) {
@@ -1244,6 +1250,7 @@ export async function revealJobContact(args: {
       id: true,
       title: true,
       isConfidential: true,
+      origin: true,
       company: {
         select: {
           userId: true,
@@ -1257,6 +1264,9 @@ export async function revealJobContact(args: {
     },
   });
   if (!job) throw new NotFoundError('Job posting not found');
+  if (job.origin === 'EXTERNAL') {
+    throw new BadRequestError('This job comes from another site: apply through its own page');
+  }
   if (job.isConfidential) {
     throw new BadRequestError('This posting is confidential — contact details are not available');
   }
@@ -1339,11 +1349,13 @@ export async function revealJobContact(args: {
  * notification preferences via the `vendor_contact_revealed` category.
  */
 async function notifyEmployerOfContactReveal(args: {
-  employerUserId: string;
+  /** Null for an unclaimed company (external jobs), which has no owner to tell */
+  employerUserId: string | null;
   revealerUserId: string;
   jobPostId: string;
   jobTitle: string;
 }): Promise<void> {
+  if (!args.employerUserId) return;
   const [employer, vendor] = await Promise.all([
     prisma.user.findUnique({
       where: { id: args.employerUserId },
@@ -1360,6 +1372,13 @@ async function notifyEmployerOfContactReveal(args: {
   const base = env.FRONTEND_URL ?? 'https://hireadda.in';
   const vendorUrl = `${base}/vendors/${vendor.slug}`;
   const jobRef = args.jobTitle ? ` for "${args.jobTitle}"` : '';
+  const { vendorContactRevealedEmail } = await import('../templates/email/vendor');
+  const tmpl = vendorContactRevealedEmail({
+    vendorName: vendor.businessName,
+    jobTitle: args.jobTitle,
+    vendorUrl,
+    settingsUrl: `${base}/employer/settings?tab=notifications`,
+  });
   await notificationService.send({
     userId: employer.id,
     title: 'A recruitment partner viewed your contact details',
@@ -1369,14 +1388,9 @@ async function notifyEmployerOfContactReveal(args: {
     channels: ['in_app', 'email', 'fcm', 'web_push'],
     emailOptions: {
       to: employer.email,
-      subject: `${vendor.businessName} viewed your hiring contact details`,
-      html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
-        <h2 style="color:#2563eb;">A recruitment partner may reach out</h2>
-        <p><strong>${vendor.businessName}</strong>, a recruitment partner on Hire Adda, accessed your contact details${jobRef} and may contact you to help fill the role.</p>
-        <a href="${vendorUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;margin-top:16px;">View their profile</a>
-        <p style="color:#6b7280;font-size:12px;margin-top:16px;">You can manage these alerts in your notification settings.</p>
-      </div>`,
-      text: `${vendor.businessName}, a recruitment partner, accessed your contact details${jobRef} and may reach out to help you hire.\n\nView their profile: ${vendorUrl}`,
+      subject: tmpl.subject,
+      html: tmpl.html,
+      text: tmpl.text,
     },
   });
 }

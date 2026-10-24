@@ -64,7 +64,9 @@ export async function listTeams(args: ListTeamsArgs = {}) {
   const page = Math.max(1, Math.floor(args.page ?? 1));
   const limit = Math.min(100, Math.max(1, Math.floor(args.limit ?? 25)));
   const skip = (page - 1) * limit;
-  const where: Prisma.CompanyProfileWhereInput = {};
+  // Teams belong to companies with an owner; an unclaimed company (external
+  // jobs) has none.
+  const where: Prisma.CompanyProfileWhereInput = { userId: { not: null } };
   if (args.query?.trim()) {
     where.companyName = { contains: args.query.trim(), mode: 'insensitive' };
   }
@@ -94,7 +96,7 @@ export async function listTeams(args: ListTeamsArgs = {}) {
   // Per-company entitlement check — does the owner have an active
   // VENDOR_CONNECT or any plan? We just surface "hasActivePlan" so the
   // table can flag teams whose seat features are about to lapse.
-  const userIds = companies.map((c) => c.userId);
+  const userIds = companies.flatMap((c) => (c.userId ? [c.userId] : []));
   const activeOwnerEnts = await prisma.entitlement.findMany({
     where: {
       userId: { in: userIds },
@@ -106,24 +108,28 @@ export async function listTeams(args: ListTeamsArgs = {}) {
   });
   const activeSet = new Set(activeOwnerEnts.map((r) => r.userId));
 
-  const items = companies.map((c) => {
+  const items = companies.flatMap((c) => {
+    const owner = c.user;
+    if (!c.userId || !owner) return [];
     const active = c.teamMembers.filter((m) => m.status === TeamMemberStatus.ACTIVE).length;
     const pending = c.teamMembers.filter((m) => m.status === TeamMemberStatus.PENDING).length;
-    return {
-      companyId: c.id,
-      companyName: c.companyName,
-      logo: c.logo,
-      ownerUserId: c.userId,
-      ownerEmail: c.user.email,
-      ownerName:
-        [c.user.firstName, c.user.lastName].filter(Boolean).join(' ').trim() || c.user.email,
-      isVerifiedCompany: c.isVerified,
-      activeMembers: active,
-      pendingInvites: pending,
-      totalSeats: 1 + active, // owner + active seats
-      ownerHasActivePlan: activeSet.has(c.userId),
-      createdAt: c.createdAt,
-    };
+    return [
+      {
+        companyId: c.id,
+        companyName: c.companyName,
+        logo: c.logo,
+        ownerUserId: c.userId,
+        ownerEmail: owner.email,
+        ownerName:
+          [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() || owner.email,
+        isVerifiedCompany: c.isVerified,
+        activeMembers: active,
+        pendingInvites: pending,
+        totalSeats: 1 + active, // owner + active seats
+        ownerHasActivePlan: activeSet.has(c.userId),
+        createdAt: c.createdAt,
+      },
+    ];
   });
 
   return {
@@ -151,6 +157,11 @@ export async function getTeamDetail(companyId: string) {
     },
   });
   if (!company) throw new NotFoundError('Company not found');
+  const owner = company.user;
+  const ownerId = company.userId;
+  if (!owner || !ownerId) {
+    throw new NotFoundError('This company has no owner, so no team (an unclaimed company)');
+  }
 
   const seats = await prisma.employerTeamMember.findMany({
     where: { companyId },
@@ -184,7 +195,7 @@ export async function getTeamDetail(companyId: string) {
       reason: 'CONSUME',
       delta: { lt: 0 },
       createdAt: { gte: since },
-      entitlementResource: { entitlement: { userId: company.userId } },
+      entitlementResource: { entitlement: { userId: ownerId } },
     },
     select: {
       userId: true,
@@ -207,20 +218,18 @@ export async function getTeamDetail(companyId: string) {
     company,
     members: [
       {
-        id: `owner:${company.user.id}`,
-        userId: company.user.id,
-        email: company.user.email,
-        name:
-          [company.user.firstName, company.user.lastName].filter(Boolean).join(' ').trim() ||
-          company.user.email,
-        avatar: company.user.avatar ?? null,
+        id: `owner:${owner.id}`,
+        userId: owner.id,
+        email: owner.email,
+        name: [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() || owner.email,
+        avatar: owner.avatar ?? null,
         role: TeamRole.OWNER,
         status: TeamMemberStatus.ACTIVE,
         invitedAt: null,
         joinedAt: null,
         revokedAt: null,
         isOwner: true,
-        usage30d: byUser.get(company.user.id) ?? { perUnit: {}, total: 0 },
+        usage30d: byUser.get(owner.id) ?? { perUnit: {}, total: 0 },
       },
       ...seats.map((s) => ({
         id: s.id,

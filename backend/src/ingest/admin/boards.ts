@@ -1,0 +1,406 @@
+import { getDomain } from 'tldts';
+import { z } from 'zod';
+import {
+  ExternalJobState,
+  IngestOperation,
+  IngestTrigger,
+  JobBoardStatus,
+  JobSourceLegalBasis,
+  Prisma,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import { AppError } from '../../middleware/error';
+import { connectorFor } from '../connectors/registry';
+import { detectJobBoard } from '../discovery/ats-fingerprints';
+import { upsertDiscoveredBoard } from '../discovery/discover';
+import { normaliseSeedWebsite } from '../discovery/seed-website';
+import { approveBoard, pauseBoard, rejectBoard, resumeBoard } from '../notices/boards';
+import { createRun } from '../scheduler/operations';
+import { ExternalCloseReason, purgeRecords } from '../persist/lifecycle';
+import { countsBy, csvList, pageArgs, paged, serialiseRun } from './util';
+
+/**
+ * Boards (free-routes §3.13, §4.7; master §9.1 "Boards" tab) and the
+ * discovery seed list: the candidate-board review, cadence and contacts,
+ * pause and resume, and the employers board discovery fingerprints.
+ */
+
+/** R1's minimum polling interval (§4.0). */
+const MIN_CADENCE_MINUTES = 30;
+
+export const boardFilterSchema = z.object({
+  sourceId: z.string().uuid().optional(),
+  routeId: z.string().uuid().optional(),
+  status: csvList(z.nativeEnum(JobBoardStatus)).optional(),
+  q: z.string().trim().max(200).optional(),
+  discoveredVia: z.string().trim().max(40).optional(),
+  postsForOthers: z.enum(['yes', 'no']).optional(),
+  consent: z.enum(['yes', 'no']).optional(),
+  sort: z.enum(['discovered', 'name', 'india', 'lastRun']).default('discovered'),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export function boardWhere(f: z.infer<typeof boardFilterSchema>): Prisma.JobSourceBoardWhereInput {
+  const where: Prisma.JobSourceBoardWhereInput = {};
+  if (f.sourceId) where.sourceId = f.sourceId;
+  if (f.routeId) where.source = { routeId: f.routeId };
+  if (f.status?.length) where.status = { in: f.status };
+  if (f.discoveredVia) where.discoveredVia = f.discoveredVia;
+  if (f.postsForOthers) where.postsForOthers = f.postsForOthers === 'yes';
+  if (f.consent === 'yes') where.legalBasis = JobSourceLegalBasis.EMPLOYER_CONSENT;
+  if (f.consent === 'no') {
+    where.OR = [
+      { legalBasis: null },
+      { legalBasis: { not: JobSourceLegalBasis.EMPLOYER_CONSENT } },
+    ];
+  }
+  if (f.q) {
+    where.AND = [
+      {
+        OR: [
+          { boardKey: { contains: f.q, mode: 'insensitive' } },
+          { displayName: { contains: f.q, mode: 'insensitive' } },
+          { primaryDomain: { contains: f.q.toLowerCase() } },
+        ],
+      },
+    ];
+  }
+  return where;
+}
+
+export async function listBoards(f: z.infer<typeof boardFilterSchema>) {
+  const p = pageArgs(f);
+  const where = boardWhere(f);
+  const orderBy: Prisma.JobSourceBoardOrderByWithRelationInput[] =
+    f.sort === 'name'
+      ? [{ displayName: 'asc' }, { boardKey: 'asc' }]
+      : f.sort === 'india'
+        ? [{ lastIndiaCount: { sort: 'desc', nulls: 'last' } }]
+        : f.sort === 'lastRun'
+          ? [{ lastFetchAt: { sort: 'desc', nulls: 'last' } }]
+          : [{ discoveredAt: 'desc' }];
+  const [rows, total, statuses] = await Promise.all([
+    prisma.jobSourceBoard.findMany({
+      where,
+      orderBy,
+      omit: { credentialsEnc: true },
+      skip: p.skip,
+      take: p.take,
+      include: {
+        source: {
+          select: { id: true, key: true, displayName: true, kind: true, legalBasis: true },
+        },
+        company: { select: { id: true, companyName: true, slug: true, claimStatus: true } },
+      },
+    }),
+    prisma.jobSourceBoard.count({ where }),
+    prisma.jobSourceBoard.groupBy({
+      by: ['status'],
+      where: f.sourceId ? { sourceId: f.sourceId } : {},
+      _count: { _all: true },
+    }),
+  ]);
+  const live = rows.length
+    ? countsBy(
+        await prisma.externalJobLink.groupBy({
+          by: ['boardId'],
+          where: { boardId: { in: rows.map((r) => r.id) }, state: ExternalJobState.ACTIVE },
+          _count: { _all: true },
+        }),
+        'boardId'
+      )
+    : {};
+  const items = rows.map((b) => ({
+    ...b,
+    live: live[b.id] ?? 0,
+    boardUrl: connectorFor(b.source.kind).boardUrl?.(b.boardKey) ?? null,
+    effectiveLegalBasis: b.legalBasis ?? b.source.legalBasis,
+  }));
+  return { ...paged(items, total, p), statusCounts: countsBy(statuses, 'status') };
+}
+
+export async function boardDetail(id: string) {
+  const board = await prisma.jobSourceBoard.findUnique({
+    where: { id },
+    omit: { credentialsEnc: true },
+    include: {
+      source: {
+        select: {
+          id: true,
+          key: true,
+          displayName: true,
+          kind: true,
+          legalBasis: true,
+          routeId: true,
+        },
+      },
+      company: {
+        select: { id: true, companyName: true, slug: true, claimStatus: true, origin: true },
+      },
+      notices: { orderBy: { createdAt: 'desc' }, take: 10 },
+      noticeEvents: { orderBy: { createdAt: 'desc' }, take: 50 },
+      runs: { orderBy: { startedAt: 'desc' }, take: 20, omit: { preview: true } },
+    },
+  });
+  if (!board) throw new AppError('Board not found', 404);
+  const states = countsBy(
+    await prisma.externalJobLink.groupBy({
+      by: ['state'],
+      where: { boardId: id },
+      _count: { _all: true },
+    }),
+    'state'
+  );
+  return {
+    ...board,
+    runs: board.runs.map(serialiseRun),
+    records: states,
+    boardUrl: connectorFor(board.source.kind).boardUrl?.(board.boardKey) ?? null,
+    effectiveLegalBasis: board.legalBasis ?? board.source.legalBasis,
+  };
+}
+
+export const boardCreateSchema = z.object({
+  sourceId: z.string().uuid(),
+  boardKey: z.string().trim().min(1).max(200),
+  displayName: z.string().trim().max(200).optional(),
+  careersUrl: z.string().url().max(500).optional(),
+  approve: z.boolean().default(false),
+});
+
+/** A super-admin adds a board by hand (an employer's account they know). */
+export async function createBoard(input: z.infer<typeof boardCreateSchema>, actorId: string) {
+  const source = await prisma.jobSource.findUnique({ where: { id: input.sourceId } });
+  if (!source) throw new AppError('Source not found', 404);
+  const connector = connectorFor(source.kind);
+  if (!connector.multiBoard) throw new AppError(`${connector.label} has no boards`, 400);
+  if (input.careersUrl && detectJobBoard(input.careersUrl)) {
+    throw new AppError('That careers URL is on a job board (rule L2)', 400, 'JOB_BOARD_HOST');
+  }
+  const outcome = await upsertDiscoveredBoard(source.id, {
+    boardKey: input.boardKey,
+    displayName: input.displayName ?? null,
+    careersUrl: input.careersUrl ?? null,
+    primaryDomain: input.careersUrl ? getDomain(input.careersUrl) : null,
+    discoveredVia: 'admin',
+  });
+  if (outcome === 'skipped') {
+    throw new AppError('This board was rejected or opted out; it is not brought back', 409);
+  }
+  const board = await prisma.jobSourceBoard.findUniqueOrThrow({
+    where: { sourceId_boardKey: { sourceId: source.id, boardKey: input.boardKey } },
+  });
+  if (input.approve && board.status === JobBoardStatus.CANDIDATE) {
+    await approveBoard(board.id, actorId);
+  }
+  return prisma.jobSourceBoard.findUniqueOrThrow({
+    where: { id: board.id },
+    omit: { credentialsEnc: true },
+  });
+}
+
+export const boardUpdateSchema = z.object({
+  displayName: z.string().trim().max(200).nullable().optional(),
+  careersUrl: z.string().url().max(500).nullable().optional(),
+  primaryDomain: z.string().trim().toLowerCase().max(200).nullable().optional(),
+  noticeContact: z.string().trim().toLowerCase().email().max(200).nullable().optional(),
+  cadenceMinutes: z
+    .number()
+    .int()
+    .min(MIN_CADENCE_MINUTES)
+    .max(7 * 1440)
+    .nullable()
+    .optional(),
+  companyId: z.string().uuid().nullable().optional(),
+  postsForOthers: z.boolean().optional(),
+  reviewNote: z.string().trim().max(2000).nullable().optional(),
+});
+
+export async function updateBoard(id: string, input: z.infer<typeof boardUpdateSchema>) {
+  if (input.careersUrl && detectJobBoard(input.careersUrl)) {
+    throw new AppError('That careers URL is on a job board (rule L2)', 400, 'JOB_BOARD_HOST');
+  }
+  if (input.companyId) {
+    const company = await prisma.companyProfile.findUnique({
+      where: { id: input.companyId },
+      select: { id: true },
+    });
+    if (!company) throw new AppError('Company not found', 404);
+  }
+  return prisma.jobSourceBoard.update({
+    where: { id },
+    omit: { credentialsEnc: true },
+    data: {
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      ...(input.careersUrl !== undefined ? { careersUrl: input.careersUrl } : {}),
+      ...(input.primaryDomain !== undefined ? { primaryDomain: input.primaryDomain } : {}),
+      ...(input.noticeContact !== undefined ? { noticeContact: input.noticeContact } : {}),
+      ...(input.cadenceMinutes !== undefined ? { cadenceMinutes: input.cadenceMinutes } : {}),
+      ...(input.companyId !== undefined ? { companyId: input.companyId } : {}),
+      ...(input.postsForOthers !== undefined ? { postsForOthers: input.postsForOthers } : {}),
+      ...(input.reviewNote !== undefined ? { reviewNote: input.reviewNote } : {}),
+    },
+  });
+}
+
+export const boardActionSchema = z.object({
+  action: z.enum(['approve', 'reject', 'pause', 'resume', 'run', 'purge']),
+  note: z.string().trim().max(2000).optional(),
+  until: z.string().datetime().optional(),
+});
+
+/** One board action; the bulk endpoint applies it to many. */
+export async function boardAction(
+  id: string,
+  input: z.infer<typeof boardActionSchema>,
+  actorId: string
+) {
+  switch (input.action) {
+    case 'approve':
+      return approveBoard(id, actorId, input.note);
+    case 'reject':
+      await rejectBoard(id, actorId, input.note);
+      return { status: JobBoardStatus.REJECTED };
+    case 'pause':
+      await pauseBoard(id, actorId, input.until ? new Date(input.until) : null);
+      return { status: JobBoardStatus.PAUSED };
+    case 'resume':
+      await resumeBoard(id, actorId);
+      return { status: JobBoardStatus.ACTIVE };
+    case 'run': {
+      const board = await prisma.jobSourceBoard.findUnique({ where: { id } });
+      if (!board) throw new AppError('Board not found', 404);
+      if (board.status !== JobBoardStatus.ACTIVE) {
+        throw new AppError('Only an active board runs', 409);
+      }
+      return createRun({
+        sourceId: board.sourceId,
+        boardId: id,
+        operation: IngestOperation.FETCH_NEW,
+        trigger: IngestTrigger.MANUAL,
+        triggeredBy: actorId,
+      });
+    }
+    case 'purge': {
+      const purged = await purgeRecords({ boardId: id }, ExternalCloseReason.PURGED, actorId);
+      return { purged };
+    }
+  }
+}
+
+export const boardBulkSchema = boardActionSchema.extend({
+  ids: z.array(z.string().uuid()).min(1).max(500),
+});
+
+export async function bulkBoards(input: z.infer<typeof boardBulkSchema>, actorId: string) {
+  let succeeded = 0;
+  const failures: Array<{ id: string; error: string }> = [];
+  for (const id of input.ids) {
+    try {
+      await boardAction(id, input, actorId);
+      succeeded++;
+    } catch (err) {
+      failures.push({ id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return { succeeded, failed: failures.length, failures: failures.slice(0, 50) };
+}
+
+// ── Discovery seeds (task 1.8) ─────────────────────────────────────────
+
+export const seedFilterSchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  origin: z.string().trim().max(40).optional(),
+  status: z.string().trim().max(40).optional(),
+  found: z.enum(['ats', 'none', 'jobboards']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export async function listSeeds(f: z.infer<typeof seedFilterSchema>) {
+  const p = pageArgs(f);
+  const where: Prisma.IngestDiscoverySeedWhereInput = {};
+  if (f.q) {
+    where.OR = [
+      { name: { contains: f.q, mode: 'insensitive' } },
+      { domain: { contains: f.q.toLowerCase() } },
+    ];
+  }
+  if (f.origin) where.origin = f.origin;
+  if (f.status) where.lastStatus = f.status;
+  if (f.found === 'ats') {
+    where.NOT = [{ atsRefs: { equals: Prisma.DbNull } }, { atsRefs: { equals: [] } }];
+  }
+  if (f.found === 'none') {
+    where.OR = [{ atsRefs: { equals: Prisma.DbNull } }, { atsRefs: { equals: [] } }];
+  }
+  if (f.found === 'jobboards') where.jobBoards = { isEmpty: false };
+  const [items, total, origins] = await Promise.all([
+    prisma.ingestDiscoverySeed.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: p.skip,
+      take: p.take,
+    }),
+    prisma.ingestDiscoverySeed.count({ where }),
+    prisma.ingestDiscoverySeed.groupBy({ by: ['origin'], _count: { _all: true } }),
+  ]);
+  return { ...paged(items, total, p), originCounts: countsBy(origins, 'origin') };
+}
+
+export const seedCreateSchema = z.object({
+  seeds: z
+    .array(
+      z.object({
+        name: z.string().trim().min(2).max(200),
+        website: z.string().trim().max(500).optional(),
+        scope: z.enum(['INDIA', 'GLOBAL']).default('INDIA'),
+      })
+    )
+    .min(1)
+    .max(5000),
+});
+
+/** Add employers to fingerprint (one or a pasted list); known domains are skipped. */
+export async function addSeeds(input: z.infer<typeof seedCreateSchema>, actorId: string) {
+  let added = 0;
+  let skipped = 0;
+  const refused: string[] = [];
+  for (const s of input.seeds) {
+    const { website, domain } = normaliseSeedWebsite(s.website);
+    if (website && detectJobBoard(website)) {
+      refused.push(s.name);
+      continue;
+    }
+    try {
+      await prisma.ingestDiscoverySeed.create({
+        data: {
+          name: s.name,
+          website,
+          domain,
+          scope: s.scope,
+          origin: 'admin',
+          submittedBy: actorId,
+        },
+      });
+      added++;
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') skipped++;
+      else throw err;
+    }
+  }
+  return { added, skipped, refused };
+}
+
+/** Fingerprint and probe a seed again at the next discovery run. */
+export async function resetSeed(id: string) {
+  return prisma.ingestDiscoverySeed.update({
+    where: { id },
+    data: { lastFingerprintAt: null, lastStatus: null, probedKinds: [], lastProbeAt: null },
+  });
+}
+
+export async function deleteSeed(id: string) {
+  await prisma.ingestDiscoverySeed.delete({ where: { id } });
+}

@@ -320,6 +320,19 @@ const envSchema = z
       .enum(['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly'])
       .default('info'),
 
+    // External jobs engine (external-jobs-free-routes-scope.md). All optional:
+    // the engine runs in its own Deployment (dist/ingest-worker.js).
+    INGEST_NOTICE_SECRET: z.string().min(32).optional(), // HMAC for notice/opt-out links (else JWT_SECRET)
+    INGEST_IP_HASH_SECRET: z.string().min(32).optional(), // HMAC for click/report IP hashes (else COOKIE_SECRET)
+    INGEST_TAKEDOWN_ADDRESS: z.string().email().optional(), // the takedown mailbox (default takedown@hireadda.in)
+    INGEST_WORKER_INLINE: z.enum(['true', 'false']).optional(), // run the engine inside the API (dev only)
+    INGEST_METRICS_PORT: z.string().optional(), // the ingest worker's metrics/health port (default 9464)
+    INGEST_WORK_DIR: z.string().optional(), // scratch space for downloaded feeds (default os.tmpdir()/ingest)
+    // Google Indexing API for job pages (task 2.9): a service account that is an
+    // owner of the Search Console property; off when unset.
+    INGEST_INDEXING_SERVICE_ACCOUNT: z.string().optional(),
+    INGEST_INDEXING_DAILY_QUOTA: z.coerce.number().int().min(0).max(100_000).default(200),
+
     // Webhooks
     WEBHOOK_SECRET: z.string().min(32, 'WEBHOOK_SECRET must be at least 32 characters').optional(),
     WEBHOOK_CALLBACK_URL: z.string().optional(),

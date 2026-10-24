@@ -1,5 +1,7 @@
 import type { Job } from 'bullmq';
 import { prisma } from '../config/prisma';
+import { jobSurfaceWhere } from '../ingest/surface-scope';
+import { searchService } from '../services/search.service';
 import logger from '../config/logger';
 import { notificationService, type NotificationChannel } from '../services/notification.service';
 import { digestPolicy, type DigestCategory } from '../services/digest-policy.service';
@@ -185,6 +187,8 @@ export const handleFollowedCompanyJobsDigest = (job: Job) => {
           status: 'OPEN',
           // Went live this week — a job scheduled ahead is new when published.
           publishedAt: { gte: since },
+          // External jobs only from sources whose policy reaches followers.
+          AND: [await jobSurfaceWhere('followerDigest')],
         },
         select: {
           id: true,
@@ -337,8 +341,10 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
       if (!company) return null;
 
       const since = new Date(now.getTime() - days(7));
+      // Their own postings only: an external job attached to the company was
+      // never matched for them (external-jobs-free-routes-scope.md §3.6).
       const openJobs = await prisma.jobPost.findMany({
-        where: { companyId: company.id, status: 'OPEN' },
+        where: { companyId: company.id, status: 'OPEN', origin: 'NATIVE' },
         select: { id: true, title: true },
         take: 25,
       });
@@ -573,28 +579,57 @@ export async function handleSimilarJobsNudge(job: Job) {
   });
   const excludeIds = [jobId, ...applied.map((a) => a.jobId)];
 
-  const similar = await prisma.jobPost.findMany({
-    where: {
-      status: 'OPEN',
-      id: { notIn: excludeIds },
-      // Not the same company — "more of the same employer" reads as a plug.
-      companyId: { not: source.companyId },
-      OR: [
-        ...(source.roleCategory ? [{ roleCategory: source.roleCategory }] : []),
-        ...(source.skillsRequired.length
-          ? [{ skillsRequired: { hasSome: source.skillsRequired.slice(0, 10) } }]
-          : []),
-      ],
+  // OpenSearch first (more like this, native employers first); the database
+  // when search is off. External jobs only where their source allows match
+  // digests, and never from the same company: "more of the same employer"
+  // reads as a plug.
+  const select = {
+    id: true,
+    title: true,
+    location: true,
+    company: { select: { companyName: true } },
+  } as const;
+  const onDigest = await jobSurfaceWhere('matchDigest');
+  const ids = await searchService.relatedJobIds(
+    {
+      id: jobId,
+      title: source.title,
+      skillsRequired: source.skillsRequired,
+      roleCategory: source.roleCategory,
     },
-    select: {
-      id: true,
-      title: true,
-      location: true,
-      company: { select: { companyName: true } },
-    },
-    orderBy: { publishedAt: 'desc' },
-    take: 5,
-  });
+    { size: 15, surface: 'matchDigest', excludeIds }
+  );
+  const similar = ids?.length
+    ? (
+        await prisma.jobPost.findMany({
+          where: {
+            id: { in: ids },
+            status: 'OPEN',
+            companyId: { not: source.companyId },
+            AND: [onDigest],
+          },
+          select,
+        })
+      )
+        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+        .slice(0, 5)
+    : await prisma.jobPost.findMany({
+        where: {
+          status: 'OPEN',
+          id: { notIn: excludeIds },
+          companyId: { not: source.companyId },
+          OR: [
+            ...(source.roleCategory ? [{ roleCategory: source.roleCategory }] : []),
+            ...(source.skillsRequired.length
+              ? [{ skillsRequired: { hasSome: source.skillsRequired.slice(0, 10) } }]
+              : []),
+          ],
+          AND: [onDigest],
+        },
+        select,
+        orderBy: [{ origin: 'asc' }, { publishedAt: 'desc' }],
+        take: 5,
+      });
 
   if (similar.length === 0) return { sent: 0, reason: 'no_similar' };
 

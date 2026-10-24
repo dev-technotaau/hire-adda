@@ -7,16 +7,47 @@
  * and the soft-wall behave correctly.
  */
 import type { Request, Response, NextFunction } from 'express';
-import { searchPublicJobs, getPublicJobBySlug } from '../services/public-jobs.service';
+import {
+  searchPublicJobs,
+  getPublicJobBySlug,
+  getEndedJobSummary,
+  countPublicJobsMatching,
+  type PublicJobSearchInput,
+} from '../services/public-jobs.service';
 import {
   searchPublicCompanies,
   getPublicCompanyBySlug,
   getCompanyJobs,
 } from '../services/public-companies.service';
 import { BadRequestError } from '../exceptions';
+import { bffSecretMatches } from '../config/csrf';
+import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
 
 function isAuthenticated(req: Request): boolean {
   return Boolean((req as any).user?.id);
+}
+
+/**
+ * A server-side render by the Next.js frontend (listing and landing pages,
+ * feeds, sitemaps): it carries the BFF secret AND says it is the server with
+ * `x-bff-caller: server`. The secret alone proves nothing here — the BFF proxy
+ * adds it to every browser call it forwards — but the proxy never forwards
+ * `x-bff-caller`, so a browser can't claim to be a render.
+ *
+ * Renders see past the guest result cap and may ask for bigger pages (task
+ * 0.9), but get no signed-in detail: what they fetch is shown to everyone.
+ */
+export function isServerRender(req: Request): boolean {
+  return (
+    req.headers['x-bff-caller'] === 'server' &&
+    bffSecretMatches(req.headers['x-bff-secret'] as string | undefined)
+  );
+}
+
+/** Which version of a public list a request gets: signed in, server render or guest. */
+export function audienceBucket(req: Request): string {
+  if (isAuthenticated(req)) return 'a1';
+  return isServerRender(req) ? 's1' : 'a0';
 }
 
 function toInt(v: unknown): number | undefined {
@@ -44,33 +75,107 @@ function toIsoDate(v: unknown): string | undefined {
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
+/** A public job search from its query parameters (the listing pages' vocabulary). */
+function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
+  return {
+    query: typeof q.q === 'string' ? q.q : undefined,
+    skills: typeof q.skills === 'string' ? q.skills : undefined,
+    designation: typeof q.designation === 'string' ? q.designation : undefined,
+    cities: typeof q.cities === 'string' ? q.cities : undefined,
+    location: typeof q.location === 'string' ? q.location : undefined,
+    experienceMin: toInt(q.experienceMin),
+    experienceMax: toInt(q.experienceMax),
+    workMode: typeof q.workMode === 'string' ? q.workMode : undefined,
+    jobType: typeof q.jobType === 'string' ? q.jobType : undefined,
+    industry: typeof q.industry === 'string' ? q.industry : undefined,
+    department: typeof q.department === 'string' ? q.department : undefined,
+    category: typeof q.category === 'string' ? q.category : undefined,
+    qualification: typeof q.qualification === 'string' ? q.qualification : undefined,
+    shiftType: typeof q.shiftType === 'string' ? q.shiftType : undefined,
+    salaryMin: toInt(q.salaryMin),
+    salaryMax: toInt(q.salaryMax),
+    postedAfter: toIsoDate(q.postedAfter),
+    sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
+    page: toInt(q.page),
+    limit: toInt(q.limit),
+    cursor: typeof q.cursor === 'string' ? q.cursor : undefined,
+    surface:
+      typeof q.surface === 'string' && (SEARCH_SURFACES as readonly string[]).includes(q.surface)
+        ? (q.surface as SearchSurface)
+        : undefined,
+    origin: q.origin === 'NATIVE' || q.origin === 'EXTERNAL' ? q.origin : undefined,
+    easyApply: q.easyApply === 'true' ? true : undefined,
+  };
+}
+
 export const searchJobs = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const q = req.query;
     const result = await searchPublicJobs({
-      query: typeof q.q === 'string' ? q.q : undefined,
-      skills: typeof q.skills === 'string' ? q.skills : undefined,
-      designation: typeof q.designation === 'string' ? q.designation : undefined,
-      cities: typeof q.cities === 'string' ? q.cities : undefined,
-      location: typeof q.location === 'string' ? q.location : undefined,
-      experienceMin: toInt(q.experienceMin),
-      experienceMax: toInt(q.experienceMax),
-      workMode: typeof q.workMode === 'string' ? q.workMode : undefined,
-      jobType: typeof q.jobType === 'string' ? q.jobType : undefined,
-      industry: typeof q.industry === 'string' ? q.industry : undefined,
-      department: typeof q.department === 'string' ? q.department : undefined,
-      category: typeof q.category === 'string' ? q.category : undefined,
-      qualification: typeof q.qualification === 'string' ? q.qualification : undefined,
-      shiftType: typeof q.shiftType === 'string' ? q.shiftType : undefined,
-      salaryMin: toInt(q.salaryMin),
-      salaryMax: toInt(q.salaryMax),
-      postedAfter: toIsoDate(q.postedAfter),
-      sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
-      page: toInt(q.page),
-      limit: toInt(q.limit),
+      ...publicSearchInput(req.query as Record<string, unknown>),
       authenticated: isAuthenticated(req),
+      serverRender: isServerRender(req),
     });
     res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** GET /public/jobs/:slug/ended — an ended job's title and city, for its 404's similar jobs. */
+export const getEndedJob = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res
+      .status(200)
+      .json({ status: 'success', data: await getEndedJobSummary(String(req.params.slug)) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Landing presets counted per call, and how many count at once. */
+const LANDING_COUNTS_MAX = 100;
+const LANDING_COUNTS_PARALLEL = 8;
+
+/**
+ * POST /public/jobs/landing-counts — how many jobs each landing page shows,
+ * so the sitemaps leave out landings with fewer than 5 (task 1.20). Server
+ * renders only. External jobs count where their source allows landing
+ * counts. Body: { presets: [{ q, cities, category, … }] }; answers
+ * { counts: [n | null] } in the same order (null: that count failed).
+ */
+export const landingCounts = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    const presets = (req.body as { presets?: unknown })?.presets;
+    if (
+      !Array.isArray(presets) ||
+      presets.length > LANDING_COUNTS_MAX ||
+      presets.some((p) => typeof p !== 'object' || p === null || Array.isArray(p))
+    ) {
+      throw new BadRequestError(`Send { presets: [...] }, at most ${LANDING_COUNTS_MAX}`);
+    }
+    const counts: Array<number | null> = new Array(presets.length).fill(null);
+    let next_ = 0;
+    const worker = async () => {
+      while (next_ < presets.length) {
+        const i = next_++;
+        try {
+          counts[i] = await countPublicJobsMatching({
+            ...publicSearchInput(presets[i] as Record<string, unknown>),
+            surface: 'landingCounts',
+          });
+        } catch {
+          counts[i] = null;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(LANDING_COUNTS_PARALLEL, presets.length) }, worker)
+    );
+    res.status(200).json({ status: 'success', data: { counts } });
   } catch (err) {
     next(err);
   }
@@ -105,6 +210,7 @@ export const searchCompanies = async (req: Request, res: Response, next: NextFun
       page: toInt(q.page),
       limit: toInt(q.limit),
       authenticated: isAuthenticated(req),
+      serverRender: isServerRender(req),
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {

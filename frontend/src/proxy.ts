@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
 
 /**
  * Create a NextResponse.next() with CSP nonce headers attached.
@@ -405,9 +406,27 @@ export function proxy(request: NextRequest) {
     return nextWithCsp();
   }
 
+  // Role-less account links from emails (/settings/security, /profile, …):
+  // straight to the signed-in role's own page. Signed out: sign in, then
+  // back here. An expired token passes through to the page at that path,
+  // which resolves the role once the session refreshes.
+  if (isAccountLink(pathname)) {
+    if (!token) {
+      const loginUrl = new URL('/auth/login', request.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    const role = getRoleFromToken(token);
+    const target = role && accountLinkTarget(pathname, role);
+    if (target) return NextResponse.redirect(new URL(target, request.url));
+    return nextWithCsp();
+  }
+
   // Protected paths: check if the path requires a specific role
   for (const [prefix] of Object.entries(rolePrefixMap)) {
-    if (pathname.startsWith(prefix)) {
+    // A whole path segment: `/employer` guards the employer dashboard, not the
+    // public `/employers/*` pages (feeds docs, notice and opt-out links).
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
       // If no token, redirect to login
       if (!token) {
         const loginUrl = new URL('/auth/login', request.url);

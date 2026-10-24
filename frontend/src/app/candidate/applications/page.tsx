@@ -2,16 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import {
-  Briefcase,
-  Building2,
-  Clock,
-  MapPin,
-  ChevronRight,
-  AlertCircle,
-  Phone,
-  Crown,
-} from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { Briefcase, Building2, Clock, MapPin, AlertCircle, Phone, Crown } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -23,6 +15,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import Modal from '@/components/ui/Modal';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import ExternalApplicationsList from '@/components/candidate/ExternalApplicationsList';
 import { showToast } from '@/components/ui/Toast';
 import { useAppliedJobs, useWithdrawApplication } from '@/hooks/use-jobs';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -53,15 +46,22 @@ const statusTabs = [
   { key: 'OFFERED', label: 'Offered' },
   { key: 'REJECTED', label: 'Rejected' },
   { key: 'WITHDRAWN', label: 'Withdrawn' },
+  // Jobs from other sites, applied to on the employer's own site.
+  { key: 'ELSEWHERE', label: 'Applied elsewhere' },
 ];
 
 export default function ApplicationsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  // ?tab=elsewhere opens "Applied elsewhere" (linked from external job pages).
+  const searchParams = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState(
+    searchParams.get('tab') === 'elsewhere' ? 'ELSEWHERE' : 'ALL',
+  );
+  const elsewhere = statusFilter === 'ELSEWHERE';
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
 
-  const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
+  const serverStatus = statusFilter === 'ALL' || elsewhere ? undefined : statusFilter;
   const { data, isLoading } = useAppliedJobs(page, pageSize, serverStatus);
   const withdrawMutation = useWithdrawApplication();
 
@@ -103,8 +103,10 @@ export default function ApplicationsPage() {
           />
         </div>
 
+        {elsewhere && <ExternalApplicationsList />}
+
         {/* Applications List */}
-        <div className="space-y-3">
+        <div className={elsewhere ? 'hidden' : 'space-y-3'}>
           {isLoading ? (
             Array.from({ length: 5 }).map((_, i) => (
               <Card key={i}>
@@ -139,7 +141,7 @@ export default function ApplicationsPage() {
           )}
         </div>
 
-        {pagination && pagination.total > 0 && (
+        {!elsewhere && pagination && pagination.total > 0 && (
           <Pagination
             currentPage={page}
             totalPages={pagination.totalPages}

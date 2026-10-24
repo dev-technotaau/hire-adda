@@ -383,7 +383,7 @@ export default function SuperAdminDashboard() {
       sparkColor: '#F5880A',
     },
     {
-      label: 'Total Jobs',
+      label: 'Employer Jobs',
       value: stats?.totalJobs ?? 0,
       icon: Server,
       color: 'text-[var(--text-muted)] bg-[var(--bg-tertiary)]',
@@ -392,13 +392,16 @@ export default function SuperAdminDashboard() {
       sparkColor: '#6B7280',
     },
     {
-      label: 'Active Jobs',
+      label: 'Active Employer Jobs',
       value: stats?.activeJobs ?? 0,
       icon: Briefcase,
       color: 'text-[var(--success)] bg-[var(--success-light)]',
       sparkData: appStats?.dailyTrend?.map((d) => ({ v: d.count })),
       sparkKey: 'v',
       sparkColor: '#10B981',
+      hint: stats?.externalActiveJobs
+        ? `+ ${stats.externalActiveJobs.toLocaleString()} external jobs live`
+        : undefined,
     },
     {
       label: 'Total Applications',
@@ -653,6 +656,9 @@ export default function SuperAdminDashboard() {
                       </span>
                     )}
                   </div>
+                  {'hint' in card && card.hint && (
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">{card.hint}</p>
+                  )}
                 </div>
               </div>
               {card.sparkData && card.sparkData.length > 1 && (

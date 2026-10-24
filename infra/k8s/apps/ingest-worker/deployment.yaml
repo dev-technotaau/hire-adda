@@ -1,0 +1,140 @@
+# ============================================================
+# External jobs engine — ingest worker
+# The backend image, started as `node dist/ingest-worker.js`: runs only the
+# engine's queues (fetch, parse, reconcile, liveness, housekeeping), so bulk
+# feed parsing stays out of the API pods (external-jobs-free-routes-scope.md
+# §3.1). One replica by design: a second one waits on a Redis instance lock.
+#
+#   Stop all ingestion:   kubectl -n hire-adda scale deploy/ingest-worker --replicas=0
+#   (the console's engine switch pauses it without a scale-down)
+#
+# It waits for its migration before starting (CD applies migrations before
+# images roll out), so it never runs against an older schema.
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-worker
+  namespace: hire-adda
+  labels:
+    app: ingest-worker
+    tier: app
+    app.kubernetes.io/name: ingest-worker
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  # Recreate, not RollingUpdate: the new pod only turns ready once the old one
+  # has released the instance lock, so a surge would never progress.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ingest-worker
+  template:
+    metadata:
+      labels:
+        app: ingest-worker
+        tier: app
+      annotations:
+        # Feed downloads are scratch: never worth a Velero file-system backup.
+        backup.velero.io/backup-volumes-excludes: work,tmp
+    spec:
+      serviceAccountName: backend-sa
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ingest-worker
+          image: ghcr.io/dev-technotaau/hire-adda-backend:23b54ec6320b23e26ec412071aa4cbbc1067bf64
+          imagePullPolicy: Always
+          command: ['node', 'dist/ingest-worker.js']
+          ports:
+            - name: metrics
+              containerPort: 9464
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: backend-secrets
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: INGEST_METRICS_PORT
+              value: '9464'
+            # Bulk feeds stream to disk (the Workable feed is ~860 MB).
+            - name: INGEST_WORK_DIR
+              value: /work
+            # The engine runs here, never inside the API.
+            - name: INGEST_WORKER_INLINE
+              value: 'false'
+          resources:
+            requests:
+              memory: '384Mi'
+              cpu: '100m'
+            limits:
+              memory: '1Gi'
+              cpu: '1000m'
+          # /healthz is 200 once the worker holds the instance lock and runs.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 9464
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Liveness only checks that the process answers at all: a worker
+          # waiting for its migration or the lock is alive, just not ready.
+          livenessProbe:
+            tcpSocket:
+              port: 9464
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+      imagePullSecrets:
+        - name: ghcr-credentials
+      # Workers finish their current jobs on SIGTERM (up to 60 s).
+      terminationGracePeriodSeconds: 75
+---
+# Metrics for Prometheus (the ServiceMonitor in monitoring/servicemonitors).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest-worker
+  namespace: hire-adda
+  labels:
+    app: ingest-worker
+    app.kubernetes.io/name: ingest-worker
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: 9464
+      targetPort: 9464
+      protocol: TCP
+  selector:
+    app: ingest-worker

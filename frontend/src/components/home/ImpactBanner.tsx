@@ -58,7 +58,7 @@ function Stat({ item, index }: { item: StatItem; index: number }) {
  */
 export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
   const items: StatItem[] = [
-    { icon: Briefcase, value: stats.activeJobs, label: 'Active jobs' },
+    { icon: Briefcase, value: stats.activeJobs, label: 'Live jobs' },
     { icon: Building2, value: stats.companies, label: 'Verified companies' },
     { icon: Users, value: stats.candidates, label: 'Registered candidates' },
     // Was "Successful placements" (applications marked HIRED). The final hire

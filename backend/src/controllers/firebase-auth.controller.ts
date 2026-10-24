@@ -9,6 +9,7 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from '../services/analytics.service';
 import { setTokenCookies } from '../utils/cookie-helpers';
+import { runSignInChecks } from '../utils/sign-in-checks';
 import logger from '../config/logger';
 import { Role } from '@prisma/client';
 
@@ -110,6 +111,8 @@ export const firebaseLogin = async (
 
     // Generate JWT tokens (session created inside generateTokens)
     const tokens = await generateTokens(user, userAgent, ipAddress);
+    // A new account's first device is remembered, not announced
+    runSignInChecks(user.id, req);
 
     // Set httpOnly cookies
     setTokenCookies(res, tokens.accessToken, tokens.refreshToken, true, tokens.sessionId);

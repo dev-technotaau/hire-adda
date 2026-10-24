@@ -63,6 +63,7 @@ import { fraudScanQueue } from './fraud-scan.queue';
 import { bigqueryBillingQueue } from './bigquery-billing-sync.queue';
 import { paymentStatusPollQueue } from './payment-status-poll.queue';
 import { reviewAggregateQueue } from './review-aggregate.queue';
+import { ALL_INGEST_QUEUES } from '../ingest/queues';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ALL_QUEUES: Queue<any>[] = [
@@ -89,6 +90,9 @@ const ALL_QUEUES: Queue<any>[] = [
   bigqueryBillingQueue,
   paymentStatusPollQueue,
   reviewAggregateQueue,
+  // The external jobs engine's queues: the ingest worker runs them, the
+  // leader reports their sizes.
+  ...ALL_INGEST_QUEUES,
 ];
 
 const LOCK_KEY = 'ha:worker-leader';
@@ -177,7 +181,27 @@ class WorkerLeaderManager {
     startEmailImapPoller();
     // Applies database changes to the search indices (services/search-sync.ts).
     startSearchSyncPoller();
+    // The external jobs engine runs in its own Deployment (dist/ingest-worker.js);
+    // a development machine without it can run the engine here instead.
+    if (process.env.INGEST_WORKER_INLINE === 'true') void this.startInlineIngest();
     logger.info(`Worker leader elected — started ${this.workers.length} BullMQ workers`);
+  }
+
+  private async startInlineIngest(): Promise<void> {
+    try {
+      const [{ createIngestWorkers }, { registerHousekeeping }, { ensureEngineSeeds }] =
+        await Promise.all([
+          import('../ingest/workers'),
+          import('../ingest/housekeeping'),
+          import('../ingest/seeds'),
+        ]);
+      await ensureEngineSeeds();
+      await registerHousekeeping();
+      this.workers.push(...createIngestWorkers());
+      logger.info('Ingest workers started inline (INGEST_WORKER_INLINE)');
+    } catch (error) {
+      logger.error('Failed to start the inline ingest workers:', error);
+    }
   }
 
   private async startKafka(): Promise<void> {

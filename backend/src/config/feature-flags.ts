@@ -33,6 +33,11 @@ const defaultFlags: FeatureFlagsConfig = {
   enableKafka: true,
   enablePresence: true,
 
+  // External jobs engine: the code-level master switch (master §9.14). Off
+  // until set in Remote Config; with it off the dispatcher and every
+  // connector stop, whatever the engine state in the console says.
+  enableJobIngestion: false,
+
   // Config values
   maxUploadSizeMB: 5,
 };

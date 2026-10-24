@@ -8,7 +8,7 @@
  * Usage: npx dotenv -- ts-node src/scripts/backfill-cloud-talent.ts
  */
 
-import { JobStatus } from '@prisma/client';
+import { JobOrigin, JobStatus } from '@prisma/client';
 import prisma from '../config/prisma';
 import { jobClient, ensureTalentCompany } from '../config/talent';
 import { env } from '../config/env';
@@ -43,8 +43,10 @@ async function backfill() {
   const parent = getTenantName();
   console.log(`Tenant: ${parent}`);
 
-  // Count total active jobs
-  const totalCount = await prisma.jobPost.count({ where: { status: JobStatus.OPEN } });
+  // Native jobs only: external jobs are licensed for display on Hire Adda,
+  // not for Cloud Talent (external-jobs-free-routes-scope.md §0.3, D10).
+  const where = { status: JobStatus.OPEN, origin: JobOrigin.NATIVE };
+  const totalCount = await prisma.jobPost.count({ where });
   console.log(`Found ${totalCount} active jobs to sync.\n`);
 
   if (totalCount === 0) {
@@ -59,7 +61,7 @@ async function backfill() {
 
   while (true) {
     const jobs = await prisma.jobPost.findMany({
-      where: { status: JobStatus.OPEN },
+      where,
       select: {
         id: true,
         title: true,
