@@ -123,7 +123,9 @@ export async function backendFetch(
     if (ua) headers.set('user-agent', ua);
   }
 
-  // The backend tells the account owner about sign-ins from new devices
+  // The backend tells the account owner about sign-ins from new devices. A
+  // backend older than this header ignores it, so a frontend that rolls out
+  // first is harmless.
   const device = await deviceId();
   if (device) headers.set('x-device-id', device);
 

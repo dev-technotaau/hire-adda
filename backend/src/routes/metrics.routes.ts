@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import client from 'prom-client';
 import { clusterOnly } from '../middleware/cluster-only';
+import { ensureDefaultMetrics } from '../utils/default-metrics';
 
 const router = Router();
 
@@ -11,8 +12,7 @@ router.use(clusterOnly());
 
 // Default Node.js metrics (memory, GC, event loop lag, etc.). Their names
 // already start with nodejs_ or process_, so no prefix.
-const collectDefaultMetrics = client.collectDefaultMetrics;
-collectDefaultMetrics();
+ensureDefaultMetrics();
 
 // ── Custom Metrics ──
 

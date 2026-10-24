@@ -6,6 +6,7 @@ import logger from './config/logger';
 import { prisma } from './config/prisma';
 import { redis } from './config/redis';
 import { acquireLock, releaseLock } from './utils/distributed-lock';
+import { ensureDefaultMetrics } from './utils/default-metrics';
 
 /**
  * The ingest-worker Deployment's entrypoint (dist/ingest-worker.js; free §3.1)
@@ -49,7 +50,7 @@ async function waitForMigration(): Promise<void> {
 
 function startMetricsServer(): http.Server {
   // Unprefixed, like the API's: the scrape job's labels tell the processes apart.
-  client.collectDefaultMetrics();
+  ensureDefaultMetrics();
   const server = http.createServer(async (req, res) => {
     if (req.url === '/healthz') {
       res.statusCode = ready && !shuttingDown ? 200 : 503;
