@@ -12,6 +12,12 @@ import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Pagination from '@/components/ui/Pagination';
 import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   superAdminBillingService,
   type AdminCoupon,
   type CouponStatus,
@@ -41,6 +47,7 @@ export default function SuperAdminCoupons() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
   const [total, setTotal] = useState(0);
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   async function load() {
     setLoading(true);
@@ -51,6 +58,7 @@ export default function SuperAdminCoupons() {
         search: search.trim() || undefined,
         page,
         limit,
+        ...sortParams(sort),
       });
       setItems(res.items);
       setTotal(res.total ?? 0);
@@ -62,7 +70,7 @@ export default function SuperAdminCoupons() {
   }
   useEffect(() => {
     void load();
-  }, [search, status, page, limit]);
+  }, [search, status, page, limit, sort]);
 
   const totalPages = Math.ceil(total / limit);
 
@@ -83,6 +91,162 @@ export default function SuperAdminCoupons() {
       showToast.error((err as Error).message ?? 'Archive failed');
     }
   }
+
+  const day = (iso: string | null, blank: string) =>
+    iso ? new Date(iso).toLocaleDateString('en-IN') : blank;
+  const columns: DataTableColumn<AdminCoupon>[] = [
+    {
+      id: 'code',
+      header: 'Code',
+      sortKey: 'code',
+      value: (c) => c.code,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (c) => c.code,
+    },
+    {
+      id: 'name',
+      header: 'Name',
+      sortKey: 'name',
+      value: (c) => c.name,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (c) => c.name,
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'type',
+      value: (c) => c.type.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (c) => c.type.toLowerCase(),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      exportValue: (c) =>
+        c.type === 'PERCENT'
+          ? `${c.valuePercent}%`
+          : c.type === 'FLAT'
+            ? (c.valuePaise ?? 0) / 100
+            : c.type === 'TRIAL_EXTEND'
+              ? `+${c.trialExtendDays}d trial`
+              : c.type.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (c) =>
+        c.type === 'PERCENT'
+          ? `${c.valuePercent}%${c.maxDiscountPaise ? ` (cap ${formatPaise(c.maxDiscountPaise)})` : ''}`
+          : c.type === 'FLAT'
+            ? formatPaise(c.valuePaise ?? 0)
+            : c.type === 'TRIAL_EXTEND'
+              ? `+${c.trialExtendDays}d trial`
+              : c.type.toLowerCase(),
+    },
+    {
+      id: 'used',
+      header: 'Used / Cap',
+      type: 'number',
+      sortKey: 'redemptionsCount',
+      value: (c) => c.redemptionsCount,
+      exportValue: (c) =>
+        `${c.redemptionsCount}${c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ''}`,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (c) => (
+        <>
+          {c.redemptionsCount}
+          {c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ''}
+        </>
+      ),
+    },
+    {
+      id: 'window',
+      header: 'Window',
+      type: 'date',
+      sortKey: 'startsAt',
+      value: (c) => c.startsAt,
+      exportValue: (c) => `${day(c.startsAt, '—')} → ${day(c.endsAt, '∞')}`,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (c) => (
+        <>
+          {day(c.startsAt, '—')}
+          {' → '}
+          {day(c.endsAt, '∞')}
+        </>
+      ),
+    },
+    {
+      id: 'ends',
+      header: 'Ends',
+      type: 'date',
+      sortKey: 'endsAt',
+      defaultHidden: true,
+      value: (c) => c.endsAt,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (c) => day(c.endsAt, '∞'),
+    },
+    {
+      id: 'scope',
+      header: 'Scope',
+      defaultHidden: true,
+      value: (c) => c.scope.replace(/_/g, ' ').toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (c) => c.scope.replace(/_/g, ' ').toLowerCase(),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (c) => c.status.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (c) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[c.status]}`}
+        >
+          {c.status.toLowerCase()}
+        </span>
+      ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      type: 'date',
+      sortKey: 'createdAt',
+      defaultHidden: true,
+      value: (c) => c.createdAt,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (c) => day(c.createdAt, '—'),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (c) =>
+        c.status !== 'ARCHIVED' && (
+          <Tooltip content="Archive">
+            <button
+              type="button"
+              onClick={() => void archive(c.id)}
+              className="text-xs text-red-700 hover:underline"
+              aria-label="Archive"
+            >
+              <Archive className="h-4 w-4" />
+            </button>
+          </Tooltip>
+        ),
+    },
+  ];
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.view">
@@ -148,73 +312,24 @@ export default function SuperAdminCoupons() {
         )}
         {!loading && !error && (
           <Card padding="md">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Code</th>
-                  <th className="py-2">Name</th>
-                  <th className="py-2">Type</th>
-                  <th className="py-2">Value</th>
-                  <th className="py-2">Used / Cap</th>
-                  <th className="py-2">Window</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((c) => (
-                  <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{c.code}</td>
-                    <td className="py-2.5">{c.name}</td>
-                    <td className="py-2.5 text-xs">{c.type.toLowerCase()}</td>
-                    <td className="py-2.5 text-xs">
-                      {c.type === 'PERCENT'
-                        ? `${c.valuePercent}%${c.maxDiscountPaise ? ` (cap ${formatPaise(c.maxDiscountPaise)})` : ''}`
-                        : c.type === 'FLAT'
-                          ? formatPaise(c.valuePaise ?? 0)
-                          : c.type === 'TRIAL_EXTEND'
-                            ? `+${c.trialExtendDays}d trial`
-                            : c.type.toLowerCase()}
-                    </td>
-                    <td className="py-2.5 text-xs">
-                      {c.redemptionsCount}
-                      {c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ''}
-                    </td>
-                    <td className="py-2.5 text-xs text-[var(--text-muted)]">
-                      {c.startsAt ? new Date(c.startsAt).toLocaleDateString('en-IN') : '—'}
-                      {' → '}
-                      {c.endsAt ? new Date(c.endsAt).toLocaleDateString('en-IN') : '∞'}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[c.status]}`}
-                      >
-                        {c.status.toLowerCase()}
-                      </span>
-                    </td>
-                    <td className="py-2.5">
-                      {c.status !== 'ARCHIVED' && (
-                        <Tooltip content="Archive">
-                          <button
-                            type="button"
-                            onClick={() => void archive(c.id)}
-                            className="text-xs text-red-700 hover:underline"
-                            aria-label="Archive"
-                          >
-                            <Archive className="h-4 w-4" />
-                          </button>
-                        </Tooltip>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {items.length === 0 && (
-              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-                No coupons match these filters.
-              </p>
-            )}
+            <DataTable
+              id="sa-billing-coupons"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(c) => c.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="coupons"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+              emptyText="No coupons match these filters."
+            />
             {total > 0 && (
               <div className="mt-4 border-t border-[var(--border)] pt-4">
                 <Pagination

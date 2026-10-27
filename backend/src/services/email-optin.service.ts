@@ -1,11 +1,12 @@
 import { prisma } from '../config/prisma';
 import type { Prisma } from '@prisma/client';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { sendRawEmail } from './email.service';
 import { getDefaultSender } from './email-sender.service';
 import { normalizeEmail, upsertContactByEmail } from './email-contact.service';
 import { confirmUrl } from '../utils/email-token';
 import { formatCsv } from '../utils/email-csv';
-import { emailLayout, heading, paragraph, button, BRAND } from '../templates/email/_layout';
+import { subscriptionConfirmEmail } from '../templates/email/subscription';
 import logger from '../config/logger';
 
 /**
@@ -24,22 +25,15 @@ export async function requestDoubleOptIn(email: string, source = 'import'): Prom
 
   const sender = await getDefaultSender();
   if (!sender) return;
-  const link = confirmUrl({ e: normalized });
-  const html = emailLayout(
-    heading('Confirm your subscription') +
-      paragraph(`Please confirm you'd like to receive emails from ${BRAND.name}.`) +
-      button('Confirm subscription', link) +
-      paragraph('If you did not request this, you can ignore this email.'),
-    'Confirm your subscription'
-  );
+  const tmpl = subscriptionConfirmEmail({ confirmUrl: confirmUrl({ e: normalized }) });
   await sendRawEmail({
     fromName: sender.fromName,
     fromEmail: sender.fromEmail,
     replyTo: sender.replyTo || undefined,
     to: normalized,
-    subject: `Confirm your subscription to ${BRAND.name}`,
-    html,
-    text: `Confirm your subscription: ${link}`,
+    subject: tmpl.subject,
+    html: tmpl.html,
+    text: tmpl.text,
     headers: { 'X-HA-DoubleOptIn': '1', Precedence: 'bulk' },
   }).catch((e) => logger.debug(`double opt-in send failed: ${(e as Error).message}`));
 }
@@ -82,7 +76,7 @@ export function buildUnsubscribeWhere(f?: UnsubscribeFilter): Prisma.EmailUnsubs
 
 /** Paginated, filterable unsubscribe-event list for the admin console. */
 export async function listUnsubscribes(
-  opts: UnsubscribeFilter & { page?: number; limit?: number }
+  opts: UnsubscribeFilter & { page?: number; limit?: number; sort?: ListSort }
 ) {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
@@ -90,7 +84,17 @@ export async function listUnsubscribes(
   const [items, total] = await Promise.all([
     prisma.emailUnsubscribe.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.EmailUnsubscribeOrderByWithRelationInput>(
+        opts.sort,
+        {
+          email: (o) => ({ email: o }),
+          method: (o) => ({ method: o }),
+          campaignId: (o) => ({ campaignId: { sort: o, nulls: 'last' } }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
     }),

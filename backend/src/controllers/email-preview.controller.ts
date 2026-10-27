@@ -99,10 +99,11 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => [
       'Jane Smith',
       'Senior React Developer',
-      'March 5, 2026 at 2:00 PM IST',
-      'https://meet.google.com/abc-defg-hij',
+      'TechCorp India',
+      'https://hireadda.in/candidate/applications',
     ],
-    description: 'Interview scheduling notification',
+    description:
+      'Interview invitation: the employer moved the application to "interview" (date shown when one is known)',
   },
   'job.offerReceived': {
     module: '../templates/email/job',
@@ -164,22 +165,6 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['John', 65],
     description: 'Profile completion reminder with progress bar',
   },
-  'onboarding.documentApproved': {
-    module: '../templates/email/onboarding',
-    export: 'documentVerificationStatus',
-    sampleArgs: () => ['Government ID (Aadhaar)', 'approved'],
-    description: 'Document approved notification',
-  },
-  'onboarding.documentRejected': {
-    module: '../templates/email/onboarding',
-    export: 'documentVerificationStatus',
-    sampleArgs: () => [
-      'Government ID (Aadhaar)',
-      'rejected',
-      'The document image is blurry and the text is not legible.',
-    ],
-    description: 'Document rejected notification with reason',
-  },
   'onboarding.employerWelcome': {
     module: '../templates/email/onboarding',
     export: 'onboardingWelcomeEmployer',
@@ -226,13 +211,6 @@ export const TEMPLATE_REGISTRY: Record<
   },
 
   // Onboarding — verification submitted
-  'onboarding.verificationSubmitted': {
-    module: '../templates/email/onboarding',
-    export: 'verificationSubmitted',
-    sampleArgs: () => ['Jane Smith', 'Government ID'],
-    description: 'Verification request submitted notification',
-  },
-
   // Job — application withdrawn
   'job.applicationWithdrawn': {
     module: '../templates/email/job',
@@ -241,77 +219,301 @@ export const TEMPLATE_REGISTRY: Record<
     description: 'Application withdrawn notification (to employer)',
   },
 
-  // Ticket templates
+  // Ticket templates (help desk)
   'ticket.confirmation': {
     module: '../templates/email/ticket',
     export: 'ticketConfirmation',
-    sampleArgs: () => ['TKT-20260215-001', 'Cannot access my profile settings', 'candidate'],
-    description: 'Ticket confirmation sent to user',
+    sampleArgs: () => [
+      {
+        name: 'Jane',
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        categoryLabel: 'Payment failed or money deducted',
+        ticketUrl: 'https://hireadda.in/employer/help/abc-123-def',
+        responseTime: 'within 8 hours',
+        callbackRequested: true,
+        phone: '+91 98765 43210',
+        attachmentNames: ['screenshot-payment.png'],
+        noteHtml:
+          '<p>Sorry about the payment trouble. Please reply with the payment or transaction ID from your bank or UPI app.</p>',
+      },
+    ],
+    description: 'Ticket received: to the requester (with any auto-reply)',
   },
   'ticket.newAdmin': {
     module: '../templates/email/ticket',
     export: 'ticketNewAdmin',
     sampleArgs: () => [
-      'TKT-20260215-001',
-      'Cannot access my profile settings',
-      'Jane Smith',
-      ' (Candidate)',
-      'abc-123-def',
+      {
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        requesterName: 'Jane Smith',
+        requesterKind: 'Employer',
+        email: 'jane@acme.in',
+        categoryLabel: 'Payment failed or money deducted',
+        priority: 'high',
+        sourceLabel: 'Contact form (pop-up) · pricing-employer',
+        pageUrl: 'https://hireadda.in/pricing/employer',
+        excerpt:
+          'I paid ₹999 for Employer Premium by UPI and the money left my account, but the plan still shows Free.',
+        attachmentCount: 1,
+        ticketId: 'abc-123-def',
+      },
     ],
-    description: 'New ticket notification to admin',
+    description: 'New ticket: to the queue (or the assignee)',
   },
   'ticket.replyAdmin': {
     module: '../templates/email/ticket',
     export: 'ticketReplyAdmin',
     sampleArgs: () => [
-      'TKT-20260215-001',
-      'Cannot access my profile settings',
-      'Jane Smith',
-      'I tried clearing my cache and it still does not work. Can you please look into this?',
-      'abc-123-def',
+      {
+        ticketNumber: 'TKT-000123',
+        subject: 'Cannot access my profile settings',
+        senderName: 'Jane Smith',
+        excerpt:
+          'I tried clearing my cache and it still does not work. Can you please look into this?',
+        viaEmail: true,
+        attachmentCount: 2,
+        ticketId: 'abc-123-def',
+      },
     ],
-    description: 'Ticket reply notification to admin',
+    description: 'The requester replied: to the assignee (or the queue)',
   },
   'ticket.replyUser': {
     module: '../templates/email/ticket',
     export: 'ticketReplyUser',
     sampleArgs: () => [
-      'TKT-20260215-001',
-      'Cannot access my profile settings',
-      'Thank you for reaching out. We have identified the issue and are working on a fix. Please try again in 30 minutes.',
-      'candidate',
-      'abc-123-def',
+      {
+        name: 'Jane',
+        ticketNumber: 'TKT-000123',
+        subject: 'Cannot access my profile settings',
+        replySubject: 'Re: Cannot access my profile settings',
+        messageHtml:
+          '<p>Hi Jane,</p><p>Thanks for the screenshots. We found the cause and fixed it; please sign out and back in.</p><p>Asha<br>Hire Adda Support</p>',
+        agentName: 'Asha Verma',
+        ticketUrl: 'https://hireadda.in/candidate/help/abc-123-def',
+        attachmentNames: ['steps.pdf'],
+      },
     ],
-    description: 'Ticket reply notification to registered user',
+    description: 'Support replied: to a registered requester',
   },
   'ticket.replyGuest': {
     module: '../templates/email/ticket',
     export: 'ticketReplyGuest',
     sampleArgs: () => [
-      'TKT-20260215-001',
-      'Question about job posting',
-      'Thank you for your inquiry. The position is still open and accepting applications.',
+      {
+        name: 'Ravi',
+        ticketNumber: 'TKT-000124',
+        subject: 'Question about job posting',
+        replySubject: null,
+        messageHtml: '<p>The position is still open and accepting applications.</p>',
+        agentName: null,
+        ticketUrl:
+          'https://hireadda.in/support/ticket/TKT-000124?t=0123456789abcdef0123456789abcdef',
+        automated: true,
+      },
     ],
-    description: 'Ticket reply notification to guest user',
+    description: 'Support replied (or an auto-reply): to a guest, with the ticket link',
   },
   'ticket.statusChange': {
     module: '../templates/email/ticket',
     export: 'ticketStatusChange',
     sampleArgs: () => [
-      'TKT-20260215-001',
-      'Cannot access my profile settings',
-      'resolved',
-      'candidate',
-      'abc-123-def',
-      ' Please rate your experience.',
+      {
+        name: 'Jane',
+        ticketNumber: 'TKT-000123',
+        subject: 'Cannot access my profile settings',
+        statusLabel: 'Closed',
+        ticketUrl: 'https://hireadda.in/candidate/help/abc-123-def',
+        note: "We closed it because we didn't hear back. Reply any time to reopen it.",
+      },
     ],
-    description: 'Ticket status change notification',
+    description: 'Ticket status changed: to the requester',
+  },
+  'ticket.awaitingReminder': {
+    module: '../templates/email/ticket',
+    export: 'ticketAwaitingReminder',
+    sampleArgs: () => [
+      {
+        name: 'Jane',
+        ticketNumber: 'TKT-000123',
+        subject: 'Cannot access my profile settings',
+        ticketUrl: 'https://hireadda.in/candidate/help/abc-123-def',
+        closeInDays: 4,
+      },
+    ],
+    description: 'Waiting on the requester: reply soon or it closes',
+  },
+  'ticket.survey': {
+    module: '../templates/email/ticket',
+    export: 'ticketSurvey',
+    sampleArgs: () => [
+      {
+        name: 'Jane',
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        categoryLabel: 'Payment failed or money deducted',
+        surveyGroup: 'billing',
+        agentName: 'Asha Verma',
+        resolutionExcerpt:
+          'Your payment was traced and the Employer Premium plan is now active until 24 Nov.',
+        satisfiedUrl: 'https://hireadda.in/support/feedback?n=TKT-000123&t=x&r=SATISFIED',
+        neutralUrl: 'https://hireadda.in/support/feedback?n=TKT-000123&t=x&r=NEUTRAL',
+        notSatisfiedUrl: 'https://hireadda.in/support/feedback?n=TKT-000123&t=x&r=NOT_SATISFIED',
+        ticketUrl: 'https://hireadda.in/employer/help/abc-123-def',
+      },
+    ],
+    description: 'Resolution survey (worded by category): to the requester',
+  },
+  'ticket.assignedAgent': {
+    module: '../templates/email/ticket',
+    export: 'ticketAssignedAgent',
+    sampleArgs: () => [
+      {
+        agentName: 'Asha',
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        requesterName: 'Jane Smith',
+        categoryLabel: 'Payment failed or money deducted',
+        priority: 'high',
+        dueLabel: '25 Oct, 6:30 pm IST',
+        assignedBy: 'Rohit Mehra',
+        ticketId: 'abc-123-def',
+      },
+    ],
+    description: 'A ticket was assigned: to the agent',
+  },
+  'ticket.slaBreached': {
+    module: '../templates/email/ticket',
+    export: 'ticketSlaBreached',
+    sampleArgs: () => [
+      {
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        kind: 'first_response',
+        dueLabel: '25 Oct, 6:30 pm IST',
+        priority: 'high',
+        assigneeName: 'Asha Verma',
+        ticketId: 'abc-123-def',
+      },
+    ],
+    description: 'A service-level target was missed: to the assignee (or the queue)',
   },
   'ticket.escalation': {
     module: '../templates/email/ticket',
     export: 'ticketEscalation',
-    sampleArgs: () => ['TKT-20260215-001', 'Cannot access my profile settings', 'abc-123-def'],
-    description: 'Ticket escalation — user rated Not Satisfied',
+    sampleArgs: () => [
+      {
+        ticketNumber: 'TKT-000123',
+        subject: 'Cannot access my profile settings',
+        categoryLabel: 'Sign-in, OTP & password',
+        agentName: 'Asha Verma',
+        comment: 'Still cannot log in after three tries.',
+        ticketId: 'abc-123-def',
+      },
+    ],
+    description: 'Rated "Not satisfied": to super-admins and the assignee',
+  },
+  'ticket.feedbackAdmin': {
+    module: '../templates/email/ticket',
+    export: 'ticketFeedbackAdmin',
+    sampleArgs: () => [
+      {
+        ticketNumber: 'TKT-000123',
+        subject: "Payment deducted but plan didn't activate",
+        rating: 'SATISFIED',
+        comment: 'Quick and clear, thank you!',
+        categoryLabel: 'Payment failed or money deducted',
+        agentName: 'Asha Verma',
+        requesterName: 'Jane Smith',
+        ticketId: 'abc-123-def',
+      },
+    ],
+    description: 'A review arrived: to super-admins (per help desk settings)',
+  },
+
+  // Hiring enquiries (help desk)
+  'hiringEnquiry.received': {
+    module: '../templates/email/hiring-enquiry',
+    export: 'hiringEnquiryReceived',
+    sampleArgs: () => [
+      {
+        name: 'Neha',
+        enquiryNumber: 'HE-000042',
+        companyName: 'Acme Logistics',
+        hiringFor: '20 delivery executives and 2 warehouse supervisors',
+        contactTime: 'within 4 business hours',
+        callback: { phone: '+91 98765 43210', window: 'Morning' },
+        pricingUrl: 'https://hireadda.in/pricing/employer',
+      },
+    ],
+    description: 'Hiring enquiry received: to the employer',
+  },
+  'hiringEnquiry.newAdmin': {
+    module: '../templates/email/hiring-enquiry',
+    export: 'hiringEnquiryNewAdmin',
+    sampleArgs: () => [
+      {
+        enquiryNumber: 'HE-000042',
+        companyName: 'Acme Logistics',
+        contactName: 'Neha Kapoor',
+        email: 'neha@acmelogistics.in',
+        phone: '+91 98765 43210',
+        hiringFor: '20 delivery executives and 2 warehouse supervisors',
+        positions: 22,
+        timeline: 'Immediately',
+        services: ['Bulk hiring', 'Assisted hiring'],
+        leadScore: 78,
+        sourceLabel: 'contact-modal · pricing-employer',
+        enquiryId: 'enq-123',
+      },
+    ],
+    description: 'New hiring enquiry: to the hiring team',
+  },
+  'hiringEnquiry.assigned': {
+    module: '../templates/email/hiring-enquiry',
+    export: 'hiringEnquiryAssigned',
+    sampleArgs: () => [
+      {
+        agentName: 'Rohit',
+        enquiryNumber: 'HE-000042',
+        companyName: 'Acme Logistics',
+        contactName: 'Neha Kapoor',
+        assignedBy: 'Asha Verma',
+        enquiryId: 'enq-123',
+      },
+    ],
+    description: 'A hiring enquiry was assigned: to its new owner',
+  },
+  'hiringEnquiry.followUpDue': {
+    module: '../templates/email/hiring-enquiry',
+    export: 'hiringEnquiryFollowUpDue',
+    sampleArgs: () => [
+      {
+        agentName: 'Rohit',
+        enquiryNumber: 'HE-000042',
+        companyName: 'Acme Logistics',
+        kind: 'first_contact',
+        dueLabel: '25 Oct, 1:00 pm IST',
+        enquiryId: 'enq-123',
+      },
+    ],
+    description: 'Follow-up due or first contact overdue: to the owner',
+  },
+  'hiringEnquiry.message': {
+    module: '../templates/email/hiring-enquiry',
+    export: 'hiringEnquiryMessage',
+    sampleArgs: () => [
+      {
+        name: 'Neha',
+        enquiryNumber: 'HE-000042',
+        subject: 'Your hiring plan for 22 roles',
+        messageHtml:
+          '<p>Thanks for the call today. As discussed, here is how we can fill the 22 roles within three weeks:</p><ul><li>Bulk job posting across Pune and Mumbai</li><li>Assisted hiring for the two supervisor roles</li></ul>',
+        agentName: 'Rohit Mehra',
+      },
+    ],
+    description: 'An email from the hiring team: to the employer',
   },
 
   // Data export templates
@@ -368,8 +570,23 @@ export const TEMPLATE_REGISTRY: Record<
       'Inquiry about enterprise plan',
       'Hello, I am interested in your enterprise hiring plan. Could you share pricing details and schedule a demo?',
       'msg-abc-123',
+      { ticketNumber: 'TKT-000125', ticketId: 'abc-125-def' },
     ],
     description: 'Contact form submission notification to support',
+  },
+
+  // Mailing-list double opt-in
+  'subscription.confirm': {
+    module: '../templates/email/subscription',
+    export: 'subscriptionConfirmEmail',
+    sampleArgs: () => [
+      {
+        confirmUrl:
+          'https://api.hireadda.in/api/v1/webhooks/email/confirm/eyJlIjoicHJpeWFAZXhhbXBsZS5jb20ifQ.sig',
+      },
+    ],
+    description:
+      'Double opt-in: confirm a mailing-list subscription (imported or off-platform addresses)',
   },
 
   // ── Jobs & matching (event-driven) ──
@@ -841,9 +1058,121 @@ export const TEMPLATE_REGISTRY: Record<
         role: 'RECRUITER',
         acceptUrl: 'https://hireadda.in/team/accept?token=abc',
         expiresInDays: 7,
+        title: 'Talent Acquisition Lead',
+        message: "Welcome aboard! You'll be running our Pune hiring from here.",
+        permissionLabels: [
+          'See jobs',
+          'Post and edit jobs',
+          'See applicants',
+          'Manage applicants',
+          'Search candidates',
+        ],
       },
     ],
     description: 'Invite to join an employer team',
+  },
+  'team.inviteAccepted': {
+    module: '../templates/email/team',
+    export: 'teamInviteAcceptedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        memberName: 'Priya Verma',
+        memberEmail: 'priya.verma@acme.in',
+        role: 'RECRUITER',
+        teamUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description: "To the inviter and the team's managers: an invitation was accepted",
+  },
+  'team.inviteDeclined': {
+    module: '../templates/email/team',
+    export: 'teamInviteDeclinedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        inviteeEmail: 'priya.verma@acme.in',
+        reason: "I've joined another company, sorry!",
+        requestsUrl: 'https://hireadda.in/employer/team/requests',
+      },
+    ],
+    description: 'To the inviter: an invitation was declined',
+  },
+  'team.inviteRevoked': {
+    module: '../templates/email/team',
+    export: 'teamInviteRevokedEmail',
+    sampleArgs: () => [{ companyName: 'Acme Corp' }],
+    description: 'To the invitee: the company withdrew its invitation',
+  },
+  'team.accessChanged': {
+    module: '../templates/email/team',
+    export: 'teamAccessChangedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        changedBy: 'Rahul Sharma',
+        previousRole: 'VIEWER',
+        role: 'HIRING_MANAGER',
+        permissionLabels: ['See jobs', 'See applicants', 'Manage applicants', 'Search candidates'],
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: 'To a team member: their role or permissions changed',
+  },
+  'team.memberSuspended': {
+    module: '../templates/email/team',
+    export: 'teamMemberSuspendedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        reason: 'On leave until the audit is finished.',
+      },
+    ],
+    description: 'To a team member: the company suspended their access',
+  },
+  'team.memberReactivated': {
+    module: '../templates/email/team',
+    export: 'teamMemberReactivatedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: 'To a team member: the company reactivated their access',
+  },
+  'team.memberRemoved': {
+    module: '../templates/email/team',
+    export: 'teamMemberRemovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        reason: 'Moved to our sister company.',
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: 'To a former team member: the company removed them',
+  },
+  'team.memberLeft': {
+    module: '../templates/email/team',
+    export: 'teamMemberLeftEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        memberName: 'Priya Verma',
+        memberEmail: 'priya.verma@acme.in',
+        reason: 'Last day at Acme today, thanks for everything.',
+        teamUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description: "To the company's owner and admins: someone left the team",
   },
   'team.ownershipTransferred': {
     module: '../templates/email/team',
@@ -854,9 +1183,90 @@ export const TEMPLATE_REGISTRY: Record<
         companyName: 'Acme Corp',
         previousOwnerName: 'Rahul Sharma',
         dashboardUrl: 'https://hireadda.in/employer/team',
+        autopayStopped: true,
       },
     ],
-    description: 'Team ownership handed over',
+    description: 'To the new owner: the company was handed over to them',
+  },
+  'team.ownershipHandedOver': {
+    module: '../templates/email/team',
+    export: 'teamOwnershipHandedOverEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        newOwnerName: 'Priya Verma',
+        newOwnerEmail: 'priya.verma@acme.in',
+        at: new Date(),
+        dashboardUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description: 'To the previous owner: confirmation of the handover',
+  },
+  'team.ownershipReassigned': {
+    module: '../templates/email/team',
+    export: 'teamOwnershipReassignedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        newOwnerName: 'Priya Verma',
+        newOwnerEmail: 'priya.verma@acme.in',
+        reason:
+          'Rahul left Acme in September; Acme’s directors asked for Priya to take over (ticket SUP-4821).',
+        at: new Date(),
+        kept: false,
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: "To the previous owner: Hire Adda's support team moved the company to a member",
+  },
+  'team.platformChange': {
+    module: '../templates/email/team',
+    export: 'teamPlatformChangeEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        summary: 'suspended Priya Verma (priya.verma@acme.in)',
+        reason:
+          'Reported for contacting candidates outside Hire Adda; on hold while we look into it.',
+        teamUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description: "To the company's owner: Hire Adda's support team changed their team",
+  },
+  'team.platformRemovalKeptOff': {
+    module: '../templates/email/team',
+    export: 'teamPlatformChangeEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Corp',
+        summary: 'removed Priya Verma (priya.verma@acme.in) from the team',
+        reason: 'Contacted candidates outside Hire Adda after a warning.',
+        note: "It keeps them off the team: invitations to them, and requests to join from them, are refused until Hire Adda's support team lifts that.",
+        teamUrl: 'https://hireadda.in/employer/team',
+      },
+    ],
+    description:
+      "To the company's owner: Hire Adda's support team removed a member and keeps them off the team",
+  },
+  'team.memberRemovedKeptOff': {
+    module: '../templates/email/team',
+    export: 'teamMemberRemovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        reason: 'Contacted candidates outside Hire Adda after a warning.',
+        dashboardUrl: 'https://hireadda.in/employer',
+        byPlatform: true,
+        keptOff: true,
+      },
+    ],
+    description:
+      "To a former team member: Hire Adda's support team removed them and keeps them off the team",
   },
   'vendor.newLead': {
     module: '../templates/email/vendor',
@@ -877,21 +1287,239 @@ export const TEMPLATE_REGISTRY: Record<
     export: 'assistedHiringDeliveryEmail',
     sampleArgs: () => [
       {
-        recipientName: 'Acme Corp',
+        recipientName: 'Priya',
         roleTitle: 'Senior React Developer',
+        reference: 'AH-000042',
+        batch: 1,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
         profiles: [
           {
-            name: 'Rahul Sharma',
-            headline: '6 yrs · React, Node',
-            experienceYears: 6,
-            location: 'Bengaluru',
-            resumeUrl: 'https://hireadda.in/r/1',
+            candidateName: 'Rahul Sharma',
+            candidateHeadline: 'Senior Frontend Engineer at Flipkart',
+            candidateExperience: '6 years',
+            candidateLocation: 'Bengaluru',
+            candidateSkills: ['React', 'TypeScript', 'Node.js', 'GraphQL'],
+            notes: 'Led the checkout rebuild; open to a 30-day notice buy-out.',
+          },
+          {
+            candidateName: 'Ananya Iyer',
+            candidateHeadline: 'Frontend Lead',
+            candidateExperience: '8 years',
+            candidateLocation: 'Remote (Chennai)',
+            candidateSkills: ['React', 'Next.js', 'Design systems'],
+            notes: null,
           },
         ],
-        customMessage: 'Shortlisted against your brief.',
+        customMessage: 'Two strong fits against your brief. Ananya can start in 15 days.',
       },
     ],
-    description: 'Assisted-hiring shortlist delivered to the employer',
+    description: 'Assisted Hiring: the shortlist delivered to the employer (each batch)',
+  },
+  'assistedHiring.deliveredMore': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringDeliveryEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Priya',
+        roleTitle: 'Senior React Developer',
+        reference: 'AH-000042',
+        batch: 2,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        profiles: [
+          {
+            candidateName: 'Vikram Rao',
+            candidateHeadline: 'React Developer',
+            candidateExperience: '5 years',
+            candidateLocation: 'Pune',
+            candidateSkills: ['React', 'Redux'],
+            notes: 'Replacement for the candidate who withdrew.',
+          },
+        ],
+      },
+    ],
+    description: 'Assisted Hiring: more profiles after the first shortlist',
+  },
+  'assistedHiring.opened': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringOpenedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: "Assisted Hiring: the request is open, tell us about the role (employer's team)",
+  },
+  'assistedHiring.specialist': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringSpecialistEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        specialistName: 'Neha Kapoor',
+        specialistEmail: 'neha@hireadda.in',
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: meet your specialist',
+  },
+  'assistedHiring.callScheduled': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringCallScheduledEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        callAt: new Date(Date.now() + 2 * 86_400_000),
+        durationMinutes: 30,
+        meetingLink: 'https://meet.google.com/abc-defg-hij',
+        specialistName: 'Neha Kapoor',
+        rescheduled: false,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        calendarUrl: 'https://calendar.google.com/calendar/render?action=TEMPLATE',
+      },
+    ],
+    description: 'Assisted Hiring: the requirement call is booked (or moved)',
+  },
+  'assistedHiring.callReminder': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringCallReminderEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        callAt: new Date(Date.now() + 2 * 3_600_000),
+        meetingLink: null,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        calendarUrl: 'https://calendar.google.com/calendar/render?action=TEMPLATE',
+      },
+    ],
+    description: 'Assisted Hiring: reminder before the requirement call',
+  },
+  'assistedHiring.jobPosted': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringJobPostedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        jobTitle: 'Senior React Developer (Bengaluru)',
+        jobUrl: 'https://hireadda.in/employer/jobs/2a7b1e8d-4c6a-9b0f-9e2d-7c4a1b8e6f1c',
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: "Assisted Hiring: the team set up the company's job post",
+  },
+  'assistedHiring.message': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringMessageEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        fromName: 'Neha Kapoor',
+        message:
+          'Could you confirm whether a 60-day notice period works?\nTwo strong candidates are on 60 days.',
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: a message from the specialist',
+  },
+  'assistedHiring.extended': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringExtendedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        expiresAt: new Date(Date.now() + 10 * 86_400_000),
+        reason: 'We moved your call at your request; the extra days keep the full sourcing window.',
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: "Assisted Hiring: the request's validity was extended",
+  },
+  'assistedHiring.completed': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringCompletedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        automatic: true,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: completed, rate the service',
+  },
+  'assistedHiring.cancelled': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringCancelledEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        reason: 'The order was refunded.',
+        refunded: true,
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: the request was cancelled (here: refunded)',
+  },
+  'assistedHiring.briefNudge': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringBriefNudgeEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        reference: 'AH-000042',
+        expiresAt: new Date(Date.now() + 6 * 86_400_000),
+        requestUrl:
+          'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: nudge to fill in the brief',
+  },
+  'assistedHiring.staffAlert': {
+    module: '../templates/email/assisted-hiring',
+    export: 'assistedHiringStaffAlertEmail',
+    sampleArgs: () => [
+      {
+        name: 'Neha',
+        reference: 'AH-000042',
+        roleTitle: 'Senior React Developer',
+        companyName: 'Acme Technologies',
+        headline: 'Overdue',
+        detail:
+          'The engagement ended 28 Oct, 6:00 pm IST without a delivery. Deliver, extend it with a reason, or cancel it.',
+        tone: 'danger',
+        link: 'https://hireadda.in/super-admin/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description:
+      "Assisted Hiring: an alert to Hire Adda's team (new, unclaimed, due, overdue, employer updates)",
   },
 
   // ── Security & account ──
@@ -947,6 +1575,114 @@ export const TEMPLATE_REGISTRY: Record<
     export: 'verificationRequestReceivedEmailTemplate',
     sampleArgs: () => ['GST', 'Priya Verma', 'Employer', ' from Acme Corp'],
     description: 'Internal: a verification request is waiting for admins',
+  },
+  'verification.adminRequestUpdated': {
+    module: '../templates/email/admin-verification',
+    export: 'verificationRequestReceivedEmailTemplate',
+    sampleArgs: () => [
+      'GST',
+      'Priya Verma',
+      'Employer',
+      ' from Acme Corp',
+      { requestId: '5f0c6b1e-2d4a-4c1b-9a51-3c2e8f6d7a90', resubmitted: true, reviewHours: 48 },
+    ],
+    description: 'Internal: a request returned for changes was updated',
+  },
+  'verification.adminEscalated': {
+    module: '../templates/email/admin-verification',
+    export: 'verificationRequestReceivedEmailTemplate',
+    sampleArgs: () => [
+      'GST',
+      'Priya Verma',
+      'Employer',
+      ' from Acme Corp',
+      {
+        requestId: '5f0c6b1e-2d4a-4c1b-9a51-3c2e8f6d7a90',
+        escalation: {
+          by: 'Rahul Admin',
+          reason: 'The GST certificate looks edited; needs a second look.',
+        },
+      },
+    ],
+    description: 'Internal: an admin escalated a verification request (to super-admins)',
+  },
+  'verification.adminSlaBreached': {
+    module: '../templates/email/admin-verification',
+    export: 'verificationSlaBreachedEmailTemplate',
+    sampleArgs: () => [3],
+    description: 'Internal: verification requests passed their review deadline',
+  },
+  'verification.submitted': {
+    module: '../templates/email/verification',
+    export: 'verificationSubmittedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        typeLabel: 'GST',
+        link: 'https://hireadda.in/employer/verification',
+        reviewHours: 48,
+      },
+    ],
+    description: 'Verification request received — to the requester',
+  },
+  'verification.approved': {
+    module: '../templates/email/verification',
+    export: 'verificationDecisionEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        typeLabel: 'GST',
+        outcome: 'approved',
+        link: 'https://hireadda.in/employer/verification',
+        companyBadge: true,
+      },
+    ],
+    description: 'Company verification approved — the Verified badge is on',
+  },
+  'verification.rejected': {
+    module: '../templates/email/verification',
+    export: 'verificationDecisionEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        typeLabel: 'identity',
+        outcome: 'rejected',
+        comments: 'The name on the ID does not match the name on your account.',
+        link: 'https://hireadda.in/candidate/verification',
+        companyBadge: false,
+      },
+    ],
+    description: 'Verification not approved, with the reason',
+  },
+  'verification.changesRequested': {
+    module: '../templates/email/verification',
+    export: 'verificationDecisionEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        typeLabel: 'GST',
+        outcome: 'changes_requested',
+        comments: 'Upload the full GST registration certificate (all pages), not a screenshot.',
+        link: 'https://hireadda.in/employer/verification',
+        companyBadge: true,
+      },
+    ],
+    description: 'Changes requested — the requester updates and resubmits',
+  },
+  'verification.revoked': {
+    module: '../templates/email/verification',
+    export: 'verificationDecisionEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        typeLabel: 'company',
+        outcome: 'revoked',
+        comments: 'The GSTIN on your company profile changed.',
+        link: 'https://hireadda.in/employer/verification',
+        companyBadge: true,
+      },
+    ],
+    description: 'Verification revoked — the company badge is off',
   },
 
   // ── Company claims ──
@@ -1123,6 +1859,148 @@ export const TEMPLATE_REGISTRY: Record<
       },
     ],
     description: 'Internal: a claimant answered an information request',
+  },
+
+  // ── Company integrity ──
+  'companyIntegrity.joinRequestReceived': {
+    module: '../templates/email/company-integrity',
+    export: 'joinRequestReceivedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Technologies',
+        requesterName: 'Asha Rao',
+        requesterEmail: 'asha.rao@acme.in',
+        message: "I'm the new HR lead for our Pune office.",
+        link: 'https://hireadda.in/employer/team/requests?tab=join-requests',
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+      },
+    ],
+    description: "To a company's owner and admins: someone asked to join their team",
+  },
+  'companyIntegrity.joinRequestApproved': {
+    module: '../templates/email/company-integrity',
+    export: 'joinRequestApprovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        role: 'HIRING_MANAGER',
+        note: 'Welcome aboard! Start with the open Sales roles.',
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: 'To the requester: the company added them to its team',
+  },
+  'companyIntegrity.joinRequestDeclined': {
+    module: '../templates/email/company-integrity',
+    export: 'joinRequestDeclinedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Asha Rao',
+        companyName: 'Acme Technologies',
+        note: "We don't have anyone by this name in HR.",
+        link: 'https://hireadda.in/employer/join-request',
+      },
+    ],
+    description: 'To the requester: the company declined the request to join',
+  },
+  'companyIntegrity.identityAlert': {
+    module: '../templates/email/company-integrity',
+    export: 'identityAlertEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul Sharma',
+        companyName: 'Acme Technologies',
+        otherName: 'Acme Technologies Pvt Ltd',
+        matchedOn: 'the same name',
+        createdAt: new Date(),
+        link: 'https://hireadda.in/employer/verification?alert=case-123',
+        reference: 'INT-7KQ2M9XA',
+      },
+    ],
+    description: "To a verified company's owner: a new account looks like their company",
+  },
+  'companyIntegrity.underReview': {
+    module: '../templates/email/company-integrity',
+    export: 'companyUnderReviewEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        verifyUrl: 'https://hireadda.in/employer/verification',
+        reason: 'Its name is like that of a company already verified on Hire Adda.',
+        pausedJobs: 2,
+        hidden: true,
+      },
+    ],
+    description:
+      'Held for review (a verified, unclaimed or protected look-alike): page hidden, open jobs paused',
+  },
+  'companyIntegrity.restricted': {
+    module: '../templates/email/company-integrity',
+    export: 'companyRestrictedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        reason:
+          'This profile presents itself as Acme Technologies, which is already verified on Hire Adda, and its owner told us it is not theirs.',
+        reference: 'INT-7KQ2M9XA',
+        pausedJobs: 3,
+        supportUrl: 'https://hireadda.in/employer/help',
+      },
+    ],
+    description: 'Restricted by a reviewer: hidden, jobs paused, nothing new goes live',
+  },
+  'companyIntegrity.restrictionLifted': {
+    module: '../templates/email/company-integrity',
+    export: 'companyRestrictionLiftedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        reopenedJobs: 2,
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: 'The restriction was lifted; paused jobs are live again',
+  },
+  'companyIntegrity.holdCleared': {
+    module: '../templates/email/company-integrity',
+    export: 'companyHoldClearedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        dashboardUrl: 'https://hireadda.in/employer/jobs/new',
+        reopenedJobs: 2,
+      },
+    ],
+    description: 'A reviewer cleared the identity hold; paused jobs are live again',
+  },
+  'companyIntegrity.adminCase': {
+    module: '../templates/email/company-integrity',
+    export: 'integrityCaseAdminEmail',
+    sampleArgs: () => [
+      {
+        reference: 'INT-7KQ2M9XA',
+        severity: 'HIGH',
+        title: 'Possible impersonation of Acme Technologies',
+        summary:
+          'Acme Technologies Pvt Ltd registered with the same name as Acme Technologies (verified). The owner confirmed it is a different business, so it is held for review.',
+        link: 'https://hireadda.in/super-admin/company-integrity/case-123',
+      },
+    ],
+    description: 'Internal: a company integrity case needs a reviewer',
+  },
+  'companyIntegrity.reportReceived': {
+    module: '../templates/email/company-integrity',
+    export: 'companyReportReceivedEmail',
+    sampleArgs: () => [
+      { name: 'Neha Gupta', companyName: 'Acme Technologies', reference: 'INT-7KQ2M9XA' },
+    ],
+    description: 'Receipt to someone who reported a company',
   },
 
   // ── External jobs ──

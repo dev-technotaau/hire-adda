@@ -25,6 +25,8 @@ import { usePasswordRules } from '@/hooks/use-security-config';
 import { formatRelativeDate } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { employerService } from '@/services/employer.service';
+import { teamService } from '@/services/team.service';
+import { useTeamContext } from '@/hooks/use-team-context';
 import { sessionService } from '@/services/session.service';
 import { webauthnService } from '@/services/webauthn.service';
 import { webhookService } from '@/services/webhook.service';
@@ -81,11 +83,22 @@ const TABS = [
 
 export default function EmployerSettingsPage() {
   const { user } = useAuth();
+  const team = useTeamContext();
+  // Company-wide settings follow the team role: webhooks are integrations,
+  // privacy is the company page's
+  const tabs = TABS.filter((t) =>
+    t.key === 'webhooks'
+      ? team.can('integrations.manage')
+      : t.key === 'privacy'
+        ? team.can('company.edit')
+        : true,
+  );
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState(() =>
+  const [chosenTab, setActiveTab] = useState(() =>
     tabParam && TABS.some((t) => t.key === tabParam) ? tabParam : 'account',
   );
+  const activeTab = tabs.some((t) => t.key === chosenTab) ? chosenTab : 'account';
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
@@ -104,7 +117,7 @@ export default function EmployerSettingsPage() {
           </p>
         </div>
 
-        <Tabs tabs={TABS} activeTab={activeTab} onChange={handleTabChange}>
+        <Tabs tabs={tabs} activeTab={activeTab} onChange={handleTabChange}>
           {activeTab === 'account' && <AccountTab />}
           {activeTab === 'security' && <SecurityTab user={user} />}
           {activeTab === 'webhooks' && <WebhooksTab />}
@@ -136,6 +149,7 @@ function AccountTab() {
 
 function AccountInfoSection() {
   const { user } = useAuth();
+  const team = useTeamContext();
   const queryClient = useQueryClient();
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
@@ -233,9 +247,11 @@ function AccountInfoSection() {
                   <span className="text-sm text-[var(--text-muted)]">Not set</span>
                 )}
               </div>
-              <Button variant="ghost" size="sm" onClick={openEditType}>
-                {company?.accountType ? 'Change' : 'Set'}
-              </Button>
+              {team.can('company.edit') && (
+                <Button variant="ghost" size="sm" onClick={openEditType}>
+                  {company?.accountType ? 'Change' : 'Set'}
+                </Button>
+              )}
             </div>
             {/* Companies only — individuals are auto-assigned DIRECT and
                 never answer the hiring-type question, so don't surface it. */}
@@ -1357,6 +1373,7 @@ function ChangePasswordSection() {
 function DangerZoneSection() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [confirmText, setConfirmText] = useState('');
+  const team = useTeamContext();
 
   return (
     <>
@@ -1380,6 +1397,18 @@ function DangerZoneSection() {
               Permanently delete your account, job postings, and all associated data. This action
               cannot be undone.
             </p>
+            {team.isOwner && (team.data?.seats?.used ?? 1) > 1 && (
+              <p className="mt-1 text-sm text-amber-700">
+                {team.context?.company.name} has team members: hand the company over to one of them
+                (Team → Members) before deleting your account.
+              </p>
+            )}
+            {team.isMember && (
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Your seat on {team.context?.company.name}&apos;s team ends; the company&apos;s jobs
+                and data stay with it.
+              </p>
+            )}
           </div>
           <Button
             variant="destructive"
@@ -2602,9 +2631,11 @@ function WebhookDeliveries({ webhookId }: { webhookId: string }) {
 // ---------------------------------------------------------------------------
 
 function NotificationsTab() {
-  const { data: companyData } = useQuery({
-    queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
-    queryFn: () => employerService.getCompany(),
+  // Each person's own settings: the owner's are the company's (as before), a
+  // team member's are theirs alone (GET/PUT /employer/team/me/preferences)
+  const { data: prefsData } = useQuery({
+    queryKey: ['employer', 'team', 'me', 'preferences'],
+    queryFn: () => teamService.myPreferences(),
   });
 
   const [preferences, setPreferences] = useState({
@@ -2625,10 +2656,8 @@ function NotificationsTab() {
   const [digestPrefs, setDigestPrefs] = useState<DigestPrefsValue>({});
 
   useEffect(() => {
-    const p = (companyData?.data as unknown as Record<string, unknown>)?.notificationPreferences as
-      | Record<string, unknown>
-      | undefined;
-    if (p) {
+    const p = prefsData?.notificationPreferences as Record<string, unknown> | undefined;
+    if (p && Object.keys(p).length > 0) {
       setDigestPrefs({
         digests: (p.digests as DigestPrefsValue['digests']) ?? undefined,
         quietHours: (p.quietHours as DigestPrefsValue['quietHours']) ?? undefined,
@@ -2647,7 +2676,7 @@ function NotificationsTab() {
         weeklyDigest: bool(p.weeklyDigest, prev.weeklyDigest),
       }));
     }
-  }, [companyData]);
+  }, [prefsData]);
 
   const togglePreference = (key: keyof typeof preferences) => {
     setPreferences((prev) => ({
@@ -2659,9 +2688,7 @@ function NotificationsTab() {
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await employerService.updateCompany({
-        notificationPreferences: { ...preferences, ...digestPrefs },
-      });
+      await teamService.saveMyPreferences({ ...preferences, ...digestPrefs });
       showToast.success('Notification preferences saved');
     } catch (err) {
       const error = err as ApiError;

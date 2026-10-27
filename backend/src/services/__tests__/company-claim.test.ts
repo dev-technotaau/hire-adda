@@ -44,7 +44,12 @@ jest.mock('../../utils/otp-rate-limit', () => ({
   resetOtpAttempts: jest.fn(),
 }));
 
-import { CompanyClaimStatus, CompanyClaimSubject, Role } from '@prisma/client';
+import {
+  CompanyClaimStatus,
+  CompanyClaimSubject,
+  CompanyIntegrityStatus,
+  Role,
+} from '@prisma/client';
 import {
   claimabilityOf,
   emailMatchesCompany,
@@ -69,6 +74,8 @@ const company = (over: Partial<ClaimTarget> = {}): ClaimTarget => ({
   isVerified: false,
   mergedIntoId: null,
   publicSearchable: true,
+  integrityStatus: CompanyIntegrityStatus.CLEAR,
+  integrityPrevPublic: null,
   gstNumber: null,
   cinNumber: null,
   user: null,

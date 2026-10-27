@@ -11,6 +11,81 @@ import MetricCard from '@/components/super-admin/billing/MetricCard';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+
+interface TopCouponRow {
+  code: string;
+  name: string;
+  redemptions: number;
+  discountPaise: number;
+  /** Place by redemptions, as the server ranked it. */
+  rank: number;
+}
+
+const TOP_COUPON_COLUMNS: DataTableColumn<TopCouponRow>[] = [
+  {
+    id: 'rank',
+    header: '#',
+    label: 'Rank',
+    type: 'number',
+    sortDescFirst: false,
+    value: (c) => c.rank,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+    cell: (c) => c.rank,
+  },
+  {
+    id: 'code',
+    header: 'Code',
+    value: (c) => c.code,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2.5 pr-3 font-mono text-xs',
+    cell: (c) => (
+      <Link
+        href={`/super-admin/billing/coupons?search=${encodeURIComponent(c.code)}`}
+        className="text-blue-600 hover:underline"
+      >
+        {c.code}
+      </Link>
+    ),
+  },
+  {
+    id: 'name',
+    header: 'Name',
+    value: (c) => c.name,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2.5 pr-3',
+    cell: (c) => c.name,
+  },
+  {
+    id: 'redemptions',
+    header: 'Redemptions',
+    type: 'number',
+    value: (c) => c.redemptions,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2.5 pr-3 text-right font-medium',
+    cell: (c) => c.redemptions.toLocaleString('en-IN'),
+  },
+  {
+    id: 'discount',
+    header: 'Total discount',
+    type: 'number',
+    value: (c) => c.discountPaise / 100,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2.5 pr-3 text-right font-medium text-emerald-700',
+    cell: (c) => formatPaise(c.discountPaise),
+  },
+  {
+    id: 'average',
+    header: 'Avg discount / use',
+    type: 'number',
+    value: (c) => (c.redemptions > 0 ? Math.round(c.discountPaise / c.redemptions) / 100 : null),
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2.5 pr-3 text-right text-xs text-[var(--text-secondary)]',
+    cell: (c) =>
+      c.redemptions > 0 ? formatPaise(Math.round(c.discountPaise / c.redemptions)) : '—',
+  },
+];
 
 interface Analytics {
   totalCoupons: number;
@@ -100,51 +175,17 @@ export default function CouponAnalyticsPage() {
                   />
                 </div>
               ) : (
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                        <th className="py-2 pr-3">#</th>
-                        <th className="py-2 pr-3">Code</th>
-                        <th className="py-2 pr-3">Name</th>
-                        <th className="py-2 pr-3 text-right">Redemptions</th>
-                        <th className="py-2 pr-3 text-right">Total discount</th>
-                        <th className="py-2 pr-3 text-right">Avg discount / use</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.topCoupons.map((c, i) => (
-                        <tr
-                          key={c.code}
-                          className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                        >
-                          <td className="py-2.5 pr-3 text-xs text-[var(--text-secondary)]">
-                            {i + 1}
-                          </td>
-                          <td className="py-2.5 pr-3 font-mono text-xs">
-                            <Link
-                              href={`/super-admin/billing/coupons?search=${encodeURIComponent(c.code)}`}
-                              className="text-blue-600 hover:underline"
-                            >
-                              {c.code}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 pr-3">{c.name}</td>
-                          <td className="py-2.5 pr-3 text-right font-medium">
-                            {c.redemptions.toLocaleString('en-IN')}
-                          </td>
-                          <td className="py-2.5 pr-3 text-right font-medium text-emerald-700">
-                            {formatPaise(c.discountPaise)}
-                          </td>
-                          <td className="py-2.5 pr-3 text-right text-xs text-[var(--text-secondary)]">
-                            {c.redemptions > 0
-                              ? formatPaise(Math.round(c.discountPaise / c.redemptions))
-                              : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="mt-4">
+                  <DataTable
+                    id="sa-billing-coupon-analytics-top"
+                    data={data.topCoupons.map((c, i) => ({ ...c, rank: i + 1 }))}
+                    columns={TOP_COUPON_COLUMNS}
+                    rowKey={(c) => c.code}
+                    exportCsv="top-coupons"
+                    searchPlaceholder="Search coupons…"
+                    headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                    rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+                  />
                 </div>
               )}
             </Card>

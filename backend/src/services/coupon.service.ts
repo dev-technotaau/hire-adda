@@ -28,6 +28,7 @@ import {
 } from '@prisma/client';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { computeCouponDiscount } from './pricing.service';
 
 // =====================================================================
@@ -335,6 +336,7 @@ export async function listCouponsAdmin(args: {
   search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }): Promise<{ items: Coupon[]; total: number }> {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
@@ -349,7 +351,21 @@ export async function listCouponsAdmin(args: {
   const [items, total] = await prisma.$transaction([
     prisma.coupon.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.CouponOrderByWithRelationInput>(
+        args.sort,
+        {
+          code: (o) => ({ code: o }),
+          name: (o) => ({ name: o }),
+          type: (o) => ({ type: o }),
+          redemptionsCount: (o) => ({ redemptionsCount: o }),
+          startsAt: (o) => ({ startsAt: { sort: o, nulls: 'last' } }),
+          endsAt: (o) => ({ endsAt: { sort: o, nulls: 'last' } }),
+          status: (o) => ({ status: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       take: limit,
       skip: (page - 1) * limit,
     }),

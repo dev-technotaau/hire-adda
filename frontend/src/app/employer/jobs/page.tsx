@@ -17,6 +17,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
+import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -58,6 +60,10 @@ export default function MyJobsPage() {
   const queryClient = useQueryClient();
   const { remaining, allocated, hasFeature } = useEntitlements();
   const upgrade = useUpgradeModal();
+  // On a team: posting and changing jobs is "Post and edit jobs", the plan
+  // upsell is for whoever buys plans, applicants need "See applicants"
+  const team = useTeamContext();
+  const canManageJobs = team.can('jobs.manage');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.JOBS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -68,7 +74,12 @@ export default function MyJobsPage() {
   const jobPostsRemaining = remaining('JOB_POST');
   const jobPostsAllocated = allocated('JOB_POST');
   const isPremium = hasFeature('feature.urgent_hiring_badge');
-  const showJobQuotaUpsell = !isPremium && jobPostsAllocated > 0 && jobPostsRemaining === 0;
+  const showJobQuotaUpsell =
+    !isPremium &&
+    jobPostsAllocated > 0 &&
+    jobPostsRemaining === 0 &&
+    canManageJobs &&
+    team.can('billing.manage');
 
   const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
   const { data, isLoading } = useQuery({
@@ -105,6 +116,8 @@ export default function MyJobsPage() {
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
+        {/* Company integrity: why jobs are paused, or can't go live yet */}
+        <IntegrityBanner show={['status']} />
         {/* Job-post quota upsell — shown when employer is at the cap */}
         {showJobQuotaUpsell && (
           <button
@@ -141,13 +154,15 @@ export default function MyJobsPage() {
             <h1 className="text-2xl font-bold text-[var(--text)]">My Jobs</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">Manage your posted job listings</p>
           </div>
-          <Tooltip content="Create a new job listing">
-            <Link href={ROUTES.EMPLOYER.POST_JOB}>
-              <Button leftIcon={<Plus className="h-4 w-4" />} tooltip="Create a new job listing">
-                Post New Job
-              </Button>
-            </Link>
-          </Tooltip>
+          {canManageJobs && (
+            <Tooltip content="Create a new job listing">
+              <Link href={ROUTES.EMPLOYER.POST_JOB}>
+                <Button leftIcon={<Plus className="h-4 w-4" />} tooltip="Create a new job listing">
+                  Post New Job
+                </Button>
+              </Link>
+            </Tooltip>
+          )}
         </div>
 
         {/* Status Tabs */}
@@ -172,7 +187,13 @@ export default function MyJobsPage() {
             ))
           ) : jobs.length > 0 ? (
             jobs.map((job) => (
-              <JobCard key={job.id} job={job} onDeactivate={() => setDeactivateTarget(job.id)} />
+              <JobCard
+                key={job.id}
+                job={job}
+                onDeactivate={() => setDeactivateTarget(job.id)}
+                canManage={canManageJobs}
+                canSeeApplicants={team.can('applications.view')}
+              />
             ))
           ) : (
             <EmptyState
@@ -182,19 +203,25 @@ export default function MyJobsPage() {
                   ? 'No jobs posted yet'
                   : `No ${JOB_STATUS_LABELS[statusFilter] || statusFilter} jobs`
               }
-              description="Post your first job to start receiving applications from top candidates."
+              description={
+                canManageJobs
+                  ? 'Post your first job to start receiving applications from top candidates.'
+                  : 'Jobs your company posts show here.'
+              }
               action={
-                <Tooltip content="Create your first job listing">
-                  <Link href={ROUTES.EMPLOYER.POST_JOB}>
-                    <Button
-                      size="sm"
-                      leftIcon={<Plus className="h-4 w-4" />}
-                      tooltip="Post your first job"
-                    >
-                      Post a Job
-                    </Button>
-                  </Link>
-                </Tooltip>
+                canManageJobs && (
+                  <Tooltip content="Create your first job listing">
+                    <Link href={ROUTES.EMPLOYER.POST_JOB}>
+                      <Button
+                        size="sm"
+                        leftIcon={<Plus className="h-4 w-4" />}
+                        tooltip="Post your first job"
+                      >
+                        Post a Job
+                      </Button>
+                    </Link>
+                  </Tooltip>
+                )
               }
             />
           )}
@@ -254,7 +281,17 @@ export default function MyJobsPage() {
   );
 }
 
-function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) {
+function JobCard({
+  job,
+  onDeactivate,
+  canManage,
+  canSeeApplicants,
+}: {
+  job: Job;
+  onDeactivate: () => void;
+  canManage: boolean;
+  canSeeApplicants: boolean;
+}) {
   const badgeVariant = statusBadgeMap[job.status] || 'neutral';
   // Synced from the employer's ATS ("Connect your ATS"): edited and closed there.
   const synced = job.origin === 'EXTERNAL';
@@ -267,29 +304,41 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
       },
       icon: Eye,
     },
-    {
-      label: 'Edit Job',
-      onClick: () => {
-        window.location.href = ROUTES.EMPLOYER.JOB_EDIT(job.id);
-      },
-      icon: Pencil,
-      disabled: synced || job.status === 'CLOSED' || job.status === 'EXPIRED',
-    },
-    {
-      label: 'View Applications',
-      onClick: () => {
-        window.location.href = ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id);
-      },
-      icon: Users,
-    },
-    { label: '', onClick: () => {}, separator: true },
-    {
-      label: 'Deactivate',
-      onClick: onDeactivate,
-      icon: Power,
-      destructive: true,
-      disabled: synced || job.status !== 'OPEN',
-    },
+    ...(canManage
+      ? [
+          {
+            label: 'Edit Job',
+            onClick: () => {
+              window.location.href = ROUTES.EMPLOYER.JOB_EDIT(job.id);
+            },
+            icon: Pencil,
+            disabled: synced || job.status === 'CLOSED' || job.status === 'EXPIRED',
+          },
+        ]
+      : []),
+    ...(canSeeApplicants
+      ? [
+          {
+            label: 'View Applications',
+            onClick: () => {
+              window.location.href = ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id);
+            },
+            icon: Users,
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          { label: '', onClick: () => {}, separator: true },
+          {
+            label: 'Deactivate',
+            onClick: onDeactivate,
+            icon: Power,
+            destructive: true,
+            disabled: synced || job.status !== 'OPEN',
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -392,7 +441,7 @@ function JobCard({ job, onDeactivate }: { job: Job; onDeactivate: () => void }) 
               </Button>
             </Link>
           </Tooltip>
-          {!synced && (
+          {!synced && canManage && (
             <Tooltip content="Edit this job listing">
               <Link href={ROUTES.EMPLOYER.JOB_EDIT(job.id)}>
                 <Button

@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma';
 import type { Prisma } from '@prisma/client';
 import { classifyUserAgent } from '../utils/email-ua';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 
 /**
  * Read-only analytics over the email system: funnels, engagement rates, A/B
@@ -339,6 +340,7 @@ export async function bounceComplaintEvents(opts: {
   type?: 'BOUNCE' | 'COMPLAINT';
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(200, opts.limit ?? 50);
@@ -349,7 +351,17 @@ export async function bounceComplaintEvents(opts: {
   const [events, total] = await Promise.all([
     prisma.emailEvent.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.EmailEventOrderByWithRelationInput>(
+        opts.sort,
+        {
+          eventType: (o) => ({ eventType: o }),
+          bounceType: (o) => ({ bounceType: { sort: o, nulls: 'last' } }),
+          reason: (o) => ({ reason: { sort: o, nulls: 'last' } }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
       select: {

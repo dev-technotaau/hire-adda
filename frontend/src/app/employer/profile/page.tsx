@@ -18,6 +18,9 @@ import ImageCropper from '@/components/ui/ImageCropper';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { employerService } from '@/services/employer.service';
 import { authService } from '@/services/auth.service';
+import IdentityConflictDialog from '@/components/company-integrity/IdentityConflictDialog';
+import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
+import { identityConflictOf, type IdentityConflictDetail } from '@/types/company-integrity';
 import { useAuthStore } from '@/store/auth.store';
 import { emailsMatch, phonesMatch } from '@/lib/account-contact';
 import {
@@ -44,6 +47,7 @@ import LegalSection from '@/components/employer-profile/LegalSection';
 import ContactSection from '@/components/employer-profile/ContactSection';
 import AddressSection from '@/components/employer-profile/AddressSection';
 import SocialSection from '@/components/employer-profile/SocialSection';
+import { useTeamContext } from '@/hooks/use-team-context';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -98,6 +102,9 @@ export default function CompanyProfilePage() {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const { user } = useAuthStore();
+  // A team member whose role doesn't include editing the company page sees it read-only
+  const team = useTeamContext();
+  const canEdit = team.can('company.edit');
   const [activeSection, setActiveSection] = useState<Section>('company');
 
   const handleSectionChange = (section: Section) => {
@@ -289,15 +296,29 @@ export default function CompanyProfilePage() {
   // Mutations
   // -----------------------------------------------------------------------
 
+  // Company integrity: the payload a save sent when it matched another
+  // company, to send again with the owner's confirmation.
+  const [identityConflict, setIdentityConflict] = useState<{
+    conflict: IdentityConflictDetail;
+    payload: UpdateCompanyRequest;
+  } | null>(null);
+
   const updateMutation = useMutation({
     mutationFn: (data: UpdateCompanyRequest) => employerService.updateCompany(data),
     onSuccess: () => {
       setFormDirty(false);
+      setIdentityConflict(null);
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPANY });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPLETENESS });
+      queryClient.invalidateQueries({ queryKey: ['company-identity'] });
       showToast.success('Company profile updated!');
     },
-    onError: (err) => {
+    onError: (err, payload) => {
+      const conflict = identityConflictOf(err);
+      if (conflict) {
+        setIdentityConflict({ conflict, payload });
+        return;
+      }
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to update profile');
     },
@@ -645,7 +666,14 @@ export default function CompanyProfilePage() {
       case 'awards':
         return <AwardsFundingSection {...sectionProps} />;
       case 'legal':
-        return <LegalSection form={form} updateField={updateField} isIndividual={isIndividual} />;
+        return (
+          <LegalSection
+            form={form}
+            updateField={updateField}
+            isIndividual={isIndividual}
+            isVerified={Boolean(company?.isVerified)}
+          />
+        );
       case 'contact':
         return (
           <ContactSection
@@ -669,11 +697,24 @@ export default function CompanyProfilePage() {
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
+      <IdentityConflictDialog
+        conflict={identityConflict?.conflict ?? null}
+        busy={updateMutation.isPending}
+        onClose={() => setIdentityConflict(null)}
+        onConfirm={(keys) => {
+          if (identityConflict) {
+            updateMutation.mutate({ ...identityConflict.payload, identityAcknowledged: keys });
+          }
+        }}
+      />
       <div className="space-y-6">
+        <IntegrityBanner show={['status', 'unclaimed']} />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Company Profile</h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">Manage your company information</p>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              {canEdit ? 'Manage your company information' : "Your company's information"}
+            </p>
           </div>
           <div className="flex gap-2">
             <Tooltip content="Preview how candidates will see your profile">
@@ -683,20 +724,29 @@ export default function CompanyProfilePage() {
                 </Button>
               </Link>
             </Tooltip>
-            <Button
-              onClick={handleSave}
-              isLoading={updateMutation.isPending}
-              disabled={
-                !formDirty &&
-                firstName === (user?.firstName || '') &&
-                lastName === (user?.lastName || '')
-              }
-              tooltip="Save all profile changes"
-            >
-              <Save className="mr-1.5 h-4 w-4" /> Save Changes
-            </Button>
+            {canEdit && (
+              <Button
+                onClick={handleSave}
+                isLoading={updateMutation.isPending}
+                disabled={
+                  !formDirty &&
+                  firstName === (user?.firstName || '') &&
+                  lastName === (user?.lastName || '')
+                }
+                tooltip="Save all profile changes"
+              >
+                <Save className="mr-1.5 h-4 w-4" /> Save Changes
+              </Button>
+            )}
           </div>
         </div>
+        {!canEdit && team.context && (
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4 text-sm text-[var(--text-secondary)]">
+            You can see {team.context.company.name}&apos;s page. Changing it is for people whose
+            role includes &ldquo;Edit the company page&rdquo;: ask the company&apos;s owner or an
+            admin.
+          </div>
+        )}
 
         {/* Completeness */}
         {completeness && completeness.score < 100 && (
@@ -759,33 +809,35 @@ export default function CompanyProfilePage() {
                   </div>
                 )}
               </div>
-              <div className="flex flex-col gap-2">
-                <label className="cursor-pointer">
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp"
-                    onChange={handleLogoFileSelect}
-                    className="sr-only"
-                    disabled={isLogoUploading}
-                  />
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]">
-                    <Camera className="h-4 w-4" />
-                    {company?.logo ? 'Change Logo' : 'Upload Logo'}
-                  </span>
-                </label>
-                {company?.logo && (
-                  <Tooltip content="Remove your company logo">
-                    <button
-                      onClick={() => setShowRemoveLogoConfirm(true)}
+              {canEdit && (
+                <div className="flex flex-col gap-2">
+                  <label className="cursor-pointer">
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp"
+                      onChange={handleLogoFileSelect}
+                      className="sr-only"
                       disabled={isLogoUploading}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-                    >
-                      <X className="h-4 w-4" />
-                      Remove Logo
-                    </button>
-                  </Tooltip>
-                )}
-              </div>
+                    />
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]">
+                      <Camera className="h-4 w-4" />
+                      {company?.logo ? 'Change Logo' : 'Upload Logo'}
+                    </span>
+                  </label>
+                  {company?.logo && (
+                    <Tooltip content="Remove your company logo">
+                      <button
+                        onClick={() => setShowRemoveLogoConfirm(true)}
+                        disabled={isLogoUploading}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                      >
+                        <X className="h-4 w-4" />
+                        Remove Logo
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+              )}
             </div>
             <p className="mt-2 text-xs text-[var(--text-muted)]">
               JPG, PNG, or WebP. Max 5MB. Will be cropped to 1:1 aspect ratio (400x400px).
@@ -853,33 +905,35 @@ export default function CompanyProfilePage() {
                   </div>
                 )}
               </div>
-              <div className="flex flex-col gap-2">
-                <label className="cursor-pointer">
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp"
-                    onChange={handleCoverFileSelect}
-                    className="sr-only"
-                    disabled={isCoverUploading}
-                  />
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]">
-                    <Camera className="h-4 w-4" />
-                    {company?.coverImage ? 'Change Cover' : 'Upload Cover'}
-                  </span>
-                </label>
-                {company?.coverImage && (
-                  <Tooltip content="Remove your cover image">
-                    <button
-                      onClick={() => setShowRemoveCoverConfirm(true)}
+              {canEdit && (
+                <div className="flex flex-col gap-2">
+                  <label className="cursor-pointer">
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp"
+                      onChange={handleCoverFileSelect}
+                      className="sr-only"
                       disabled={isCoverUploading}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-                    >
-                      <X className="h-4 w-4" />
-                      Remove Cover
-                    </button>
-                  </Tooltip>
-                )}
-              </div>
+                    />
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)]">
+                      <Camera className="h-4 w-4" />
+                      {company?.coverImage ? 'Change Cover' : 'Upload Cover'}
+                    </span>
+                  </label>
+                  {company?.coverImage && (
+                    <Tooltip content="Remove your cover image">
+                      <button
+                        onClick={() => setShowRemoveCoverConfirm(true)}
+                        disabled={isCoverUploading}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                      >
+                        <X className="h-4 w-4" />
+                        Remove Cover
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+              )}
             </div>
             <p className="mt-2 text-xs text-[var(--text-muted)]">
               JPG, PNG, or WebP. Max 5MB. Will be cropped to 3:1 aspect ratio (1920x640px).
@@ -980,18 +1034,22 @@ export default function CompanyProfilePage() {
                 </h2>
               }
             >
-              {renderSection()}
+              <fieldset disabled={!canEdit} className="min-w-0">
+                {renderSection()}
+              </fieldset>
             </Card>
 
-            <div className="flex justify-end">
-              <Button
-                onClick={handleSave}
-                isLoading={updateMutation.isPending}
-                tooltip="Save all profile changes"
-              >
-                <Save className="mr-1.5 h-4 w-4" /> Save Changes
-              </Button>
-            </div>
+            {canEdit && (
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleSave}
+                  isLoading={updateMutation.isPending}
+                  tooltip="Save all profile changes"
+                >
+                  <Save className="mr-1.5 h-4 w-4" /> Save Changes
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>

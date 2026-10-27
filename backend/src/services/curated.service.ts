@@ -13,6 +13,8 @@ import { prisma } from '../config/prisma';
 import type { CuratedType } from '@prisma/client';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
+import type { Prisma } from '@prisma/client';
 
 const CACHE_TTL_SEC = 300;
 
@@ -108,6 +110,8 @@ export interface AdminListFilters {
   q?: string;
   page?: number;
   pageSize?: number;
+  /** A column picked in the table header */
+  sort?: ListSort;
 }
 
 export async function adminList(filters: AdminListFilters = {}) {
@@ -129,7 +133,20 @@ export async function adminList(filters: AdminListFilters = {}) {
   const [items, total] = await prisma.$transaction([
     prisma.curatedListing.findMany({
       where,
-      orderBy: [{ type: 'asc' }, { displayOrder: 'asc' }, { label: 'asc' }],
+      orderBy: listOrderBy<Prisma.CuratedListingOrderByWithRelationInput>(
+        filters.sort,
+        {
+          displayOrder: (o) => [{ type: 'asc' }, { displayOrder: o }],
+          type: (o) => [{ type: o }, { displayOrder: 'asc' }],
+          label: (o) => ({ label: o }),
+          slug: (o) => ({ slug: o }),
+          isPublic: (o) => ({ isPublic: o }),
+          isFeatured: (o) => ({ isFeatured: o }),
+          updatedAt: (o) => ({ updatedAt: o }),
+        },
+        [{ type: 'asc' }, { displayOrder: 'asc' }, { label: 'asc' }],
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

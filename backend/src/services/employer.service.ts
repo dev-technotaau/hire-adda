@@ -1,19 +1,191 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import type { CompanyProfile } from '@prisma/client';
+import { CompanyIntegrityStatus, type CompanyProfile } from '@prisma/client';
+import { normalizeGstin, normalizeLegalCode, normalizeLlpin } from '../utils/legal-identity';
+import { companyDomainOf } from '../ingest/companies/resolve';
+import type { IdentityInput } from './company-identity.service';
+import { companyAccessWhere, findAccessibleCompany } from './employer-context.service';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
+
+const normalizedId = (value: unknown): string | null =>
+  (typeof value === 'string' ? value.replace(/[\s-]/g, '').toUpperCase() : '') || null;
+
+/**
+ * The verified identifier a profile save changes: GSTIN, PAN, or null for
+ * neither. A blank value isn't a change: it is dropped from `data`, so the
+ * verified number stays (a form opened before the approval wrote the GSTIN
+ * would otherwise send "" and take the badge off). Only a different number
+ * counts.
+ */
+function verifiedIdentityChange(
+  existing: { gstNumber: string | null; panNumber: string | null },
+  data: Record<string, unknown>
+): 'GSTIN' | 'PAN' | null {
+  for (const field of ['gstNumber', 'panNumber'] as const) {
+    if (data[field] !== undefined && !normalizedId(data[field]) && existing[field]) {
+      delete data[field];
+    }
+  }
+  if (
+    data.gstNumber !== undefined &&
+    normalizedId(data.gstNumber) !== normalizedId(existing.gstNumber)
+  ) {
+    return 'GSTIN';
+  }
+  if (
+    data.panNumber !== undefined &&
+    normalizedId(data.panNumber) !== normalizedId(existing.panNumber)
+  ) {
+    // Correcting the PAN to the one inside the verified GSTIN keeps the badge
+    const gstin = normalizedId(existing.gstNumber);
+    if (!gstin || gstin.slice(2, 12) !== normalizedId(data.panNumber)) return 'PAN';
+  }
+  return null;
+}
+
+/** A 400 the profile forms show next to the field. */
+function fieldProblem(field: string, message: string): AppError {
+  const err = new AppError(message, 400, 'VALIDATION_ERROR') as AppError & { details?: unknown };
+  err.details = [{ field, message, code: 'custom' }];
+  return err;
+}
+
+/** GSTIN, PAN, CIN, LLPIN and TAN as typed → their one canonical form; blank → null. */
+function normaliseLegalNumbers(data: Record<string, unknown>): void {
+  if (typeof data.gstNumber === 'string') data.gstNumber = normalizeGstin(data.gstNumber);
+  if (typeof data.panNumber === 'string') data.panNumber = normalizeLegalCode(data.panNumber);
+  if (typeof data.cinNumber === 'string') data.cinNumber = normalizeLegalCode(data.cinNumber);
+  if (typeof data.llpinNumber === 'string') data.llpinNumber = normalizeLlpin(data.llpinNumber);
+  if (typeof data.tanNumber === 'string') {
+    data.tanNumber = data.tanNumber.replace(/\s/g, '').toUpperCase() || null;
+  }
+}
+
+type ExistingIdentity = {
+  id: string;
+  companyName: string;
+  website: string | null;
+  gstNumber: string | null;
+  panNumber: string | null;
+  cinNumber: string | null;
+  llpinNumber: string | null;
+  integrityStatus: CompanyIntegrityStatus;
+  publicSearchable: boolean;
+  integrityPrevPublic: boolean | null;
+};
+
+/**
+ * The company integrity check for a profile save (company-identity.service):
+ * refuses or asks for confirmation before the save, and returns what to do
+ * after it: whether the save holds the company (its open jobs then pause:
+ * `applyHoldEffects`), and the cases and notice that follow.
+ */
+async function checkCompanyIdentity(args: {
+  userId: string;
+  existing: ExistingIdentity | null;
+  data: Record<string, any>;
+  acknowledgedKeys: unknown;
+}): Promise<{
+  held: boolean;
+  afterSave: (companyId: string, companyName: string) => Promise<void>;
+} | null> {
+  const { existing, data } = args;
+  const creating = !existing;
+  const input: IdentityInput = {};
+  const name = typeof data.companyName === 'string' ? data.companyName.trim() : null;
+  if (name && (creating || name.toLowerCase() !== existing.companyName.trim().toLowerCase())) {
+    input.companyName = name;
+  }
+  if (
+    'website' in data &&
+    companyDomainOf(data.website) &&
+    companyDomainOf(data.website) !== companyDomainOf(existing?.website)
+  ) {
+    input.website = data.website;
+  }
+  for (const field of ['gstNumber', 'panNumber', 'cinNumber', 'llpinNumber'] as const) {
+    if (data[field] && normalizedId(data[field]) !== normalizedId(existing?.[field])) {
+      input[field] = data[field];
+    }
+  }
+  if (creating) {
+    const owner = await prisma.user.findUnique({
+      where: { id: args.userId },
+      select: { email: true },
+    });
+    input.email = owner?.email ?? null;
+  }
+  if (!Object.values(input).some(Boolean)) return null;
+
+  const { evaluateIdentity, acknowledged, identityConflictError } =
+    await import('./company-identity.service');
+  const verdict = await evaluateIdentity(input, {
+    excludeCompanyId: existing?.id ?? null,
+    checkEmailDomain: creating,
+  });
+  const integrity = await import('./company-integrity.service');
+  if (verdict.decision === 'BLOCK') {
+    if (existing) {
+      void integrity.recordRefusedAttempt({
+        subjectCompanyId: existing.id,
+        subjectName: existing.companyName,
+        verdict,
+        source: 'PROFILE_UPDATE',
+      });
+    }
+    throw identityConflictError(verdict);
+  }
+  const sent = Array.isArray(args.acknowledgedKeys)
+    ? args.acknowledgedKeys.filter((k): k is string => typeof k === 'string')
+    : [];
+  if (verdict.decision === 'CONFIRM' && !acknowledged(verdict, sent)) {
+    throw identityConflictError(verdict);
+  }
+  let held = false;
+  if (
+    verdict.holdOnProceed &&
+    (!existing || existing.integrityStatus === CompanyIntegrityStatus.CLEAR)
+  ) {
+    data.integrityStatus = CompanyIntegrityStatus.UNDER_REVIEW;
+    data.integrityReason = integrity.holdReasonFor(verdict);
+    data.integrityUpdatedAt = new Date();
+    data.integrityUpdatedBy = null;
+    // Out of search and the directory with the save itself, so the new name
+    // never shows while it is checked; the visibility comes back with the hold
+    data.publicSearchable = false;
+    data.integrityPrevPublic = existing
+      ? (existing.integrityPrevPublic ?? existing.publicSearchable)
+      : true;
+    held = true;
+  }
+  if (verdict.decision === 'ALLOW') return null;
+  return {
+    held,
+    afterSave: async (companyId, companyName) => {
+      await integrity.openCasesFromVerdict({
+        subjectCompanyId: companyId,
+        subjectName: companyName,
+        verdict,
+        source: existing ? 'PROFILE_UPDATE' : 'REGISTRATION',
+        confirmed: verdict.decision === 'CONFIRM',
+        alertNow: true,
+      });
+      if (held) await integrity.tellHeldForReview(companyId);
+    },
+  };
+}
 
 export class EmployerService {
   /**
    * Get company profile by User ID (Employer)
    */
   async getProfile(userId: string) {
-    const profile = await prisma.companyProfile.findUnique({
-      where: { userId },
+    const profile = await prisma.companyProfile.findFirst({
+      where: companyAccessWhere(userId),
       include: {
         user: {
           select: {
@@ -131,6 +303,7 @@ export class EmployerService {
       logoVariants: _lv,
       coverVariants: _cv,
       imageVariants: _iv,
+      identityAcknowledged,
       ...rest
     } = data as any;
     const safeData = {
@@ -158,9 +331,98 @@ export class EmployerService {
     // have a slug, so editing the company name later doesn't invalidate
     // any indexed URL. (Slug regeneration on rename is a deliberate
     // follow-up — out of scope for this delivery.)
-    const existing = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { slug: true, accountType: true },
+    // The company the user works in: theirs, or their team's (team members
+    // with company.edit, checked by the route)
+    const existing = await findAccessibleCompany(userId, {
+      id: true,
+      userId: true,
+      slug: true,
+      accountType: true,
+      isVerified: true,
+      companyName: true,
+      website: true,
+      gstNumber: true,
+      panNumber: true,
+      cinNumber: true,
+      llpinNumber: true,
+      integrityStatus: true,
+      publicSearchable: true,
+      integrityPrevPublic: true,
+    });
+
+    // Legal numbers in one form: upper-case, no spaces; a blank one is none
+    // (as '' the unique GSTIN and CIN indexes let only one company hold it).
+    normaliseLegalNumbers(safeData);
+    // A team member's notification settings are their own (saved on their
+    // seat), never the company's
+    if (existing?.userId && existing.userId !== userId) {
+      delete (safeData as Record<string, unknown>).notificationPreferences;
+    }
+    // Checked when they change (the forms send every field back, and a
+    // profile from before these checks must stay editable)
+    const gstChanged =
+      'gstNumber' in safeData &&
+      normalizedId(safeData.gstNumber) !== normalizedId(existing?.gstNumber);
+    const panChanged =
+      'panNumber' in safeData &&
+      normalizedId(safeData.panNumber) !== normalizedId(existing?.panNumber);
+    const { gstinProblem } = await import('../utils/gstin');
+    if (gstChanged && typeof safeData.gstNumber === 'string') {
+      const problem = gstinProblem(safeData.gstNumber);
+      if (problem) throw fieldProblem('gstNumber', problem);
+    }
+    if (gstChanged || panChanged) {
+      const gstin = 'gstNumber' in safeData ? safeData.gstNumber : existing?.gstNumber;
+      const pan = 'panNumber' in safeData ? safeData.panNumber : existing?.panNumber;
+      if (gstin && pan && normalizedId(gstin)!.slice(2, 12) !== normalizedId(pan)) {
+        throw fieldProblem(
+          'panNumber',
+          "The PAN doesn't match the one inside the GSTIN (characters 3–12)."
+        );
+      }
+    }
+
+    if (!existing) {
+      // A team member works in their company's workspace; a suspended one
+      // leaves that team before setting up a company of their own
+      const seat = await prisma.employerTeamMember.findFirst({
+        where: {
+          userId,
+          status: { in: ['ACTIVE', 'SUSPENDED'] },
+          company: { userId: { not: null } },
+        },
+        select: { status: true, company: { select: { companyName: true } } },
+      });
+      if (seat) {
+        throw new AppError(
+          seat.status === 'SUSPENDED'
+            ? `Your access to ${seat.company.companyName} is suspended. Leave that team (Team page) before setting up a company of your own.`
+            : `You're on ${seat.company.companyName}'s team, so your account can't create a company of its own. To hire for another business, use a separate account.`,
+          409,
+          'TEAM_MEMBER_COMPANY'
+        );
+      }
+    }
+
+    // The verified badge vouches for the GSTIN and PAN that were checked. A
+    // new GSTIN, or a PAN other than the one inside the verified GSTIN, takes
+    // it off until the new details are verified; otherwise a company could be
+    // verified and then swap in someone else's registration.
+    const changedIdentity = existing?.isVerified
+      ? verifiedIdentityChange(existing, safeData)
+      : null;
+    if (changedIdentity) safeData.isVerified = false;
+
+    // ── Company integrity: does the new identity collide with another company? ──
+    // Only what this save changes is checked, so a profile from before the
+    // checks can still be edited. Refused: a GSTIN, CIN or LLPIN another
+    // company holds, a verified company's PAN or domain. Confirmed: a
+    // verified company's name, which holds this company for review.
+    const integrity = await checkCompanyIdentity({
+      userId,
+      existing,
+      data: safeData,
+      acknowledgedKeys: identityAcknowledged,
     });
 
     // Invariant: INDIVIDUAL accounts always hire DIRECT. The hiring-type
@@ -206,19 +468,64 @@ export class EmployerService {
       });
     }
 
-    const profile = await prisma.companyProfile.upsert({
-      where: { userId },
-      create: {
-        userId,
-        companyName: safeData.companyName || 'My Company',
-        ...safeData,
-        ...(companySlug ? { slug: companySlug } : {}),
-      },
-      update: {
-        ...safeData,
-        ...(companySlug && !existing?.slug ? { slug: companySlug } : {}),
-      },
-    });
+    const profile = existing
+      ? await prisma.companyProfile.update({
+          where: { id: existing.id },
+          data: {
+            ...safeData,
+            ...(companySlug && !existing.slug ? { slug: companySlug } : {}),
+          },
+        })
+      : await prisma.companyProfile.create({
+          data: {
+            userId,
+            companyName: safeData.companyName || 'My Company',
+            ...safeData,
+            ...(companySlug ? { slug: companySlug } : {}),
+          },
+        });
+    // The company's account (its owner): verification and registration
+    // matches belong to it, whoever on the team made the change
+    const companyOwnerId = existing?.userId ?? userId;
+
+    // Company integrity, after the save: a hold pauses the company's open jobs
+    // before this returns (they mustn't stay live under a look-alike name),
+    // then the cases it opened and the hold notice; and a pending request to
+    // join another company is moot now.
+    if (integrity?.held) {
+      const { applyHoldEffects } = await import('./company-integrity.service');
+      await applyHoldEffects(profile.id).catch((err) =>
+        logger.error('Held company jobs not paused (the nightly sweep retries)', {
+          companyId: profile.id,
+          err: err instanceof Error ? err.message : err,
+        })
+      );
+    }
+    if (integrity) {
+      void integrity.afterSave(profile.id, profile.companyName).catch(() => {});
+    }
+    if (!existing) {
+      import('./company-join-request.service')
+        .then(({ cancelPendingForRequester }) => cancelPendingForRequester(userId))
+        .catch(() => {});
+    }
+
+    if (changedIdentity) {
+      try {
+        const { verificationService } = await import('./verification.service');
+        await verificationService.revokeCompanyVerification(
+          companyOwnerId,
+          null,
+          `The ${changedIdentity} on the company profile changed. Verify the new details to get the badge back.`,
+          { badgeAlreadyRemoved: true }
+        );
+      } catch (err) {
+        logger.warn('Verified company identity changed; approvals not revoked', {
+          userId,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
 
     // Publish the Kafka event for analytics/webhooks. Only the company event:
     // PROFILE_UPDATED is the candidate one — publishing it here sent employer
@@ -234,7 +541,7 @@ export class EmployerService {
       import('../ingest/companies/registration-match')
         .then(({ flagRegistrationMatch }) =>
           flagRegistrationMatch({
-            userId,
+            userId: companyOwnerId,
             companyId: profile.id,
             companyName: profile.companyName,
             website: profile.website,
@@ -304,10 +611,7 @@ export class EmployerService {
    * Get dashboard analytics for employer
    */
   async getDashboardAnalytics(userId: string) {
-    const companyProfile = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    const companyProfile = await findAccessibleCompany(userId, { id: true, userId: true });
     if (!companyProfile) throw new AppError('Company profile not found', 404);
 
     const [
@@ -343,9 +647,12 @@ export class EmployerService {
       }),
       prisma.savedCandidate.count({ where: { employerId: userId } }),
       prisma.savedSearch.count({ where: { userId } }),
-      prisma.profileView.count({ where: { profileUserId: userId } }),
+      // The company's page views are recorded under its owner's account
+      prisma.profileView.count({
+        where: { profileUserId: companyProfile.userId ?? userId },
+      }),
       prisma.companyProfile.findUnique({
-        where: { userId },
+        where: { id: companyProfile.id },
         select: { isVerified: true, gstNumber: true },
       }),
     ]);
@@ -378,10 +685,7 @@ export class EmployerService {
    * Get Engagement Metrics (Time-to-Hire, Funnel, Conversion Rates)
    */
   async getEngagementMetrics(userId: string) {
-    const companyProfile = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    const companyProfile = await findAccessibleCompany(userId, { id: true });
     if (!companyProfile) throw new AppError('Company profile not found', 404);
 
     // Time-to-hire: avg days from appliedAt to hiredAt for HIRED applications
@@ -465,10 +769,31 @@ export class EmployerService {
    */
   async uploadLogo(userId: string, file: Express.Multer.File) {
     // Fetch old logo URL for cleanup
-    const existing = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { logo: true },
+    const existing = await findAccessibleCompany(userId, {
+      id: true,
+      userId: true,
+      logo: true,
+      slug: true,
     });
+    if (!existing) {
+      // Uploading would start a company: not for a team member (a suspended
+      // one leaves the team first)
+      const seat = await prisma.employerTeamMember.findFirst({
+        where: {
+          userId,
+          status: { in: ['ACTIVE', 'SUSPENDED'] },
+          company: { userId: { not: null } },
+        },
+        select: { id: true },
+      });
+      if (seat) {
+        throw new AppError(
+          "You're on a company's team, so your account can't create a company of its own.",
+          409,
+          'TEAM_MEMBER_COMPANY'
+        );
+      }
+    }
 
     const uploadResult = await uploadImage(
       profileImageBufferOrPath(file),
@@ -486,11 +811,7 @@ export class EmployerService {
     // the user hasn't completed their profile yet; we still seed a slug
     // so any subsequent public-search index emit has a stable URL. The
     // slug is stable thereafter (rename in completeProfile won't replace it).
-    const existingForSlug = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { slug: true },
-    });
-    let logoUploadSlug = existingForSlug?.slug ?? null;
+    let logoUploadSlug = existing?.slug ?? null;
     if (!logoUploadSlug) {
       const { buildCompanySlug } = await import('../lib/slugs');
       logoUploadSlug = await buildCompanySlug('My Company', {
@@ -507,18 +828,19 @@ export class EmployerService {
       });
     }
 
-    const profile = await prisma.companyProfile.upsert({
-      where: { userId },
-      create: {
-        userId,
-        companyName: 'My Company',
-        logo: uploadResult.secure_url,
-        ...(logoUploadSlug ? { slug: logoUploadSlug } : {}),
-      },
-      update: {
-        logo: uploadResult.secure_url,
-      },
-    });
+    const profile = existing
+      ? await prisma.companyProfile.update({
+          where: { id: existing.id },
+          data: { logo: uploadResult.secure_url },
+        })
+      : await prisma.companyProfile.create({
+          data: {
+            userId,
+            companyName: 'My Company',
+            logo: uploadResult.secure_url,
+            ...(logoUploadSlug ? { slug: logoUploadSlug } : {}),
+          },
+        });
 
     // Queue image variant generation (fire-and-forget)
     import('../jobs/image-processing.queue')
@@ -526,7 +848,7 @@ export class EmployerService {
         addImageJob({
           entityType: 'company',
           entityId: profile.id,
-          userId,
+          userId: profile.userId ?? userId,
           imageUrl: uploadResult.secure_url,
           field: 'logo',
         })
@@ -541,13 +863,11 @@ export class EmployerService {
    */
   async removeLogo(userId: string) {
     // Fetch current logo URL for cleanup
-    const existing = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { logo: true },
-    });
+    const existing = await findAccessibleCompany(userId, { id: true, logo: true });
+    if (!existing) throw new AppError('Company profile not found', 404);
 
     await prisma.companyProfile.update({
-      where: { userId },
+      where: { id: existing.id },
       data: { logo: null },
     });
 
@@ -562,10 +882,7 @@ export class EmployerService {
    * Upload Cover Image
    */
   async uploadCoverImage(userId: string, file: Express.Multer.File) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true, coverImage: true },
-    });
+    const company = await findAccessibleCompany(userId, { id: true, coverImage: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     // Delete old cover image from Cloudinary if exists
@@ -582,7 +899,7 @@ export class EmployerService {
 
     // Update database
     await prisma.companyProfile.update({
-      where: { userId },
+      where: { id: company.id },
       data: { coverImage: uploadResult.secure_url },
     });
 
@@ -593,10 +910,7 @@ export class EmployerService {
    * Remove Cover Image
    */
   async removeCoverImage(userId: string) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true, coverImage: true },
-    });
+    const company = await findAccessibleCompany(userId, { id: true, coverImage: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     if (company.coverImage) {
@@ -605,7 +919,7 @@ export class EmployerService {
     }
 
     await prisma.companyProfile.update({
-      where: { userId },
+      where: { id: company.id },
       data: { coverImage: null },
     });
   }
@@ -614,8 +928,8 @@ export class EmployerService {
    * Get company profile completeness percentage
    */
   async getProfileCompleteness(userId: string) {
-    const profile = await prisma.companyProfile.findUnique({
-      where: { userId },
+    const profile = await prisma.companyProfile.findFirst({
+      where: companyAccessWhere(userId),
       select: {
         accountType: true,
         companyName: true,

@@ -11,6 +11,7 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { formatDate } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSuppression } from '@/types/whatsapp';
+import { DataTable } from '@/components/ui/data-table';
 import type { ApiError } from '@/types/api';
 
 /**
@@ -137,49 +138,64 @@ export default function SuppressionListManager() {
         )}
 
         {!isLoading && !isError && entries.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                  <th className="px-4 py-2.5 font-medium">Phone</th>
-                  <th className="px-4 py-2.5 font-medium">Reason</th>
-                  <th className="px-4 py-2.5 font-medium">Added</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => (
-                  <tr
-                    key={entry.id}
-                    className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                  >
-                    <td className="px-4 py-2.5 font-mono font-medium text-[var(--text)]">
-                      {entry.phone}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                      {entry.reason || '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                      {formatDate(entry.createdAt)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          tooltip="Remove"
-                          isLoading={removeMut.isPending && removeMut.variables === entry.id}
-                          onClick={() => handleRemove(entry)}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            id="sa-wa-suppression-list"
+            data={entries}
+            rowKey={(entry) => entry.id}
+            exportCsv="whatsapp-suppression-list"
+            searchPlaceholder="Search numbers or reasons…"
+            pageSize={50}
+            headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+            rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+            columns={[
+              {
+                id: 'phone',
+                header: 'Phone',
+                value: (entry) => entry.phone,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 font-mono font-medium text-[var(--text)]',
+                cell: (entry) => entry.phone,
+              },
+              {
+                id: 'reason',
+                header: 'Reason',
+                value: (entry) => entry.reason,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+                cell: (entry) => entry.reason || '—',
+              },
+              {
+                id: 'added',
+                header: 'Added',
+                type: 'date',
+                filter: true,
+                value: (entry) => entry.createdAt,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+                cell: (entry) => formatDate(entry.createdAt),
+              },
+              {
+                id: 'actions',
+                header: 'Actions',
+                pin: 'end',
+                headerClassName: 'px-4 py-2.5 text-right font-medium',
+                cellClassName: 'px-4 py-2.5',
+                cell: (entry) => (
+                  <div className="flex items-center justify-end">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      tooltip="Remove"
+                      isLoading={removeMut.isPending && removeMut.variables === entry.id}
+                      onClick={() => handleRemove(entry)}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-600" />
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
         )}
       </div>
     </section>

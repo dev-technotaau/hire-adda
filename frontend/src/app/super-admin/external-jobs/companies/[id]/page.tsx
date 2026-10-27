@@ -11,6 +11,7 @@ import Select from '@/components/ui/Select';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable } from '@/components/ui/data-table';
 import {
   ErrorBox,
   Field,
@@ -215,33 +216,48 @@ export default function CompanyPage() {
             </Link>
           }
         >
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Board</th>
-                <th className={T.th}>Source</th>
-                <th className={T.th}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.sourceBoards.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                    No boards.
-                  </td>
-                </tr>
-              )}
-              {c.sourceBoards.map((b) => (
-                <tr key={b.id} className={T.row}>
-                  <td className={T.td}>{b.displayName ?? b.boardKey}</td>
-                  <td className={T.td}>{b.source.displayName}</td>
-                  <td className={T.td}>
+          <div className="p-3">
+            <DataTable
+              id="xj-company-boards"
+              data={c.sourceBoards}
+              rowKey={(b) => b.id}
+              exportCsv="company-boards"
+              search={false}
+              tableClassName={T.table}
+              headClassName={T.head}
+              rowClassName={T.row}
+              emptyText="No boards."
+              columns={[
+                {
+                  id: 'board',
+                  header: 'Board',
+                  value: (b) => b.displayName ?? b.boardKey,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (b) => b.displayName ?? b.boardKey,
+                },
+                {
+                  id: 'source',
+                  header: 'Source',
+                  value: (b) => b.source.displayName,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (b) => b.source.displayName,
+                },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  type: 'enum',
+                  value: (b) => BOARD_STATUS_LABEL[b.status],
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (b) => (
                     <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  ),
+                },
+              ]}
+            />
+          </div>
         </Section>
       </div>
 

@@ -19,6 +19,7 @@ import { useMemo } from 'react';
 import { Phone, Zap } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useAssistedHiringSummary } from '@/hooks/use-assisted-hiring';
 import { useAuthStore } from '@/store/auth.store';
 import {
   WHATSAPP_SUPPORT,
@@ -50,6 +51,9 @@ export default function WhatsappSupportCard({
 }: WhatsappSupportCardProps) {
   const { hasFeature, isLoading } = useEntitlements();
   const user = useAuthStore((s) => s.user);
+  // An Assisted Hiring engagement keeps its WhatsApp support until it
+  // closes, even when it runs past the plan's validity
+  const assisted = useAssistedHiringSummary().data?.active ?? null;
 
   const tier: 'priority' | 'standard' | null = useMemo(() => {
     if (forceTier) return forceTier;
@@ -59,9 +63,9 @@ export default function WhatsappSupportCard({
       hasFeature('feature.dedicated_support')
     )
       return 'priority';
-    if (hasFeature('feature.whatsapp_support')) return 'standard';
+    if (hasFeature('feature.whatsapp_support') || assisted) return 'standard';
     return null;
-  }, [hasFeature, forceTier]);
+  }, [hasFeature, forceTier, assisted]);
 
   // Don't render anything while loading (avoid flash) or for users who
   // don't hold any WhatsApp-support entitlement. The upsell banner is a
@@ -79,6 +83,7 @@ export default function WhatsappSupportCard({
       `Tier: ${tierLabel}`,
       name ? `Name: ${name}` : '',
       user?.email ? `Email: ${user.email}` : '',
+      assisted?.reference ? `Assisted Hiring: ${assisted.reference}` : '',
     ].filter(Boolean);
     return lines.join('\n');
   })();

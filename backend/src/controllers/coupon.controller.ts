@@ -3,6 +3,8 @@ import * as CouponService from '../services/coupon.service';
 import { success, created, noContent } from '../utils/response';
 import prisma from '../config/prisma';
 import { assertUnmodified } from '../utils/optimistic-lock';
+import { billingUserIdOf } from '../middleware/billing-account';
+import { readListSort } from '../utils/list-sort';
 
 interface ValidateBody {
   code: string;
@@ -55,7 +57,7 @@ export const validateCoupon = async (
   try {
     const validated = await CouponService.validateCoupon({
       code: req.body.code,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       planCode: req.body.planCode,
       orderAmountPaise: req.body.orderAmountPaise,
     });
@@ -90,7 +92,7 @@ export const applyCoupon = async (
   try {
     const validated = await CouponService.validateCoupon({
       code: req.body.code,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       planCode: req.body.planCode,
       orderAmountPaise: req.body.orderAmountPaise,
     });
@@ -188,6 +190,7 @@ export const listCouponsAdmin = async (
       search: req.query.search,
       page: req.query.page,
       limit: req.query.limit,
+      sort: readListSort(req.query as Record<string, unknown>),
     });
     res.status(200).json({
       success: true,

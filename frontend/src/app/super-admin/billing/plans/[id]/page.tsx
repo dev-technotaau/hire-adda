@@ -14,6 +14,119 @@ import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModa
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+
+type PlanFeature = NonNullable<AdminPlan['features']>[number];
+type PlanResource = NonNullable<AdminPlan['resources']>[number];
+
+const featureValue = (f: PlanFeature) =>
+  f.kind === 'COUNTABLE'
+    ? (f.countableLimit ?? '∞')
+    : f.kind === 'ENUM'
+      ? (f.enumValue ?? '—')
+      : f.kind === 'TEXT'
+        ? (f.textValue ?? '—')
+        : '—';
+
+const FEATURE_COLUMNS: DataTableColumn<PlanFeature>[] = [
+  {
+    id: 'key',
+    header: 'Key',
+    value: (f) => f.key,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 font-mono text-xs',
+    cell: (f) => f.key,
+  },
+  {
+    id: 'label',
+    header: 'Label',
+    value: (f) => f.label,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3',
+    cell: (f) => f.label,
+  },
+  {
+    id: 'kind',
+    header: 'Kind',
+    type: 'enum',
+    filter: true,
+    value: (f) => f.kind,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs',
+    cell: (f) => f.kind,
+  },
+  {
+    id: 'value',
+    header: 'Limit / value',
+    value: (f) => String(featureValue(f)),
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right text-xs',
+    cell: (f) => featureValue(f),
+  },
+  {
+    id: 'included',
+    header: 'Included',
+    type: 'boolean',
+    filter: true,
+    value: (f) => f.included,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3',
+    cell: (f) =>
+      f.included ? (
+        <CheckCircle2 className="text-emerald-600" size={14} />
+      ) : (
+        <span className="text-[var(--text-secondary)]">—</span>
+      ),
+  },
+];
+
+const RESOURCE_COLUMNS: DataTableColumn<PlanResource>[] = [
+  {
+    id: 'unit',
+    header: 'Unit',
+    value: (r) => r.unit,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 font-mono text-xs',
+    cell: (r) => r.unit,
+  },
+  {
+    id: 'quantity',
+    header: 'Quantity',
+    type: 'number',
+    value: (r) => r.quantity,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right font-medium',
+    cell: (r) => r.quantity,
+  },
+  {
+    id: 'reset',
+    header: 'Reset per period',
+    type: 'boolean',
+    filter: true,
+    value: (r) => r.perPeriodReset,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs',
+    cell: (r) => (r.perPeriodReset ? 'Yes' : 'No'),
+  },
+  {
+    id: 'carryForward',
+    header: 'Carry-forward cap',
+    type: 'number',
+    value: (r) => r.carryForwardCap,
+    exportValue: (r) => r.carryForwardCap ?? 'Unlimited',
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right text-xs',
+    cell: (r) => r.carryForwardCap ?? 'Unlimited',
+  },
+  {
+    id: 'notes',
+    header: 'Notes',
+    value: (r) => r.notes,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+    cell: (r) => r.notes ?? '—',
+  },
+];
 
 type DialogKind = null | 'publish' | 'archive';
 
@@ -226,42 +339,18 @@ export default function SuperAdminPlanDetailPage() {
             <Tag size={16} /> Features ({plan.features?.length ?? 0})
           </h2>
           {plan.features && plan.features.length > 0 ? (
-            <table className="mt-4 w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2 pr-3">Key</th>
-                  <th className="py-2 pr-3">Label</th>
-                  <th className="py-2 pr-3">Kind</th>
-                  <th className="py-2 pr-3 text-right">Limit / value</th>
-                  <th className="py-2 pr-3">Included</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.features.map((f) => (
-                  <tr key={f.key} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2 pr-3 font-mono text-xs">{f.key}</td>
-                    <td className="py-2 pr-3">{f.label}</td>
-                    <td className="py-2 pr-3 text-xs">{f.kind}</td>
-                    <td className="py-2 pr-3 text-right text-xs">
-                      {f.kind === 'COUNTABLE'
-                        ? (f.countableLimit ?? '∞')
-                        : f.kind === 'ENUM'
-                          ? (f.enumValue ?? '—')
-                          : f.kind === 'TEXT'
-                            ? (f.textValue ?? '—')
-                            : '—'}
-                    </td>
-                    <td className="py-2 pr-3">
-                      {f.included ? (
-                        <CheckCircle2 className="text-emerald-600" size={14} />
-                      ) : (
-                        <span className="text-[var(--text-secondary)]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mt-4">
+              <DataTable
+                id="sa-billing-plan-features"
+                data={plan.features}
+                columns={FEATURE_COLUMNS}
+                rowKey={(f) => f.key}
+                exportCsv={`plan-${plan.code}-features`}
+                searchPlaceholder="Search features…"
+                headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+              />
+            </div>
           ) : (
             <p className="mt-4 text-sm text-[var(--text-secondary)]">No features defined.</p>
           )}
@@ -272,32 +361,18 @@ export default function SuperAdminPlanDetailPage() {
             Resources ({plan.resources?.length ?? 0})
           </h2>
           {plan.resources && plan.resources.length > 0 ? (
-            <table className="mt-4 w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2 pr-3">Unit</th>
-                  <th className="py-2 pr-3 text-right">Quantity</th>
-                  <th className="py-2 pr-3">Reset per period</th>
-                  <th className="py-2 pr-3 text-right">Carry-forward cap</th>
-                  <th className="py-2 pr-3">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.resources.map((r) => (
-                  <tr key={r.unit} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2 pr-3 font-mono text-xs">{r.unit}</td>
-                    <td className="py-2 pr-3 text-right font-medium">{r.quantity}</td>
-                    <td className="py-2 pr-3 text-xs">{r.perPeriodReset ? 'Yes' : 'No'}</td>
-                    <td className="py-2 pr-3 text-right text-xs">
-                      {r.carryForwardCap ?? 'Unlimited'}
-                    </td>
-                    <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                      {r.notes ?? '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mt-4">
+              <DataTable
+                id="sa-billing-plan-resources"
+                data={plan.resources}
+                columns={RESOURCE_COLUMNS}
+                rowKey={(r) => r.unit}
+                exportCsv={`plan-${plan.code}-resources`}
+                searchPlaceholder="Search resources…"
+                headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+              />
+            </div>
           ) : (
             <p className="mt-4 text-sm text-[var(--text-secondary)]">No resources defined.</p>
           )}

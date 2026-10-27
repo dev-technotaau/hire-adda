@@ -42,6 +42,36 @@ export const isValidCin = (v: string): boolean => CIN_REGEX.test(v);
 export const isValidLlpin = (v: string): boolean => LLPIN_REGEX.test(v);
 export const isValidTan = (v: string): boolean => TAN_REGEX.test(v);
 
+const GSTIN_CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * The check character for the first 14 characters of a GSTIN (the GSTN's
+ * mod-36 scheme; the backend's utils/gstin.ts uses the same one). Catches a
+ * typo in any one place before a reviewer spends time on it.
+ */
+export function gstinCheckCharacter(first14: string): string {
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const product = GSTIN_CHARSET.indexOf(first14[i]) * (i % 2 === 0 ? 1 : 2);
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  return GSTIN_CHARSET[(36 - (sum % 36)) % 36];
+}
+
+/** Why a GSTIN can't be right, in words the person who typed it can act on; null when it's fine. */
+export function gstinProblem(gstin: string): string | null {
+  if (!gstin) return 'Enter your 15-character GSTIN.';
+  if (!GSTIN_REGEX.test(gstin)) return 'Enter a valid 15-character GSTIN, e.g. 22AAAAA0000A1Z5.';
+  const state = Number(gstin.slice(0, 2));
+  if (!((state >= 1 && state <= 38) || state === 97 || state === 99)) {
+    return 'The first two digits of a GSTIN are a state code. Check them.';
+  }
+  if (gstinCheckCharacter(gstin.slice(0, 14)) !== gstin[14]) {
+    return "This GSTIN's last character doesn't match the rest, so there's probably a typo. Check it against your GST certificate.";
+  }
+  return null;
+}
+
 /**
  * Characters 3–12 of a GSTIN are, by specification, the entity's PAN.
  * Cross-checking the two catches real data-entry errors (or someone

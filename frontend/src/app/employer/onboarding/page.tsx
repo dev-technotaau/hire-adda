@@ -87,6 +87,8 @@ import FileUpload from '@/components/ui/FileUpload';
 import ImageCropper from '@/components/ui/ImageCropper';
 import { showToast } from '@/components/ui/Toast';
 import { employerService } from '@/services/employer.service';
+import IdentityConflictDialog from '@/components/company-integrity/IdentityConflictDialog';
+import { identityConflictOf, type IdentityConflictDetail } from '@/types/company-integrity';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
 import {
@@ -98,6 +100,7 @@ import {
 } from '@/constants/enums';
 import { INDIAN_STATES, REVENUE_RANGE_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
+import { useTeamContext } from '@/hooks/use-team-context';
 import type {
   UpdateCompanyRequest,
   LeadershipEntry,
@@ -380,7 +383,14 @@ const FUNDING_STAGE_OPTIONS: SelectOption[] = toSelectOptions(FUNDING_STAGE_LABE
  */
 export default function EmployerOnboardingPage() {
   const { user } = useAuth();
-  if (!user?.id) {
+  const router = useRouter();
+  const team = useTeamContext();
+  // A team member works in their company's workspace: nothing to set up
+  // (the server refuses a company of their own anyway)
+  useEffect(() => {
+    if (team.isMember) router.replace(ROUTES.EMPLOYER.DASHBOARD);
+  }, [team.isMember, router]);
+  if (!user?.id || team.isLoading || team.isMember) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
@@ -520,6 +530,22 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   const [selectedCoverImage, setSelectedCoverImage] = useState<string | null>(null);
 
   // --- Mutations ----------------------------------------------------------
+  // Company integrity: a save whose company matches a verified one (by name)
+  // asks the owner to confirm it is a different business; the confirmation
+  // rides on the next save. Anything refused points at its step.
+  const [identityConflict, setIdentityConflict] = useState<{
+    conflict: IdentityConflictDetail;
+    from: 'finish' | 'skip';
+  } | null>(null);
+  const identityAckRef = useRef<string[]>([]);
+  const withIdentityAck = useCallback(
+    (payload: UpdateCompanyRequest): UpdateCompanyRequest =>
+      identityAckRef.current.length
+        ? { ...payload, identityAcknowledged: identityAckRef.current }
+        : payload,
+    [],
+  );
+
   const saveMutation = useMutation({
     mutationFn: (payload: UpdateCompanyRequest) => employerService.updateCompany(payload),
     onSuccess: () => {
@@ -904,7 +930,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         }
       }
       try {
-        await saveMutation.mutateAsync(buildPayload());
+        await saveMutation.mutateAsync(withIdentityAck(buildPayload()));
 
         // Upload logo if provided
         if (logoFile) {
@@ -923,11 +949,19 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         // "Continue with Free Plan" CTA (EMP_FREE was auto-granted at signup).
         router.push('/pricing/employer?from=onboarding');
       } catch (err) {
-        showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
-        // If the API refused a field a step shows, open that step.
-        const field = firstInvalidField(err)?.field.split('.')[0];
-        const stepIdx = field ? STEPS.findIndex((s) => STEP_FIELDS[s.key]?.includes(field)) : -1;
-        if (stepIdx >= 0) goToStepFromReview(stepIdx);
+        const conflict = identityConflictOf(err);
+        if (conflict) {
+          setIdentityConflict({ conflict, from: 'finish' });
+        } else {
+          showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
+        }
+        // If the API refused a field a step shows, open that step (a
+        // confirmation keeps the user where they are).
+        if (conflict?.decision !== 'CONFIRM') {
+          const field = firstInvalidField(err)?.field.split('.')[0];
+          const stepIdx = field ? STEPS.findIndex((s) => STEP_FIELDS[s.key]?.includes(field)) : -1;
+          if (stepIdx >= 0) goToStepFromReview(stepIdx);
+        }
       }
       return;
     }
@@ -948,6 +982,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     validateStepByKey,
     isLastStep,
     buildPayload,
+    withIdentityAck,
     data.accountType,
     step,
     logoFile,
@@ -981,13 +1016,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         if (emailsMatch(payload.contactEmail, user?.email)) payload.contactEmail = undefined;
         if (phonesMatch(payload.contactPhone, user?.mobileNumber)) payload.contactPhone = undefined;
       }
-      await saveMutation.mutateAsync(payload);
+      await saveMutation.mutateAsync(withIdentityAck(payload));
       if (logoFile) await logoMutation.mutateAsync(logoFile);
       if (coverImageFile) await coverImageMutation.mutateAsync(coverImageFile);
       skipOnboarding();
       router.push(ROUTES.EMPLOYER.DASHBOARD);
     } catch (err) {
-      showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
+      const conflict = identityConflictOf(err);
+      if (conflict) setIdentityConflict({ conflict, from: 'skip' });
+      else showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
   };
 
@@ -3256,6 +3293,19 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
 
   return (
     <>
+      <IdentityConflictDialog
+        conflict={identityConflict?.conflict ?? null}
+        busy={saveMutation.isPending}
+        onClose={() => setIdentityConflict(null)}
+        onConfirm={(keys) => {
+          const from = identityConflict?.from;
+          identityAckRef.current = keys;
+          setIdentityConflict(null);
+          if (from === 'skip') void handleSkip();
+          else void handleNext();
+        }}
+      />
+
       {/* Logo Cropper Modal */}
       {selectedLogoImage && (
         <ImageCropper

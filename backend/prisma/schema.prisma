@@ -107,6 +107,7 @@ model User {
   // Verifications
   verificationRequests  VerificationRequest[] @relation("UserVerifications")
   reviewedVerifications VerificationRequest[] @relation("AdminReviews")
+  verificationEvents    VerificationEvent[]   @relation("VerificationEventActor")
 
   // Notifications, Drafts, Devices
   notifications     Notification[]
@@ -129,6 +130,11 @@ model User {
   // Employer multi-seat team
   employerTeamSeats   EmployerTeamMember[] @relation("EmployerTeamUser")
   employerTeamInvites EmployerTeamMember[] @relation("EmployerTeamInvitedBy")
+  teamActivities      TeamActivity[]       @relation("TeamActivityActor")
+  /// Jobs this account posted for its company (itself or as a team member)
+  jobPostsCreated     JobPost[]            @relation("JobPostCreatedBy")
+  /// Requests to join a registered company's team (company integrity)
+  companyJoinRequests CompanyJoinRequest[] @relation("CompanyJoinRequester")
 
   // Vendor Connect
   vendorProfile         VendorProfile?   @relation("VendorOwner")
@@ -140,6 +146,7 @@ model User {
   assistedHiringRequests           AssistedHiringRequest[]        @relation("AssistedHiringEmployer")
   assistedHiringAssigned           AssistedHiringRequest[]        @relation("AssistedHiringAssignee")
   assistedHiringMatchedAsCandidate AssistedHiringMatchedProfile[] @relation("AssistedHiringCandidate")
+  assistedHiringEvents             AssistedHiringEvent[]          @relation("AssistedHiringEventActor")
 
   // WebAuthn & Webhooks
   webauthnCredentials WebAuthnCredential[]
@@ -148,6 +155,11 @@ model User {
   // Support Tickets
   tickets         SupportTicket[] @relation("UserTickets")
   assignedTickets SupportTicket[] @relation("AssignedTickets")
+
+  // Hiring enquiries (help desk): made by an employer, owned by an admin
+  hiringEnquiries         HiringEnquiry[]         @relation("HiringEnquiryUser")
+  assignedHiringEnquiries HiringEnquiry[]         @relation("HiringEnquiryAssignee")
+  hiringEnquiryActivities HiringEnquiryActivity[] @relation("HiringEnquiryActor")
 
   // Profile Views
   profileViews    ProfileView[] @relation("ProfileViewer")
@@ -850,6 +862,19 @@ model CompanyProfile {
   tanNumber   String? // Tax Deduction Account Number (format AAAA99999A)
   isVerified  Boolean @default(false)
 
+  // Company integrity (services/company-integrity.service.ts). UNDER_REVIEW:
+  // its identity collides with a verified company and is being checked, so
+  // no new job goes live. RESTRICTED: a reviewer acted on a duplicate or an
+  // impostor; its open jobs are paused and it is out of search.
+  integrityStatus     CompanyIntegrityStatus @default(CLEAR)
+  /// What the employer is told about the hold
+  integrityReason     String?
+  integrityUpdatedAt  DateTime?
+  /// The reviewer who set it; null when the system did
+  integrityUpdatedBy  String?
+  /// `publicSearchable` before a restriction hid the company, restored when it lifts
+  integrityPrevPublic Boolean?
+
   // Financial & Funding
   annualRevenueRange       String? // e.g., "1-5 Cr", "100-500 Cr"
   fundingStage             FundingStage?
@@ -923,14 +948,19 @@ model CompanyProfile {
   // Optional: many companies start without a billing address until first paid order.
   defaultBillingAddressId String?
 
-  user                  User?                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  jobs                  JobPost[]
-  jobTemplates          JobTemplate[]
-  defaultBillingAddress BillingAddress?         @relation("CompanyDefaultBillingAddress", fields: [defaultBillingAddressId], references: [id], onDelete: SetNull)
-  teamMembers           EmployerTeamMember[]    @relation("CompanyTeamMembers")
-  followers             CompanyFollow[]
-  reviews               CompanyReview[]
-  reviewAggregate       CompanyReviewAggregate?
+  user                   User?                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs                   JobPost[]
+  jobTemplates           JobTemplate[]
+  defaultBillingAddress  BillingAddress?            @relation("CompanyDefaultBillingAddress", fields: [defaultBillingAddressId], references: [id], onDelete: SetNull)
+  teamMembers            EmployerTeamMember[]       @relation("CompanyTeamMembers")
+  candidateLists         CandidateList[]            @relation("CompanyCandidateLists")
+  teamBlocks             CompanyTeamBlock[]
+  teamPlatformBlocks     CompanyTeamPlatformBlock[]
+  assistedHiringRequests AssistedHiringRequest[]    @relation("CompanyAssistedHiring")
+  teamActivity           TeamActivity[]
+  followers              CompanyFollow[]
+  reviews                CompanyReview[]
+  reviewAggregate        CompanyReviewAggregate?
 
   // External jobs
   mergedInto          CompanyProfile?            @relation("CompanyMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
@@ -942,9 +972,17 @@ model CompanyProfile {
   registrationMatches CompanyRegistrationMatch[] @relation("RegistrationMatchUnclaimed")
   /// Claims by people who represent the company (company claim system)
   claims              CompanyClaim[]
+  /// Hiring enquiries matched to this company
+  hiringEnquiries     HiringEnquiry[]
+
+  // Company integrity
+  identityCasesAsSubject CompanyIdentityCase[] @relation("IdentityCaseSubject")
+  identityCasesAsMatched CompanyIdentityCase[] @relation("IdentityCaseMatched")
+  joinRequests           CompanyJoinRequest[]
 
   @@index([userId])
   @@index([origin, claimStatus])
+  @@index([integrityStatus])
   @@index([primaryDomain])
   @@index([mergedIntoId])
   @@index([companyName])
@@ -959,8 +997,10 @@ model CompanyProfile {
 }
 
 model JobPost {
-  id        String @id @default(uuid())
-  companyId String
+  id          String  @id @default(uuid())
+  companyId   String
+  /// Who posted it: the owner or a team member (null for jobs from before teams, and external jobs)
+  createdById String?
 
   // SEO + public-search slug. Generated from
   // {title-kebab}-{company-or-city-kebab}-{shortid8} via buildJobSlug().
@@ -1135,6 +1175,7 @@ model JobPost {
   jobTypeKnown    Boolean    @default(true)
 
   company                CompanyProfile            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy              User?                     @relation("JobPostCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   applications           JobApplication[]
   savedBy                SavedJob[]
   dismissedBy            DismissedRecommendation[]
@@ -1154,6 +1195,7 @@ model JobPost {
   @@index([sourceId, status])
   @@index([status, sourcePostedAt])
   @@index([companyId])
+  @@index([createdById])
   @@index([status])
   @@index([title])
   @@index([location])
@@ -1288,8 +1330,18 @@ model VerificationRequest {
   status VerificationStatus @default(PENDING)
 
   // Data
-  documentUrl String? // R2/Cloudinary URL
-  data        Json? // Extra data (e.g., entered GST number)
+  documentUrl       String? // Public R2 URL — only on requests made before Oct 2026
+  // The evidence since Oct 2026: a private R2 key that never leaves the
+  // server; GET /verifications/:id/document sends the file itself.
+  documentKey       String?
+  documentName      String?
+  documentMimeType  String?
+  documentSize      Int?
+  documentSha256    String? // the same file sent from another account is flagged to reviewers
+  // What the file itself says (utils/document-forensics.ts): real type,
+  // PDF producer and dates, edit traces. Signals for the reviewer only.
+  documentForensics Json?
+  data              Json? // Extra data (e.g., entered GST number)
 
   // Admin logic
   reviewedBy    String?
@@ -1308,17 +1360,50 @@ model VerificationRequest {
   currentApprovalLevel Int?      @default(1)
   autoEscalated        Boolean   @default(false)
 
+  // Revocation: an approval withdrawn later. The status becomes REJECTED and
+  // these say it was a revocation, by whom (null: automatic) and why.
+  revokedAt        DateTime?
+  revokedBy        String?
+  revocationReason String?
+
+  // The requester's answers to "changes requested"
+  resubmittedAt     DateTime?
+  resubmissionCount Int       @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user     User  @relation("UserVerifications", fields: [userId], references: [id], onDelete: Cascade)
-  reviewer User? @relation("AdminReviews", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  user     User                @relation("UserVerifications", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User?               @relation("AdminReviews", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  events   VerificationEvent[]
 
   @@index([userId])
   @@index([status])
   @@index([type])
   @@index([type, status])
   @@index([priority])
+  @@index([status, slaDeadline])
+  @@index([documentSha256])
+}
+
+/// One step in a verification request's history: submitted, decided, revoked,
+/// escalated, the previous employer's answer… Shown to reviewers in full and
+/// to the requester without the internal steps.
+model VerificationEvent {
+  id        String  @id @default(uuid())
+  requestId String
+  actorId   String? // null: the system or a third party (a previous employer)
+  type      String // see VERIFICATION_EVENT in services/verification.service.ts
+  comments  String?
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+
+  request VerificationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?               @relation("VerificationEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@index([actorId])
 }
 
 model SavedJob {
@@ -1372,33 +1457,79 @@ model SavedVendorJob {
 }
 
 // --- Employer team / multi-seat (CV Enterprise feature.multi_seat) ---
+// services/team.service.ts. A role is a preset of team permissions
+// (config/team-permissions.ts); a seat can add to or take from it.
 
 enum TeamRole {
   OWNER
   ADMIN
   RECRUITER
+  HIRING_MANAGER
+  BILLING_MANAGER
+  VIEWER
 }
 
 enum TeamMemberStatus {
+  /// Invited, not answered yet
   PENDING
   ACTIVE
+  /// Removed from the team, or the invitation withdrawn
   REVOKED
+  /// The invitation lapsed unanswered
   EXPIRED
+  /// Blocked by the company: no access until reactivated
+  SUSPENDED
+  /// The invitee turned the invitation down
+  DECLINED
+}
+
+/// How a seat came to be.
+enum TeamSeatSource {
+  INVITE
+  JOIN_REQUEST
+  OWNERSHIP_TRANSFER
 }
 
 model EmployerTeamMember {
-  id              String           @id @default(uuid())
-  companyId       String
-  userId          String? // null until invite is accepted
-  invitedEmail    String
-  role            TeamRole         @default(RECRUITER)
-  status          TeamMemberStatus @default(PENDING)
-  invitedById     String
-  inviteToken     String?          @unique
-  inviteExpiresAt DateTime?
-  invitedAt       DateTime         @default(now())
-  joinedAt        DateTime?
-  revokedAt       DateTime?
+  id                      String           @id @default(uuid())
+  companyId               String
+  userId                  String? // null until invite is accepted
+  invitedEmail            String
+  role                    TeamRole         @default(RECRUITER)
+  status                  TeamMemberStatus @default(PENDING)
+  invitedById             String
+  /// Links sent before invitations were hashed; new invitations keep only the hash
+  inviteToken             String?          @unique
+  /// SHA-256 of the invitation link's token
+  inviteTokenHash         String?          @unique
+  inviteExpiresAt         DateTime?
+  invitedAt               DateTime         @default(now())
+  joinedAt                DateTime?
+  revokedAt               DateTime?
+  /// Team permissions added to, and taken from, the role's preset
+  permissionGrants        String[]         @default([])
+  permissionRevokes       String[]         @default([])
+  /// Their job title at the company ("HR Manager")
+  title                   String?
+  /// The inviter's note in the invitation
+  inviteMessage           String?
+  lastSentAt              DateTime?
+  sendCount               Int              @default(0)
+  /// When the invitee accepted or declined
+  respondedAt             DateTime?
+  declineReason           String?
+  suspendedAt             DateTime?
+  suspendedById           String?
+  suspendReason           String?
+  /// Suspended by Hire Adda's support team: only it can lift the suspension
+  suspendedByPlatform     Boolean          @default(false)
+  revokedById             String?
+  removeReason            String?
+  /// Last time they worked in the company (throttled)
+  lastActiveAt            DateTime?
+  /// The member's own notification settings (the owner's are the company's)
+  notificationPreferences Json?
+  source                  TeamSeatSource?
 
   company   CompanyProfile @relation("CompanyTeamMembers", fields: [companyId], references: [id], onDelete: Cascade)
   user      User?          @relation("EmployerTeamUser", fields: [userId], references: [id], onDelete: SetNull)
@@ -1408,6 +1539,69 @@ model EmployerTeamMember {
   @@index([companyId])
   @@index([userId])
   @@index([inviteToken])
+  @@index([companyId, status])
+  @@index([userId, status])
+}
+
+/// Someone a company won't hear from again: their requests to join are refused.
+model CompanyTeamBlock {
+  id          String   @id @default(uuid())
+  companyId   String
+  userId      String?
+  email       String
+  reason      String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, email])
+  @@index([companyId])
+}
+
+/// Someone Hire Adda's support team removed from a company's team and keeps
+/// off it: invitations to them, accepting one and their requests to join are
+/// refused until the support team lifts it. The company can't lift it, and
+/// it is separate from the company's own blocks (CompanyTeamBlock).
+model CompanyTeamPlatformBlock {
+  id          String   @id @default(uuid())
+  companyId   String
+  /// Their account (matched as well as the addresses)
+  userId      String?
+  /// The addresses they were on the team under, lower-case
+  emails      String[]
+  reason      String
+  /// The seat they were removed from
+  seatId      String?
+  /// The admin who removed them
+  createdById String
+  createdAt   DateTime @default(now())
+
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([userId])
+}
+
+/// The team's own history: invitations, answers, role and permission
+/// changes, suspensions, removals, handovers. Shown to the company and the
+/// super-admin; the audit log keeps the compliance copy.
+model TeamActivity {
+  id           String   @id @default(uuid())
+  companyId    String
+  actorUserId  String?
+  action       String
+  seatId       String?
+  targetUserId String?
+  targetEmail  String?
+  data         Json?
+  createdAt    DateTime @default(now())
+
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actor   User?          @relation("TeamActivityActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([seatId])
 }
 
 // --- Assisted Hiring fulfilment workflow (₹1499 plan) ---
@@ -1421,60 +1615,188 @@ enum AssistedHiringStatus {
   CANCELLED
 }
 
+/// ORDER: bought; MANUAL: opened by Hire Adda's team for a company
+enum AssistedHiringSource {
+  ORDER
+  MANUAL
+}
+
+/// Who did something on a request
+enum AssistedHiringActor {
+  EMPLOYER
+  STAFF
+  SYSTEM
+}
+
+/// The employer's verdict on a delivered profile
+enum AssistedHiringProfileFeedback {
+  INTERESTED
+  NOT_A_FIT
+  HIRED
+}
+
+enum AssistedHiringCallOutcome {
+  HELD
+  NO_SHOW
+}
+
 model AssistedHiringRequest {
-  id                String               @id @default(uuid())
-  employerId        String
-  orderId           String?              @unique
-  jobPostId         String?
-  roleTitle         String
-  requirementText   String
-  preferredSkills   String[]             @default([])
-  preferredLocation String?
-  budgetRange       String?
-  noticePeriod      String?
-  contactEmail      String
-  contactPhone      String?
-  status            AssistedHiringStatus @default(PENDING)
-  internalNotes     String?
-  callScheduledAt   DateTime?
-  deliveredAt       DateTime?
-  startedAt         DateTime             @default(now())
-  expiresAt         DateTime?
-  assignedAdminId   String?
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  id                     String                     @id @default(uuid())
+  /// "AH-000123": what the employer and the team quote
+  reference              String?                    @unique
+  /// The account that bought it (the company's billing account)
+  employerId             String
+  /// The company whose team it serves (kept through a handover)
+  companyId              String?
+  orderId                String?                    @unique
+  source                 AssistedHiringSource       @default(ORDER)
+  /// Why the team opened a manual request
+  sourceNote             String?
+  /// The admin who opened a manual request
+  createdById            String?
+  jobPostId              String?
+  roleTitle              String
+  requirementText        String
+  preferredSkills        String[]                   @default([])
+  preferredLocation      String?
+  budgetRange            String?
+  noticePeriod           String?
+  contactEmail           String
+  contactPhone           String?
+  /// When the brief was first filled in (by the employer or the team)
+  requirementSubmittedAt DateTime?
+  /// Up to three times the employer suggested for the call
+  preferredCallTimes     DateTime[]                 @default([])
+  callPreferenceNote     String?
+  status                 AssistedHiringStatus       @default(PENDING)
+  /// Older single-field notes (the event history holds notes now)
+  internalNotes          String?
+  callScheduledAt        DateTime?
+  callDurationMinutes    Int?
+  callMeetingLink        String?
+  callOutcome            AssistedHiringCallOutcome?
+  callHeldAt             DateTime?
+  /// The team's notes from the call (internal)
+  callSummary            String?
+  claimedAt              DateTime?
+  sourcingStartedAt      DateTime?
+  /// The latest delivery
+  deliveredAt            DateTime?
+  /// How many batches have been delivered
+  deliveryCount          Int                        @default(0)
+  /// The employer asked for more profiles (once)
+  moreRequestedAt        DateTime?
+  moreRequestNote        String?
+  completedAt            DateTime?
+  /// Who closed it (null: closed automatically)
+  completedById          String?
+  cancelledAt            DateTime?
+  cancelledById          String?
+  cancelReason           String?
+  /// The employer marked a delivered profile hired
+  hireConfirmedAt        DateTime?
+  /// 1–5
+  employerRating         Int?
+  employerFeedback       String?
+  ratedAt                DateTime?
+  /// SLA alerts and reminders already sent (each goes once)
+  unclaimedAlertAt       DateTime?
+  callDueAlertAt         DateTime?
+  dueSoonAlertAt         DateTime?
+  overdueAlertAt         DateTime?
+  callReminderSentAt     DateTime?
+  briefNudgeSentAt       DateTime?
+  startedAt              DateTime                   @default(now())
+  expiresAt              DateTime?
+  assignedAdminId        String?
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
 
   employer        User                           @relation("AssistedHiringEmployer", fields: [employerId], references: [id], onDelete: Cascade)
+  company         CompanyProfile?                @relation("CompanyAssistedHiring", fields: [companyId], references: [id], onDelete: SetNull)
   order           Order?                         @relation("AssistedHiringOrder", fields: [orderId], references: [id], onDelete: SetNull)
   jobPost         JobPost?                       @relation("AssistedHiringJob", fields: [jobPostId], references: [id], onDelete: SetNull)
   assignedAdmin   User?                          @relation("AssistedHiringAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
   matchedProfiles AssistedHiringMatchedProfile[]
+  events          AssistedHiringEvent[]
 
   @@index([employerId, status])
   @@index([status, startedAt])
   @@index([assignedAdminId])
   @@index([orderId])
+  @@index([companyId, createdAt])
+  @@index([status, expiresAt])
 }
 
 /**
  * One row per CV the admin team selects for a request — typically 4-5.
+ * The employer sees a profile once it is delivered.
  */
 model AssistedHiringMatchedProfile {
-  id                  String   @id @default(uuid())
-  requestId           String
-  candidateUserId     String?
-  candidateName       String
-  candidateHeadline   String?
-  candidateExperience String?
-  candidateLocation   String?
-  resumeUrl           String?
-  notes               String?
-  createdAt           DateTime @default(now())
+  id                     String                         @id @default(uuid())
+  requestId              String
+  candidateUserId        String?
+  candidateName          String
+  candidateHeadline      String?
+  candidateExperience    String?
+  candidateLocation      String?
+  /// An https link to a CV held elsewhere (older profiles)
+  resumeUrl              String?
+  notes                  String?
+  /// Order in the shortlist (lower first)
+  position               Int                            @default(0)
+  addedById              String?
+  candidateEmail         String?
+  candidatePhone         String?
+  candidateSkills        String[]                       @default([])
+  currentCompany         String?
+  expectedCtc            String?
+  noticePeriod           String?
+  /// A CV uploaded for this profile: private, streamed by the API
+  resumeKey              String?
+  resumeFileName         String?
+  resumeMimeType         String?
+  /// From the off-platform CV library
+  offPlatformCandidateId String?
+  offPlatformResumeId    String?
+  deliveredAt            DateTime?
+  /// Which delivery it went out in (1, 2)
+  deliveryBatch          Int?
+  employerStatus         AssistedHiringProfileFeedback?
+  employerNote           String?
+  employerStatusAt       DateTime?
+  employerStatusById     String?
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @default(now()) @updatedAt
 
-  request   AssistedHiringRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  candidate User?                 @relation("AssistedHiringCandidate", fields: [candidateUserId], references: [id], onDelete: SetNull)
+  request              AssistedHiringRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  candidate            User?                 @relation("AssistedHiringCandidate", fields: [candidateUserId], references: [id], onDelete: SetNull)
+  offPlatformCandidate OffPlatformCandidate? @relation(fields: [offPlatformCandidateId], references: [id], onDelete: SetNull)
 
   @@index([requestId])
+  @@index([requestId, deliveredAt])
+  @@index([candidateUserId])
+}
+
+/// A request's history: status changes and staff actions, the team's
+/// internal notes, and messages between the employer and the team.
+model AssistedHiringEvent {
+  id                String              @id @default(uuid())
+  requestId         String
+  /// What happened: CLAIMED, CALL_SCHEDULED, DELIVERED, NOTE, MESSAGE, …
+  action            String
+  actor             AssistedHiringActor
+  actorUserId       String?
+  /// The employer sees it (status changes, deliveries, messages); notes stay with the team
+  visibleToEmployer Boolean             @default(false)
+  body              String?
+  data              Json?
+  createdAt         DateTime            @default(now())
+
+  request   AssistedHiringRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actorUser User?                 @relation("AssistedHiringEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
 }
 
 // --- Vendor Connect (recruitment-partner role) ---
@@ -1564,7 +1886,10 @@ model VendorLead {
 
 model CandidateList {
   id          String   @id @default(uuid())
+  /// Who made the list
   employerId  String
+  /// The company whose team shares the list; null for an employer in no company
+  companyId   String?
   name        String
   description String?
   color       String?  @default("#6366F1")
@@ -1574,9 +1899,11 @@ model CandidateList {
   updatedAt   DateTime @updatedAt
 
   employer User                  @relation("EmployerCandidateLists", fields: [employerId], references: [id], onDelete: Cascade)
+  company  CompanyProfile?       @relation("CompanyCandidateLists", fields: [companyId], references: [id], onDelete: Cascade)
   members  CandidateListMember[]
 
   @@index([employerId])
+  @@index([companyId])
 }
 
 model CandidateListMember {
@@ -1961,11 +2288,14 @@ model ContactMessage {
   message   String
   isRead    Boolean   @default(false)
   repliedAt DateTime?
+  /// The help desk ticket this submission opened (null before 25 Oct 2026)
+  ticketId  String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
   @@index([isRead])
   @@index([createdAt])
+  @@index([ticketId])
 }
 
 // --- Support Ticket System ---
@@ -1985,6 +2315,7 @@ enum TicketPriority {
   URGENT
 }
 
+/// Labels, audiences and default priorities: config/support-categories.ts
 enum TicketCategory {
   GENERAL
   ACCOUNT
@@ -1996,6 +2327,20 @@ enum TicketCategory {
   APPLICATION
   VERIFICATION
   OTHER
+  LOGIN_ACCESS
+  PROFILE_RESUME
+  JOB_SEARCH
+  CANDIDATE_SEARCH
+  COMPANY_PROFILE
+  TEAM_ACCESS
+  PAYMENT_ISSUE
+  REFUND
+  SUBSCRIPTION
+  NOTIFICATIONS
+  PRIVACY_DATA
+  SAFETY_FRAUD
+  FEEDBACK
+  PARTNERSHIP
 }
 
 enum TicketSatisfaction {
@@ -2028,13 +2373,82 @@ model SupportTicket {
   closedAt            DateTime?
   firstResponseAt     DateTime?
 
+  // ── Where it was sent from (help desk upgrade, 25 Oct 2026) ──
+  /// WEB (a form), EMAIL, STAFF (opened by an agent) or API (POST /contact)
+  source          String  @default("WEB")
+  /// contact-page, contact-modal, help-center, public-ticket, email, staff, api
+  sourceSurface   String?
+  /// The page the form sat on: login-employer, pricing-candidate, onboarding-employer, …
+  sourceContext   String?
+  /// contact, callback or help-center
+  sourceForm      String?
+  sourceUrl       String?
+  sourcePageTitle String?
+  /// The in-app page the person was on before opening the form
+  previousUrl     String?
+  referrer        String?
+  /// Browser, OS, locale, timezone, viewport, screen and IP, for reproducing a problem
+  clientMeta      Json?
+  /// CANDIDATE, EMPLOYER, GUEST or ADMIN when it was opened
+  audience        String?
+
+  // ── How to reach the requester ──
+  requesterPhone   String?
+  /// EMAIL, PHONE or WHATSAPP
+  preferredContact String?
+  /// MORNING, AFTERNOON, EVENING or ANYTIME (callback requests)
+  callbackWindow   String?
+  /// The requester's email domain, when it isn't a free mail provider
+  emailDomain      String?
+  tags             String[] @default([])
+
+  // ── Service levels (targets in support.settings) ──
+  firstResponseDueAt      DateTime?
+  resolutionDueAt         DateTime?
+  firstResponseBreachedAt DateTime?
+  resolutionBreachedAt    DateTime?
+
+  // ── Activity ──
+  lastRequesterReplyAt   DateTime?
+  lastAgentReplyAt       DateTime?
+  reopenCount            Int       @default(0)
+  /// Last time it went back to open after being resolved or closed: a new
+  /// review round (one survey per resolution)
+  reopenedAt             DateTime?
+  /// When it started waiting on the requester; the reminder counts from here
+  awaitingSince          DateTime?
+  /// "We're waiting for your reply" reminder (auto-close)
+  awaitingReminderSentAt DateTime?
+  autoReplyCount         Int       @default(0)
+
+  // ── Satisfaction survey ──
+  surveyDueAt        DateTime?
+  surveySentAt       DateTime?
+  satisfactionAt     DateTime?
+  /// DASHBOARD, PORTAL (the emailed link) or EMAIL_SURVEY
+  satisfactionSource String?
+
+  /// Bumped to revoke every emailed access link (support-access.service)
+  accessTokenVersion Int @default(1)
+
+  // ── Triage ──
+  isSpam             Boolean   @default(false)
+  spamMarkedAt       DateTime?
+  spamMarkedById     String?
+  mergedIntoId       String?
+  /// Set when an agent turned this ticket into a hiring enquiry
+  convertedEnquiryId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   // Relations
-  user       User?           @relation("UserTickets", fields: [userId], references: [id], onDelete: SetNull)
-  assignedTo User?           @relation("AssignedTickets", fields: [assignedToId], references: [id], onDelete: SetNull)
-  messages   TicketMessage[]
+  user        User?              @relation("UserTickets", fields: [userId], references: [id], onDelete: SetNull)
+  assignedTo  User?              @relation("AssignedTickets", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages    TicketMessage[]
+  attachments TicketAttachment[]
+  mergedInto  SupportTicket?     @relation("TicketMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom  SupportTicket[]    @relation("TicketMerge")
 
   @@index([userId])
   @@index([assignedToId])
@@ -2042,22 +2456,235 @@ model SupportTicket {
   @@index([ticketNumber])
   @@index([createdAt])
   @@index([category])
+  @@index([isSpam, status, updatedAt])
+  @@index([guestEmail])
+  @@index([emailDomain])
+  @@index([status, firstResponseDueAt])
+  @@index([status, resolutionDueAt])
+  @@index([status, surveyDueAt])
+  @@index([sourceSurface])
+  @@index([audience])
+  @@index([mergedIntoId])
 }
 
 model TicketMessage {
-  id         String   @id @default(cuid())
-  ticketId   String
-  senderId   String?
-  senderType String // USER, ADMIN, SYSTEM, GUEST
-  senderName String
-  subject    String?
-  body       String   @db.Text
-  isInternal Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id               String   @id @default(cuid())
+  ticketId         String
+  senderId         String?
+  senderType       String // USER, ADMIN, SYSTEM, GUEST
+  senderName       String
+  subject          String?
+  body             String   @db.Text
+  isInternal       Boolean  @default(false)
+  /// WEB, EMAIL (an emailed reply), SYSTEM or AUTO (an auto-reply rule)
+  channel          String   @default("WEB")
+  isAutoReply      Boolean  @default(false)
+  /// Message-ID of an emailed reply, so a mail fetched twice is added once
+  emailMessageId   String?  @unique
+  /// The canned reply the agent started from
+  macroId          String?
+  /// The auto-reply rule that wrote or changed this (one firing per rule per ticket)
+  automationRuleId String?
+  createdAt        DateTime @default(now())
 
-  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket      SupportTicket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  attachments TicketAttachment[]
 
   @@index([ticketId, createdAt])
+  @@index([ticketId, automationRuleId])
+}
+
+/// A file sent with a ticket or a reply. The bytes live under a private R2
+/// key that is never sent to a client; the API streams them after the same
+/// access check as the ticket itself (support-attachment.service).
+model TicketAttachment {
+  id           String   @id @default(uuid())
+  ticketId     String
+  messageId    String?
+  /// USER, GUEST, ADMIN or EMAIL
+  uploaderType String
+  uploadedById String?
+  /// SCREENSHOT (a captured or pasted image) or FILE
+  kind         String   @default("FILE")
+  fileName     String
+  mimeType     String
+  size         Int
+  sha256       String
+  storageKey   String
+  /// Belongs to an internal note: staff only
+  isInternal   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  ticket  SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  message TicketMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([messageId])
+}
+
+/// A canned reply agents insert from the composer. `body` is rich text with
+/// {{placeholders}}; the optional actions apply when it is sent.
+model TicketMacro {
+  id          String           @id @default(uuid())
+  title       String
+  body        String           @db.Text
+  /// Typed after "/" in the composer, e.g. "refund"
+  shortcut    String?          @unique
+  /// Empty means any category
+  categories  TicketCategory[] @default([])
+  /// CANDIDATE, EMPLOYER, GUEST; empty means anyone
+  audiences   String[]         @default([])
+  /// Words that make it a suggestion for a ticket
+  keywords    String[]         @default([])
+  setStatus   TicketStatus?
+  setPriority TicketPriority?
+  addTags     String[]         @default([])
+  isActive    Boolean          @default(true)
+  usageCount  Int              @default(0)
+  lastUsedAt  DateTime?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([isActive])
+}
+
+/// An auto-reply rule. Rules run in `sortOrder`; the first that matches
+/// fires, at most once per ticket (TicketMessage.automationRuleId).
+model TicketAutomationRule {
+  id            String           @id @default(uuid())
+  name          String
+  description   String?
+  /// TICKET_CREATED or REQUESTER_REPLIED
+  trigger       String
+  isActive      Boolean          @default(true)
+  sortOrder     Int              @default(100)
+  categories    TicketCategory[] @default([])
+  audiences     String[]         @default([])
+  surfaces      String[]         @default([])
+  priorities    TicketPriority[] @default([])
+  keywords      String[]         @default([])
+  /// SUBJECT, BODY or BOTH
+  keywordScope  String           @default("BOTH")
+  /// ANY, INSIDE or OUTSIDE business hours
+  businessHours String           @default("ANY")
+  /// Public reply with {{placeholders}}; null = actions only
+  replyBody     String?          @db.Text
+  setPriority   TicketPriority?
+  assignToId    String?
+  addTags       String[]         @default([])
+  timesFired    Int              @default(0)
+  lastFiredAt   DateTime?
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([isActive, trigger, sortOrder])
+}
+
+// --- Hiring enquiries (help desk) ---
+// Employers asking Hire Adda to help them hire. Kept apart from support
+// tickets: they are sales conversations with their own pipeline and owner.
+
+enum HiringEnquiryStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  WON
+  LOST
+  SPAM
+}
+
+model HiringEnquiry {
+  id                    String              @id @default(uuid())
+  /// HE-000001
+  enquiryNumber         String              @unique
+  status                HiringEnquiryStatus @default(NEW)
+  userId                String?
+  companyProfileId      String?
+  contactName           String
+  email                 String
+  phone                 String?
+  designation           String?
+  companyName           String
+  companyWebsite        String?
+  companySize           String?
+  industry              String?
+  /// The roles they want to fill
+  hiringFor             String
+  positions             Int?
+  locations             String[]            @default([])
+  /// IMMEDIATE, WITHIN_MONTH, WITHIN_QUARTER or EXPLORING
+  timeline              String?
+  /// ONSITE, HYBRID, REMOTE or MIXED
+  workMode              String?
+  /// FRESHER, JUNIOR, MID, SENIOR, LEADERSHIP or MIXED
+  experienceLevel       String?
+  budgetRange           String?
+  /// JOB_POSTING, CV_DATABASE, ASSISTED_HIRING, BULK_HIRING, CAMPUS_HIRING, EMPLOYER_BRANDING, VENDOR_CONNECT, OTHER
+  services              String[]            @default([])
+  message               String?             @db.Text
+  /// EMAIL, PHONE or WHATSAPP
+  preferredContact      String?
+  callbackWindow        String?
+  /// Official email domain (null for free mail providers)
+  emailDomain           String?
+  /// 0–100, worked out when it arrives (hiring-enquiry.service)
+  leadScore             Int                 @default(0)
+  /// Expected deal value in rupees, set by the owner
+  estimatedValue        Int?
+  assignedToId          String?
+  followUpAt            DateTime?
+  followUpNotifiedAt    DateTime?
+  firstContactDueAt     DateTime?
+  firstContactAlertedAt DateTime?
+  firstContactedAt      DateTime?
+  lastContactedAt       DateTime?
+  closedAt              DateTime?
+  lostReason            String?
+  /// The support ticket it was converted from
+  convertedFromTicketId String?
+  sourceSurface         String?
+  sourceContext         String?
+  sourceUrl             String?
+  sourcePageTitle       String?
+  previousUrl           String?
+  referrer              String?
+  clientMeta            Json?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  user           User?                   @relation("HiringEnquiryUser", fields: [userId], references: [id], onDelete: SetNull)
+  assignedTo     User?                   @relation("HiringEnquiryAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  companyProfile CompanyProfile?         @relation(fields: [companyProfileId], references: [id], onDelete: SetNull)
+  activities     HiringEnquiryActivity[]
+
+  @@index([status, createdAt])
+  @@index([assignedToId, status])
+  @@index([userId])
+  @@index([email])
+  @@index([emailDomain])
+  @@index([followUpAt])
+  @@index([status, firstContactDueAt])
+}
+
+model HiringEnquiryActivity {
+  id        String   @id @default(uuid())
+  enquiryId String
+  actorId   String?
+  /// CREATED, STATUS_CHANGED, ASSIGNED, NOTE, CALL, EMAIL_SENT, FOLLOW_UP_SET, LINKED, CONVERTED, UPDATED
+  type      String
+  body      String?  @db.Text
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  enquiry HiringEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  actor   User?         @relation("HiringEnquiryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([enquiryId, createdAt])
 }
 
 // --- Security & Privacy ---
@@ -5155,7 +5782,8 @@ model OffPlatformCandidate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  resumes OffPlatformResume[]
+  resumes                OffPlatformResume[]
+  assistedHiringProfiles AssistedHiringMatchedProfile[]
 
   @@index([createdAt])
   @@index([name])
@@ -6601,20 +7229,22 @@ model JobSourceDailyStat {
 /// An employer registering whose company matches an unclaimed profile, for
 /// the super-admin to merge or dismiss (claims are a future scope, D27).
 model CompanyRegistrationMatch {
-  id                 String             @id @default(uuid())
+  id                  String             @id @default(uuid())
   /// The registering employer's own company, once it exists
-  companyId          String?
-  unclaimedCompanyId String
-  userId             String
+  companyId           String?
+  unclaimedCompanyId  String
+  userId              String
   /// DOMAIN | NAME
-  matchedBy          String
-  matchedValue       String
-  status             CompanyMatchStatus @default(OPEN)
-  decidedBy          String?
-  decidedAt          DateTime?
-  note               String?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  matchedBy           String
+  matchedValue        String
+  status              CompanyMatchStatus @default(OPEN)
+  /// The employer said the page is theirs (company integrity): merge it first
+  employerConfirmedAt DateTime?
+  decidedBy           String?
+  decidedAt           DateTime?
+  note                String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
   unclaimedCompany CompanyProfile @relation("RegistrationMatchUnclaimed", fields: [unclaimedCompanyId], references: [id], onDelete: Cascade)
 
@@ -6898,12 +7528,14 @@ model CompanyClaimDocument {
   /// The information-request item this answers, if any
   requestItemId String?
   label         String?
-  /// Private R2 object key; reviewers open it through a short-lived signed URL
+  /// Private R2 object key; never sent to a client (the API sends the file itself)
   storageKey    String
   fileName      String
   mimeType      String
   sizeBytes     Int
   sha256        String
+  /// What the file itself says (utils/document-forensics.ts), for reviewers
+  forensics     Json?
   /// 0 for the claim itself, then the information round it answered
   round         Int                      @default(0)
   createdAt     DateTime                 @default(now())
@@ -6929,4 +7561,213 @@ model CompanyClaimEvent {
   claim CompanyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
 
   @@index([claimId, createdAt])
+}
+
+// ── Company integrity: duplicates, impersonation, identity holds ──────────
+
+/// CLEAR; UNDER_REVIEW while the company's identity is checked (nothing new
+/// goes live); RESTRICTED after a reviewer acted (jobs paused, out of search)
+enum CompanyIntegrityStatus {
+  CLEAR
+  UNDER_REVIEW
+  RESTRICTED
+}
+
+enum CompanyIdentityCaseKind {
+  /// Two profiles for what looks like one company
+  DUPLICATE
+  /// A company presenting itself as another (a verified one, or a protected name)
+  IMPERSONATION
+  /// A legal identifier (GSTIN, PAN, CIN, LLPIN) on more than one company
+  SHARED_IDENTIFIER
+  /// Someone reported the company
+  REPORT
+}
+
+enum CompanyIdentityCaseStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum CompanyIdentityCaseSource {
+  REGISTRATION
+  PROFILE_UPDATE
+  VERIFICATION
+  CLAIM
+  SWEEP
+  REPORT
+  ADMIN
+}
+
+enum IntegritySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CompanyIdentityBlockType {
+  GSTIN
+  PAN
+  CIN
+  LLPIN
+  DOMAIN
+  EMAIL
+  NAME
+}
+
+/// BLOCK refuses the value; REVIEW lets it through with the company held for review
+enum CompanyIdentityBlockAction {
+  BLOCK
+  REVIEW
+}
+
+enum CompanyJoinRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+/// A suspected duplicate or impersonation, for the integrity reviewers.
+model CompanyIdentityCase {
+  id               String                    @id @default(uuid())
+  /// Shown to reviewers and in emails, e.g. INT-7K2Q9MXA
+  reference        String                    @unique
+  kind             CompanyIdentityCaseKind
+  status           CompanyIdentityCaseStatus @default(OPEN)
+  severity         IntegritySeverity
+  source           CompanyIdentityCaseSource
+  /// The company under suspicion: the newer profile, or the one reported
+  subjectCompanyId String
+  /// The company it collides with; null for a report that names none
+  matchedCompanyId String?
+  /// One case per pair and kind ("{subject}:{matched|-}:{kind}"): new
+  /// evidence on a dismissed pair reopens it instead of adding another
+  pairKey          String                    @unique
+  /// What matched, newest last: [{ code, label, detail, at }]
+  signals          Json
+  /// The match codes seen so far (GSTIN, PAN, DOMAIN, NAME_EXACT, …)
+  reasonCodes      String[]                  @default([])
+
+  // A report
+  reporterUserId String?
+  reporterEmail  String?
+  reportReason   String?
+  reportMessage  String?
+
+  /// When the matched (verified) company's owner was alerted
+  ownerAlertedAt   DateTime?
+  /// Their answer: NOT_US or KNOWN
+  ownerResponse    String?
+  ownerRespondedAt DateTime?
+
+  /// NOT_DUPLICATE, RESTRICTED, SUSPENDED, MERGED, JOINED_TEAM,
+  /// VERIFIED_DISTINCT, CLAIMED, RENAMED, OTHER
+  resolution   String?
+  decidedBy    String?
+  decidedAt    DateTime?
+  decisionNote String?
+  /// Native jobs a restriction paused, reopened when it lifts
+  pausedJobIds String[]  @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subject CompanyProfile             @relation("IdentityCaseSubject", fields: [subjectCompanyId], references: [id], onDelete: Cascade)
+  matched CompanyProfile?            @relation("IdentityCaseMatched", fields: [matchedCompanyId], references: [id], onDelete: SetNull)
+  events  CompanyIdentityCaseEvent[]
+
+  @@index([status, severity, createdAt])
+  @@index([subjectCompanyId, status])
+  @@index([matchedCompanyId, status])
+}
+
+model CompanyIdentityCaseEvent {
+  id        String   @id @default(uuid())
+  caseId    String
+  /// OPENED, REOPENED, SIGNAL, NOTE, RESTRICTED, LIFTED, DISMISSED, RESOLVED,
+  /// MERGED, SUSPENDED, BLOCKED, OWNER_ALERTED, OWNER_RESPONSE, REPORTED
+  type      String
+  /// The reviewer; null for the system or the people involved
+  actorId   String?
+  message   String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  case CompanyIdentityCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+}
+
+/// Identifiers no new company may use (BLOCK), or only with the company held
+/// for review (REVIEW, e.g. a protected brand name).
+model CompanyIdentityBlock {
+  id        String                     @id @default(uuid())
+  type      CompanyIdentityBlockType
+  /// Normalised: upper-case GSTIN/PAN/CIN/LLPIN, a registrable domain, an
+  /// email address, or a name key (utils/legal-identity.ts)
+  value     String
+  action    CompanyIdentityBlockAction @default(BLOCK)
+  reason    String
+  /// The case that led to it, if any
+  caseId    String?
+  createdBy String
+  expiresAt DateTime?
+  createdAt DateTime                   @default(now())
+
+  @@unique([type, value])
+  @@index([type])
+}
+
+/// Someone asks to join a registered company's team instead of creating a
+/// second profile for it.
+model CompanyJoinRequest {
+  id              String                   @id @default(uuid())
+  companyId       String
+  requesterUserId String
+  message         String?
+  /// The requester's job title at the company, as they gave it
+  title           String?
+  status          CompanyJoinRequestStatus @default(PENDING)
+  /// The seat given on approval
+  role            TeamRole?
+  decidedBy       String?
+  decidedAt       DateTime?
+  decisionNote    String?
+  /// When the company was told (once the requester confirmed their email)
+  notifiedAt      DateTime?
+  expiresAt       DateTime
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  company   CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requester User           @relation("CompanyJoinRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+  @@index([requesterUserId, status])
+}
+
+/// A legal registry's answer for an identifier (a GSTIN), kept so a paid
+/// lookup isn't repeated each time a reviewer opens the request.
+model LegalRegistryLookup {
+  id        String   @id @default(uuid())
+  /// GSTIN
+  kind      String
+  value     String
+  provider  String
+  /// FOUND, NOT_FOUND or ERROR
+  outcome   String
+  /// The registry's status: Active, Cancelled, Suspended…
+  status    String?
+  legalName String?
+  tradeName String?
+  /// The registry's answer, trimmed to what reviewers read
+  payload   Json?
+  error     String?
+  fetchedAt DateTime @default(now())
+
+  @@unique([kind, value, provider])
 }

@@ -546,7 +546,7 @@ When a record is published and its company does not resolve to an existing profi
 - **Creation**: `CompanyProfile {origin: EXTERNAL, claimStatus: UNCLAIMED, userId: null}` with the name and domain, plus whatever the source provides and its licence allows: logo (re-hosted), website, industry, size and headquarters city. The slug comes from `buildCompanySlug`, and aliases are recorded so later jobs attach to the same profile.
 - **Display**: the company page lists the company's external jobs with an "Unclaimed" note.
   - It is indexed and listed in the directory and the sitemaps, like any company page, until the employer opts out, which hides it (D29).
-  - It is excluded from the verified-companies count and the vendor board. In the featured companies it comes after employers on Hire Adda, unless the homepage mode is mixed.
+  - It is excluded from the vendor board. In the featured companies it comes after employers on Hire Adda, unless the homepage mode is mixed. (Until 25 October 2026 it was also left out of the homepage company count, then labelled "Verified companies"; the owner moved that count to every company the directory lists, unclaimed ones included, labelled "Companies".)
   - It takes reviews as any company page does; the setting can hold them for moderation or turn them off (master §7.4).
 - **No user, so no notifications.** An unclaimed company has no user, so no employer email, nudge or digest is ever sent to it.
 - **Registered employers**: a job whose company resolves to a registered employer's company is suppressed and recorded as a sales lead (master §7.4). It attaches to that company only if the employer opts in.

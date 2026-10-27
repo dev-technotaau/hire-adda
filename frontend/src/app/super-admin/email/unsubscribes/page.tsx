@@ -13,6 +13,12 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
 import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   BulkBar,
   BulkButton,
   HeaderCheckbox,
@@ -28,18 +34,20 @@ export default function SuperAdminEmailUnsubscribesPage() {
   const [method, setMethod] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const sel = useBulkSelect();
   const [confirmResubscribe, setConfirmResubscribe] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['email-unsubscribes', q, method, page, limit],
+    queryKey: ['email-unsubscribes', q, method, page, limit, sort],
     queryFn: () =>
       svc.listUnsubscribes({
         q: q || undefined,
         method: method || undefined,
         page,
         limit,
+        ...sortParams(sort),
       }),
   });
 
@@ -47,6 +55,63 @@ export default function SuperAdminEmailUnsubscribesPage() {
   const total = data?.data?.total ?? 0;
   const totalPages = Math.ceil(total / limit);
   const pageIds = rows.map((r) => r.id);
+
+  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'select',
+      header: (
+        <HeaderCheckbox
+          checked={sel.allMatching || sel.allOnPage(pageIds)}
+          indeterminate={sel.someOnPage(pageIds)}
+          onChange={(on) => sel.setPage(pageIds, on)}
+          title="Select page"
+        />
+      ),
+      label: 'Select',
+      pin: 'start',
+      headerClassName: 'px-4 py-2.5',
+      cellClassName: 'px-4 py-2.5',
+      cell: (r) => <RowCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} />,
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      sortKey: 'email',
+      value: (r) => r.email,
+      headerClassName: 'px-4 py-2.5 font-semibold',
+      cellClassName: 'px-4 py-2.5 font-medium text-[var(--text)]',
+      cell: (r) => r.email,
+    },
+    {
+      id: 'method',
+      header: 'Method',
+      type: 'enum',
+      sortKey: 'method',
+      value: (r) => r.method,
+      headerClassName: 'px-4 py-2.5 font-semibold',
+      cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+      cell: (r) => r.method,
+    },
+    {
+      id: 'campaign',
+      header: 'Campaign',
+      sortKey: 'campaignId',
+      value: (r) => r.campaignId,
+      headerClassName: 'px-4 py-2.5 font-semibold',
+      cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+      cell: (r) => r.campaignId ?? '—',
+    },
+    {
+      id: 'date',
+      header: 'Date',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (r) => r.createdAt,
+      headerClassName: 'px-4 py-2.5 font-semibold',
+      cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+      cell: (r) => new Date(r.createdAt).toLocaleString(),
+    },
+  ];
 
   /** Current list filter (no pagination) — used for select-all-across-filter + export. */
   function currentFilter(): { q?: string; method?: string } {
@@ -165,60 +230,42 @@ export default function SuperAdminEmailUnsubscribesPage() {
           </BulkBar>
         )}
 
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)] text-left text-[var(--text-muted)]">
-                <th className="px-4 py-2.5">
-                  <HeaderCheckbox
-                    checked={sel.allMatching || sel.allOnPage(pageIds)}
-                    indeterminate={sel.someOnPage(pageIds)}
-                    onChange={(on) => sel.setPage(pageIds, on)}
-                    title="Select page"
-                  />
-                </th>
-                <th className="px-4 py-2.5 font-semibold">Email</th>
-                <th className="px-4 py-2.5 font-semibold">Method</th>
-                <th className="px-4 py-2.5 font-semibold">Campaign</th>
-                <th className="px-4 py-2.5 font-semibold">Date</th>
+        <DataTable
+          id="sa-email-unsubscribes"
+          mode="server"
+          data={rows}
+          columns={columns}
+          rowKey={(r) => r.id}
+          serverSort={{
+            value: sort,
+            onChange: (next) => {
+              setSort(next);
+              setPage(1);
+            },
+          }}
+          // The page's own export downloads every unsubscribe that matches
+          exportCsv={false}
+          className="overflow-x-auto rounded-xl border border-[var(--border)] bg-white"
+          headRowClassName="border-b border-[var(--border)] bg-[var(--bg-secondary)] text-left text-[var(--text-muted)]"
+          rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+          renderBodyState={(colSpan) =>
+            isLoading ? (
+              <tr>
+                <td colSpan={colSpan} className="px-4 py-6 text-center text-[var(--text-muted)]">
+                  Loading…
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {isLoading && (
+            ) : (
+              rows.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                    Loading…
-                  </td>
-                </tr>
-              )}
-              {!isLoading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                  <td colSpan={colSpan} className="px-4 py-8 text-center text-[var(--text-muted)]">
                     No unsubscribes yet.
                   </td>
                 </tr>
-              )}
-              {rows.map((r) => (
-                <tr
-                  key={r.id}
-                  className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                >
-                  <td className="px-4 py-2.5">
-                    <RowCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} />
-                  </td>
-                  <td className="px-4 py-2.5 font-medium text-[var(--text)]">{r.email}</td>
-                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">{r.method}</td>
-                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                    {r.campaignId ?? '—'}
-                  </td>
-                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                    {new Date(r.createdAt).toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              )
+            )
+          }
+        />
 
         <Pagination
           currentPage={page}

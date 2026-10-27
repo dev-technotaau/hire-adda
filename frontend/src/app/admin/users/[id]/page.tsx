@@ -65,10 +65,16 @@ import Pagination from '@/components/ui/Pagination';
 import EmptyState from '@/components/ui/EmptyState';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
+import { formatDate, formatSalaryRange, jobPostedAt, userPicture } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
@@ -123,6 +129,8 @@ export default function AdminUserDetailPage() {
   const [applicationsPageSize, setApplicationsPageSize] = useState(20);
   const [jobsPage, setJobsPage] = useState(1);
   const [jobsPageSize, setJobsPageSize] = useState(20);
+  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
+  const [jobsSort, setJobsSort] = useState<ServerSort | null>(null);
   const [activityPage, setActivityPage] = useState(1);
   const [activityPageSize, setActivityPageSize] = useState(20);
 
@@ -153,15 +161,28 @@ export default function AdminUserDetailPage() {
 
   // Applications query
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
-    queryKey: ['admin', 'user-applications', userId, applicationsPage, applicationsPageSize],
-    queryFn: () => adminService.getUserApplications(userId, applicationsPage, applicationsPageSize),
+    queryKey: [
+      'admin',
+      'user-applications',
+      userId,
+      applicationsPage,
+      applicationsPageSize,
+      applicationsSort,
+    ],
+    queryFn: () =>
+      adminService.getUserApplications(
+        userId,
+        applicationsPage,
+        applicationsPageSize,
+        sortParams(applicationsSort),
+      ),
     enabled: !!userId && activeTab === 'applications' && can(PERM.USERS_CANDIDATES_ACTIVITY_APPS),
   });
 
   // Jobs query
   const { data: jobsData, isLoading: jobsLoading } = useQuery({
-    queryKey: ['admin', 'user-jobs', userId, jobsPage, jobsPageSize],
-    queryFn: () => adminService.getUserJobs(userId, jobsPage, jobsPageSize),
+    queryKey: ['admin', 'user-jobs', userId, jobsPage, jobsPageSize, jobsSort],
+    queryFn: () => adminService.getUserJobs(userId, jobsPage, jobsPageSize, sortParams(jobsSort)),
     enabled: !!userId && activeTab === 'jobs' && can(PERM.USERS_EMPLOYERS_ACTIVITY_JOBS),
   });
 
@@ -316,6 +337,123 @@ export default function AdminUserDetailPage() {
     { key: 'activity', label: 'Activity' },
   ];
 
+  const USER_TH = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+
+  const USER_APPLICATION_COLUMNS: DataTableColumn<JobApplication>[] = [
+    {
+      id: 'applied',
+      header: 'Applied',
+      type: 'date',
+      sortKey: 'appliedAt',
+      value: (app) => app.appliedAt,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (app) => formatDate(app.appliedAt),
+    },
+    {
+      id: 'jobTitle',
+      header: 'Job Title',
+      sortKey: 'jobTitle',
+      value: (app) => app.job.title,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
+      cell: (app) => app.job.title,
+    },
+    {
+      id: 'company',
+      header: 'Company',
+      sortKey: 'company',
+      value: (app) => app.job.company.companyName,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+      cell: (app) => app.job.company.companyName,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (app) => app.status,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3',
+      cell: (app) => (
+        <span
+          className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${getStatusColor(app.status)}`}
+        >
+          {app.status}
+        </span>
+      ),
+    },
+    {
+      id: 'match',
+      header: 'Match',
+      type: 'number',
+      sortKey: 'matchScore',
+      value: (app) => app.matchScore,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (app) => (app.matchScore ? `${app.matchScore}%` : '—'),
+    },
+  ];
+
+  const USER_JOB_COLUMNS: DataTableColumn<JobPost>[] = [
+    {
+      id: 'posted',
+      header: 'Posted',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (job) => jobPostedAt(job),
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (job) => formatDate(jobPostedAt(job)),
+    },
+    {
+      id: 'title',
+      header: 'Job Title',
+      sortKey: 'title',
+      value: (job) => job.title,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
+      cell: (job) => job.title,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (job) => job.status,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3',
+      cell: (job) => (
+        <span
+          className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${getStatusColor(job.status)}`}
+        >
+          {job.status}
+        </span>
+      ),
+    },
+    {
+      id: 'applications',
+      header: 'Applications',
+      type: 'number',
+      sortKey: 'applications',
+      value: (job) => job._applicationCount,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (job) => job._applicationCount,
+    },
+    {
+      id: 'saved',
+      header: 'Saved',
+      type: 'number',
+      sortKey: 'saved',
+      value: (job) => job._savedCount,
+      headerClassName: USER_TH,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (job) => job._savedCount,
+    },
+  ];
+
   return (
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
@@ -350,12 +488,18 @@ export default function AdminUserDetailPage() {
               <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex items-start gap-4">
                   {/* Avatar */}
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[var(--bg-tertiary)] text-xl font-bold text-[var(--text-muted)]">
-                    {user.avatar ? (
+                  {/* The account's own picture, else a candidate's profile
+                      photo or an employer's company logo */}
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-tertiary)] text-xl font-bold text-[var(--text-muted)]">
+                    {userPicture(user) ? (
                       <img
-                        src={user.avatar}
+                        src={userPicture(user)!}
                         alt={user.firstName ? `${user.firstName}'s avatar` : 'User avatar'}
-                        className="h-16 w-16 rounded-full object-cover"
+                        className={
+                          user.avatar
+                            ? 'h-16 w-16 rounded-full object-cover'
+                            : 'h-16 w-16 rounded-full bg-white object-contain p-1'
+                        }
                       />
                     ) : (
                       (user.firstName?.[0] || user.email[0]).toUpperCase()
@@ -392,6 +536,16 @@ export default function AdminUserDetailPage() {
                       {user.isWhatsappVerified && (
                         <Badge variant="info" size="sm">
                           WhatsApp Verified
+                        </Badge>
+                      )}
+                      {user.role === 'EMPLOYER' && user.companyProfile && (
+                        <Badge
+                          variant={user.companyProfile.isVerified ? 'success' : 'neutral'}
+                          size="sm"
+                        >
+                          {user.companyProfile.isVerified
+                            ? 'Verified company'
+                            : 'Company not verified'}
                         </Badge>
                       )}
                     </div>
@@ -605,54 +759,24 @@ export default function AdminUserDetailPage() {
                     />
                   ) : (
                     <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Applied
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Job Title
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Company
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Status
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Match
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--border)]">
-                            {applicationsData.data.items.map((app: JobApplication) => (
-                              <tr key={app.id} className="hover:bg-[var(--bg-secondary)]">
-                                <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {formatDate(app.appliedAt)}
-                                </td>
-                                <td className="px-4 py-3 font-medium text-[var(--text)]">
-                                  {app.job.title}
-                                </td>
-                                <td className="px-4 py-3 text-[var(--text-secondary)]">
-                                  {app.job.company.companyName}
-                                </td>
-                                <td className="px-4 py-3">
-                                  <span
-                                    className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${getStatusColor(app.status)}`}
-                                  >
-                                    {app.status}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {app.matchScore ? `${app.matchScore}%` : '—'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                      <DataTable
+                        id="admin-user-applications"
+                        mode="server"
+                        data={applicationsData.data.items}
+                        columns={USER_APPLICATION_COLUMNS}
+                        rowKey={(app) => app.id}
+                        serverSort={{
+                          value: applicationsSort,
+                          onChange: (next) => {
+                            setApplicationsSort(next);
+                            setApplicationsPage(1);
+                          },
+                        }}
+                        exportCsv="user-applications"
+                        headRowClassName="border-b border-[var(--border)]"
+                        bodyClassName="divide-y divide-[var(--border)]"
+                        rowClassName="hover:bg-[var(--bg-secondary)]"
+                      />
                       <div className="mt-4">
                         <Pagination
                           currentPage={applicationsPage}
@@ -689,54 +813,24 @@ export default function AdminUserDetailPage() {
                     />
                   ) : (
                     <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Posted
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Job Title
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Status
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Applications
-                              </th>
-                              <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                                Saved
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--border)]">
-                            {jobsData.data.items.map((job: JobPost) => (
-                              <tr key={job.id} className="hover:bg-[var(--bg-secondary)]">
-                                <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {formatDate(jobPostedAt(job))}
-                                </td>
-                                <td className="px-4 py-3 font-medium text-[var(--text)]">
-                                  {job.title}
-                                </td>
-                                <td className="px-4 py-3">
-                                  <span
-                                    className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${getStatusColor(job.status)}`}
-                                  >
-                                    {job.status}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {job._applicationCount}
-                                </td>
-                                <td className="px-4 py-3 text-[var(--text-muted)]">
-                                  {job._savedCount}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                      <DataTable
+                        id="admin-user-jobs"
+                        mode="server"
+                        data={jobsData.data.items}
+                        columns={USER_JOB_COLUMNS}
+                        rowKey={(job) => job.id}
+                        serverSort={{
+                          value: jobsSort,
+                          onChange: (next) => {
+                            setJobsSort(next);
+                            setJobsPage(1);
+                          },
+                        }}
+                        exportCsv="user-jobs"
+                        headRowClassName="border-b border-[var(--border)]"
+                        bodyClassName="divide-y divide-[var(--border)]"
+                        rowClassName="hover:bg-[var(--bg-secondary)]"
+                      />
                       <div className="mt-4">
                         <Pagination
                           currentPage={jobsPage}

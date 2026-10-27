@@ -16,6 +16,7 @@ import {
   SearchBox,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -33,6 +34,7 @@ import {
   SOURCE_STATUS_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -65,6 +67,10 @@ export default function SourcesPage() {
       }),
   });
   const rows = data ?? [];
+  const boardsText = (s: (typeof rows)[number]) =>
+    Object.entries(s.boards)
+      .map(([st, n]) => `${BOARD_STATUS_LABEL[st as keyof typeof BOARD_STATUS_LABEL] ?? st} ${n}`)
+      .join(' · ');
   // One light per source, as on the overview: red needs someone now; amber, soon.
   const { data: health } = useQuery({
     queryKey: [XJ, 'health'],
@@ -74,6 +80,146 @@ export default function SourcesPage() {
   const healthOf = new Map(
     (health ?? []).flatMap((route) => route.sources.map((h) => [h.id, h.health] as const)),
   );
+
+  const sourceColumns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'source',
+      header: 'Source',
+      value: (s) => s.displayName,
+      searchText: (s) => `${s.key} ${s.legalGate ?? ''}`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          <div className="flex items-center gap-2">
+            {healthOf.get(s.id) && (
+              <HealthDot light={healthOf.get(s.id)!.light} title={healthOf.get(s.id)!.reason} />
+            )}
+            <Link href={R.XJ_SOURCE(s.id)} className={T.link}>
+              {s.displayName}
+            </Link>
+          </div>
+          <div className="font-mono text-xs text-[var(--text-muted)]">{s.key}</div>
+          {s.legalGate && (
+            <div className="mt-1 flex max-w-xs items-start gap-1 text-xs text-amber-700">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {s.legalGate}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'route',
+      header: 'Route',
+      type: 'enum',
+      filter: true,
+      value: (s) => s.route.key,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <Link href={R.XJ_ROUTE(s.route.id)} className="hover:underline">
+          {s.route.key}
+        </Link>
+      ),
+    },
+    {
+      id: 'kind',
+      header: 'Kind / medium',
+      value: (s) => s.connector.label,
+      searchText: (s) => `${MEDIUM_LABEL[s.medium]} ${CATEGORY_LABEL[s.category]}`,
+      exportValue: (s) =>
+        `${s.connector.label} (${MEDIUM_LABEL[s.medium]}, ${CATEGORY_LABEL[s.category]})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          {s.connector.label}
+          <div className="text-xs text-[var(--text-muted)]">
+            {MEDIUM_LABEL[s.medium]} · {CATEGORY_LABEL[s.category]}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      filter: true,
+      value: (s) => s.status,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          <StatusBadge value={s.status} />
+          {s.consecutiveFailures > 0 && (
+            <div className="mt-0.5 text-xs text-red-600">
+              {s.consecutiveFailures} failed in a row
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'publishMode',
+      header: 'Publish mode',
+      type: 'enum',
+      filter: true,
+      value: (s) => PUBLISH_MODE_LABEL[s.effectivePublishMode],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          {PUBLISH_MODE_LABEL[s.effectivePublishMode]}
+          {!s.publishMode && <div className="text-xs text-[var(--text-muted)]">from the route</div>}
+        </>
+      ),
+    },
+    {
+      id: 'live',
+      header: 'Live',
+      type: 'number',
+      filter: true,
+      value: (s) => s.live,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => fmtNum(s.live),
+    },
+    {
+      id: 'boards',
+      header: 'Boards',
+      value: (s) => (s.connector.multiBoard ? boardsText(s) || 'None yet' : null),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) =>
+        s.connector.multiBoard ? (
+          <Link href={`${R.XJ_BOARDS}?sourceId=${s.id}`} className="text-xs hover:underline">
+            {boardsText(s) || 'None yet'}
+          </Link>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">—</span>
+        ),
+    },
+    {
+      id: 'lastRun',
+      header: 'Last run',
+      type: 'date',
+      filter: true,
+      value: (s) => s.lastRunAt,
+      exportValue: (s) => (s.lastError ? `${s.lastRunAt ?? ''} — ${s.lastError}` : s.lastRunAt),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          {fmtAgo(s.lastRunAt)}
+          {s.lastError && (
+            <div className="mt-0.5 line-clamp-2 max-w-xs text-xs text-red-600" title={s.lastError}>
+              {s.lastError}
+            </div>
+          )}
+        </>
+      ),
+    },
+  ];
 
   return (
     <XjPage
@@ -120,108 +266,27 @@ export default function SourcesPage() {
         />
       </div>
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1000px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Source</th>
-              <th className={T.th}>Route</th>
-              <th className={T.th}>Kind / medium</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Publish mode</th>
-              <th className={T.th}>Live</th>
-              <th className={T.th}>Boards</th>
-              <th className={T.th}>Last run</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-sources"
+        data={rows}
+        columns={sourceColumns}
+        rowKey={(r) => r.id}
+        exportCsv="ingest-sources"
+        searchPlaceholder="Search sources…"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1000px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={8}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No sources match."
             />
-            {rows.map((s) => (
-              <tr key={s.id} className={T.row}>
-                <td className={T.td}>
-                  <div className="flex items-center gap-2">
-                    {healthOf.get(s.id) && (
-                      <HealthDot
-                        light={healthOf.get(s.id)!.light}
-                        title={healthOf.get(s.id)!.reason}
-                      />
-                    )}
-                    <Link href={R.XJ_SOURCE(s.id)} className={T.link}>
-                      {s.displayName}
-                    </Link>
-                  </div>
-                  <div className="font-mono text-xs text-[var(--text-muted)]">{s.key}</div>
-                  {s.legalGate && (
-                    <div className="mt-1 flex max-w-xs items-start gap-1 text-xs text-amber-700">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {s.legalGate}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  <Link href={R.XJ_ROUTE(s.route.id)} className="hover:underline">
-                    {s.route.key}
-                  </Link>
-                </td>
-                <td className={T.td}>
-                  {s.connector.label}
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {MEDIUM_LABEL[s.medium]} · {CATEGORY_LABEL[s.category]}
-                  </div>
-                </td>
-                <td className={T.td}>
-                  <StatusBadge value={s.status} />
-                  {s.consecutiveFailures > 0 && (
-                    <div className="mt-0.5 text-xs text-red-600">
-                      {s.consecutiveFailures} failed in a row
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {PUBLISH_MODE_LABEL[s.effectivePublishMode]}
-                  {!s.publishMode && (
-                    <div className="text-xs text-[var(--text-muted)]">from the route</div>
-                  )}
-                </td>
-                <td className={T.td}>{fmtNum(s.live)}</td>
-                <td className={T.td}>
-                  {s.connector.multiBoard ? (
-                    <Link
-                      href={`${R.XJ_BOARDS}?sourceId=${s.id}`}
-                      className="text-xs hover:underline"
-                    >
-                      {Object.entries(s.boards)
-                        .map(
-                          ([st, n]) =>
-                            `${BOARD_STATUS_LABEL[st as keyof typeof BOARD_STATUS_LABEL] ?? st} ${n}`,
-                        )
-                        .join(' · ') || 'None yet'}
-                    </Link>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)]">—</span>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {fmtAgo(s.lastRunAt)}
-                  {s.lastError && (
-                    <div
-                      className="mt-0.5 line-clamp-2 max-w-xs text-xs text-red-600"
-                      title={s.lastError}
-                    >
-                      {s.lastError}
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
     </XjPage>
   );
 }

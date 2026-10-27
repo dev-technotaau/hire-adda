@@ -38,6 +38,7 @@ import {
   SelectionBar,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   fmtAgo,
@@ -60,6 +61,7 @@ import {
   STAGED_REASON_LABEL,
   optionsOf,
 } from './labels';
+import { DataTable, type DataTableColumn, type ServerSort } from '@/components/ui/data-table';
 import { FIELD_SPECS, FieldInput, fieldValue } from './RecordFields';
 
 const R = ROUTES.SUPER_ADMIN;
@@ -216,6 +218,278 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
     setPage(1);
     sel.clear();
   };
+
+  // The header sorts with the list's own sort and direction: the menu and
+  // the arrow stay in step with it. The usual order shows no "Sorted by".
+  const usualSort: WarehouseSort = live ? 'posted' : 'changed';
+  const headerSort: ServerSort | null =
+    sort === usualSort && dir === 'desc' ? null : { sortBy: sort, sortOrder: dir };
+  const onHeaderSort = (next: ServerSort | null) => {
+    setSort((next?.sortBy as WarehouseSort | undefined) ?? usualSort);
+    setDir(next?.sortOrder ?? 'desc');
+    resetPage();
+  };
+
+  type Row = (typeof rows)[number];
+  const columns: DataTableColumn<Row>[] = [
+    {
+      id: 'select',
+      header: (
+        <Check
+          label="Select page"
+          checked={sel.allMatching || sel.allOnPage(pageIds)}
+          indeterminate={sel.someOnPage(pageIds)}
+          onChange={(on) => sel.setPage(pageIds, on)}
+        />
+      ),
+      label: 'Select',
+      pin: 'start',
+      headerClassName: 'w-10 px-3 py-2.5',
+      cellClassName: 'px-3 py-2.5 align-top',
+      cell: (r) => (
+        <Check
+          label={`Select ${r.title}`}
+          checked={sel.isSelected(r.id)}
+          onChange={() => sel.toggle(r.id)}
+        />
+      ),
+    },
+    {
+      id: 'job',
+      header: 'Job',
+      sortKey: 'title',
+      value: (r) => r.title,
+      exportValue: (r) =>
+        `${r.title} (${r.company?.companyName ?? r.companyName}, ${r.isRemote ? 'Remote' : (r.city ?? r.locationText ?? '—')})`,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (r) => (
+        <>
+          <Link href={R.XJ_RECORD(r.id)} className={T.link}>
+            {r.title}
+          </Link>
+          <div className="text-xs text-[var(--text-secondary)]">
+            {r.company ? (
+              <span>
+                {r.company.companyName}
+                {r.company.claimStatus === 'UNCLAIMED' ? ' (unclaimed)' : ''}
+              </span>
+            ) : (
+              <span>{r.companyName}</span>
+            )}
+            {' · '}
+            {r.isRemote ? 'Remote' : (r.city ?? r.locationText ?? '—')}
+          </div>
+          <div className="mt-0.5 flex flex-wrap gap-1">
+            {r.pinned && <Tag tone="blue">Pinned</Tag>}
+            {r.lockedFields.length > 0 && <Tag>Locked: {r.lockedFields.length}</Tag>}
+            {r.pendingRunId && <Tag tone="amber">Held by a suspect run</Tag>}
+            {r.clusterId && <Tag>Duplicate cluster</Tag>}
+            {r.flags.slice(0, 3).map((f) => (
+              <Tag key={f} tone="amber">
+                {f}
+              </Tag>
+            ))}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      value: (r) => r.source.displayName,
+      exportValue: (r) =>
+        r.board
+          ? `${r.source.displayName} / ${r.board.displayName ?? r.board.boardKey}`
+          : r.source.displayName,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          {r.source.displayName}
+          {r.board && (
+            <div className="text-xs text-[var(--text-muted)]">
+              {r.board.displayName ?? r.board.boardKey}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'state',
+      header: 'State',
+      value: (r) => r.state,
+      exportValue: (r) =>
+        [r.state, CHANGE_TYPE_LABEL[r.changeType], r.hiddenReason, r.rejectCode]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <StatusBadge value={r.state} />
+          <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {CHANGE_TYPE_LABEL[r.changeType]}
+          </div>
+          {r.state === 'STAGED' && typeof r.decisions?.stagedReason === 'string' && (
+            <div className="text-xs text-[var(--text-secondary)]">
+              {STAGED_REASON_LABEL[r.decisions.stagedReason] ?? r.decisions.stagedReason}
+            </div>
+          )}
+          {r.hiddenReason && <div className="text-xs text-amber-700">{r.hiddenReason}</div>}
+          {r.rejectCode && <div className="text-xs text-red-600">{r.rejectCode}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'quality',
+      header: 'Quality',
+      type: 'number',
+      sortKey: 'quality',
+      value: (r) => r.qualityScore,
+      exportValue: (r) =>
+        r.scamScore > 0 ? `${r.qualityScore} (scam ${r.scamScore})` : r.qualityScore,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          {r.qualityScore}
+          {r.scamScore > 0 && <div className="text-xs text-red-600">Scam {r.scamScore}</div>}
+        </>
+      ),
+    },
+    live
+      ? {
+          id: 'reach',
+          header: 'Reach (7 d clicks)',
+          type: 'number',
+          value: (r) => r.job?.clicks7d ?? null,
+          exportValue: (r) =>
+            r.job
+              ? `${r.job.views} views, ${r.job.saves} saves, ${r.job.clicks7d} clicks, ${r.job.reports} reports`
+              : null,
+          headerClassName: T.th,
+          cellClassName: `${T.td} text-xs`,
+          cell: (r) =>
+            r.job ? (
+              <>
+                <div>
+                  {fmtNum(r.job.views)} views · {fmtNum(r.job.saves)} saves
+                </div>
+                <div>
+                  {fmtNum(r.job.clicks7d)} clicks
+                  {r.job.reports > 0 && r.jobPostId ? (
+                    <>
+                      {' · '}
+                      <Link
+                        href={`${R.XJ_REPORTS}?jobPostId=${r.jobPostId}`}
+                        className="hover:underline"
+                      >
+                        {fmtNum(r.job.reports)} reports
+                      </Link>
+                    </>
+                  ) : null}
+                </div>
+                <div className="text-[var(--text-muted)]">{SEO_MODE_LABEL[r.job.seoMode]}</div>
+              </>
+            ) : (
+              '—'
+            ),
+        }
+      : {
+          id: 'posted',
+          header: 'Posted',
+          type: 'date',
+          sortKey: 'posted',
+          value: (r) => r.sourcePostedAt ?? r.firstSeenAt,
+          headerClassName: T.th,
+          cellClassName: T.td,
+          cell: (r) => fmtDate(r.sourcePostedAt ?? r.firstSeenAt),
+        },
+    {
+      id: 'changed',
+      header: 'Changed',
+      type: 'date',
+      sortKey: 'changed',
+      value: (r) => r.lastChangedAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <span title={fmtDateTime(r.lastChangedAt)}>{fmtAgo(r.lastChangedAt)}</span>
+          {r.jobPostId && (
+            <div>
+              <a
+                href={jobHref(r.job?.slug, r.jobPostId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary text-xs hover:underline"
+              >
+                Open job
+              </a>
+            </div>
+          )}
+        </>
+      ),
+    },
+    ...(live
+      ? [
+          {
+            id: 'actions',
+            header: '',
+            label: 'Actions',
+            pin: 'end',
+            headerClassName: T.th,
+            cellClassName: `${T.td} text-right whitespace-nowrap`,
+            cell: (r) => (
+              <div className="flex justify-end gap-1">
+                {can(PERM.EXTERNAL_JOBS_JOBS_PIN) &&
+                  (r.pinned ? (
+                    <RowIcon
+                      title="Unpin"
+                      busy={busy === `unpin-${r.id}`}
+                      onClick={() => rowAction(r, 'unpin')}
+                    >
+                      <PinOff className="h-4 w-4" />
+                    </RowIcon>
+                  ) : (
+                    <RowIcon
+                      title="Pin"
+                      busy={busy === `pin-${r.id}`}
+                      onClick={() => rowAction(r, 'pin')}
+                    >
+                      <Pin className="h-4 w-4" />
+                    </RowIcon>
+                  ))}
+                {can(PERM.EXTERNAL_JOBS_JOBS_RECHECK) && (
+                  <RowIcon
+                    title="Re-check the link"
+                    busy={busy === `recheck-${r.id}`}
+                    onClick={() => rowAction(r, 'recheck')}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </RowIcon>
+                )}
+                {can(PERM.EXTERNAL_JOBS_JOBS_HIDE) && (
+                  <>
+                    <RowIcon
+                      title="Hide"
+                      busy={busy === `close-${r.id}`}
+                      onClick={() => rowAction(r, 'close')}
+                    >
+                      <EyeOff className="h-4 w-4" />
+                    </RowIcon>
+                    <RowIcon title="Blocklist and hide" onClick={() => setBlocklisting(r)}>
+                      <Ban className="h-4 w-4 text-red-600" />
+                    </RowIcon>
+                  </>
+                )}
+              </div>
+            ),
+          } satisfies DataTableColumn<Row>,
+        ]
+      : []),
+  ];
 
   const selection = (): BulkRequest['selection'] =>
     sel.allMatching ? { filter } : { ids: sel.ids };
@@ -698,202 +972,33 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
         </SelectionBar>
       )}
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1200px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className="w-10 px-3 py-2.5">
-                <Check
-                  label="Select page"
-                  checked={sel.allMatching || sel.allOnPage(pageIds)}
-                  indeterminate={sel.someOnPage(pageIds)}
-                  onChange={(on) => sel.setPage(pageIds, on)}
-                />
-              </th>
-              <th className={T.th}>Job</th>
-              <th className={T.th}>Source</th>
-              <th className={T.th}>State</th>
-              <th className={T.th}>Quality</th>
-              {live ? (
-                <th className={T.th}>Reach (7 d clicks)</th>
-              ) : (
-                <th className={T.th}>Posted</th>
-              )}
-              <th className={T.th}>Changed</th>
-              {live && <th className={T.th} />}
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-records"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: headerSort,
+          onChange: (next) => {
+            onHeaderSort(next);
+          },
+        }}
+        exportCsv="warehouse-records-page"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1200px]`}
+        renderBodyState={(colSpan) =>
+          (list.isLoading || list.error || rows.length === 0) && (
             <TableState
-              colSpan={live ? 8 : 7}
+              colSpan={colSpan}
               loading={list.isLoading}
               error={list.error}
               empty={!rows.length}
               emptyText="No records match."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className="px-3 py-2.5 align-top">
-                  <Check
-                    label={`Select ${r.title}`}
-                    checked={sel.isSelected(r.id)}
-                    onChange={() => sel.toggle(r.id)}
-                  />
-                </td>
-                <td className={`${T.td} max-w-md`}>
-                  <Link href={R.XJ_RECORD(r.id)} className={T.link}>
-                    {r.title}
-                  </Link>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {r.company ? (
-                      <span>
-                        {r.company.companyName}
-                        {r.company.claimStatus === 'UNCLAIMED' ? ' (unclaimed)' : ''}
-                      </span>
-                    ) : (
-                      <span>{r.companyName}</span>
-                    )}
-                    {' · '}
-                    {r.isRemote ? 'Remote' : (r.city ?? r.locationText ?? '—')}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap gap-1">
-                    {r.pinned && <Tag tone="blue">Pinned</Tag>}
-                    {r.lockedFields.length > 0 && <Tag>Locked: {r.lockedFields.length}</Tag>}
-                    {r.pendingRunId && <Tag tone="amber">Held by a suspect run</Tag>}
-                    {r.clusterId && <Tag>Duplicate cluster</Tag>}
-                    {r.flags.slice(0, 3).map((f) => (
-                      <Tag key={f} tone="amber">
-                        {f}
-                      </Tag>
-                    ))}
-                  </div>
-                </td>
-                <td className={T.td}>
-                  {r.source.displayName}
-                  {r.board && (
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {r.board.displayName ?? r.board.boardKey}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  <StatusBadge value={r.state} />
-                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-                    {CHANGE_TYPE_LABEL[r.changeType]}
-                  </div>
-                  {r.state === 'STAGED' && typeof r.decisions?.stagedReason === 'string' && (
-                    <div className="text-xs text-[var(--text-secondary)]">
-                      {STAGED_REASON_LABEL[r.decisions.stagedReason] ?? r.decisions.stagedReason}
-                    </div>
-                  )}
-                  {r.hiddenReason && <div className="text-xs text-amber-700">{r.hiddenReason}</div>}
-                  {r.rejectCode && <div className="text-xs text-red-600">{r.rejectCode}</div>}
-                </td>
-                <td className={T.td}>
-                  {r.qualityScore}
-                  {r.scamScore > 0 && (
-                    <div className="text-xs text-red-600">Scam {r.scamScore}</div>
-                  )}
-                </td>
-                {live ? (
-                  <td className={`${T.td} text-xs`}>
-                    {r.job ? (
-                      <>
-                        <div>
-                          {fmtNum(r.job.views)} views · {fmtNum(r.job.saves)} saves
-                        </div>
-                        <div>
-                          {fmtNum(r.job.clicks7d)} clicks
-                          {r.job.reports > 0 && r.jobPostId ? (
-                            <>
-                              {' · '}
-                              <Link
-                                href={`${R.XJ_REPORTS}?jobPostId=${r.jobPostId}`}
-                                className="hover:underline"
-                              >
-                                {fmtNum(r.job.reports)} reports
-                              </Link>
-                            </>
-                          ) : null}
-                        </div>
-                        <div className="text-[var(--text-muted)]">
-                          {SEO_MODE_LABEL[r.job.seoMode]}
-                        </div>
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                ) : (
-                  <td className={T.td}>{fmtDate(r.sourcePostedAt ?? r.firstSeenAt)}</td>
-                )}
-                <td className={T.td}>
-                  <span title={fmtDateTime(r.lastChangedAt)}>{fmtAgo(r.lastChangedAt)}</span>
-                  {r.jobPostId && (
-                    <div>
-                      <a
-                        href={jobHref(r.job?.slug, r.jobPostId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary text-xs hover:underline"
-                      >
-                        Open job
-                      </a>
-                    </div>
-                  )}
-                </td>
-                {live && (
-                  <td className={`${T.td} text-right whitespace-nowrap`}>
-                    <div className="flex justify-end gap-1">
-                      {can(PERM.EXTERNAL_JOBS_JOBS_PIN) &&
-                        (r.pinned ? (
-                          <RowIcon
-                            title="Unpin"
-                            busy={busy === `unpin-${r.id}`}
-                            onClick={() => rowAction(r, 'unpin')}
-                          >
-                            <PinOff className="h-4 w-4" />
-                          </RowIcon>
-                        ) : (
-                          <RowIcon
-                            title="Pin"
-                            busy={busy === `pin-${r.id}`}
-                            onClick={() => rowAction(r, 'pin')}
-                          >
-                            <Pin className="h-4 w-4" />
-                          </RowIcon>
-                        ))}
-                      {can(PERM.EXTERNAL_JOBS_JOBS_RECHECK) && (
-                        <RowIcon
-                          title="Re-check the link"
-                          busy={busy === `recheck-${r.id}`}
-                          onClick={() => rowAction(r, 'recheck')}
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                        </RowIcon>
-                      )}
-                      {can(PERM.EXTERNAL_JOBS_JOBS_HIDE) && (
-                        <>
-                          <RowIcon
-                            title="Hide"
-                            busy={busy === `close-${r.id}`}
-                            onClick={() => rowAction(r, 'close')}
-                          >
-                            <EyeOff className="h-4 w-4" />
-                          </RowIcon>
-                          <RowIcon title="Blocklist and hide" onClick={() => setBlocklisting(r)}>
-                            <Ban className="h-4 w-4 text-red-600" />
-                          </RowIcon>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {list.data && (
         <Pager
           page={list.data.page}
@@ -1341,26 +1446,62 @@ export function BulkJobsPanel() {
       </button>
       {open && (
         <div className="overflow-x-auto border-t border-[var(--border)]">
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Started</th>
-                <th className={T.th}>Action</th>
-                <th className={T.th}>Status</th>
-                <th className={T.th}>Progress</th>
-                <th className={T.th} />
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.map((j) => (
-                <tr key={j.id} className={T.row}>
-                  <td className={T.td}>{fmtDateTime(j.createdAt)}</td>
-                  <td className={T.td}>{j.action}</td>
-                  <td className={T.td}>
+          <DataTable
+            id="xj-bulk-jobs"
+            data={jobs}
+            rowKey={(j) => j.id}
+            exportCsv="bulk-jobs"
+            search={false}
+            className="px-3 pt-3"
+            tableClassName={T.table}
+            headClassName={T.head}
+            rowClassName={T.row}
+            columns={[
+              {
+                id: 'started',
+                header: 'Started',
+                type: 'date',
+                value: (j) => j.createdAt,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (j) => fmtDateTime(j.createdAt),
+              },
+              {
+                id: 'action',
+                header: 'Action',
+                type: 'enum',
+                value: (j) => j.action,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (j) => j.action,
+              },
+              {
+                id: 'status',
+                header: 'Status',
+                type: 'enum',
+                filter: true,
+                value: (j) => j.status,
+                exportValue: (j) => (j.error ? `${j.status}: ${j.error}` : j.status),
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (j) => (
+                  <>
                     <StatusBadge value={j.status} />
                     {j.error && <div className="text-xs text-red-600">{j.error}</div>}
-                  </td>
-                  <td className={T.td}>
+                  </>
+                ),
+              },
+              {
+                id: 'progress',
+                header: 'Progress',
+                type: 'number',
+                value: (j) => (j.total ? j.processed / j.total : 0),
+                exportValue: (j) =>
+                  `${j.processed} / ${j.total}, ${j.succeeded} done${j.failed ? `, ${j.failed} failed` : ''}`,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (j) => (
+                  <>
                     <div className="h-1.5 w-40 rounded-full bg-[var(--bg-tertiary)]">
                       <div
                         className="bg-primary h-1.5 rounded-full"
@@ -1373,8 +1514,18 @@ export function BulkJobsPanel() {
                       {fmtNum(j.processed)} / {fmtNum(j.total)} · {fmtNum(j.succeeded)} done
                       {j.failed ? ` · ${fmtNum(j.failed)} failed` : ''}
                     </div>
-                  </td>
-                  <td className={`${T.td} text-right whitespace-nowrap`}>
+                  </>
+                ),
+              },
+              {
+                id: 'actions',
+                header: '',
+                label: 'Actions',
+                pin: 'end',
+                headerClassName: T.th,
+                cellClassName: `${T.td} text-right whitespace-nowrap`,
+                cell: (j) => (
+                  <>
                     {(j.status === 'QUEUED' || j.status === 'RUNNING') && (
                       <Button
                         size="sm"
@@ -1401,11 +1552,11 @@ export function BulkJobsPanel() {
                         Download
                       </Button>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
       )}
     </div>

@@ -183,11 +183,18 @@ export function cleanStrings(values: unknown, max?: number): string[] | undefine
 
 /**
  * The first issue in a VALIDATION_ERROR response: its field path (e.g.
- * `education.0.gradeType`, or '' for a rule across fields) and message.
+ * `education.0.gradeType`, or '' for a rule across fields) and message. A
+ * COMPANY_IDENTITY_CONFLICT (the company matches one already on Hire Adda)
+ * names its field the same way.
  */
 export function firstInvalidField(err: unknown): { field: string; message: string } | null {
   const e = err as { code?: string; details?: unknown } | null | undefined;
-  if (e?.code !== 'VALIDATION_ERROR' || !Array.isArray(e.details)) return null;
+  if (
+    (e?.code !== 'VALIDATION_ERROR' && e?.code !== 'COMPANY_IDENTITY_CONFLICT') ||
+    !Array.isArray(e.details)
+  ) {
+    return null;
+  }
   const issue = e.details[0] as { field?: unknown; message?: unknown } | undefined;
   if (!issue) return null;
   return {

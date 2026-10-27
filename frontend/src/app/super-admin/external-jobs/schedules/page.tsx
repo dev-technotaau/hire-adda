@@ -18,6 +18,7 @@ import {
   Section,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -35,6 +36,7 @@ import {
   scheduleText,
 } from '@/components/super-admin/external-jobs/OperationEditor';
 import { OPERATION_LABEL, optionsOf } from '@/components/super-admin/external-jobs/labels';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -72,6 +74,136 @@ export default function SchedulesPage() {
         days,
       }),
   });
+
+  type OperationRow = NonNullable<typeof data>['operations'][number];
+  const limitsText = (op: OperationRow) =>
+    [
+      op.ratePerMinute ? `${op.ratePerMinute}/min` : null,
+      op.boardConcurrency ? `${op.boardConcurrency} boards` : null,
+      op.maxItemsPerRun ? `${fmtNum(op.maxItemsPerRun)}/run` : null,
+      op.maxItemsPerDay ? `${fmtNum(op.maxItemsPerDay)}/day` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  const operationColumns: DataTableColumn<OperationRow>[] = [
+    {
+      id: 'source',
+      header: 'Source',
+      value: (op) => op.source.displayName,
+      searchText: (op) => op.route.key,
+      exportValue: (op) => `${op.source.displayName} (${op.route.key}, ${op.source.status})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => (
+        <>
+          <Link href={R.XJ_SOURCE(op.source.id)} className={T.link}>
+            {op.source.displayName}
+          </Link>
+          <div className="text-xs text-[var(--text-muted)]">
+            {op.route.key} · <StatusBadge value={op.source.status} />
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'operation',
+      header: 'Operation',
+      type: 'enum',
+      filter: true,
+      value: (op) => OPERATION_LABEL[op.operation],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => OPERATION_LABEL[op.operation],
+    },
+    {
+      id: 'schedule',
+      header: 'Schedule',
+      value: (op) => scheduleText(op),
+      exportValue: (op) =>
+        op.blockedBy ? `${scheduleText(op)} (${op.blockedBy})` : scheduleText(op),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => (
+        <>
+          {scheduleText(op)}
+          {op.blockedBy && <div className="text-xs text-amber-700">{op.blockedBy}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'limits',
+      header: 'Limits',
+      value: (op) => limitsText(op) || 'Defaults',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (op) => limitsText(op) || <span className="text-[var(--text-muted)]">Defaults</span>,
+    },
+    {
+      id: 'nextRun',
+      header: 'Next run',
+      type: 'date',
+      filter: true,
+      sortDescFirst: false,
+      value: (op) => op.nextRunAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => (op.nextRunAt ? fmtDateTime(op.nextRunAt) : '—'),
+    },
+    {
+      id: 'lastRun',
+      header: 'Last run',
+      type: 'date',
+      value: (op) => op.lastRunAt,
+      exportValue: (op) =>
+        op.lastStatus ? `${op.lastRunAt ?? ''} (${op.lastStatus})` : op.lastRunAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => (
+        <>
+          {op.lastRunId ? (
+            <Link href={R.XJ_RUN(op.lastRunId)} className="hover:underline">
+              {fmtAgo(op.lastRunAt)}
+            </Link>
+          ) : (
+            '—'
+          )}
+          {op.lastStatus && (
+            <div className="mt-0.5">
+              <StatusBadge value={op.lastStatus} />
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'today',
+      header: 'Today',
+      type: 'number',
+      value: (op) => op.itemsToday,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (op) => fmtNum(op.itemsToday),
+    },
+    {
+      id: 'edit',
+      header: '',
+      label: 'Edit',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (op) =>
+        canEdit && (
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => setEditing(op)}
+          >
+            Edit
+          </Button>
+        ),
+    },
+  ];
 
   const byDay = useMemo(() => {
     const out = new Map<string, NonNullable<typeof data>['calendar']>();
@@ -147,86 +279,27 @@ export default function SchedulesPage() {
       </div>
 
       {view === 'operations' ? (
-        <div className={T.wrap}>
-          <table className={`${T.table} min-w-[1100px]`}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Source</th>
-                <th className={T.th}>Operation</th>
-                <th className={T.th}>Schedule</th>
-                <th className={T.th}>Limits</th>
-                <th className={T.th}>Next run</th>
-                <th className={T.th}>Last run</th>
-                <th className={T.th}>Today</th>
-                <th className={T.th} />
-              </tr>
-            </thead>
-            <tbody>
+        <DataTable
+          id="xj-schedules"
+          data={data?.operations ?? []}
+          columns={operationColumns}
+          rowKey={(op) => op.id}
+          exportCsv="ingest-schedules"
+          searchPlaceholder="Search operations…"
+          {...T_DATA_TABLE}
+          tableClassName={`${T.table} min-w-[1100px]`}
+          renderBodyState={(colSpan) =>
+            (isLoading || error || !data?.operations.length) && (
               <TableState
-                colSpan={8}
+                colSpan={colSpan}
                 loading={isLoading}
                 error={error}
                 empty={!data?.operations.length}
                 emptyText="No operations."
               />
-              {(data?.operations ?? []).map((op) => (
-                <tr key={op.id} className={T.row}>
-                  <td className={T.td}>
-                    <Link href={R.XJ_SOURCE(op.source.id)} className={T.link}>
-                      {op.source.displayName}
-                    </Link>
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {op.route.key} · <StatusBadge value={op.source.status} />
-                    </div>
-                  </td>
-                  <td className={T.td}>{OPERATION_LABEL[op.operation]}</td>
-                  <td className={T.td}>
-                    {scheduleText(op)}
-                    {op.blockedBy && <div className="text-xs text-amber-700">{op.blockedBy}</div>}
-                  </td>
-                  <td className={`${T.td} text-xs`}>
-                    {[
-                      op.ratePerMinute ? `${op.ratePerMinute}/min` : null,
-                      op.boardConcurrency ? `${op.boardConcurrency} boards` : null,
-                      op.maxItemsPerRun ? `${fmtNum(op.maxItemsPerRun)}/run` : null,
-                      op.maxItemsPerDay ? `${fmtNum(op.maxItemsPerDay)}/day` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || <span className="text-[var(--text-muted)]">Defaults</span>}
-                  </td>
-                  <td className={T.td}>{op.nextRunAt ? fmtDateTime(op.nextRunAt) : '—'}</td>
-                  <td className={T.td}>
-                    {op.lastRunId ? (
-                      <Link href={R.XJ_RUN(op.lastRunId)} className="hover:underline">
-                        {fmtAgo(op.lastRunAt)}
-                      </Link>
-                    ) : (
-                      '—'
-                    )}
-                    {op.lastStatus && (
-                      <div className="mt-0.5">
-                        <StatusBadge value={op.lastStatus} />
-                      </div>
-                    )}
-                  </td>
-                  <td className={T.td}>{fmtNum(op.itemsToday)}</td>
-                  <td className={`${T.td} text-right`}>
-                    {canEdit && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                        onClick={() => setEditing(op)}
-                      >
-                        Edit
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            )
+          }
+        />
       ) : (
         <div className="space-y-4">
           {isLoading && <TableStateBlock />}

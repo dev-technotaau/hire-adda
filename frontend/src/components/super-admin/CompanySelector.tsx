@@ -8,19 +8,29 @@ import {
   type SuperAdminCompanyOption,
 } from '@/services/super-admin-jobs.service';
 
+const searchJobCompanies = (q: string | undefined) =>
+  superAdminJobService.listCompanies(q, 1, 20).then((res) => res.data?.items ?? []);
+
 /**
  * Server-driven company picker for the super-admin job poster — a debounced
  * search field + custom results dropdown (NOT a native <select>). The chosen
  * company's `id` (CompanyProfile id) is what a job is posted against.
+ *
+ * `search` swaps the endpoint for screens behind another permission (each
+ * needs its own `scope` so their results are cached apart).
  */
 export default function CompanySelector({
   value,
   onChange,
   error,
+  search = searchJobCompanies,
+  scope = 'jobs',
 }: {
   value: SuperAdminCompanyOption | null;
   onChange: (company: SuperAdminCompanyOption | null) => void;
   error?: string;
+  search?: (q: string | undefined) => Promise<SuperAdminCompanyOption[]>;
+  scope?: string;
 }) {
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -43,11 +53,11 @@ export default function CompanySelector({
   }, []);
 
   const { data, isFetching } = useQuery({
-    queryKey: ['sa-companies', debounced],
-    queryFn: () => superAdminJobService.listCompanies(debounced || undefined, 1, 20),
+    queryKey: ['sa-companies', scope, debounced],
+    queryFn: () => search(debounced || undefined),
     enabled: open && !value,
   });
-  const items = data?.data?.items ?? [];
+  const items = data ?? [];
 
   return (
     <div ref={ref} className="relative">

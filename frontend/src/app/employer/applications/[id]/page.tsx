@@ -20,6 +20,7 @@ import {
   Mail,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -100,6 +101,8 @@ export default function EmployerApplicationDetailPage() {
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useApplication(id);
   const updateStatus = useUpdateApplicationStatus();
+  // Moving applicants through the stages is "Manage applicants" on a team
+  const canManageApplicants = useTeamContext().can('applications.manage');
   const [rejectTarget, setRejectTarget] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
 
@@ -122,7 +125,7 @@ export default function EmployerApplicationDetailPage() {
   const candidate = app.candidate;
   const currentStepIndex = STATUS_ORDER[app.status] ?? -1;
   const isTerminal = ['REJECTED', 'WITHDRAWN'].includes(app.status);
-  const actions = getAvailableActions(app.status);
+  const actions = canManageApplicants ? getAvailableActions(app.status) : [];
   // From Shortlisted on, the candidate sees the recruiter's contact in their
   // application, unless the job is confidential or the company turned it off.
   const contactSharingOn =

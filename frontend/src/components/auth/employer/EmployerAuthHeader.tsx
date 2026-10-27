@@ -407,6 +407,8 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
         onClose={() => setContactOpen(false)}
         // Pre-login surface → shared toll-free number, not the dedicated line.
         defaultCategory="GENERAL"
+        audience="employer"
+        pageContext="auth-header-employer"
       />
     </header>
   );

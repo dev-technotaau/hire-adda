@@ -14,6 +14,9 @@
  *     curated FAQ slice.
  *   - `defaultCategory` is forwarded to ContactModal so triggers on
  *     billing pages pre-select the BILLING category, and so on.
+ *   - `audience` and `pageContext` are forwarded too: the topics on offer
+ *     follow the audience (candidate pages never offer the employers'
+ *     hiring enquiry), and the ticket records which page it came from.
  */
 
 import { useState } from 'react';
@@ -133,6 +136,10 @@ export default function AuthSupportFooter({
           onClose={() => setContactOpen(false)}
           defaultCategory={defaultCategory}
           showEmployerHelpline={signedInEmployer}
+          // Candidate surfaces (candidate login/register, pricing, onboarding)
+          // get candidate topics and no hiring enquiry; vendors are employers
+          audience={audience === 'vendor' ? 'employer' : audience}
+          pageContext={pageContext}
         />
       )}
     </>

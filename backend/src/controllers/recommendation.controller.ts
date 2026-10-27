@@ -1,3 +1,4 @@
+import { companyAccessWhere, findAccessibleCompany } from '../services/employer-context.service';
 import type { Request, Response, NextFunction } from 'express';
 import { talentMatchingService } from '../services/talent-matching.service';
 import { sanitiseJobForCandidate } from '../services/public-sanitiser';
@@ -176,7 +177,7 @@ export const getRecommendedCandidates = async (
     const jobId = req.params.jobId as string;
 
     const job = await prisma.jobPost.findFirst({
-      where: { id: jobId, company: { userId: req.user.id } },
+      where: { id: jobId, company: companyAccessWhere(req.user.id) },
       select: {
         title: true,
         skillsRequired: true,
@@ -271,10 +272,7 @@ export const getRecommendedCandidatesForEmployer = async (
     const limit = Math.min(Number(req.query.limit) || 10, 20);
 
     // Get employer's company
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId: req.user.id },
-      select: { id: true, industry: true },
-    });
+    const company = await findAccessibleCompany(req.user.id, { id: true, industry: true });
 
     if (!company) {
       res.status(200).json({ status: 'success', data: [] });

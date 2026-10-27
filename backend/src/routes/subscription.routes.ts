@@ -11,6 +11,8 @@ import {
   pauseSubscriptionBodySchema,
   toggleAutoRenewBodySchema,
 } from '../validators/subscription.validator';
+import { billingAccount } from '../middleware/billing-account';
+import { requireCompanyOwner } from '../middleware/team-permission';
 
 /**
  * `/api/v1/billing/subscriptions/*`
@@ -25,9 +27,15 @@ import {
  */
 const router = Router();
 router.use(protect);
+// The company's subscriptions for a team member (billing.view to read).
+// Recurring plans run on an autopay mandate: only the owner sets them up or
+// changes them.
+router.use(billingAccount());
+const ownerOnly = requireCompanyOwner("change the company's subscriptions and autopay");
 
 router.post(
   '/',
+  ownerOnly,
   requireIdempotencyKey(),
   validate({ body: createSubscriptionBodySchema }),
   audit('CREATE_SUBSCRIPTION', 'Subscription'),
@@ -44,6 +52,7 @@ router.get(
 
 router.post(
   '/:id/cancel',
+  ownerOnly,
   validate({ params: subscriptionIdParamsSchema, body: cancelSubscriptionBodySchema }),
   audit('CANCEL_SUBSCRIPTION', 'Subscription'),
   SubscriptionController.cancelSubscription
@@ -51,6 +60,7 @@ router.post(
 
 router.post(
   '/:id/pause',
+  ownerOnly,
   validate({ params: subscriptionIdParamsSchema, body: pauseSubscriptionBodySchema }),
   audit('PAUSE_SUBSCRIPTION', 'Subscription'),
   SubscriptionController.pauseSubscription
@@ -58,6 +68,7 @@ router.post(
 
 router.post(
   '/:id/resume',
+  ownerOnly,
   validate({ params: subscriptionIdParamsSchema }),
   audit('RESUME_SUBSCRIPTION', 'Subscription'),
   SubscriptionController.resumeSubscription
@@ -65,6 +76,7 @@ router.post(
 
 router.post(
   '/:id/toggle-autorenew',
+  ownerOnly,
   validate({ params: subscriptionIdParamsSchema, body: toggleAutoRenewBodySchema }),
   audit('TOGGLE_SUBSCRIPTION_AUTORENEW', 'Subscription'),
   SubscriptionController.toggleAutoRenew

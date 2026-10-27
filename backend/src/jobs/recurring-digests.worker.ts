@@ -5,6 +5,8 @@ import { searchService } from '../services/search.service';
 import logger from '../config/logger';
 import { notificationService, type NotificationChannel } from '../services/notification.service';
 import { digestPolicy, type DigestCategory } from '../services/digest-policy.service';
+import { getEmployerContext } from '../services/employer-context.service';
+import type { TeamPermission } from '../config/team-permissions';
 import {
   followedCompanyJobs,
   profileViewsDigest,
@@ -327,6 +329,18 @@ export const handleSavedJobsClosingDigest = (job: Job) => {
 
 /* ════════════════════════ EMPLOYER ════════════════════════ */
 
+/**
+ * The company an employer's digest is about: the one they own or whose team
+ * they work on, when their seat works right now and holds `permission`
+ * (team members get the digests their role allows, under their own
+ * notification settings). Null otherwise.
+ */
+async function digestCompany(userId: string, permission: TeamPermission) {
+  const ctx = await getEmployerContext(userId);
+  if (!ctx || ctx.status !== 'ACTIVE' || !ctx.permissions.includes(permission)) return null;
+  return { id: ctx.companyId };
+}
+
 /** New scored candidates against this employer's open roles. */
 export const handleCandidateRecommendationsDigest = (job: Job) => {
   logger.info(`Processing employer candidate-recommendations digest ${job.id}`);
@@ -334,10 +348,7 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
     category: 'candidate_recommendations',
     role: 'EMPLOYER',
     async build(user, now) {
-      const company = await prisma.companyProfile.findUnique({
-        where: { userId: user.id },
-        select: { id: true },
-      });
+      const company = await digestCompany(user.id, 'candidates.search');
       if (!company) return null;
 
       const since = new Date(now.getTime() - days(7));
@@ -400,10 +411,7 @@ export const handleApplicationsAwaitingDigest = (job: Job) => {
     category: 'applications_awaiting',
     role: 'EMPLOYER',
     async build(user, now) {
-      const company = await prisma.companyProfile.findUnique({
-        where: { userId: user.id },
-        select: { id: true },
-      });
+      const company = await digestCompany(user.id, 'applications.view');
       if (!company) return null;
 
       const pending = await prisma.jobApplication.findMany({
@@ -459,6 +467,11 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
     category: 'cv_search_alerts',
     role: 'EMPLOYER',
     async build(user, now) {
+      // A team member whose role no longer searches the CV database hears nothing
+      const ctx = await getEmployerContext(user.id);
+      if (ctx && (ctx.status !== 'ACTIVE' || !ctx.permissions.includes('candidates.search'))) {
+        return null;
+      }
       const searches = await prisma.savedSearch.findMany({
         where: { userId: user.id, searchType: 'CANDIDATE_SEARCH' },
         select: { id: true, name: true, filters: true },

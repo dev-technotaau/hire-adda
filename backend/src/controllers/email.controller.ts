@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
+import { readListSort } from '../utils/list-sort';
 import * as senders from '../services/email-sender.service';
 import * as snippets from '../services/email-snippet.service';
 import * as optin from '../services/email-optin.service';
@@ -648,6 +649,7 @@ export const listUnsubscribes = wrap(async (req, res) =>
       ...unsubscribeFilterFromQuery(req),
       page: num(req.query.page, 1),
       limit: num(req.query.limit, 50),
+      sort: readListSort(req.query),
     })
   )
 );
@@ -957,6 +959,7 @@ export const analyticsBounces = wrap(async (req, res) =>
       type: req.query.type as 'BOUNCE' | 'COMPLAINT' | undefined,
       page: num(req.query.page, 1),
       limit: num(req.query.limit, 50),
+      sort: readListSort(req.query),
     })
   )
 );

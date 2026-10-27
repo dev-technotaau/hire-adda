@@ -6,6 +6,7 @@ import DashboardHeader from './DashboardHeader';
 import MobileSidebar from './MobileSidebar';
 import Sidebar from './Sidebar';
 import EmployerPlanGuard from '@/components/billing/EmployerPlanGuard';
+import TeamRouteGuard from '@/components/team/TeamRouteGuard';
 import { useAuth } from '@/hooks/use-auth';
 import { useSessionTimeout } from '@/hooks/use-session-timeout';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -119,6 +120,9 @@ export default function DashboardLayout({
   // has no active entitlement. New employers are auto-granted EMP_FREE on
   // signup so this only triggers after expiry / revoke.
   const needsEmployerGuard = requiredRole?.length === 1 && requiredRole[0] === 'EMPLOYER';
+  // A team member sees why a page their role doesn't include is closed,
+  // instead of a page of refused requests (components/team/TeamRouteGuard)
+  const page = user.role === 'EMPLOYER' ? <TeamRouteGuard>{children}</TeamRouteGuard> : children;
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-[var(--bg-secondary)]">
@@ -131,7 +135,7 @@ export default function DashboardLayout({
             content — pagination especially — clear of the fixed BackToTop button
             in the bottom-right corner. */}
         <main className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20">
-          {needsEmployerGuard ? <EmployerPlanGuard>{children}</EmployerPlanGuard> : children}
+          {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
         </main>
       </div>
       {/* Back from an employer's site: "Did you apply?" (candidates only) */}

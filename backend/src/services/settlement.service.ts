@@ -14,6 +14,7 @@ import type { Prisma } from '@prisma/client';
 import { SettlementStatus, type Settlement } from '@prisma/client';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { NotFoundError } from '../exceptions';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 import logger from '../config/logger';
 import type { RazorpayWebhookPayload } from './razorpay-webhook.service';
 
@@ -128,15 +129,37 @@ export async function listSettlementsAdmin(args: {
   page?: number;
   limit?: number;
   status?: SettlementStatus;
+  search?: string;
+  sort?: ListSort;
 }): Promise<{ items: Settlement[]; total: number }> {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
   const where: Prisma.SettlementWhereInput = {};
   if (args.status) where.status = args.status;
+  if (args.search) {
+    where.OR = [
+      { razorpaySettlementId: { contains: args.search, mode: 'insensitive' } },
+      { utr: { contains: args.search, mode: 'insensitive' } },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.settlement.findMany({
       where,
-      orderBy: { settledOnDate: 'desc' },
+      orderBy: listOrderBy<Prisma.SettlementOrderByWithRelationInput>(
+        args.sort,
+        {
+          razorpaySettlementId: (o) => ({ razorpaySettlementId: o }),
+          settledOnDate: (o) => ({ settledOnDate: o }),
+          amountPaise: (o) => ({ amountPaise: o }),
+          feesPaise: (o) => ({ feesPaise: o }),
+          taxPaise: (o) => ({ taxPaise: o }),
+          netPaise: (o) => ({ netPaise: o }),
+          utr: (o) => ({ utr: { sort: o, nulls: 'last' } }),
+          status: (o) => ({ status: o }),
+        },
+        { settledOnDate: 'desc' },
+        (o) => ({ id: o })
+      ),
       take: limit,
       skip: (page - 1) * limit,
     }),

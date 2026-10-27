@@ -25,6 +25,7 @@ import {
   Pager,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -38,6 +39,12 @@ import {
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import { REPORT_REASON_LABEL, optionsOf } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -53,6 +60,7 @@ export default function ReportsPage() {
   const [overdue, setOverdue] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [resolving, setResolving] = useState<JobReportRow | null>(null);
   const sourceOptions = useSourceOptions();
   const { can } = useCan();
@@ -69,6 +77,7 @@ export default function ReportsPage() {
       overdue,
       page,
       limit,
+      sort,
     ],
     queryFn: () =>
       xjService.reports({
@@ -81,11 +90,153 @@ export default function ReportsPage() {
         overdue: overdue ? 'yes' : undefined,
         page,
         limit,
+        ...sortParams(sort),
       }),
     refetchInterval: 60_000,
   });
   const rows = data?.items ?? [];
   const reset = () => setPage(1);
+
+  const reporterName = (r: JobReportRow) =>
+    r.user
+      ? [r.user.firstName, r.user.lastName].filter(Boolean).join(' ') || r.user.email
+      : (r.reporterEmail ?? 'A guest');
+  const columns: DataTableColumn<JobReportRow>[] = [
+    {
+      id: 'job',
+      header: 'Job',
+      sortKey: 'job',
+      value: (r) => r.jobPost.title,
+      searchText: (r) => r.jobPost.company?.companyName,
+      exportValue: (r) =>
+        `${r.jobPost.title} (${r.jobPost.company?.companyName ?? '—'}${r.jobPost.source ? `, ${r.jobPost.source.displayName}` : ', native'})`,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (r) => (
+        <>
+          <a
+            href={jobHref(r.jobPost.slug, r.jobPost.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={T.link}
+          >
+            {r.jobPost.title}
+          </a>
+          <div className="text-xs text-[var(--text-secondary)]">
+            {r.jobPost.company?.companyName ?? '—'}
+            {r.jobPost.source ? ` · ${r.jobPost.source.displayName}` : ' · native'}
+          </div>
+          <div className="mt-0.5 flex items-center gap-2 text-xs">
+            <StatusBadge value={r.jobPost.status} />
+            {r.jobPost.externalLink && (
+              <Link
+                href={R.XJ_RECORD(r.jobPost.externalLink.id)}
+                className="text-primary hover:underline"
+              >
+                Record ({r.jobPost.externalLink.state.toLowerCase()})
+              </Link>
+            )}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'reason',
+      header: 'Reason',
+      type: 'enum',
+      sortKey: 'reason',
+      value: (r) => REPORT_REASON_LABEL[r.reason],
+      exportValue: (r) =>
+        r.note ? `${REPORT_REASON_LABEL[r.reason]}: ${r.note}` : REPORT_REASON_LABEL[r.reason],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <span
+            className={
+              r.reason === 'SCAM' || r.reason === 'FEE_REQUESTED' || r.reason === 'RIGHTS_HOLDER'
+                ? 'font-semibold text-red-700'
+                : ''
+            }
+          >
+            {REPORT_REASON_LABEL[r.reason]}
+          </span>
+          {r.note && (
+            <div className="mt-0.5 max-w-xs text-xs whitespace-pre-line text-[var(--text-secondary)]">
+              {r.note}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'reporter',
+      header: 'Reporter',
+      sortKey: 'createdAt',
+      value: (r) => r.createdAt,
+      type: 'date',
+      searchText: (r) => `${reporterName(r)} ${r.user?.email ?? ''}`,
+      exportValue: (r) =>
+        `${reporterName(r)}${r.verifiedReporter ? ' (verified)' : ''}, ${fmtDateTime(r.createdAt)}`,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (r) => (
+        <>
+          {reporterName(r)}
+          {r.user && <div className="text-[var(--text-muted)]">{r.user.email}</div>}
+          {r.verifiedReporter ? (
+            <div className="text-emerald-700">Verified account</div>
+          ) : (
+            <div className="text-[var(--text-muted)]">Not verified</div>
+          )}
+          <div className="text-[var(--text-muted)]">{fmtDateTime(r.createdAt)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'sla',
+      header: status === 'OPEN' ? 'SLA' : 'Resolution',
+      label: status === 'OPEN' ? 'SLA' : 'Resolution',
+      type: 'date',
+      sortKey: 'dueAt',
+      sortDescFirst: false,
+      value: (r) => r.dueAt,
+      exportValue: (r) =>
+        r.status === 'OPEN'
+          ? fmtMsLeft(r.msLeft)
+          : `${r.resolution ?? ''} ${fmtDateTime(r.handledAt)}`.trim(),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) =>
+        r.status === 'OPEN' ? (
+          <span
+            className={r.overdue ? 'font-semibold text-red-600' : 'text-[var(--text-secondary)]'}
+          >
+            {fmtMsLeft(r.msLeft)}
+          </span>
+        ) : (
+          <span className="text-xs">
+            {r.resolution}
+            <div className="text-[var(--text-muted)]">{fmtDateTime(r.handledAt)}</div>
+          </span>
+        ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Resolve',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (r) =>
+        r.status === 'OPEN' &&
+        can(PERM.EXTERNAL_JOBS_REPORTS_RESOLVE) && (
+          <Button size="sm" onClick={() => setResolving(r)}>
+            Resolve
+          </Button>
+        ),
+    },
+  ];
 
   return (
     <XjPage
@@ -177,110 +328,34 @@ export default function ReportsPage() {
         </label>
       </div>
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1100px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Job</th>
-              <th className={T.th}>Reason</th>
-              <th className={T.th}>Reporter</th>
-              <th className={T.th}>{status === 'OPEN' ? 'SLA' : 'Resolution'}</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-reports"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="job-reports"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1100px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={5}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No reports here."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={`${T.td} max-w-md`}>
-                  <a
-                    href={jobHref(r.jobPost.slug, r.jobPost.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={T.link}
-                  >
-                    {r.jobPost.title}
-                  </a>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {r.jobPost.company?.companyName ?? '—'}
-                    {r.jobPost.source ? ` · ${r.jobPost.source.displayName}` : ' · native'}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-xs">
-                    <StatusBadge value={r.jobPost.status} />
-                    {r.jobPost.externalLink && (
-                      <Link
-                        href={R.XJ_RECORD(r.jobPost.externalLink.id)}
-                        className="text-primary hover:underline"
-                      >
-                        Record ({r.jobPost.externalLink.state.toLowerCase()})
-                      </Link>
-                    )}
-                  </div>
-                </td>
-                <td className={T.td}>
-                  <span
-                    className={
-                      r.reason === 'SCAM' ||
-                      r.reason === 'FEE_REQUESTED' ||
-                      r.reason === 'RIGHTS_HOLDER'
-                        ? 'font-semibold text-red-700'
-                        : ''
-                    }
-                  >
-                    {REPORT_REASON_LABEL[r.reason]}
-                  </span>
-                  {r.note && (
-                    <div className="mt-0.5 max-w-xs text-xs whitespace-pre-line text-[var(--text-secondary)]">
-                      {r.note}
-                    </div>
-                  )}
-                </td>
-                <td className={`${T.td} text-xs`}>
-                  {r.user
-                    ? `${[r.user.firstName, r.user.lastName].filter(Boolean).join(' ') || r.user.email}`
-                    : (r.reporterEmail ?? 'A guest')}
-                  {r.user && <div className="text-[var(--text-muted)]">{r.user.email}</div>}
-                  {r.verifiedReporter ? (
-                    <div className="text-emerald-700">Verified account</div>
-                  ) : (
-                    <div className="text-[var(--text-muted)]">Not verified</div>
-                  )}
-                  <div className="text-[var(--text-muted)]">{fmtDateTime(r.createdAt)}</div>
-                </td>
-                <td className={T.td}>
-                  {r.status === 'OPEN' ? (
-                    <span
-                      className={
-                        r.overdue ? 'font-semibold text-red-600' : 'text-[var(--text-secondary)]'
-                      }
-                    >
-                      {fmtMsLeft(r.msLeft)}
-                    </span>
-                  ) : (
-                    <span className="text-xs">
-                      {r.resolution}
-                      <div className="text-[var(--text-muted)]">{fmtDateTime(r.handledAt)}</div>
-                    </span>
-                  )}
-                </td>
-                <td className={`${T.td} text-right`}>
-                  {r.status === 'OPEN' && can(PERM.EXTERNAL_JOBS_REPORTS_RESOLVE) && (
-                    <Button size="sm" onClick={() => setResolving(r)}>
-                      Resolve
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

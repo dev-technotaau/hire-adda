@@ -34,6 +34,7 @@ import {
   SelectionBar,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -56,6 +57,12 @@ import {
   NOTICE_STATUS_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -113,6 +120,7 @@ function BoardsTab({
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const query = useDebounced(q);
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
@@ -141,8 +149,8 @@ function BoardsTab({
     q: query || undefined,
   };
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'notices', filter, page, limit],
-    queryFn: () => xjService.notices({ ...filter, page, limit }),
+    queryKey: [XJ, 'notices', filter, page, limit, sort],
+    queryFn: () => xjService.notices({ ...filter, page, limit, ...sortParams(sort) }),
   });
   const rows = data?.items ?? [];
   const pageIds = rows.map((r) => r.id);
@@ -218,6 +226,197 @@ function BoardsTab({
     });
     if (blob) saveBlob(blob, `employer-notices.${format}`);
   }
+
+  const columns: DataTableColumn<NoticeBoardRow>[] = [
+    {
+      id: 'select',
+      header: (
+        <Check
+          label="Select page"
+          checked={sel.allOnPage(pageIds)}
+          indeterminate={sel.someOnPage(pageIds)}
+          onChange={(on) => sel.setPage(pageIds, on)}
+        />
+      ),
+      label: 'Select',
+      pin: 'start',
+      headerClassName: 'w-10 px-3 py-2.5',
+      cellClassName: 'px-3 py-2.5 align-top',
+      cell: (b) => (
+        <Check
+          label={`Select ${b.boardKey}`}
+          checked={sel.isSelected(b.id)}
+          onChange={() => sel.toggle(b.id)}
+        />
+      ),
+    },
+    {
+      id: 'board',
+      header: 'Board',
+      sortKey: 'board',
+      value: (b) => b.displayName ?? b.boardKey,
+      searchText: (b) =>
+        `${b.source.displayName} ${b.primaryDomain ?? ''} ${b.company?.companyName ?? ''}`,
+      exportValue: (b) =>
+        [b.displayName ?? b.boardKey, b.source.displayName, b.primaryDomain, b.company?.companyName]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          <div className="font-medium">{b.displayName ?? b.boardKey}</div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {b.source.displayName} · {b.primaryDomain ?? '—'}
+          </div>
+          {b.company && (
+            <Link
+              href={R.XJ_COMPANY(b.company.id)}
+              className="text-primary text-xs hover:underline"
+            >
+              {b.company.companyName}
+            </Link>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'boardStatus',
+      header: 'Board status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (b) => BOARD_STATUS_LABEL[b.status],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
+          {b.consentAt && (
+            <div className="mt-0.5 text-xs text-emerald-700">Consented {fmtDate(b.consentAt)}</div>
+          )}
+          {b.optedOutAt && (
+            <div className="mt-0.5 text-xs text-red-600">Opted out {fmtDate(b.optedOutAt)}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'notice',
+      header: 'Notice',
+      sortKey: 'noticeSentAt',
+      value: (b) => (b.notice ? NOTICE_STATUS_LABEL[b.notice.status] : null),
+      exportValue: (b) =>
+        b.notice
+          ? `${NOTICE_STATUS_LABEL[b.notice.status]}${b.notice.sentAt ? `, sent ${fmtDate(b.notice.sentAt)}` : ''}`
+          : 'No notice',
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) =>
+        b.notice ? (
+          <>
+            <StatusBadge value={b.notice.status} label={NOTICE_STATUS_LABEL[b.notice.status]} />
+            <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {b.notice.sentAt ? `Sent ${fmtDate(b.notice.sentAt)}` : 'Not sent yet'}
+              {b.notice.deliveredAt ? ' · delivered' : ''}
+              {b.notice.bouncedAt ? ' · bounced' : ''}
+            </div>
+          </>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">No notice</span>
+        ),
+    },
+    {
+      id: 'recipient',
+      header: 'Recipient',
+      sortKey: 'recipient',
+      value: (b) => b.notice?.recipient ?? b.noticeContact,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (b) => (
+        <>
+          {b.notice?.recipient ?? b.noticeContact ?? (
+            <span className="text-amber-700">No contact found</span>
+          )}
+          {b.notice?.recipientSource && (
+            <div className="text-[var(--text-muted)]">{humanise(b.notice.recipientSource)}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'periodEnds',
+      header: 'Period ends',
+      type: 'date',
+      sortKey: 'noticePeriodEndsAt',
+      sortDescFirst: false,
+      value: (b) => b.noticePeriodEndsAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (b.noticePeriodEndsAt ? fmtDateTime(b.noticePeriodEndsAt) : '—'),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (b) => (
+        <div className="flex justify-end gap-1">
+          <IconBtn
+            title="Preview the email"
+            busy={busy === `prev-${b.id}`}
+            onClick={() => showPreview(b)}
+          >
+            <Eye className="h-4 w-4" />
+          </IconBtn>
+          <IconBtn title="History" onClick={() => setHistory(b.id)}>
+            <History className="h-4 w-4" />
+          </IconBtn>
+          {can(PERM.EXTERNAL_JOBS_NOTICES_SEND) && (
+            <>
+              <IconBtn
+                title="Send again"
+                busy={busy === `resend-${b.id}`}
+                onClick={() => resend(b)}
+              >
+                <Send className="h-4 w-4" />
+              </IconBtn>
+              {b.status === 'NOTICE_PERIOD' && b.noticePeriodEndsAt && (
+                <IconBtn
+                  title="Change the notice period"
+                  busy={busy === `period-${b.id}`}
+                  onClick={() => period(b)}
+                >
+                  <CalendarClock className="h-4 w-4" />
+                </IconBtn>
+              )}
+            </>
+          )}
+          {can(PERM.EXTERNAL_JOBS_NOTICES_DECIDE) && (
+            <>
+              {b.status !== 'OPTED_OUT' && (
+                <IconBtn
+                  title="Record an opt-out"
+                  onClick={() => setDeciding({ board: b, decision: 'opt-out' })}
+                >
+                  <ShieldX className="h-4 w-4 text-red-600" />
+                </IconBtn>
+              )}
+              {b.legalBasis !== 'EMPLOYER_CONSENT' && (
+                <IconBtn
+                  title="Record consent"
+                  onClick={() => setDeciding({ board: b, decision: 'opt-in' })}
+                >
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                </IconBtn>
+              )}
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-3">
@@ -352,159 +551,34 @@ function BoardsTab({
         </SelectionBar>
       )}
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1150px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className="w-10 px-3 py-2.5">
-                <Check
-                  label="Select page"
-                  checked={sel.allOnPage(pageIds)}
-                  indeterminate={sel.someOnPage(pageIds)}
-                  onChange={(on) => sel.setPage(pageIds, on)}
-                />
-              </th>
-              <th className={T.th}>Board</th>
-              <th className={T.th}>Board status</th>
-              <th className={T.th}>Notice</th>
-              <th className={T.th}>Recipient</th>
-              <th className={T.th}>Period ends</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-notices"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(b) => b.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="employer-notices-page"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1150px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={7}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No boards match."
             />
-            {rows.map((b) => (
-              <tr key={b.id} className={T.row}>
-                <td className="px-3 py-2.5 align-top">
-                  <Check
-                    label={`Select ${b.boardKey}`}
-                    checked={sel.isSelected(b.id)}
-                    onChange={() => sel.toggle(b.id)}
-                  />
-                </td>
-                <td className={T.td}>
-                  <div className="font-medium">{b.displayName ?? b.boardKey}</div>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {b.source.displayName} · {b.primaryDomain ?? '—'}
-                  </div>
-                  {b.company && (
-                    <Link
-                      href={R.XJ_COMPANY(b.company.id)}
-                      className="text-primary text-xs hover:underline"
-                    >
-                      {b.company.companyName}
-                    </Link>
-                  )}
-                </td>
-                <td className={T.td}>
-                  <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
-                  {b.consentAt && (
-                    <div className="mt-0.5 text-xs text-emerald-700">
-                      Consented {fmtDate(b.consentAt)}
-                    </div>
-                  )}
-                  {b.optedOutAt && (
-                    <div className="mt-0.5 text-xs text-red-600">
-                      Opted out {fmtDate(b.optedOutAt)}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {b.notice ? (
-                    <>
-                      <StatusBadge
-                        value={b.notice.status}
-                        label={NOTICE_STATUS_LABEL[b.notice.status]}
-                      />
-                      <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        {b.notice.sentAt ? `Sent ${fmtDate(b.notice.sentAt)}` : 'Not sent yet'}
-                        {b.notice.deliveredAt ? ' · delivered' : ''}
-                        {b.notice.bouncedAt ? ' · bounced' : ''}
-                      </div>
-                    </>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)]">No notice</span>
-                  )}
-                </td>
-                <td className={`${T.td} text-xs`}>
-                  {b.notice?.recipient ?? b.noticeContact ?? (
-                    <span className="text-amber-700">No contact found</span>
-                  )}
-                  {b.notice?.recipientSource && (
-                    <div className="text-[var(--text-muted)]">
-                      {humanise(b.notice.recipientSource)}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {b.noticePeriodEndsAt ? fmtDateTime(b.noticePeriodEndsAt) : '—'}
-                </td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  <div className="flex justify-end gap-1">
-                    <IconBtn
-                      title="Preview the email"
-                      busy={busy === `prev-${b.id}`}
-                      onClick={() => showPreview(b)}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </IconBtn>
-                    <IconBtn title="History" onClick={() => setHistory(b.id)}>
-                      <History className="h-4 w-4" />
-                    </IconBtn>
-                    {can(PERM.EXTERNAL_JOBS_NOTICES_SEND) && (
-                      <>
-                        <IconBtn
-                          title="Send again"
-                          busy={busy === `resend-${b.id}`}
-                          onClick={() => resend(b)}
-                        >
-                          <Send className="h-4 w-4" />
-                        </IconBtn>
-                        {b.status === 'NOTICE_PERIOD' && b.noticePeriodEndsAt && (
-                          <IconBtn
-                            title="Change the notice period"
-                            busy={busy === `period-${b.id}`}
-                            onClick={() => period(b)}
-                          >
-                            <CalendarClock className="h-4 w-4" />
-                          </IconBtn>
-                        )}
-                      </>
-                    )}
-                    {can(PERM.EXTERNAL_JOBS_NOTICES_DECIDE) && (
-                      <>
-                        {b.status !== 'OPTED_OUT' && (
-                          <IconBtn
-                            title="Record an opt-out"
-                            onClick={() => setDeciding({ board: b, decision: 'opt-out' })}
-                          >
-                            <ShieldX className="h-4 w-4 text-red-600" />
-                          </IconBtn>
-                        )}
-                        {b.legalBasis !== 'EMPLOYER_CONSENT' && (
-                          <IconBtn
-                            title="Record consent"
-                            onClick={() => setDeciding({ board: b, decision: 'opt-in' })}
-                          >
-                            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                          </IconBtn>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -802,9 +876,10 @@ function RequestsTab() {
   const [overdue, setOverdue] = useState(false);
   const [page, setPage] = useState(1);
   const [deciding, setDeciding] = useState<OptOutRequest | null>(null);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const { can } = useCan();
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'notice-requests', status, kind, overdue, page],
+    queryKey: [XJ, 'notice-requests', status, kind, overdue, page, sort],
     queryFn: () =>
       xjService.noticeRequests({
         status: [status],
@@ -812,10 +887,130 @@ function RequestsTab() {
         overdue: overdue ? 'yes' : undefined,
         page,
         limit: 50,
+        ...sortParams(sort),
       }),
     refetchInterval: 60_000,
   });
   const rows = data?.items ?? [];
+  const requestColumns: DataTableColumn<OptOutRequest>[] = [
+    {
+      id: 'from',
+      header: 'From',
+      sortKey: 'from',
+      value: (r) => r.requesterName ?? r.requesterEmail,
+      searchText: (r) => `${r.requesterEmail} ${r.companyName ?? ''} ${r.domain ?? ''}`,
+      exportValue: (r) =>
+        [r.requesterName, r.requesterEmail, r.companyName, r.domain].filter(Boolean).join(' · '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <div className="font-medium">{r.requesterName ?? r.requesterEmail}</div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {r.requesterEmail}
+            {r.companyName ? ` · ${r.companyName}` : ''}
+            {r.domain ? ` · ${r.domain}` : ''}
+          </div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {fmtDateTime(r.createdAt)} via {humanise(r.channel)}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'kind',
+      header: 'Kind',
+      type: 'enum',
+      sortKey: 'kind',
+      value: (r) => humanise(r.kind),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => humanise(r.kind),
+    },
+    {
+      id: 'message',
+      header: 'Message',
+      value: (r) => r.message,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-sm text-xs whitespace-pre-line`,
+      cell: (r) => (r.message ? r.message.slice(0, 500) : '—'),
+    },
+    {
+      id: 'matches',
+      header: 'Boards and companies it likely means',
+      label: 'Likely boards and companies',
+      value: (r) =>
+        [
+          ...r.matchingBoards.map((b) => b.displayName ?? b.boardKey),
+          ...r.matchingCompanies.map((c) => c.companyName),
+        ].join(', ') || null,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (r) =>
+        r.matchingBoards.length || r.matchingCompanies.length ? (
+          <>
+            {r.matchingBoards.map((b) => (
+              <div key={b.id}>
+                {b.displayName ?? b.boardKey}{' '}
+                <span className="text-[var(--text-muted)]">
+                  ({b.source.key}, {BOARD_STATUS_LABEL[b.status]})
+                </span>
+              </div>
+            ))}
+            {r.matchingCompanies.map((c) => (
+              <div key={c.id}>
+                {c.companyName}{' '}
+                <span className="text-[var(--text-muted)]">(company, {c.openJobs} open)</span>
+              </div>
+            ))}
+          </>
+        ) : (
+          <span className="text-[var(--text-muted)]">None found</span>
+        ),
+    },
+    {
+      id: 'sla',
+      header: 'SLA',
+      type: 'date',
+      sortKey: 'dueAt',
+      sortDescFirst: false,
+      value: (r) => r.dueAt,
+      exportValue: (r) =>
+        r.status === 'OPEN'
+          ? fmtMsLeft(r.msLeft)
+          : `${r.handledAt ? `Handled ${fmtDateTime(r.handledAt)}` : ''} ${r.resolution ?? ''}`.trim(),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) =>
+        r.status === 'OPEN' ? (
+          <span
+            className={r.overdue ? 'font-semibold text-red-600' : 'text-[var(--text-secondary)]'}
+          >
+            {fmtMsLeft(r.msLeft)}
+          </span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">
+            {r.handledAt ? `Handled ${fmtDateTime(r.handledAt)}` : '—'}
+            {r.resolution && <div>{r.resolution}</div>}
+          </span>
+        ),
+    },
+    {
+      id: 'decide',
+      header: '',
+      label: 'Decide',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (r) =>
+        r.status === 'OPEN' &&
+        can(PERM.EXTERNAL_JOBS_NOTICES_DECIDE) && (
+          <Button size="sm" onClick={() => setDeciding(r)}>
+            Decide
+          </Button>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -854,95 +1049,34 @@ function RequestsTab() {
           Overdue only
         </label>
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1000px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>From</th>
-              <th className={T.th}>Kind</th>
-              <th className={T.th}>Message</th>
-              <th className={T.th}>Boards and companies it likely means</th>
-              <th className={T.th}>SLA</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-notice-requests"
+        mode="server"
+        data={rows}
+        columns={requestColumns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="opt-out-requests"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1000px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={6}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No requests here."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <div className="font-medium">{r.requesterName ?? r.requesterEmail}</div>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {r.requesterEmail}
-                    {r.companyName ? ` · ${r.companyName}` : ''}
-                    {r.domain ? ` · ${r.domain}` : ''}
-                  </div>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {fmtDateTime(r.createdAt)} via {humanise(r.channel)}
-                  </div>
-                </td>
-                <td className={T.td}>{humanise(r.kind)}</td>
-                <td className={`${T.td} max-w-sm text-xs whitespace-pre-line`}>
-                  {r.message ? r.message.slice(0, 500) : '—'}
-                </td>
-                <td className={`${T.td} text-xs`}>
-                  {r.matchingBoards.length || r.matchingCompanies.length ? (
-                    <>
-                      {r.matchingBoards.map((b) => (
-                        <div key={b.id}>
-                          {b.displayName ?? b.boardKey}{' '}
-                          <span className="text-[var(--text-muted)]">
-                            ({b.source.key}, {BOARD_STATUS_LABEL[b.status]})
-                          </span>
-                        </div>
-                      ))}
-                      {r.matchingCompanies.map((c) => (
-                        <div key={c.id}>
-                          {c.companyName}{' '}
-                          <span className="text-[var(--text-muted)]">
-                            (company, {c.openJobs} open)
-                          </span>
-                        </div>
-                      ))}
-                    </>
-                  ) : (
-                    <span className="text-[var(--text-muted)]">None found</span>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {r.status === 'OPEN' ? (
-                    <span
-                      className={
-                        r.overdue ? 'font-semibold text-red-600' : 'text-[var(--text-secondary)]'
-                      }
-                    >
-                      {fmtMsLeft(r.msLeft)}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)]">
-                      {r.handledAt ? `Handled ${fmtDateTime(r.handledAt)}` : '—'}
-                      {r.resolution && <div>{r.resolution}</div>}
-                    </span>
-                  )}
-                </td>
-                <td className={`${T.td} text-right`}>
-                  {r.status === 'OPEN' && can(PERM.EXTERNAL_JOBS_NOTICES_DECIDE) && (
-                    <Button size="sm" onClick={() => setDeciding(r)}>
-                      Decide
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -1212,52 +1346,97 @@ function TemplateTab() {
       </Section>
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Variables" bodyClassName="p-0">
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Variable</th>
-                <th className={T.th}>Meaning</th>
-                <th className={T.th}>Example</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.variables.map((v) => (
-                <tr key={v.key} className={T.row}>
-                  <td className={`${T.td} font-mono text-xs`}>
-                    {`{{${v.key}}}`}
-                    {v.required && <span className="ml-1 text-red-600">*</span>}
-                  </td>
-                  <td className={T.td}>{v.label}</td>
-                  <td className={`${T.td} text-xs text-[var(--text-muted)]`}>{v.sample}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="p-3">
+            <DataTable
+              id="xj-notice-variables"
+              data={data.variables}
+              rowKey={(v) => v.key}
+              exportCsv="notice-variables"
+              searchPlaceholder="Search variables…"
+              {...T_DATA_TABLE}
+              columns={[
+                {
+                  id: 'variable',
+                  header: 'Variable',
+                  value: (v) => v.key,
+                  exportValue: (v) => `{{${v.key}}}${v.required ? ' (required)' : ''}`,
+                  headerClassName: T.th,
+                  cellClassName: `${T.td} font-mono text-xs`,
+                  cell: (v) => (
+                    <>
+                      {`{{${v.key}}}`}
+                      {v.required && <span className="ml-1 text-red-600">*</span>}
+                    </>
+                  ),
+                },
+                {
+                  id: 'meaning',
+                  header: 'Meaning',
+                  value: (v) => v.label,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (v) => v.label,
+                },
+                {
+                  id: 'example',
+                  header: 'Example',
+                  value: (v) => v.sample,
+                  headerClassName: T.th,
+                  cellClassName: `${T.td} text-xs text-[var(--text-muted)]`,
+                  cell: (v) => v.sample,
+                },
+              ]}
+            />
+          </div>
         </Section>
         <Section title="Versions" bodyClassName="p-0">
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Version</th>
-                <th className={T.th}>Subject</th>
-                <th className={T.th}>Saved</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.versions.map((v) => (
-                <tr key={v.version} className={T.row}>
-                  <td className={T.td}>
-                    {v.version}
-                    {v.version === data.approvedVersion && (
-                      <span className="ml-2 text-xs text-emerald-700">approved</span>
-                    )}
-                  </td>
-                  <td className={T.td}>{v.subject}</td>
-                  <td className={T.td}>{fmtDateTime(v.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="p-3">
+            <DataTable
+              id="xj-notice-versions"
+              data={data.versions}
+              rowKey={(v) => String(v.version)}
+              exportCsv="notice-versions"
+              search={false}
+              {...T_DATA_TABLE}
+              columns={[
+                {
+                  id: 'version',
+                  header: 'Version',
+                  type: 'number',
+                  value: (v) => v.version,
+                  exportValue: (v) =>
+                    v.version === data.approvedVersion ? `${v.version} (approved)` : v.version,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (v) => (
+                    <>
+                      {v.version}
+                      {v.version === data.approvedVersion && (
+                        <span className="ml-2 text-xs text-emerald-700">approved</span>
+                      )}
+                    </>
+                  ),
+                },
+                {
+                  id: 'subject',
+                  header: 'Subject',
+                  value: (v) => v.subject,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (v) => v.subject,
+                },
+                {
+                  id: 'saved',
+                  header: 'Saved',
+                  type: 'date',
+                  value: (v) => v.createdAt,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (v) => fmtDateTime(v.createdAt),
+                },
+              ]}
+            />
+          </div>
         </Section>
       </div>
       <p className="text-xs text-[var(--text-muted)]">

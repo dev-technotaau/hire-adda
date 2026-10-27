@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import { showToast } from '@/components/ui/Toast';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useTeamContext } from '@/hooks/use-team-context';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import type { ApiError } from '@/types/api';
 
@@ -46,9 +47,29 @@ export default function UnlockContactButton({
 }: UnlockContactButtonProps) {
   const { hasFeature, remaining, refetch } = useEntitlements();
   const upgrade = useUpgradeModal();
+  // On a team, spending the company's CV unlocks is "Unlock contacts"
+  const canUnlock = useTeamContext().can('candidates.unlock');
   const [revealed, setRevealed] = useState<UnlockResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (!canUnlock && !revealed) {
+    return (
+      <span
+        className={className}
+        title="Your role doesn't include unlocking contacts. Ask the company's owner or an admin."
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          className={compact ? 'whitespace-nowrap' : 'w-full whitespace-nowrap'}
+          disabled
+        >
+          <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock not in your role
+        </Button>
+      </span>
+    );
+  }
 
   const noFeature = !hasFeature('feature.cv_db_access') && !hasFeature('feature.contact_details');
   const noQuota = remaining('CV_UNLOCK') === 0 && !revealed;

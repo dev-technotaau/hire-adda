@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Pause, Play, X, Repeat, ExternalLink, ArrowUpRight } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -15,6 +16,8 @@ import { ROUTES } from '@/constants/routes';
 import { subscriptionStatusLabel, type SubscriptionDetail } from '@/types/subscription';
 
 export default function SubscriptionDetailPage() {
+  // On a company's team, subscriptions and autopay are the owner's
+  const billing = useBillingAccess();
   const params = useParams();
   const id = String(params?.id ?? '');
 
@@ -242,27 +245,33 @@ export default function SubscriptionDetailPage() {
                 <Switch
                   checked={sub.autoRenew}
                   onChange={(e) => void handleToggleAutoRenew(e.target.checked)}
-                  disabled={busy !== null}
+                  disabled={busy !== null || !billing.canManageSubscriptions}
                 />
               </div>
             )}
 
+            {!billing.canManageSubscriptions && (
+              <p className="mt-3 rounded-lg bg-[var(--bg-secondary)] p-3 text-xs text-[var(--text-secondary)]">
+                Only the company&apos;s owner can cancel, pause or resume subscriptions and change
+                autopay.
+              </p>
+            )}
             <div className="mt-3 space-y-2">
-              {isActive && (
+              {isActive && billing.canManage && (
                 <Link href="/pricing?upgrade=1" className="block">
                   <Button variant="primary" className="w-full">
                     <ArrowUpRight className="mr-2 h-4 w-4" /> Change plan
                   </Button>
                 </Link>
               )}
-              {isActive && !sub.cancelAtCycleEnd && (
+              {isActive && !sub.cancelAtCycleEnd && billing.canManageSubscriptions && (
                 <Link href={ROUTES.BILLING.CANCEL_SUBSCRIPTION(id)} className="block">
                   <Button variant="outline" className="w-full">
                     <X className="mr-2 h-4 w-4" /> Cancel subscription
                   </Button>
                 </Link>
               )}
-              {isActive && (
+              {isActive && billing.canManageSubscriptions && (
                 <Button
                   variant="outline"
                   className="w-full"
@@ -272,7 +281,7 @@ export default function SubscriptionDetailPage() {
                   <Pause className="mr-2 h-4 w-4" /> Pause
                 </Button>
               )}
-              {isPaused && (
+              {isPaused && billing.canManageSubscriptions && (
                 <Button
                   variant="primary"
                   className="w-full"

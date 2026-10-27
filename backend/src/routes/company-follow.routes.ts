@@ -10,6 +10,7 @@
 import { Router } from 'express';
 import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireTeamPermission } from '../middleware/team-permission';
 import { Role } from '@prisma/client';
 import * as ctrl from '../controllers/company-follow.controller';
 
@@ -41,6 +42,12 @@ router.get(
 router.get('/candidate/following/jobs', protect, restrictTo(Role.CANDIDATE), ctrl.listFollowedJobs);
 
 // ── Employer-side: list followers ─────────────────────────────────
-router.get('/employer/followers', protect, restrictTo(Role.EMPLOYER), ctrl.listEmployerFollowers);
+router.get(
+  '/employer/followers',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  requireTeamPermission('analytics.view'),
+  ctrl.listEmployerFollowers
+);
 
 export default router;

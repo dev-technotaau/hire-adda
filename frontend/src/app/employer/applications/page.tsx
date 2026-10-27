@@ -14,6 +14,7 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -83,6 +84,8 @@ function getAvailableActions(currentStatus: string): StatusAction[] {
 
 export default function EmployerApplicationsDashboard() {
   const queryClient = useQueryClient();
+  // Moving applicants through the stages is "Manage applicants" on a team
+  const canManageApplicants = useTeamContext().can('applications.manage');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -207,7 +210,7 @@ export default function EmployerApplicationsDashboard() {
                 : 'Unknown';
               const badgeColor =
                 statusColorMap[APPLICATION_STATUS_COLORS[app.status] || 'neutral'] || 'neutral';
-              const actions = getAvailableActions(app.status);
+              const actions = canManageApplicants ? getAvailableActions(app.status) : [];
 
               return (
                 <Card

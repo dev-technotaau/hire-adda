@@ -20,6 +20,8 @@ import {
   Building2,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
+import { useAuth } from '@/hooks/use-auth';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -71,6 +73,9 @@ export default function CandidateListsPage() {
     notes: string;
   }>({ listId: '', candidateId: '', notes: '' });
 
+  // Lists are the company's, shared by its team
+  const { user } = useAuth();
+  const team = useTeamContext();
   const { data: listsData, isLoading: isLoadingLists } = useQuery({
     queryKey: ['candidate-lists'],
     queryFn: () => candidateListService.getLists(),
@@ -183,7 +188,9 @@ export default function CandidateListsPage() {
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Candidate Lists</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Organize candidates into custom lists for better management
+              {team.inCompany
+                ? `Shared with everyone on ${team.context?.company.name ?? 'your company'}'s team who searches the CV database.`
+                : 'Organize candidates into custom lists for better management'}
             </p>
           </div>
           <Button onClick={() => setCreateDialogOpen(true)} tooltip="Create new list">
@@ -225,10 +232,13 @@ export default function CandidateListsPage() {
                             <p className="truncate text-sm font-medium">{list.name}</p>
                             <p className="text-xs text-[var(--text-muted)]">
                               {list._count?.members || 0} candidates
+                              {list.employer && list.employerId !== user?.id
+                                ? ` · by ${list.employer.firstName ?? 'a teammate'}`
+                                : ''}
                             </p>
                           </div>
                         </div>
-                        {!list.isDefault && (
+                        {!list.isDefault && list.canChange !== false && (
                           <div className="flex items-center gap-1">
                             <Tooltip content="Edit list">
                               <button

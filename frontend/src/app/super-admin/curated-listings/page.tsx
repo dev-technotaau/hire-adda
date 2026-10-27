@@ -39,6 +39,12 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Pagination from '@/components/ui/Pagination';
 import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   curatedAdminService,
   type CuratedListing,
   type CuratedType,
@@ -96,14 +102,16 @@ export default function CuratedListingsAdminPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  // Sorting by a column turns dragging off: rows are dragged in display order
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   const [editing, setEditing] = useState<CuratedListing | null>(null);
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const queryKey = useMemo(
-    () => ['admin-curated', { type, isPublic, isFeatured, q, page, pageSize }],
-    [type, isPublic, isFeatured, q, page, pageSize],
+    () => ['admin-curated', { type, isPublic, isFeatured, q, page, pageSize, sort }],
+    [type, isPublic, isFeatured, q, page, pageSize, sort],
   );
 
   const { data, isLoading, isFetching, refetch } = useQuery({
@@ -116,6 +124,7 @@ export default function CuratedListingsAdminPage() {
         q: q || undefined,
         page,
         pageSize,
+        ...sortParams(sort),
       }),
     staleTime: 30 * 1000,
   });
@@ -220,6 +229,146 @@ export default function CuratedListingsAdminPage() {
     setDragId(null);
   };
 
+  const canDrag = sort === null;
+  const columns: DataTableColumn<CuratedListing>[] = [
+    {
+      id: 'drag',
+      header: '',
+      label: 'Drag handle',
+      pin: 'start',
+      headerClassName: 'w-8 px-2 py-3',
+      cellClassName: 'px-2 py-2 text-[var(--text-muted)]',
+      cell: () =>
+        canDrag ? (
+          <GripVertical className="h-4 w-4 cursor-grab" />
+        ) : (
+          <GripVertical
+            className="h-4 w-4 opacity-30"
+            aria-label="Clear the sort to drag rows into order"
+          />
+        ),
+    },
+    {
+      id: 'order',
+      header: '#',
+      label: 'Display order',
+      type: 'number',
+      sortKey: 'displayOrder',
+      sortDescFirst: false,
+      value: (row) => row.displayOrder,
+      headerClassName: 'w-12 px-2 py-3',
+      cellClassName: 'px-2 py-2 font-mono text-xs text-[var(--text-muted)]',
+      cell: (row) => row.displayOrder,
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'type',
+      value: (row) => row.type,
+      headerClassName: 'px-3 py-3',
+      cellClassName: 'px-3 py-2',
+      cell: (row) => (
+        <Badge variant="neutral" size="sm">
+          {row.type}
+        </Badge>
+      ),
+    },
+    {
+      id: 'label',
+      header: 'Label',
+      sortKey: 'label',
+      value: (row) => row.label,
+      headerClassName: 'px-3 py-3',
+      cellClassName: 'px-3 py-2 font-medium text-[var(--text)]',
+      cell: (row) => row.label,
+    },
+    {
+      id: 'slug',
+      header: 'Slug',
+      sortKey: 'slug',
+      value: (row) => row.slug,
+      headerClassName: 'px-3 py-3',
+      cellClassName: 'px-3 py-2 font-mono text-xs text-[var(--text-secondary)]',
+      cell: (row) => row.slug,
+    },
+    {
+      id: 'visibility',
+      header: 'Visibility',
+      type: 'boolean',
+      sortKey: 'isPublic',
+      value: (row) => row.isPublic,
+      exportValue: (row) => (row.isPublic ? 'Public' : 'Private'),
+      headerClassName: 'px-3 py-3',
+      cellClassName: 'px-3 py-2',
+      cell: (row) => (
+        <button
+          type="button"
+          onClick={() => togglePublic(row)}
+          className="inline-flex items-center gap-1 text-xs"
+          aria-label={row.isPublic ? 'Disable public visibility' : 'Make public'}
+        >
+          {row.isPublic ? (
+            <Eye className="h-4 w-4 text-green-600" />
+          ) : (
+            <EyeOff className="h-4 w-4 text-[var(--text-muted)]" />
+          )}
+          {row.isPublic ? 'Public' : 'Private'}
+        </button>
+      ),
+    },
+    {
+      id: 'featured',
+      header: 'Featured',
+      type: 'boolean',
+      sortKey: 'isFeatured',
+      value: (row) => row.isFeatured,
+      headerClassName: 'px-3 py-3',
+      cellClassName: 'px-3 py-2',
+      cell: (row) => (
+        <button
+          type="button"
+          onClick={() => toggleFeatured(row)}
+          className="inline-flex items-center gap-1 text-xs"
+          aria-label={row.isFeatured ? 'Unfeature' : 'Feature'}
+        >
+          <Star
+            className={`h-4 w-4 ${
+              row.isFeatured ? 'fill-amber-500 text-amber-500' : 'text-[var(--text-muted)]'
+            }`}
+          />
+        </button>
+      ),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'px-3 py-3 text-right',
+      cellClassName: 'px-3 py-2 text-right',
+      cell: (row) => (
+        <div className="inline-flex items-center gap-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Edit2 className="h-3 w-3" />}
+            onClick={() => setEditing(row)}
+          >
+            Edit
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            leftIcon={<Trash2 className="h-3 w-3" />}
+            onClick={() => setDeletingId(row.id)}
+          >
+            Delete
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
@@ -309,104 +458,42 @@ export default function CuratedListingsAdminPage() {
           />
         ) : (
           <Card padding="sm" className="!p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-[var(--border)] bg-[var(--bg-secondary)] text-xs tracking-wider text-[var(--text-muted)] uppercase">
-                  <tr>
-                    <th className="w-8 px-2 py-3" />
-                    <th className="w-12 px-2 py-3">#</th>
-                    <th className="px-3 py-3">Type</th>
-                    <th className="px-3 py-3">Label</th>
-                    <th className="px-3 py-3">Slug</th>
-                    <th className="px-3 py-3">Visibility</th>
-                    <th className="px-3 py-3">Featured</th>
-                    <th className="px-3 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((row) => (
-                    <tr
-                      key={row.id}
-                      draggable
-                      onDragStart={onDragStart(row.id)}
-                      onDragOver={onDragOver}
-                      onDrop={onDrop(row)}
-                      className={`border-b border-[var(--border)] transition-colors ${
-                        dragId === row.id
-                          ? 'bg-[var(--primary-50)] opacity-60'
-                          : 'hover:bg-[var(--bg-secondary)]'
-                      }`}
-                    >
-                      <td className="px-2 py-2 text-[var(--text-muted)]">
-                        <GripVertical className="h-4 w-4 cursor-grab" />
-                      </td>
-                      <td className="px-2 py-2 font-mono text-xs text-[var(--text-muted)]">
-                        {row.displayOrder}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Badge variant="neutral" size="sm">
-                          {row.type}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 font-medium text-[var(--text)]">{row.label}</td>
-                      <td className="px-3 py-2 font-mono text-xs text-[var(--text-secondary)]">
-                        {row.slug}
-                      </td>
-                      <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          onClick={() => togglePublic(row)}
-                          className="inline-flex items-center gap-1 text-xs"
-                          aria-label={row.isPublic ? 'Disable public visibility' : 'Make public'}
-                        >
-                          {row.isPublic ? (
-                            <Eye className="h-4 w-4 text-green-600" />
-                          ) : (
-                            <EyeOff className="h-4 w-4 text-[var(--text-muted)]" />
-                          )}
-                          {row.isPublic ? 'Public' : 'Private'}
-                        </button>
-                      </td>
-                      <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleFeatured(row)}
-                          className="inline-flex items-center gap-1 text-xs"
-                          aria-label={row.isFeatured ? 'Unfeature' : 'Feature'}
-                        >
-                          <Star
-                            className={`h-4 w-4 ${
-                              row.isFeatured
-                                ? 'fill-amber-500 text-amber-500'
-                                : 'text-[var(--text-muted)]'
-                            }`}
-                          />
-                        </button>
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            leftIcon={<Edit2 className="h-3 w-3" />}
-                            onClick={() => setEditing(row)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            leftIcon={<Trash2 className="h-3 w-3" />}
-                            onClick={() => setDeletingId(row.id)}
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="px-3 pt-3">
+              <DataTable
+                id="sa-curated-listings"
+                mode="server"
+                data={items}
+                columns={columns}
+                rowKey={(row) => row.id}
+                serverSort={{
+                  value: sort,
+                  onChange: (next) => {
+                    setSort(next);
+                    setPage(1);
+                  },
+                }}
+                exportCsv="curated-listings"
+                className="-mx-3 overflow-x-auto"
+                tableClassName="w-full text-left text-sm"
+                headClassName="border-b border-[var(--border)] bg-[var(--bg-secondary)] text-xs tracking-wider text-[var(--text-muted)] uppercase"
+                rowProps={(row) =>
+                  canDrag
+                    ? {
+                        draggable: true,
+                        onDragStart: onDragStart(row.id),
+                        onDragOver,
+                        onDrop: onDrop(row),
+                      }
+                    : {}
+                }
+                rowClassName={(row) =>
+                  `border-b border-[var(--border)] transition-colors ${
+                    dragId === row.id
+                      ? 'bg-[var(--primary-50)] opacity-60'
+                      : 'hover:bg-[var(--bg-secondary)]'
+                  }`
+                }
+              />
             </div>
             {pagination && (
               <div className="border-t border-[var(--border)] px-4 py-3">

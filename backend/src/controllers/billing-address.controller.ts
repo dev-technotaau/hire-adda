@@ -1,10 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as BillingAddressService from '../services/billing-address.service';
 import { success, created, noContent } from '../utils/response';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 export const list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const items = await BillingAddressService.listAddresses(req.user!.id);
+    const items = await BillingAddressService.listAddresses(billingUserIdOf(req));
     success(res, items, 'Billing addresses fetched');
   } catch (err) {
     next(err);
@@ -18,7 +19,7 @@ export const get = async (
 ): Promise<void> => {
   try {
     const item = await BillingAddressService.getAddress({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       id: req.params.id,
     });
     success(res, item, 'Billing address fetched');
@@ -30,7 +31,7 @@ export const get = async (
 export const create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const item = await BillingAddressService.createAddress({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       data: req.body,
     });
     created(res, item, 'Billing address created');
@@ -46,7 +47,7 @@ export const update = async (
 ): Promise<void> => {
   try {
     const item = await BillingAddressService.updateAddress({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       id: req.params.id,
       data: req.body,
     });
@@ -62,7 +63,7 @@ export const remove = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    await BillingAddressService.deleteAddress({ userId: req.user!.id, id: req.params.id });
+    await BillingAddressService.deleteAddress({ userId: billingUserIdOf(req), id: req.params.id });
     noContent(res);
   } catch (err) {
     next(err);
@@ -76,7 +77,7 @@ export const setDefault = async (
 ): Promise<void> => {
   try {
     const item = await BillingAddressService.setDefaultAddress({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       id: req.params.id,
     });
     success(res, item, 'Default billing address updated');

@@ -13,6 +13,12 @@ import EmptyState from '@/components/ui/EmptyState';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 type FilterTrio = 'any' | 'yes' | 'no';
 
@@ -23,22 +29,148 @@ export default function SuperAdminVendorsPage() {
   const [activeSub, setActiveSub] = useState<FilterTrio>('any');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   const trio = (v: FilterTrio): boolean | undefined =>
     v === 'yes' ? true : v === 'no' ? false : undefined;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'vendors', { query, verified, pub, activeSub, page, pageSize }],
+    queryKey: ['super-admin', 'vendors', { query, verified, pub, activeSub, page, pageSize, sort }],
     queryFn: () =>
       superAdminVendorsService.list({
         query: query || undefined,
         isVerified: trio(verified),
         isPublic: trio(pub),
         hasActiveSub: trio(activeSub),
+        ...sortParams(sort),
         page,
         limit: pageSize,
       }),
   });
+
+  type VendorRow = NonNullable<typeof data>['items'][number];
+  const columns: DataTableColumn<VendorRow>[] = [
+    {
+      id: 'vendor',
+      header: 'Vendor',
+      sortKey: 'vendor',
+      value: (v) => v.businessName,
+      searchText: (v) => v.slug,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) => (
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 flex-none items-center justify-center overflow-hidden rounded-md bg-[var(--bg-secondary)]">
+            {v.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={v.logo} alt={v.businessName} className="h-full w-full object-contain" />
+            ) : (
+              <Building2 className="h-4 w-4 text-[var(--text-muted)]" />
+            )}
+          </div>
+          <div>
+            <p className="font-medium text-[var(--text)]">
+              {v.businessName}
+              {v.isVerified && (
+                <BadgeCheck className="ml-1 inline h-4 w-4 text-blue-600" aria-label="Verified" />
+              )}
+            </p>
+            <p className="font-mono text-xs text-[var(--text-muted)]">{v.slug}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      sortKey: 'email',
+      value: (v) => v.contactEmail,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4 text-xs text-[var(--text-secondary)]',
+      cell: (v) => (
+        <p className="inline-flex items-center gap-1">
+          <Mail className="h-3 w-3" /> {v.contactEmail}
+        </p>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      value: (v) =>
+        [v.hasActiveSub ? 'Active sub' : 'No sub', v.isPublic ? null : 'Hidden']
+          .filter(Boolean)
+          .join(', '),
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) => (
+        <div className="flex flex-wrap gap-1">
+          {v.hasActiveSub ? (
+            <Badge variant="success" size="sm">
+              Active sub
+            </Badge>
+          ) : (
+            <Badge variant="neutral" size="sm">
+              No sub
+            </Badge>
+          )}
+          {!v.isPublic && (
+            <Badge variant="warning" size="sm">
+              <EyeOff className="mr-1 h-3 w-3" /> Hidden
+            </Badge>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'leads',
+      header: 'Leads',
+      type: 'number',
+      sortKey: 'leads',
+      value: (v) => v.leadCount,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) => <span className="font-semibold text-[var(--text)]">{v.leadCount}</span>,
+    },
+    {
+      id: 'rating',
+      header: 'Rating',
+      type: 'number',
+      sortKey: 'reviews',
+      value: (v) => (v.reviewCount > 0 ? v.avgRating : null),
+      exportValue: (v) =>
+        v.reviewCount > 0 && v.avgRating != null
+          ? `${v.avgRating.toFixed(1)} (${v.reviewCount})`
+          : null,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) =>
+        v.reviewCount > 0 && v.avgRating != null ? (
+          <span className="inline-flex items-center gap-1 text-amber-600">
+            <Star className="h-3.5 w-3.5 fill-current" />
+            <strong>{v.avgRating.toFixed(1)}</strong>
+            <span className="text-[var(--text-muted)]">({v.reviewCount})</span>
+          </span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">—</span>
+        ),
+    },
+    {
+      id: 'open',
+      header: '',
+      label: 'Open',
+      pin: 'end',
+      headerClassName: 'pb-2',
+      cellClassName: 'py-3 text-right',
+      cell: (v) => (
+        <Link
+          href={`/super-admin/vendors/${v.id}`}
+          className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+        >
+          Open <ArrowRight className="h-3 w-3" />
+        </Link>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
@@ -105,99 +237,23 @@ export default function SuperAdminVendorsPage() {
         )}
         {!isLoading && data && data.items.length > 0 && (
           <Card padding="md">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-left text-xs tracking-wider text-[var(--text-muted)] uppercase">
-                    <th className="pr-4 pb-2">Vendor</th>
-                    <th className="pr-4 pb-2">Email</th>
-                    <th className="pr-4 pb-2">Status</th>
-                    <th className="pr-4 pb-2">Leads</th>
-                    <th className="pr-4 pb-2">Rating</th>
-                    <th className="pb-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((v) => (
-                    <tr key={v.id} className="border-b border-[var(--border)]">
-                      <td className="py-3 pr-4">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-8 w-8 flex-none items-center justify-center overflow-hidden rounded-md bg-[var(--bg-secondary)]">
-                            {v.logo ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={v.logo}
-                                alt={v.businessName}
-                                className="h-full w-full object-contain"
-                              />
-                            ) : (
-                              <Building2 className="h-4 w-4 text-[var(--text-muted)]" />
-                            )}
-                          </div>
-                          <div>
-                            <p className="font-medium text-[var(--text)]">
-                              {v.businessName}
-                              {v.isVerified && (
-                                <BadgeCheck
-                                  className="ml-1 inline h-4 w-4 text-blue-600"
-                                  aria-label="Verified"
-                                />
-                              )}
-                            </p>
-                            <p className="font-mono text-xs text-[var(--text-muted)]">{v.slug}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-[var(--text-secondary)]">
-                        <p className="inline-flex items-center gap-1">
-                          <Mail className="h-3 w-3" /> {v.contactEmail}
-                        </p>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <div className="flex flex-wrap gap-1">
-                          {v.hasActiveSub ? (
-                            <Badge variant="success" size="sm">
-                              Active sub
-                            </Badge>
-                          ) : (
-                            <Badge variant="neutral" size="sm">
-                              No sub
-                            </Badge>
-                          )}
-                          {!v.isPublic && (
-                            <Badge variant="warning" size="sm">
-                              <EyeOff className="mr-1 h-3 w-3" /> Hidden
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span className="font-semibold text-[var(--text)]">{v.leadCount}</span>
-                      </td>
-                      <td className="py-3 pr-4">
-                        {v.reviewCount > 0 && v.avgRating != null ? (
-                          <span className="inline-flex items-center gap-1 text-amber-600">
-                            <Star className="h-3.5 w-3.5 fill-current" />
-                            <strong>{v.avgRating.toFixed(1)}</strong>
-                            <span className="text-[var(--text-muted)]">({v.reviewCount})</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs text-[var(--text-muted)]">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 text-right">
-                        <Link
-                          href={`/super-admin/vendors/${v.id}`}
-                          className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-                        >
-                          Open <ArrowRight className="h-3 w-3" />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="sa-vendors"
+              mode="server"
+              data={data.items}
+              columns={columns}
+              rowKey={(v) => v.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="vendors"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs tracking-wider text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)]"
+            />
             {data.pagination.pages > 0 && (
               <div className="mt-4">
                 <Pagination

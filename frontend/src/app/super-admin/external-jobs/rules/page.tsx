@@ -38,6 +38,7 @@ import {
   SearchBox,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -54,6 +55,12 @@ import {
   BLOCKLIST_TYPE_LABEL,
   MAPPING_FIELD_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 type Tab = 'mapping' | 'unmapped' | 'blocklist';
 
@@ -140,6 +147,7 @@ function MappingTab({ prefill }: { prefill: Prefill | null }) {
   const [enabled, setEnabled] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [editing, setEditing] = useState<MappingRule | 'new' | null>(prefill ? 'new' : null);
   const query = useDebounced(q);
   const sourceOptions = useSourceOptions();
@@ -147,7 +155,7 @@ function MappingTab({ prefill }: { prefill: Prefill | null }) {
   const { can } = useCan();
   const canEdit = can(PERM.EXTERNAL_JOBS_RULES_EDIT);
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'rules', field, scope, sourceId, enabled, query, page],
+    queryKey: [XJ, 'rules', field, scope, sourceId, enabled, query, page, sort],
     queryFn: () =>
       xjService.rules({
         field: (field || undefined) as MappingField | undefined,
@@ -157,10 +165,154 @@ function MappingTab({ prefill }: { prefill: Prefill | null }) {
         q: query || undefined,
         page,
         limit: 100,
+        ...sortParams(sort),
       }),
   });
   const rows = data?.items ?? [];
   const reset = () => setPage(1);
+  const columns: DataTableColumn<MappingRule>[] = [
+    {
+      id: 'field',
+      header: 'Field',
+      type: 'enum',
+      sortKey: 'field',
+      value: (r) => MAPPING_FIELD_LABEL[r.field] ?? r.field,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => MAPPING_FIELD_LABEL[r.field] ?? r.field,
+    },
+    {
+      id: 'match',
+      header: 'Match',
+      sortKey: 'match',
+      value: (r) => r.pattern,
+      searchText: (r) => r.description,
+      exportValue: (r) => `${r.matchType.toLowerCase()} ${r.pattern}`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <span className="text-xs text-[var(--text-muted)]">{r.matchType.toLowerCase()}</span>{' '}
+          <span className="font-mono text-xs break-all">{r.pattern}</span>
+          {r.description && (
+            <div className="text-xs text-[var(--text-secondary)]">{r.description}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'sets',
+      header: 'Sets',
+      value: (r) => targetText(r.field, r.target),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => targetText(r.field, r.target),
+    },
+    {
+      id: 'scope',
+      header: 'Scope',
+      sortKey: 'scope',
+      value: (r) => (r.source ? r.source.displayName : 'Global'),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          {r.source ? r.source.displayName : 'Global'}
+          {r.seeded && <div className="text-xs text-[var(--text-muted)]">Seeded</div>}
+        </>
+      ),
+    },
+    {
+      id: 'priority',
+      header: 'Priority',
+      type: 'number',
+      sortKey: 'priority',
+      sortDescFirst: false,
+      value: (r) => r.priority,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => r.priority,
+    },
+    {
+      id: 'hits',
+      header: 'Hits',
+      type: 'number',
+      sortKey: 'hits',
+      value: (r) => r.hits,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => fmtNum(r.hits),
+    },
+    {
+      id: 'enabled',
+      header: 'On',
+      label: 'Enabled',
+      type: 'boolean',
+      sortKey: 'enabled',
+      value: (r) => r.enabled,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) =>
+        canEdit ? (
+          <input
+            type="checkbox"
+            aria-label={r.enabled ? 'Disable' : 'Enable'}
+            checked={r.enabled}
+            disabled={busy === `toggle-${r.id}`}
+            onChange={(e) =>
+              act(`toggle-${r.id}`, () => xjService.updateRule(r.id, { enabled: e.target.checked }))
+            }
+            className="accent-primary h-4 w-4"
+          />
+        ) : r.enabled ? (
+          'Yes'
+        ) : (
+          'No'
+        ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (r) =>
+        canEdit && (
+          <div className="flex justify-end gap-1">
+            <button
+              type="button"
+              aria-label="Edit"
+              title="Edit"
+              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+              onClick={() => setEditing(r)}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Delete"
+              title="Delete"
+              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+              disabled={busy === `del-${r.id}`}
+              onClick={() =>
+                act(`del-${r.id}`, () => xjService.deleteRule(r.id), {
+                  confirm: {
+                    title: 'Delete this rule',
+                    message: 'Records it mapped keep their values until they are processed again.',
+                    confirmLabel: 'Delete',
+                    variant: 'danger',
+                  },
+                  success: 'Deleted',
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ),
+    },
+  ];
 
   return (
     <div className="space-y-3">
@@ -235,108 +387,34 @@ function MappingTab({ prefill }: { prefill: Prefill | null }) {
         Rules run in priority order (lower first; a source&apos;s own rule before a global one at
         the same priority). The first match per field wins. Hits count how often each rule matched.
       </p>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1000px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Field</th>
-              <th className={T.th}>Match</th>
-              <th className={T.th}>Sets</th>
-              <th className={T.th}>Scope</th>
-              <th className={T.th}>Priority</th>
-              <th className={T.th}>Hits</th>
-              <th className={T.th}>On</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-mapping-rules"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="mapping-rules"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1000px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={8}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No rules match."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>{MAPPING_FIELD_LABEL[r.field] ?? r.field}</td>
-                <td className={T.td}>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {r.matchType.toLowerCase()}
-                  </span>{' '}
-                  <span className="font-mono text-xs break-all">{r.pattern}</span>
-                  {r.description && (
-                    <div className="text-xs text-[var(--text-secondary)]">{r.description}</div>
-                  )}
-                </td>
-                <td className={T.td}>{targetText(r.field, r.target)}</td>
-                <td className={T.td}>
-                  {r.source ? r.source.displayName : 'Global'}
-                  {r.seeded && <div className="text-xs text-[var(--text-muted)]">Seeded</div>}
-                </td>
-                <td className={T.td}>{r.priority}</td>
-                <td className={T.td}>{fmtNum(r.hits)}</td>
-                <td className={T.td}>
-                  {canEdit ? (
-                    <input
-                      type="checkbox"
-                      aria-label={r.enabled ? 'Disable' : 'Enable'}
-                      checked={r.enabled}
-                      disabled={busy === `toggle-${r.id}`}
-                      onChange={(e) =>
-                        act(`toggle-${r.id}`, () =>
-                          xjService.updateRule(r.id, { enabled: e.target.checked }),
-                        )
-                      }
-                      className="accent-primary h-4 w-4"
-                    />
-                  ) : r.enabled ? (
-                    'Yes'
-                  ) : (
-                    'No'
-                  )}
-                </td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  {canEdit && (
-                    <div className="flex justify-end gap-1">
-                      <button
-                        type="button"
-                        aria-label="Edit"
-                        title="Edit"
-                        className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-                        onClick={() => setEditing(r)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Delete"
-                        title="Delete"
-                        className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-                        disabled={busy === `del-${r.id}`}
-                        onClick={() =>
-                          act(`del-${r.id}`, () => xjService.deleteRule(r.id), {
-                            confirm: {
-                              title: 'Delete this rule',
-                              message:
-                                'Records it mapped keep their values until they are processed again.',
-                              confirmLabel: 'Delete',
-                              variant: 'danger',
-                            },
-                            success: 'Deleted',
-                          })
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -670,6 +748,82 @@ function UnmappedTab() {
       }),
   });
   const rows = data ?? [];
+  const fieldName = (u: UnmappedValue) =>
+    u.field === 'category' ? 'Category' : (MAPPING_FIELD_LABEL[u.field as MappingField] ?? u.field);
+  const unmappedColumns: DataTableColumn<UnmappedValue>[] = [
+    {
+      id: 'field',
+      header: 'Field',
+      type: 'enum',
+      filter: true,
+      value: (u) => fieldName(u),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (u) => fieldName(u),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      value: (u) => u.value,
+      headerClassName: T.th,
+      cellClassName: `${T.td} font-mono text-xs`,
+      cell: (u) => u.value,
+    },
+    {
+      id: 'records',
+      header: 'Records',
+      type: 'number',
+      filter: true,
+      value: (u) => u.count,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (u) => fmtNum(u.count),
+    },
+    {
+      id: 'sources',
+      header: 'Sources',
+      value: (u) => u.sources.join(', '),
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (u) => u.sources.join(', '),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (u) =>
+        can(PERM.EXTERNAL_JOBS_RULES_EDIT) && (
+          <div className="flex justify-end gap-1">
+            {RULE_FIELD_FOR_UNMAPPED[u.field as MappingField] && (
+              <Button size="sm" variant="outline" onClick={() => setWriting(u)}>
+                Write a rule
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              isLoading={busy === `rp-${u.field}-${u.value}`}
+              onClick={() =>
+                act(
+                  `rp-${u.field}-${u.value}`,
+                  () => xjService.reprocessUnmapped(u.field as MappingField, u.value),
+                  {
+                    success: (r) =>
+                      r.total ? `${fmtNum(r.total)} record(s) queued` : 'Nothing to process',
+                  },
+                )
+              }
+            >
+              Process again
+            </Button>
+          </div>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -701,71 +855,27 @@ function UnmappedTab() {
           />
         </div>
       </div>
-      <div className={T.wrap}>
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Field</th>
-              <th className={T.th}>Value</th>
-              <th className={T.th}>Records</th>
-              <th className={T.th}>Sources</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-unmapped-values"
+        data={rows}
+        columns={unmappedColumns}
+        rowKey={(u) => `${u.field}-${u.value}`}
+        exportCsv="unmapped-values"
+        searchPlaceholder="Search values…"
+        pageSize={50}
+        {...T_DATA_TABLE}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={5}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="Every value is mapped."
             />
-            {rows.map((u) => (
-              <tr key={`${u.field}-${u.value}`} className={T.row}>
-                <td className={T.td}>
-                  {u.field === 'category'
-                    ? 'Category'
-                    : (MAPPING_FIELD_LABEL[u.field as MappingField] ?? u.field)}
-                </td>
-                <td className={`${T.td} font-mono text-xs`}>{u.value}</td>
-                <td className={T.td}>{fmtNum(u.count)}</td>
-                <td className={`${T.td} text-xs`}>{u.sources.join(', ')}</td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  {can(PERM.EXTERNAL_JOBS_RULES_EDIT) && (
-                    <div className="flex justify-end gap-1">
-                      {RULE_FIELD_FOR_UNMAPPED[u.field as MappingField] && (
-                        <Button size="sm" variant="outline" onClick={() => setWriting(u)}>
-                          Write a rule
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-                        isLoading={busy === `rp-${u.field}-${u.value}`}
-                        onClick={() =>
-                          act(
-                            `rp-${u.field}-${u.value}`,
-                            () => xjService.reprocessUnmapped(u.field as MappingField, u.value),
-                            {
-                              success: (r) =>
-                                r.total
-                                  ? `${fmtNum(r.total)} record(s) queued`
-                                  : 'Nothing to process',
-                            },
-                          )
-                        }
-                      >
-                        Process again
-                      </Button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {writing && (
         <RuleModal
           rule={null}
@@ -797,13 +907,14 @@ function BlocklistTab() {
   const [scope, setScope] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [adding, setAdding] = useState(false);
   const query = useDebounced(q);
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
   const { can } = useCan();
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'blocklist', type, scope, query, page],
+    queryKey: [XJ, 'blocklist', type, scope, query, page, sort],
     queryFn: () =>
       xjService.blocklist({
         type: type === 'ALL' ? undefined : [type],
@@ -811,10 +922,108 @@ function BlocklistTab() {
         q: query || undefined,
         page,
         limit: 100,
+        ...sortParams(sort),
       }),
   });
   const rows = data?.items ?? [];
   const sourceName = (id: string) => sourceOptions.find((s) => s.value === id)?.label ?? id;
+  const blockColumns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'type',
+      value: (b) => BLOCKLIST_TYPE_LABEL[b.type],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <StatusBadge
+          value={b.type === 'EMPLOYER_OPT_OUT' ? 'OPTED_OUT' : 'PAUSED'}
+          label={BLOCKLIST_TYPE_LABEL[b.type]}
+        />
+      ),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      sortKey: 'value',
+      value: (b) => b.value,
+      headerClassName: T.th,
+      cellClassName: `${T.td} font-mono text-xs break-all`,
+      cell: (b) => b.value,
+    },
+    {
+      id: 'scope',
+      header: 'Scope',
+      sortKey: 'scope',
+      value: (b) => (b.scope === '*' ? 'Every source' : sourceName(b.scope)),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (b.scope === '*' ? 'Every source' : sourceName(b.scope)),
+    },
+    {
+      id: 'reason',
+      header: 'Reason',
+      sortKey: 'reason',
+      value: (b) => b.reason,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-xs text-xs`,
+      cell: (b) => b.reason,
+    },
+    {
+      id: 'expires',
+      header: 'Expires',
+      type: 'date',
+      sortKey: 'expiresAt',
+      value: (b) => b.expiresAt,
+      exportValue: (b) => b.expiresAt ?? 'Never',
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (b.expiresAt ? fmtDate(b.expiresAt) : 'Never'),
+    },
+    {
+      id: 'added',
+      header: 'Added',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (b) => b.createdAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => fmtDate(b.createdAt),
+    },
+    {
+      id: 'remove',
+      header: '',
+      label: 'Remove',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (b) =>
+        can(PERM.EXTERNAL_JOBS_RULES_EDIT) &&
+        b.type !== 'EMPLOYER_OPT_OUT' && (
+          <button
+            type="button"
+            aria-label="Remove"
+            title="Remove"
+            className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+            disabled={busy === `del-${b.id}`}
+            onClick={() =>
+              act(`del-${b.id}`, () => xjService.deleteBlocklistEntry(b.id), {
+                confirm: {
+                  title: 'Remove this entry',
+                  message:
+                    'New jobs it would have blocked are admitted again. Records it closed stay closed.',
+                  confirmLabel: 'Remove',
+                },
+                success: 'Removed',
+              })
+            }
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        ),
+    },
+  ];
   const counts = data?.typeCounts ?? {};
   return (
     <div className="space-y-3">
@@ -866,69 +1075,34 @@ function BlocklistTab() {
           </Button>
         )}
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Type</th>
-              <th className={T.th}>Value</th>
-              <th className={T.th}>Scope</th>
-              <th className={T.th}>Reason</th>
-              <th className={T.th}>Expires</th>
-              <th className={T.th}>Added</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-ingest-blocklist"
+        mode="server"
+        data={rows}
+        columns={blockColumns}
+        rowKey={(b) => b.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="ingest-blocklist"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[900px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={7}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No entries."
             />
-            {rows.map((b) => (
-              <tr key={b.id} className={T.row}>
-                <td className={T.td}>
-                  <StatusBadge
-                    value={b.type === 'EMPLOYER_OPT_OUT' ? 'OPTED_OUT' : 'PAUSED'}
-                    label={BLOCKLIST_TYPE_LABEL[b.type]}
-                  />
-                </td>
-                <td className={`${T.td} font-mono text-xs break-all`}>{b.value}</td>
-                <td className={T.td}>{b.scope === '*' ? 'Every source' : sourceName(b.scope)}</td>
-                <td className={`${T.td} max-w-xs text-xs`}>{b.reason}</td>
-                <td className={T.td}>{b.expiresAt ? fmtDate(b.expiresAt) : 'Never'}</td>
-                <td className={T.td}>{fmtDate(b.createdAt)}</td>
-                <td className={`${T.td} text-right`}>
-                  {can(PERM.EXTERNAL_JOBS_RULES_EDIT) && b.type !== 'EMPLOYER_OPT_OUT' && (
-                    <button
-                      type="button"
-                      aria-label="Remove"
-                      title="Remove"
-                      className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-                      disabled={busy === `del-${b.id}`}
-                      onClick={() =>
-                        act(`del-${b.id}`, () => xjService.deleteBlocklistEntry(b.id), {
-                          confirm: {
-                            title: 'Remove this entry',
-                            message:
-                              'New jobs it would have blocked are admitted again. Records it closed stay closed.',
-                            confirmLabel: 'Remove',
-                          },
-                          success: 'Removed',
-                        })
-                      }
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       <p className="text-xs text-[var(--text-muted)]">
         Employer opt-outs are recorded and lifted on the Employer notices page (by recording
         consent).

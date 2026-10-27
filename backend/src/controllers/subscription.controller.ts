@@ -7,6 +7,7 @@ import type {
   PauseSubscriptionBody,
   ToggleAutoRenewBody,
 } from '../validators/subscription.validator';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 export const createSubscription = async (
   req: Request<unknown, unknown, CreateSubscriptionBody>,
@@ -15,7 +16,7 @@ export const createSubscription = async (
 ): Promise<void> => {
   try {
     const result = await SubscriptionService.createSubscription({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       planCode: req.body.planCode,
       totalCount: req.body.totalCount ?? null,
       startAt: req.body.startAt ? new Date(req.body.startAt) : null,
@@ -63,7 +64,7 @@ export const listSubscriptions = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const subs = await SubscriptionService.listSubscriptionsForUser(req.user!.id);
+    const subs = await SubscriptionService.listSubscriptionsForUser(billingUserIdOf(req));
     success(res, subs, 'Subscriptions fetched');
   } catch (err) {
     next(err);
@@ -76,7 +77,10 @@ export const getSubscription = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const sub = await SubscriptionService.getSubscriptionForUser(req.params.id, req.user!.id);
+    const sub = await SubscriptionService.getSubscriptionForUser(
+      req.params.id,
+      billingUserIdOf(req)
+    );
     success(res, sub, 'Subscription fetched');
   } catch (err) {
     next(err);
@@ -91,7 +95,7 @@ export const cancelSubscription = async (
   try {
     const sub = await SubscriptionService.cancelSubscription({
       subscriptionId: req.params.id,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       reason: req.body.reason,
       cancelImmediately: req.body.cancelImmediately,
     });
@@ -118,7 +122,7 @@ export const pauseSubscription = async (
   try {
     const sub = await SubscriptionService.pauseSubscription({
       subscriptionId: req.params.id,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       reason: req.body.reason,
     });
     success(res, { id: sub.id, status: sub.status, pausedAt: sub.pausedAt }, 'Subscription paused');
@@ -135,7 +139,7 @@ export const resumeSubscription = async (
   try {
     const sub = await SubscriptionService.resumeSubscription({
       subscriptionId: req.params.id,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
     });
     success(res, { id: sub.id, status: sub.status }, 'Subscription resumed');
   } catch (err) {
@@ -151,7 +155,7 @@ export const toggleAutoRenew = async (
   try {
     const sub = await SubscriptionService.toggleAutoRenew({
       subscriptionId: req.params.id,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       autoRenew: req.body.autoRenew,
       reason: req.body.reason,
     });

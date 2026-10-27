@@ -8,6 +8,7 @@ import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role, InvoiceStatus } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
+import { billingAccount } from '../middleware/billing-account';
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const listQuerySchema = z.object({
@@ -22,6 +23,8 @@ const adminListQuerySchema = listQuerySchema.extend({
 // User-facing
 const userRouter = Router();
 userRouter.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+userRouter.use(billingAccount());
 userRouter.get('/', validate({ query: listQuerySchema }), InvoiceController.listMyInvoices);
 userRouter.get('/:id', validate({ params: idParamsSchema }), InvoiceController.getMyInvoice);
 userRouter.get(

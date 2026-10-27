@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
-import { JobStatus } from '@prisma/client';
+import { CompanyIntegrityStatus, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
 
 export async function handleScheduledPublish(job: Job) {
@@ -17,6 +17,9 @@ export async function handleScheduledPublish(job: Job) {
         where: {
           status: JobStatus.DRAFT,
           scheduledPublishAt: { lte: new Date() },
+          // A company held for an identity check, or restricted, publishes
+          // nothing; its scheduled jobs wait (company-integrity.service).
+          company: { integrityStatus: CompanyIntegrityStatus.CLEAR },
         },
         select: { id: true, title: true, companyId: true, location: true, publishedAt: true },
       });

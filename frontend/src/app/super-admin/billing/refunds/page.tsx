@@ -11,6 +11,13 @@ import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
+  DataTable,
+  TableSearch,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   superAdminBillingService,
   type AdminRefundRow,
 } from '@/services/super-admin-billing.service';
@@ -48,6 +55,9 @@ export default function SuperAdminRefunds() {
   // Status filter — the backend has always accepted `status`; the UI never
   // sent it, so PENDING refunds could not be isolated.
   const [status, setStatus] = useState<AdminRefundRow['status'] | ''>('');
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [showInitiate, setShowInitiate] = useState(false);
   const [initiating, setInitiating] = useState(false);
   const [form, setForm] = useState({
@@ -65,8 +75,10 @@ export default function SuperAdminRefunds() {
     try {
       const res = await superAdminBillingService.listRefundsAdmin({
         status: status || undefined,
+        search: debounced.trim() || undefined,
         page,
         limit,
+        ...sortParams(sort),
       });
       setItems(res.items);
       setTotal(res.total ?? 0);
@@ -79,7 +91,107 @@ export default function SuperAdminRefunds() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, page, limit]);
+  }, [status, page, limit, debounced, sort]);
+
+  // 350ms search debounce
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const columns: DataTableColumn<AdminRefundRow>[] = [
+    {
+      id: 'refund',
+      header: 'Refund id',
+      sortKey: 'razorpayRefundId',
+      value: (r) => r.razorpayRefundId,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (r) => (
+        // The refund detail page was only reachable from order / settlement /
+        // user pages: link it from the list too
+        <Link
+          href={`/super-admin/billing/refunds/${r.id}`}
+          className="text-primary hover:underline"
+        >
+          {r.razorpayRefundId}
+        </Link>
+      ),
+    },
+    {
+      id: 'payment',
+      header: 'Payment',
+      sortKey: 'payment',
+      value: (r) => r.payment?.razorpayPaymentId ?? r.paymentId,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (r) => r.payment?.razorpayPaymentId ?? r.paymentId,
+    },
+    {
+      id: 'order',
+      header: 'Order',
+      defaultHidden: true,
+      value: (r) => r.order?.receiptNumber,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (r) => r.order?.receiptNumber ?? '—',
+    },
+    {
+      id: 'reason',
+      header: 'Reason',
+      type: 'enum',
+      sortKey: 'reason',
+      value: (r) => r.reason.replace(/_/g, ' ').toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (r) => r.reason.replace(/_/g, ' ').toLowerCase(),
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      sortKey: 'amountPaise',
+      value: (r) => r.amountPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right font-semibold',
+      cell: (r) => formatPaise(r.amountPaise),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (r) => r.status.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (r) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}
+        >
+          {r.status.toLowerCase()}
+        </span>
+      ),
+    },
+    {
+      id: 'notes',
+      header: 'Notes',
+      defaultHidden: true,
+      value: (r) => r.notes,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-secondary)]',
+      cell: (r) => r.notes ?? '—',
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (r) => r.createdAt,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (r) => new Date(r.createdAt).toLocaleString('en-IN'),
+    },
+  ];
 
   async function initiate() {
     setInitiating(true);
@@ -247,54 +359,34 @@ export default function SuperAdminRefunds() {
         )}
         {!loading && !error && (
           <Card padding="md">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Refund id</th>
-                  <th className="py-2">Payment</th>
-                  <th className="py-2">Reason</th>
-                  <th className="py-2 text-right">Amount</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((r) => (
-                  <tr key={r.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">
-                      {/* The refund detail page was only reachable from order /
-                          settlement / user pages — link it from the list too. */}
-                      <Link
-                        href={`/super-admin/billing/refunds/${r.id}`}
-                        className="text-primary hover:underline"
-                      >
-                        {r.razorpayRefundId}
-                      </Link>
-                    </td>
-                    <td className="py-2.5 font-mono text-xs">
-                      {r.payment?.razorpayPaymentId ?? r.paymentId}
-                    </td>
-                    <td className="py-2.5 text-xs">{r.reason.replace(/_/g, ' ').toLowerCase()}</td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {formatPaise(r.amountPaise)}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}
-                      >
-                        {r.status.toLowerCase()}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-xs text-[var(--text-muted)]">
-                      {new Date(r.createdAt).toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {items.length === 0 && (
-              <p className="py-8 text-center text-sm text-[var(--text-muted)]">No refunds yet.</p>
-            )}
+            <DataTable
+              id="sa-billing-refunds"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(r) => r.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              toolbarStart={
+                <TableSearch
+                  value={search}
+                  onChange={(v) => {
+                    setSearch(v);
+                    setPage(1);
+                  }}
+                  placeholder="Search refund, payment or receipt"
+                />
+              }
+              exportCsv="refunds"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+              emptyText={debounced.trim() ? 'No refunds match the search.' : 'No refunds yet.'}
+            />
             <Pagination
               currentPage={page}
               totalPages={Math.ceil(total / limit)}

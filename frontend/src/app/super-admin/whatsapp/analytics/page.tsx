@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import MetaAnalyticsSection from '@/components/super-admin/whatsapp/MetaAnalyticsSection';
 import type { ApiError } from '@/types/api';
+import { DataTable } from '@/components/ui/data-table';
 
 function Stat({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
   return (
@@ -702,33 +703,43 @@ export default function SuperAdminWhatsappAnalyticsPage() {
               ) : agents.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">No agent activity yet.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                        <th className="py-2 pr-4 font-medium">Agent</th>
-                        <th className="py-2 pr-4 text-right font-medium">Messages sent</th>
-                        <th className="py-2 text-right font-medium">Conversations assigned</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {agents.map((ag) => (
-                        <tr
-                          key={ag.userId}
-                          className="border-b border-[var(--border)] last:border-0"
-                        >
-                          <td className="py-2 pr-4 font-medium text-[var(--text)]">{ag.name}</td>
-                          <td className="py-2 pr-4 text-right text-[var(--text-secondary)]">
-                            {ag.messagesSent}
-                          </td>
-                          <td className="py-2 text-right text-[var(--text-secondary)]">
-                            {ag.conversationsAssigned}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  id="sa-wa-analytics-agents"
+                  data={agents}
+                  rowKey={(ag) => ag.userId}
+                  exportCsv="whatsapp-agent-activity"
+                  searchPlaceholder="Search agents…"
+                  headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+                  rowClassName="border-b border-[var(--border)] last:border-0"
+                  columns={[
+                    {
+                      id: 'agent',
+                      header: 'Agent',
+                      value: (ag) => ag.name,
+                      headerClassName: 'py-2 pr-4 font-medium',
+                      cellClassName: 'py-2 pr-4 font-medium text-[var(--text)]',
+                      cell: (ag) => ag.name,
+                    },
+                    {
+                      id: 'messagesSent',
+                      header: 'Messages sent',
+                      type: 'number',
+                      value: (ag) => ag.messagesSent,
+                      headerClassName: 'py-2 pr-4 text-right font-medium',
+                      cellClassName: 'py-2 pr-4 text-right text-[var(--text-secondary)]',
+                      cell: (ag) => ag.messagesSent,
+                    },
+                    {
+                      id: 'conversationsAssigned',
+                      header: 'Conversations assigned',
+                      type: 'number',
+                      value: (ag) => ag.conversationsAssigned,
+                      headerClassName: 'py-2 text-right font-medium',
+                      cellClassName: 'py-2 text-right text-[var(--text-secondary)]',
+                      cell: (ag) => ag.conversationsAssigned,
+                    },
+                  ]}
+                />
               )}
             </div>
 

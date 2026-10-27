@@ -144,6 +144,12 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     changeFrequency: 'monthly',
     priority: 0.7,
   },
+  {
+    path: '/hiring-enquiry',
+    source: 'src/app/hiring-enquiry/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.6,
+  },
   { path: '/help', source: 'src/app/help/page.tsx', changeFrequency: 'weekly', priority: 0.7 },
 
   // Auth entry points — kept in sitemap so link-preview crawlers can render

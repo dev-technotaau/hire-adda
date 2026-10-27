@@ -7,6 +7,7 @@ import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { planGate } from '../middleware/plan-gate';
+import { requireTeamPermission } from '../middleware/team-permission';
 
 const router = Router();
 
@@ -14,6 +15,7 @@ router.use(protect, restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN));
 
 router.post(
   '/:id/unlock',
+  requireTeamPermission('candidates.unlock'),
   validate({ params: z.object({ id: z.string().uuid() }) }),
   planGate({
     require: ['feature.cv_db_access', 'feature.contact_details'],
@@ -25,6 +27,10 @@ router.post(
   CvUnlockController.unlock
 );
 
-router.get('/me/unlocked', CvUnlockController.listUnlocked);
+router.get(
+  '/me/unlocked',
+  requireTeamPermission('candidates.search'),
+  CvUnlockController.listUnlocked
+);
 
 export default router;

@@ -17,15 +17,28 @@ interface LegalSectionProps {
     value: UpdateCompanyRequest[K],
   ) => void;
   isIndividual?: boolean;
+  /** The company has the Verified badge, which vouches for the GSTIN/PAN below */
+  isVerified?: boolean;
 }
 
-export default function LegalSection({ form, updateField, isIndividual }: LegalSectionProps) {
+export default function LegalSection({
+  form,
+  updateField,
+  isIndividual,
+  isVerified,
+}: LegalSectionProps) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-muted)]">
         These details are optional and kept private. They help verify your{' '}
         {isIndividual ? 'identity' : 'company'} and are not shown publicly.
       </p>
+      {isVerified && (
+        <p className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-sm text-[var(--warning-dark)]">
+          Your company is verified. Changing the GSTIN or PAN removes the Verified badge until the
+          new number is verified.
+        </p>
+      )}
       {!isIndividual && (
         <div className="grid gap-4 sm:grid-cols-2">
           <GstinInput

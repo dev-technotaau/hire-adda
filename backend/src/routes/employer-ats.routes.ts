@@ -5,6 +5,7 @@ import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
+import { requireTeamPermission } from '../middleware/team-permission';
 import {
   connect,
   connectOptions,
@@ -23,6 +24,7 @@ import {
 const router = Router();
 router.use(protect);
 router.use(restrictTo(Role.EMPLOYER));
+router.use(requireTeamPermission('integrations.manage'));
 
 const wrap =
   (fn: (req: Request, res: Response) => Promise<unknown>) =>

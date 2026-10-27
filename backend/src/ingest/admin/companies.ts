@@ -14,7 +14,8 @@ import { SEARCH_TAGS, bumpTags, companySlugTag } from '../../services/cache-tags
 import { companyUrl } from '../../services/indexnow.service';
 import { addCompanyAlias, ownsAsRegisteredEmployer } from '../companies/resolve';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
-import { countsBy, csvList, pageArgs, paged } from './util';
+import { countsBy, csvList, pageArgs, paged, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * The Companies page (free-routes §3.18, task 1.16): company profiles the
@@ -51,12 +52,27 @@ export async function listCompanies(f: z.infer<typeof companyFilterSchema>) {
         }
       : {}),
   };
-  const orderBy: Prisma.CompanyProfileOrderByWithRelationInput[] =
+  const usual: Prisma.CompanyProfileOrderByWithRelationInput[] =
     f.sort === 'name'
       ? [{ companyName: 'asc' }]
       : f.sort === 'created'
         ? [{ createdAt: 'desc' }]
         : [{ externalJobLinks: { _count: 'desc' } }, { companyName: 'asc' }];
+  // A column picked in the table header wins over `sort`
+  const orderBy = listOrderBy<Prisma.CompanyProfileOrderByWithRelationInput>(
+    tableSort(f),
+    {
+      company: (o) => ({ companyName: o }),
+      claim: (o) => ({ claimStatus: o }),
+      liveJobs: (o) => ({ externalJobLinks: { _count: o } }),
+      boards: (o) => ({ sourceBoards: { _count: o } }),
+      aliases: (o) => ({ aliases: { _count: o } }),
+      followers: (o) => ({ followers: { _count: o } }),
+      createdAt: (o) => ({ createdAt: o }),
+    },
+    usual,
+    (o) => ({ id: o })
+  );
   const [rows, total] = await Promise.all([
     prisma.companyProfile.findMany({
       where,
@@ -400,7 +416,16 @@ export async function listRegistrationMatches(f: z.infer<typeof matchFilterSchem
   const [rows, total] = await Promise.all([
     prisma.companyRegistrationMatch.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.CompanyRegistrationMatchOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          unclaimed: (o) => ({ unclaimedCompany: { companyName: o } }),
+          matchedOn: (o) => [{ matchedBy: o }, { matchedValue: o }],
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       include: {

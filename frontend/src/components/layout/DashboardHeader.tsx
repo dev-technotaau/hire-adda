@@ -4,7 +4,16 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useClickOutside } from '@/hooks/use-click-outside';
 import Link from 'next/link';
-import { Menu, ChevronDown, LogOut, ExternalLink, Keyboard, Home, Search } from 'lucide-react';
+import {
+  Menu,
+  ChevronDown,
+  LogOut,
+  ExternalLink,
+  Keyboard,
+  Home,
+  Search,
+  Users,
+} from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -17,6 +26,8 @@ import { employerService } from '@/services/employer.service';
 import Avatar from '@/components/ui/Avatar';
 import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Badge from '@/components/ui/Badge';
+import RoleBadge from '@/components/team/RoleBadge';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import NotificationBell from '@/components/notifications/NotificationBell';
@@ -88,8 +99,13 @@ export default function DashboardHeader() {
     enabled: user?.role === 'EMPLOYER',
     staleTime: 10 * 60 * 1000,
   });
+  // The employer's place in their company (owner or team member): their role
+  // badge, and the company's logo for a member whose access is paused
+  const team = useTeamContext();
+  const teamContext = user?.role === 'EMPLOYER' ? team.context : null;
   // Use query data when available, fall back to auth store (available immediately after login)
-  const companyLogo = companyData?.data?.logo ?? user?.companyProfile?.logo;
+  const companyLogo =
+    companyData?.data?.logo ?? teamContext?.company.logo ?? user?.companyProfile?.logo;
 
   const dashboardPath = user?.role ? ROLE_DASHBOARDS[user.role as Role] : '/';
   const hasSearchPage = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
@@ -483,7 +499,8 @@ export default function DashboardHeader() {
 
           {/* Employer-only add-on shortcuts, beside the plan/quota badges. Not
               rendered for candidates or admins. */}
-          {isEmployer && <EmployerQuickActions />}
+          {/* Plan shortcuts: for whoever sees the company's billing */}
+          {isEmployer && team.can('billing.view') && <EmployerQuickActions />}
 
           {/* Persistent quota bar — only for paying roles, hidden on small screens */}
           {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (
@@ -531,9 +548,16 @@ export default function DashboardHeader() {
                 </AvatarWithVerified>
                 <div className="hidden items-center gap-2 xl:flex">
                   <span className="text-sm font-medium text-[var(--text)]">{user.firstName}</span>
-                  <Badge variant={ROLE_BADGE_VARIANT[user.role] || 'info'} size="sm">
-                    {ROLE_LABELS[user.role] || user.role}
-                  </Badge>
+                  {teamContext ? (
+                    <RoleBadge
+                      role={teamContext.role}
+                      title={`Your role at ${teamContext.company.name}`}
+                    />
+                  ) : (
+                    <Badge variant={ROLE_BADGE_VARIANT[user.role] || 'info'} size="sm">
+                      {ROLE_LABELS[user.role] || user.role}
+                    </Badge>
+                  )}
                 </div>
                 <ChevronDown
                   className={cn(
@@ -552,14 +576,49 @@ export default function DashboardHeader() {
                     {user.firstName} {user.lastName}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
-                  <Badge
-                    variant={ROLE_BADGE_VARIANT[user.role] || 'info'}
-                    size="sm"
-                    className="mt-1.5"
-                  >
-                    {ROLE_LABELS[user.role] || user.role}
-                  </Badge>
+                  {teamContext ? (
+                    <div className="mt-2 rounded-lg bg-[var(--bg-secondary)] px-2.5 py-2">
+                      <p className="truncate text-xs font-medium text-[var(--text)]">
+                        {teamContext.company.name}
+                      </p>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <RoleBadge role={teamContext.role} size="xs" />
+                        {teamContext.title && (
+                          <span className="truncate text-[11px] text-[var(--text-muted)]">
+                            {teamContext.title}
+                          </span>
+                        )}
+                      </div>
+                      {teamContext.status !== 'ACTIVE' && (
+                        <p className="mt-1 text-[11px] font-medium text-amber-700">
+                          {teamContext.status === 'SUSPENDED'
+                            ? 'Your access is suspended'
+                            : 'Waiting for a seat on the plan'}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <Badge
+                      variant={ROLE_BADGE_VARIANT[user.role] || 'info'}
+                      size="sm"
+                      className="mt-1.5"
+                    >
+                      {ROLE_LABELS[user.role] || user.role}
+                    </Badge>
+                  )}
                 </div>
+
+                {/* The employer's team: their role and what it allows */}
+                {teamContext && (
+                  <Link
+                    href={ROUTES.EMPLOYER.TEAM_ROLES}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                    onClick={() => setUserMenuOpen(false)}
+                  >
+                    <Users className="h-4 w-4" />
+                    Your team &amp; access
+                  </Link>
+                )}
 
                 {/* View Public Profile — candidates & employers only */}
                 {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (

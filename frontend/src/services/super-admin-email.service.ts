@@ -467,7 +467,14 @@ export const superAdminEmailService = {
     return (await api.post(A.EMAIL_SUPPRESSIONS_BULK_DELETE, body)).data;
   },
   async listUnsubscribes(
-    params: { q?: string; method?: string; page?: number; limit?: number } = {},
+    params: {
+      q?: string;
+      method?: string;
+      page?: number;
+      limit?: number;
+      sortBy?: string;
+      sortOrder?: 'asc' | 'desc';
+    } = {},
   ): Promise<
     ApiResponse<{ items: EmailUnsubscribe[]; total: number; page: number; limit: number }>
   > {
@@ -778,6 +785,8 @@ export const superAdminEmailService = {
       type?: 'BOUNCE' | 'COMPLAINT';
       page?: number;
       limit?: number;
+      sortBy?: string;
+      sortOrder?: 'asc' | 'desc';
     } = {},
   ): Promise<
     ApiResponse<{ items: EmailBounceEvent[]; total: number; page: number; limit: number }>

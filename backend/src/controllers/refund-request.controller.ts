@@ -7,6 +7,7 @@ import type {
   ReviewRefundRequestBody,
 } from '../validators/refund-request.validator';
 import type { RefundRequestStatus } from '@prisma/client';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 /**
  * Customer refund-request endpoints plus the super-admin review queue.
@@ -28,7 +29,7 @@ export const getEligibility = async (
 ): Promise<void> => {
   try {
     const eligibility = await RefundRequestService.getRefundEligibility(
-      req.user!.id,
+      billingUserIdOf(req),
       req.params.orderId
     );
     success(res, eligibility, 'Refund eligibility fetched');
@@ -45,7 +46,7 @@ export const createRefundRequest = async (
 ): Promise<void> => {
   try {
     const request = await RefundRequestService.createRefundRequest({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       orderId: req.body.orderId,
       amountPaise: req.body.amountPaise,
       userReason: req.body.userReason,
@@ -67,7 +68,7 @@ export const listMyRefundRequests = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const items = await RefundRequestService.listMyRefundRequests(req.user!.id, {
+    const items = await RefundRequestService.listMyRefundRequests(billingUserIdOf(req), {
       orderId: req.query.orderId,
     });
     success(res, items, 'Refund requests fetched');
@@ -83,7 +84,10 @@ export const cancelRefundRequest = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const request = await RefundRequestService.cancelRefundRequest(req.user!.id, req.params.id);
+    const request = await RefundRequestService.cancelRefundRequest(
+      billingUserIdOf(req),
+      req.params.id
+    );
     success(res, request, 'Refund request withdrawn');
   } catch (err) {
     next(err);

@@ -411,6 +411,20 @@ const envSchema = z
       .transform((v) => v === 'true'),
 
     // ============================================================
+    // GST registry lookups (company integrity)
+    // ============================================================
+    // Off unless a provider and its keys are set. With them, reviewers see
+    // the GST registry's own answer (legal name, status, registration date)
+    // next to every GSTIN on a verification request or company claim.
+    //   gstinapi: gstinapi.in, one API key from its dashboard (GSTINAPI_KEY)
+    //   cashfree: Cashfree Secure ID; the server's IP must be whitelisted
+    GST_REGISTRY_PROVIDER: z.enum(['none', 'cashfree', 'gstinapi']).default('none'),
+    GSTINAPI_KEY: z.string().optional(),
+    CASHFREE_VERIFICATION_CLIENT_ID: z.string().optional(),
+    CASHFREE_VERIFICATION_CLIENT_SECRET: z.string().optional(),
+    CASHFREE_VERIFICATION_ENV: z.enum(['production', 'sandbox']).default('production'),
+
+    // ============================================================
     // Hire Adda billing identity (seller side — printed on invoices)
     // ============================================================
     HA_GSTIN: z.string().optional(),

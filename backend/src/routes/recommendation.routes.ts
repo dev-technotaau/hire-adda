@@ -1,3 +1,4 @@
+import { requireTeamPermission } from '../middleware/team-permission';
 import { Router } from 'express';
 import * as recommendationController from '../controllers/recommendation.controller';
 import { protect } from '../middleware/auth';
@@ -23,12 +24,14 @@ router.post(
 router.get(
   '/candidates',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('candidates.search'),
   cache({ ttl: 300, perUser: true }),
   recommendationController.getRecommendedCandidatesForEmployer
 );
 router.get(
   '/candidates/:jobId',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('candidates.search'),
   cache({ ttl: 300, perUser: true }),
   recommendationController.getRecommendedCandidates
 );

@@ -18,7 +18,8 @@ import {
   restoreSoftHidden,
 } from '../persist/lifecycle';
 import { applyBlocklistEntry } from './rules';
-import { countsBy, csvList, pageArgs, paged } from './util';
+import { countsBy, csvList, pageArgs, paged, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * Reports and takedowns (master §9.13; free-routes §3.11): candidate reports
@@ -55,7 +56,19 @@ export async function listReports(f: z.infer<typeof reportFilterSchema>) {
   const [items, total, byReason] = await Promise.all([
     prisma.jobReport.findMany({
       where,
-      orderBy: { dueAt: 'asc' },
+      orderBy: listOrderBy<Prisma.JobReportOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          job: (o) => ({ jobPost: { title: o } }),
+          reason: (o) => ({ reason: o }),
+          reporter: (o) => ({ reporterEmail: { sort: o, nulls: 'last' } }),
+          status: (o) => ({ status: o }),
+          dueAt: (o) => ({ dueAt: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { dueAt: 'asc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       omit: { ipHash: true },

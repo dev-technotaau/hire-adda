@@ -1,3 +1,4 @@
+import { requireAnyTeamPermission, requireTeamPermission } from '../middleware/team-permission';
 import { Router } from 'express';
 import multer from 'multer';
 import { protect } from '../middleware/auth';
@@ -164,17 +165,21 @@ router.post(
 router.get(
   '/',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('candidates.search'),
   cache({ ttl: 60, perUser: true }),
   candidateController.searchCandidates
 );
 router.get(
   '/:id',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  // From the CV database or from the applicants of a job
+  requireAnyTeamPermission('candidates.search', 'applications.view'),
   cache({ ttl: 300, perUser: true }),
   candidateController.getCandidateProfile
 );
 router.get(
   '/:id/resume',
+  requireAnyTeamPermission('candidates.search', 'applications.view'),
   apiLimiter,
   audit('RESUME_DOWNLOAD', 'CandidateProfile'),
   candidateController.getResumeDownloadUrl

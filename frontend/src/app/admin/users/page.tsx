@@ -14,6 +14,7 @@ import {
   Trash2,
   AlertCircle,
   Power,
+  BadgeCheck,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
@@ -29,12 +30,19 @@ import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
 import Dropdown from '@/components/ui/Dropdown';
 import Tooltip from '@/components/ui/Tooltip';
+import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, debounce } from '@/lib/utils';
+import { formatDate, debounce, userPicture } from '@/lib/utils';
 import type { UserListItem } from '@/types/admin';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -70,6 +78,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const debouncedSetSearch = useCallback(
@@ -94,6 +103,7 @@ export default function UsersPage() {
     ...(search && { search }),
     ...(roleFilter && { role: roleFilter }),
     ...(statusFilter && { status: statusFilter }),
+    ...sortParams(sort),
   };
 
   const { data, isLoading } = useQuery({
@@ -265,6 +275,184 @@ export default function UsersPage() {
     }
   };
 
+  const th = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+  const userColumns: DataTableColumn<UserListItem>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      sortKey: 'name',
+      value: (user) =>
+        user.firstName && user.lastName
+          ? `${user.firstName} ${user.lastName}`
+          : user.firstName || 'N/A',
+      exportValue: (user) =>
+        [
+          user.firstName && user.lastName
+            ? `${user.firstName} ${user.lastName}`
+            : user.firstName || 'N/A',
+          user.role === 'EMPLOYER' ? user.companyProfile?.companyName : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
+      cell: (user) => (
+        <div className="flex items-center gap-3">
+          <Avatar
+            src={userPicture(user)}
+            firstName={user.firstName}
+            lastName={user.lastName}
+            size="sm"
+          />
+          <div className="min-w-0">
+            <Tooltip content="View user details">
+              <Link
+                href={ROUTES.ADMIN.USER_DETAIL(user.id)}
+                className="hover:text-primary transition-colors"
+              >
+                {user.firstName && user.lastName
+                  ? `${user.firstName} ${user.lastName}`
+                  : user.firstName || 'N/A'}
+              </Link>
+            </Tooltip>
+            {user.role === 'EMPLOYER' && user.companyProfile?.companyName && (
+              <p className="flex items-center gap-1 text-xs font-normal text-[var(--text-muted)]">
+                {user.companyProfile.companyName}
+                {user.companyProfile.isVerified && (
+                  <Tooltip content="Verified company">
+                    <span aria-label="Verified company">
+                      <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
+                    </span>
+                  </Tooltip>
+                )}
+              </p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      sortKey: 'email',
+      value: (user) => user.email,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+      cell: (user) => user.email,
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      type: 'enum',
+      sortKey: 'role',
+      value: (user) => ROLE_LABELS[user.role] || user.role,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) => (
+        <Badge variant={getRoleBadgeVariant(user.role)} size="sm">
+          {ROLE_LABELS[user.role] || user.role}
+        </Badge>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (user) => (user.isSuspended ? 'Suspended' : user.isActive ? 'Active' : 'Inactive'),
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) =>
+        user.isSuspended ? (
+          <Badge variant="error" size="sm">
+            Suspended
+          </Badge>
+        ) : user.isActive ? (
+          <Badge variant="success" size="sm">
+            Active
+          </Badge>
+        ) : (
+          <Badge variant="neutral" size="sm">
+            Inactive
+          </Badge>
+        ),
+    },
+    {
+      id: 'verified',
+      header: 'Verified',
+      type: 'boolean',
+      sortKey: 'verified',
+      value: (user) => user.isEmailVerified,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) =>
+        user.isEmailVerified ? (
+          <Badge variant="success" size="sm">
+            Yes
+          </Badge>
+        ) : (
+          <Badge variant="neutral" size="sm">
+            No
+          </Badge>
+        ),
+    },
+    {
+      id: 'lastLogin',
+      header: 'Last Login',
+      type: 'date',
+      sortKey: 'lastLoginAt',
+      value: (user) => user.lastLoginAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'),
+    },
+    {
+      id: 'lastActive',
+      header: 'Last Active',
+      type: 'date',
+      sortKey: 'lastActiveAt',
+      defaultHidden: true,
+      value: (user) => user.lastActiveAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.lastActiveAt ? formatDate(user.lastActiveAt) : 'Never'),
+    },
+    {
+      id: 'joined',
+      header: 'Joined',
+      type: 'date',
+      sortKey: 'createdAt',
+      defaultHidden: true,
+      value: (user) => user.createdAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.createdAt ? formatDate(user.createdAt) : '—'),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'px-4 py-3 text-right font-medium text-[var(--text-secondary)]',
+      cellClassName: 'px-4 py-3 text-right',
+      cell: (user) => (
+        <Dropdown
+          align="right"
+          trigger={
+            <Tooltip content="User actions">
+              <button
+                type="button"
+                className="cursor-pointer rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          }
+          items={getUserActions(user)}
+        />
+      ),
+    },
+  ];
+
   return (
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
@@ -327,103 +515,25 @@ export default function UsersPage() {
               ))}
             </div>
           ) : users.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)]">
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Name
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Email
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Role
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Status
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Verified
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Last Login
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {users.map((user) => (
-                    <tr key={user.id} className="transition-colors hover:bg-[var(--bg-secondary)]">
-                      <td className="px-4 py-3 font-medium text-[var(--text)]">
-                        <Tooltip content="View user details">
-                          <Link
-                            href={ROUTES.ADMIN.USER_DETAIL(user.id)}
-                            className="hover:text-primary transition-colors"
-                          >
-                            {user.firstName && user.lastName
-                              ? `${user.firstName} ${user.lastName}`
-                              : user.firstName || 'N/A'}
-                          </Link>
-                        </Tooltip>
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-secondary)]">{user.email}</td>
-                      <td className="px-4 py-3">
-                        <Badge variant={getRoleBadgeVariant(user.role)} size="sm">
-                          {ROLE_LABELS[user.role] || user.role}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        {user.isSuspended ? (
-                          <Badge variant="error" size="sm">
-                            Suspended
-                          </Badge>
-                        ) : user.isActive ? (
-                          <Badge variant="success" size="sm">
-                            Active
-                          </Badge>
-                        ) : (
-                          <Badge variant="neutral" size="sm">
-                            Inactive
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {user.isEmailVerified ? (
-                          <Badge variant="success" size="sm">
-                            Yes
-                          </Badge>
-                        ) : (
-                          <Badge variant="neutral" size="sm">
-                            No
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-muted)]">
-                        {user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Dropdown
-                          align="right"
-                          trigger={
-                            <Tooltip content="User actions">
-                              <button
-                                type="button"
-                                className="cursor-pointer rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                              >
-                                <MoreVertical className="h-4 w-4" />
-                              </button>
-                            </Tooltip>
-                          }
-                          items={getUserActions(user)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div>
+              <DataTable
+                id="admin-users"
+                mode="server"
+                data={users}
+                columns={userColumns}
+                rowKey={(user) => user.id}
+                exportCsv="users"
+                serverSort={{
+                  value: sort,
+                  onChange: (next) => {
+                    setSort(next);
+                    setPage(1);
+                  },
+                }}
+                headRowClassName="border-b border-[var(--border)]"
+                bodyClassName="divide-y divide-[var(--border)]"
+                rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+              />
             </div>
           ) : (
             <EmptyState

@@ -213,6 +213,23 @@ export const sendAdminPasswordResetOtp = async (
   }
 };
 
+export const sendPasswordResetLink = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await superAdminService.sendPasswordResetLink(
+      req.params.id as string,
+      req.user.id
+    );
+    res.status(200).json({
+      status: 'success',
+      message: `Password reset link sent to ${result.email}`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const adminResetPassword = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);

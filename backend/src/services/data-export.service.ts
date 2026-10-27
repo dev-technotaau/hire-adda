@@ -1,6 +1,7 @@
 import prisma from '../config/prisma';
 import logger from '../config/logger';
 import { dataExportQueue } from '../jobs/data-export.queue';
+import { htmlToPlainText } from '../utils/rich-text';
 
 interface ExportedData {
   exportedAt: string;
@@ -14,6 +15,16 @@ interface ExportedData {
   knownDevices: unknown[];
   loginLocations: unknown[];
   auditLogs: unknown[];
+  supportTickets: unknown[];
+  hiringEnquiries: unknown[];
+  contactMessages: unknown[];
+  /** Employer teams: the seats the person holds or held, and the requests to join they made */
+  teamSeats: unknown[];
+  teamJoinRequests: unknown[];
+  /** Assisted Hiring: the requests the account bought or had opened, with what it wrote and was told */
+  assistedHiringRequests: unknown[];
+  /** A candidate: where Hire Adda's team shared their profile through Assisted Hiring */
+  assistedHiringShares: unknown[];
 }
 
 /**
@@ -121,6 +132,201 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
     }),
   ]);
 
+  // Help desk: tickets on the account or sent from its address while signed
+  // out, with what the person and the team wrote to each other (never
+  // internal notes); hiring enquiries; contact messages. File contents stay
+  // out, as everywhere in this export.
+  const byEmail = { equals: user.email, mode: 'insensitive' as const };
+  const [
+    tickets,
+    enquiries,
+    contactMessages,
+    teamSeats,
+    teamJoinRequests,
+    assistedRequests,
+    assistedShares,
+  ] = await Promise.all([
+    prisma.supportTicket.findMany({
+      where: { OR: [{ userId }, { guestEmail: byEmail }] },
+      select: {
+        ticketNumber: true,
+        subject: true,
+        description: true,
+        category: true,
+        status: true,
+        priority: true,
+        requesterPhone: true,
+        preferredContact: true,
+        callbackWindow: true,
+        sourceUrl: true,
+        satisfaction: true,
+        satisfactionComment: true,
+        satisfactionAt: true,
+        createdAt: true,
+        resolvedAt: true,
+        closedAt: true,
+        messages: {
+          where: { isInternal: false },
+          orderBy: { createdAt: 'asc' },
+          take: 500,
+          select: {
+            senderType: true,
+            senderName: true,
+            subject: true,
+            body: true,
+            channel: true,
+            createdAt: true,
+            attachments: {
+              where: { isInternal: false },
+              select: { fileName: true, mimeType: true, size: true, createdAt: true },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    }),
+    prisma.hiringEnquiry.findMany({
+      where: { OR: [{ userId }, { email: byEmail }] },
+      select: {
+        enquiryNumber: true,
+        status: true,
+        contactName: true,
+        email: true,
+        phone: true,
+        designation: true,
+        companyName: true,
+        companyWebsite: true,
+        companySize: true,
+        industry: true,
+        hiringFor: true,
+        positions: true,
+        locations: true,
+        timeline: true,
+        workMode: true,
+        experienceLevel: true,
+        budgetRange: true,
+        services: true,
+        message: true,
+        preferredContact: true,
+        callbackWindow: true,
+        createdAt: true,
+        closedAt: true,
+        // What the hiring team emailed them; the team's own notes stay internal
+        activities: {
+          where: { type: 'EMAIL_SENT' },
+          orderBy: { createdAt: 'asc' },
+          select: { body: true, createdAt: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    prisma.contactMessage.findMany({
+      where: { email: byEmail },
+      select: { name: true, email: true, subject: true, message: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    }),
+    // Seats on companies' teams (and invitations to this address), with what
+    // the person wrote or was told: titles, notes, reasons
+    prisma.employerTeamMember.findMany({
+      where: { OR: [{ userId }, { invitedEmail: byEmail }] },
+      select: {
+        company: { select: { companyName: true } },
+        invitedEmail: true,
+        role: true,
+        status: true,
+        title: true,
+        inviteMessage: true,
+        invitedAt: true,
+        respondedAt: true,
+        declineReason: true,
+        joinedAt: true,
+        suspendedAt: true,
+        suspendReason: true,
+        revokedAt: true,
+        removeReason: true,
+        permissionGrants: true,
+        permissionRevokes: true,
+        notificationPreferences: true,
+        source: true,
+      },
+      orderBy: { invitedAt: 'desc' },
+      take: 100,
+    }),
+    prisma.companyJoinRequest.findMany({
+      where: { requesterUserId: userId },
+      select: {
+        company: { select: { companyName: true } },
+        status: true,
+        title: true,
+        message: true,
+        role: true,
+        decisionNote: true,
+        createdAt: true,
+        decidedAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    // Requests the account bought (the brief, messages both ways, the
+    // delivered shortlist's names, its verdicts); the team's notes stay internal
+    prisma.assistedHiringRequest.findMany({
+      where: { employerId: userId },
+      select: {
+        reference: true,
+        status: true,
+        roleTitle: true,
+        requirementText: true,
+        preferredSkills: true,
+        preferredLocation: true,
+        budgetRange: true,
+        noticePeriod: true,
+        contactEmail: true,
+        contactPhone: true,
+        callScheduledAt: true,
+        createdAt: true,
+        expiresAt: true,
+        deliveredAt: true,
+        completedAt: true,
+        cancelledAt: true,
+        cancelReason: true,
+        employerRating: true,
+        employerFeedback: true,
+        company: { select: { companyName: true } },
+        matchedProfiles: {
+          where: { deliveredAt: { not: null } },
+          select: {
+            candidateName: true,
+            deliveredAt: true,
+            employerStatus: true,
+            employerNote: true,
+          },
+        },
+        events: {
+          where: { visibleToEmployer: true, action: 'MESSAGE' },
+          orderBy: { createdAt: 'asc' },
+          select: { actor: true, body: true, createdAt: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    // A candidate: the companies their profile went to (delivered only)
+    prisma.assistedHiringMatchedProfile.findMany({
+      where: { candidateUserId: userId, deliveredAt: { not: null } },
+      select: {
+        deliveredAt: true,
+        request: {
+          select: { reference: true, roleTitle: true, company: { select: { companyName: true } } },
+        },
+      },
+      orderBy: { deliveredAt: 'desc' },
+      take: 200,
+    }),
+  ]);
+
   return {
     exportedAt: new Date().toISOString(),
     user: user as Record<string, unknown>,
@@ -133,6 +339,32 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
     knownDevices,
     loginLocations,
     auditLogs,
+    supportTickets: tickets.map((t) => ({
+      ...t,
+      messages: t.messages.map((m) => ({ ...m, body: htmlToPlainText(m.body) })),
+    })),
+    hiringEnquiries: enquiries.map(({ activities, ...e }) => ({
+      ...e,
+      emailsFromHireAdda: activities.map((a) => ({ sentAt: a.createdAt, text: a.body })),
+    })),
+    contactMessages,
+    teamSeats: teamSeats.map(({ company, ...seat }) => ({ company: company.companyName, ...seat })),
+    teamJoinRequests: teamJoinRequests.map(({ company, ...r }) => ({
+      company: company.companyName,
+      ...r,
+    })),
+    assistedHiringRequests: assistedRequests.map(({ company, events, matchedProfiles, ...r }) => ({
+      company: company?.companyName ?? null,
+      ...r,
+      deliveredProfiles: matchedProfiles,
+      messages: events.map((e) => ({ from: e.actor, text: e.body, at: e.createdAt })),
+    })),
+    assistedHiringShares: assistedShares.map((s) => ({
+      company: s.request.company?.companyName ?? null,
+      role: s.request.roleTitle,
+      reference: s.request.reference,
+      sharedAt: s.deliveredAt,
+    })),
   };
 }
 

@@ -60,6 +60,7 @@ router.get(
   validate({
     query: z.object({
       status: z.enum(RefundStatus).optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(50),
     }),
@@ -93,6 +94,7 @@ router.get(
   validate({
     query: z.object({
       status: z.enum(SettlementStatus).optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(50),
     }),
@@ -248,6 +250,7 @@ router.get(
     query: z.object({
       status: z.string().optional(),
       userId: z.string().uuid().optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(50),
     }),
@@ -303,6 +306,7 @@ router.get(
     query: z.object({
       status: z.string().optional(),
       event: z.string().optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(200).default(50),
     }),
@@ -329,6 +333,7 @@ router.get(
       action: z.string().optional(),
       entity: z.string().optional(),
       performedBy: z.string().optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(200).default(50),
     }),
@@ -341,6 +346,7 @@ router.get(
     query: z.object({
       userId: z.string().uuid().optional(),
       type: z.string().optional(),
+      search: z.string().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(200).default(100),
     }),

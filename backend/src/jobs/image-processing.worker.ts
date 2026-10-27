@@ -83,14 +83,16 @@ export function createImageProcessingWorker(): Worker<ImageJobData> {
                 data: { imageVariants: variantsJson },
               });
             } else if (entityType === 'company') {
+              // By the company's id: a team member may have uploaded it
+              const where = entityId ? { id: entityId } : { userId };
               if (field === 'logo') {
                 await prisma.companyProfile.update({
-                  where: { userId },
+                  where,
                   data: { logoVariants: variantsJson },
                 });
               } else if (field === 'cover') {
                 await prisma.companyProfile.update({
-                  where: { userId },
+                  where,
                   data: { coverVariants: variantsJson },
                 });
               }

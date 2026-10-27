@@ -55,12 +55,17 @@ export default function EmployerAuthCta() {
         </div>
       </div>
 
+      {/* "Not sure which offering is right for you?" is a sales callback,
+          so it opens on the hiring team's form */}
       <ContactModal
         isOpen={contactOpen}
         onClose={() => setContactOpen(false)}
         // Auth page → pre-login, so this shows the shared toll-free number.
         defaultCategory="GENERAL"
         title="Request a callback"
+        audience="employer"
+        pageContext="auth-cta-employer"
+        mode="hiring"
       />
     </section>
   );

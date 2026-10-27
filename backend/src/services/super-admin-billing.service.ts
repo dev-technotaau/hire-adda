@@ -23,6 +23,7 @@ import {
   type Order,
 } from '@prisma/client';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { issueInvoiceForOrder } from './invoice.service';
 import { grantEntitlementForOrder } from './entitlement.service';
 import logger from '../config/logger';
@@ -306,6 +307,7 @@ export async function listOrdersAdmin(args: {
   search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }): Promise<{ items: Order[]; total: number; page: number; limit: number }> {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
@@ -322,7 +324,21 @@ export async function listOrdersAdmin(args: {
   const [items, total] = await prisma.$transaction([
     prisma.order.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.OrderOrderByWithRelationInput>(
+        args.sort,
+        {
+          receiptNumber: (o) => ({ receiptNumber: o }),
+          userEmail: (o) => ({ user: { email: o } }),
+          plan: (o) => ({ plan: { name: o } }),
+          totalPaise: (o) => ({ totalPaise: o }),
+          status: (o) => ({ status: o }),
+          fraudScore: (o) => ({ fraudScore: o }),
+          createdAt: (o) => ({ createdAt: o }),
+          paidAt: (o) => ({ paidAt: { sort: o, nulls: 'last' } }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
       include: {
@@ -358,18 +374,40 @@ export async function getOrderAdmin(id: string) {
 export async function listSubscriptionsAdmin(args: {
   status?: string;
   userId?: string;
+  search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
   const where: Prisma.SubscriptionWhereInput = {};
   if (args.status) where.status = args.status as Prisma.SubscriptionWhereInput['status'];
   if (args.userId) where.userId = args.userId;
+  if (args.search) {
+    where.OR = [
+      { razorpaySubscriptionId: { contains: args.search, mode: 'insensitive' } },
+      { user: { email: { contains: args.search, mode: 'insensitive' } } },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.subscription.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.SubscriptionOrderByWithRelationInput>(
+        args.sort,
+        {
+          userEmail: (o) => ({ user: { email: o } }),
+          plan: (o) => ({ plan: { name: o } }),
+          status: (o) => ({ status: o }),
+          autoRenew: (o) => ({ autoRenew: o }),
+          paidCount: (o) => ({ paidCount: o }),
+          nextChargeAt: (o) => ({ nextChargeAt: { sort: o, nulls: 'last' } }),
+          currentEnd: (o) => ({ currentEnd: { sort: o, nulls: 'last' } }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
       include: {
@@ -447,18 +485,39 @@ export async function getRefundAdmin(id: string) {
 export async function listWebhookEventsAdmin(args: {
   status?: string;
   event?: string;
+  search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(200, Math.max(1, args.limit ?? 50));
   const where: Prisma.RazorpayWebhookEventWhereInput = {};
   if (args.status) where.status = args.status as Prisma.RazorpayWebhookEventWhereInput['status'];
   if (args.event) where.event = args.event;
+  if (args.search) {
+    where.OR = [
+      { razorpayEventId: { contains: args.search, mode: 'insensitive' } },
+      { errorMessage: { contains: args.search, mode: 'insensitive' } },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.razorpayWebhookEvent.findMany({
       where,
-      orderBy: { receivedAt: 'desc' },
+      orderBy: listOrderBy<Prisma.RazorpayWebhookEventOrderByWithRelationInput>(
+        args.sort,
+        {
+          event: (o) => ({ event: o }),
+          razorpayEventId: (o) => ({ razorpayEventId: o }),
+          status: (o) => ({ status: o }),
+          retryCount: (o) => ({ retryCount: o }),
+          replayCount: (o) => ({ replayCount: o }),
+          receivedAt: (o) => ({ receivedAt: o }),
+          processedAt: (o) => ({ processedAt: { sort: o, nulls: 'last' } }),
+        },
+        { receivedAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
     }),
@@ -481,8 +540,10 @@ export async function listBillingAuditAdmin(args: {
   action?: string;
   entity?: string;
   performedBy?: string;
+  search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(200, Math.max(1, args.limit ?? 50));
@@ -511,10 +572,33 @@ export async function listBillingAuditAdmin(args: {
   if (args.action) where.action = args.action;
   if (args.entity) where.entity = args.entity;
   if (args.performedBy) where.performedBy = args.performedBy;
+  if (args.search) {
+    // The billing scope above is an OR, so the search joins it with AND
+    where.AND = [
+      {
+        OR: [
+          { entityId: { contains: args.search, mode: 'insensitive' } },
+          { action: { contains: args.search, mode: 'insensitive' } },
+          { user: { email: { contains: args.search, mode: 'insensitive' } } },
+        ],
+      },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.auditLog.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.AuditLogOrderByWithRelationInput>(
+        args.sort,
+        {
+          createdAt: (o) => ({ createdAt: o }),
+          action: (o) => ({ action: o }),
+          entity: (o) => ({ entity: o }),
+          entityId: (o) => ({ entityId: { sort: o, nulls: 'last' } }),
+          performer: (o) => ({ user: { email: o } }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
       include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
@@ -531,18 +615,39 @@ export async function listBillingAuditAdmin(args: {
 export async function listLedgerAdmin(args: {
   userId?: string;
   type?: string;
+  search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(200, Math.max(1, args.limit ?? 100));
   const where: Prisma.BillingLedgerWhereInput = {};
   if (args.userId) where.userId = args.userId;
   if (args.type) where.type = args.type as Prisma.BillingLedgerWhereInput['type'];
+  if (args.search) {
+    where.OR = [
+      { user: { email: { contains: args.search, mode: 'insensitive' } } },
+      { refId: { contains: args.search, mode: 'insensitive' } },
+      { narration: { contains: args.search, mode: 'insensitive' } },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.billingLedger.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.BillingLedgerOrderByWithRelationInput>(
+        args.sort,
+        {
+          createdAt: (o) => ({ createdAt: o }),
+          userEmail: (o) => ({ user: { email: o } }),
+          type: (o) => ({ type: o }),
+          reference: (o) => ({ refType: { sort: o, nulls: 'last' } }),
+          narration: (o) => ({ narration: { sort: o, nulls: 'last' } }),
+          amountPaise: (o) => ({ amountPaise: o }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: (page - 1) * limit,
       take: limit,
       include: { user: { select: { id: true, email: true } } },

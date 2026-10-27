@@ -13,6 +13,7 @@ import {
   Pager,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -24,6 +25,12 @@ import {
   MATCH_TYPE_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -43,9 +50,10 @@ export default function DuplicatesPage() {
   const [native, setNative] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const sourceOptions = useSourceOptions();
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'clusters', status, matchType, sourceId, native, page, limit],
+    queryKey: [XJ, 'clusters', status, matchType, sourceId, native, page, limit, sort],
     queryFn: () =>
       xjService.clusters({
         status: status === 'ALL' ? undefined : [status],
@@ -54,10 +62,112 @@ export default function DuplicatesPage() {
         native: (native || undefined) as 'yes' | 'no' | undefined,
         page,
         limit,
+        ...sortParams(sort),
       }),
   });
   const rows = data?.items ?? [];
   const counts = data?.statusCounts ?? {};
+
+  type ClusterRow = (typeof rows)[number];
+  const canonicalOf = (c: ClusterRow) => c.members.find((m) => m.id === c.canonicalLinkId);
+  const titleOf = (c: ClusterRow) =>
+    c.nativeCanonical?.title ?? canonicalOf(c)?.title ?? c.members[0]?.title ?? 'Cluster';
+  const columns: DataTableColumn<ClusterRow>[] = [
+    {
+      id: 'cluster',
+      header: 'Cluster',
+      value: (c) => titleOf(c),
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (c) => {
+        const canonical = canonicalOf(c);
+        return (
+          <>
+            <Link href={R.XJ_DUPLICATE(c.id)} className={T.link}>
+              {titleOf(c)}
+            </Link>
+            <div className="text-xs text-[var(--text-secondary)]">
+              {c.nativeCanonical
+                ? 'Native job wins'
+                : canonical
+                  ? `${canonical.companyName} · ${canonical.source.displayName} wins`
+                  : 'No canonical copy'}
+            </div>
+          </>
+        );
+      },
+    },
+    {
+      id: 'match',
+      header: 'Match',
+      type: 'enum',
+      sortKey: 'matchType',
+      value: (c) => MATCH_TYPE_LABEL[c.matchType],
+      exportValue: (c) => `${MATCH_TYPE_LABEL[c.matchType]} (${c.confidence}%)`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => (
+        <>
+          {MATCH_TYPE_LABEL[c.matchType]}
+          <div className="text-xs text-[var(--text-muted)]">{c.confidence}% confident</div>
+        </>
+      ),
+    },
+    {
+      id: 'confidence',
+      header: 'Confidence',
+      type: 'number',
+      sortKey: 'confidence',
+      defaultHidden: true,
+      value: (c) => c.confidence,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => `${c.confidence}%`,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (c) => CLUSTER_STATUS_LABEL[c.status],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => <StatusBadge value={c.status} label={CLUSTER_STATUS_LABEL[c.status]} />,
+    },
+    {
+      id: 'copies',
+      header: 'Copies',
+      type: 'number',
+      sortKey: 'memberCount',
+      value: (c) => c.memberCount,
+      exportValue: (c) => c.members.map((m) => `${m.source.key}: ${m.title}`).join('; '),
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (c) => (
+        <>
+          {c.members.map((m) => (
+            <div key={m.id} className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}>
+              {m.source.key}: {m.title}
+              {m.city ? ` (${m.city})` : ''}
+            </div>
+          ))}
+          {c.memberCount > c.members.length && (
+            <div className="text-[var(--text-muted)]">+{c.memberCount - c.members.length} more</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'updated',
+      header: 'Updated',
+      type: 'date',
+      sortKey: 'updatedAt',
+      value: (c) => c.updatedAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => fmtAgo(c.updatedAt),
+    },
+  ];
   const reset = () => setPage(1);
 
   return (
@@ -111,73 +221,34 @@ export default function DuplicatesPage() {
           placeholder="Any winner"
         />
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1000px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Cluster</th>
-              <th className={T.th}>Match</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Copies</th>
-              <th className={T.th}>Updated</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-duplicate-clusters"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="duplicate-clusters"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1000px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={5}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No clusters here."
             />
-            {rows.map((c) => {
-              const canonical = c.members.find((m) => m.id === c.canonicalLinkId);
-              return (
-                <tr key={c.id} className={T.row}>
-                  <td className={`${T.td} max-w-md`}>
-                    <Link href={R.XJ_DUPLICATE(c.id)} className={T.link}>
-                      {c.nativeCanonical?.title ??
-                        canonical?.title ??
-                        c.members[0]?.title ??
-                        'Cluster'}
-                    </Link>
-                    <div className="text-xs text-[var(--text-secondary)]">
-                      {c.nativeCanonical
-                        ? 'Native job wins'
-                        : canonical
-                          ? `${canonical.companyName} · ${canonical.source.displayName} wins`
-                          : 'No canonical copy'}
-                    </div>
-                  </td>
-                  <td className={T.td}>
-                    {MATCH_TYPE_LABEL[c.matchType]}
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {c.confidence}% confident
-                    </div>
-                  </td>
-                  <td className={T.td}>
-                    <StatusBadge value={c.status} label={CLUSTER_STATUS_LABEL[c.status]} />
-                  </td>
-                  <td className={`${T.td} text-xs`}>
-                    {c.members.map((m) => (
-                      <div key={m.id} className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}>
-                        {m.source.key}: {m.title}
-                        {m.city ? ` (${m.city})` : ''}
-                      </div>
-                    ))}
-                    {c.memberCount > c.members.length && (
-                      <div className="text-[var(--text-muted)]">
-                        +{c.memberCount - c.members.length} more
-                      </div>
-                    )}
-                  </td>
-                  <td className={T.td}>{fmtAgo(c.updatedAt)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

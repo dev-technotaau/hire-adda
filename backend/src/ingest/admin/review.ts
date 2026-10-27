@@ -9,7 +9,8 @@ import { effectivePublishMode } from '../runner/context';
 import { normalisedOf, publishExisting, rejectRecord, rehostLogo } from '../warehouse/actions';
 import { reprocessRecords } from '../warehouse/edit';
 import { topUnmapped } from './rules';
-import { countsBy, pageArgs, paged } from './util';
+import { countsBy, pageArgs, paged, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * The Review page (master §9.13): the quarantine (scam rules, template
@@ -46,7 +47,19 @@ export async function reviewQueue(f: z.infer<typeof reviewFilterSchema>) {
   const [items, total, counts] = await Promise.all([
     prisma.externalJobLink.findMany({
       where,
-      orderBy: [{ scamScore: 'desc' }, { lastChangedAt: 'desc' }],
+      orderBy: listOrderBy<Prisma.ExternalJobLinkOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          job: (o) => ({ title: o }),
+          source: (o) => ({ source: { displayName: o } }),
+          scamScore: (o) => ({ scamScore: o }),
+          qualityScore: (o) => ({ qualityScore: o }),
+          firstSeenAt: (o) => ({ firstSeenAt: o }),
+          lastChangedAt: (o) => ({ lastChangedAt: o }),
+        },
+        [{ scamScore: 'desc' }, { lastChangedAt: 'desc' }],
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       select: {

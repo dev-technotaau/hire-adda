@@ -24,10 +24,11 @@ import {
   type Payment,
 } from '@prisma/client';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
-import { releaseResource } from './entitlement.service';
+import { restoreConsumedForRefund } from './entitlement.service';
 import { reverseRedemption } from './coupon.service';
 import { env } from '../config/env';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { billingRefundsTotal } from '../routes/metrics.routes';
 import logger from '../config/logger';
 import type { RazorpayWebhookPayload } from './razorpay-webhook.service';
@@ -383,10 +384,17 @@ async function onRefundProcessed(refundId: string): Promise<void> {
     );
   }
 
+  if (fullyRefunded && order.plan.code === 'ASSIST_HIRING') {
+    // The engagement ends with the money: its request is closed and the
+    // employer and the specialist are told (never throws)
+    const { cancelForRefund } = await import('./assisted-hiring.service');
+    await cancelForRefund(order.id);
+  }
+
   if (fullyRefunded) {
     const ent = await prisma.entitlement.findFirst({
       where: { sourceOrderId: order.id },
-      include: { resources: true },
+      select: { id: true },
     });
     if (ent) {
       // Mark entitlement cancelled — released resources stop being available.
@@ -394,26 +402,22 @@ async function onRefundProcessed(refundId: string): Promise<void> {
         where: { id: ent.id },
         data: { status: 'CANCELLED', cancelledAt: new Date() },
       });
-      for (const r of ent.resources) {
-        const consumed = r.consumed;
-        if (consumed > 0) {
-          // Restore in the ledger so the audit trail stays intact (full units
-          // returned to the void via REFUND_RESTORE entry).
-          await releaseResource({
-            userId: order.userId,
-            unit: r.unit,
-            amount: consumed,
-            refType: 'REFUND',
-            refId: refund.id,
-            notes: `Refund of order ${order.receiptNumber}`,
-          }).catch((err) =>
-            logger.warn('Refund release on consumed quota failed', {
-              err,
-              entitlementResourceId: r.id,
-            })
-          );
-        }
-      }
+      // What it had used goes back in the quota ledger (REFUND_RESTORE,
+      // linked to this refund), so usage reconciles with refunds. This used
+      // to look for a consumption entry tagged with the refund, which never
+      // exists, so nothing was ever written.
+      await restoreConsumedForRefund({
+        entitlementId: ent.id,
+        userId: order.userId,
+        refundId: refund.id,
+        receiptNumber: order.receiptNumber,
+      }).catch((err) =>
+        logger.warn('Refund: used quota not restored in the ledger', {
+          refundId: refund.id,
+          entitlementId: ent.id,
+          err: err instanceof Error ? err.message : err,
+        })
+      );
     }
   }
 
@@ -492,17 +496,39 @@ export async function listRefundsForOrder(orderId: string, userId: string): Prom
 
 export async function listRefundsAdmin(args: {
   status?: RefundStatus;
+  search?: string;
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }): Promise<{ items: Refund[]; total: number }> {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
   const where: Prisma.RefundWhereInput = {};
   if (args.status) where.status = args.status;
+  if (args.search) {
+    where.OR = [
+      { razorpayRefundId: { contains: args.search, mode: 'insensitive' } },
+      { payment: { razorpayPaymentId: { contains: args.search, mode: 'insensitive' } } },
+      { order: { receiptNumber: { contains: args.search, mode: 'insensitive' } } },
+    ];
+  }
   const [items, total] = await prisma.$transaction([
     prisma.refund.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.RefundOrderByWithRelationInput>(
+        args.sort,
+        {
+          razorpayRefundId: (o) => ({ razorpayRefundId: o }),
+          payment: (o) => ({ payment: { razorpayPaymentId: o } }),
+          reason: (o) => ({ reason: o }),
+          amountPaise: (o) => ({ amountPaise: o }),
+          status: (o) => ({ status: o }),
+          createdAt: (o) => ({ createdAt: o }),
+          processedAt: (o) => ({ processedAt: { sort: o, nulls: 'last' } }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       take: limit,
       skip: (page - 1) * limit,
       include: {

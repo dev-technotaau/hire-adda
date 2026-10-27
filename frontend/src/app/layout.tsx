@@ -16,6 +16,7 @@ import SnapPixel from '@/components/analytics/SnapPixel';
 import PostHog from '@/components/analytics/PostHog';
 import CloudflareAnalytics from '@/components/analytics/CloudflareAnalytics';
 import AdobeAnalytics from '@/components/analytics/AdobeAnalytics';
+import TrackerGate from '@/components/analytics/TrackerGate';
 import BackToTop from '@/components/common/BackToTop';
 import WhatsAppChannelCta from '@/components/common/WhatsAppChannelCta';
 import SmoothScroll from '@/components/common/SmoothScroll';
@@ -608,22 +609,27 @@ export default async function RootLayout({
             Bucket: marketing
               FacebookPixel · LinkedInInsight · PinterestTag ·
               RedditPixel · TwitterPixel · TikTokPixel · QuoraPixel ·
-              BingUET · SnapPixel */}
-        <GoogleAnalytics nonce={nonce} />
-        <FacebookPixel nonce={nonce} />
-        <MicrosoftClarity nonce={nonce} />
-        <LinkedInInsight nonce={nonce} />
-        <Contentsquare nonce={nonce} />
-        <PinterestTag nonce={nonce} />
-        <RedditPixel nonce={nonce} />
-        <TwitterPixel nonce={nonce} />
-        <TikTokPixel nonce={nonce} />
-        <QuoraPixel nonce={nonce} />
-        <BingUET nonce={nonce} />
-        <SnapPixel nonce={nonce} />
-        <PostHog nonce={nonce} />
-        <CloudflareAnalytics nonce={nonce} />
-        <AdobeAnalytics nonce={nonce} />
+              BingUET · SnapPixel
+
+            TrackerGate keeps all of them off pages whose address carries
+            an access token (the help desk's emailed ticket links). */}
+        <TrackerGate>
+          <GoogleAnalytics nonce={nonce} />
+          <FacebookPixel nonce={nonce} />
+          <MicrosoftClarity nonce={nonce} />
+          <LinkedInInsight nonce={nonce} />
+          <Contentsquare nonce={nonce} />
+          <PinterestTag nonce={nonce} />
+          <RedditPixel nonce={nonce} />
+          <TwitterPixel nonce={nonce} />
+          <TikTokPixel nonce={nonce} />
+          <QuoraPixel nonce={nonce} />
+          <BingUET nonce={nonce} />
+          <SnapPixel nonce={nonce} />
+          <PostHog nonce={nonce} />
+          <CloudflareAnalytics nonce={nonce} />
+          <AdobeAnalytics nonce={nonce} />
+        </TrackerGate>
         <BackToTop />
         {/* Mounted in the ROOT layout on purpose: it keeps its collapsed state
             across client navigation, so the 10s intro plays once per page load

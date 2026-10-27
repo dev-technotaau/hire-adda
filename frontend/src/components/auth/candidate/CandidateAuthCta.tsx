@@ -56,11 +56,16 @@ export default function CandidateAuthCta() {
         </div>
       </div>
 
+      {/* Candidate page: candidate topics, a phone-first callback, and never
+          the employers' hiring enquiry */}
       <ContactModal
         isOpen={contactOpen}
         onClose={() => setContactOpen(false)}
         defaultCategory="GENERAL"
         title="Request a callback"
+        audience="candidate"
+        pageContext="auth-cta-candidate"
+        mode="callback"
       />
     </section>
   );

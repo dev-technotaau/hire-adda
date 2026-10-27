@@ -11,12 +11,13 @@ import { ROLE_DASHBOARDS } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
 import { QUERY_KEYS } from '@/constants/config';
 import { employerService } from '@/services/employer.service';
-import { useEntitlements } from '@/hooks/use-entitlements';
+import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useTeamContext } from '@/hooks/use-team-context';
 import {
   getNavStructure,
   filterStructureByFeature,
@@ -52,8 +53,9 @@ export default function MobileSidebar() {
   const companyLogo = companyData?.data?.logo;
 
   const dashboardPath = user?.role ? ROLE_DASHBOARDS[user.role as Role] : '/';
-  const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
+  const { hasFeature, isLoading: entitlementsLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
+  const team = useTeamContext();
   // Same predicate as the desktop sidebar so the two can never disagree
   // about what a given admin is allowed to see.
   const structure = filterStructureByFeature(
@@ -65,6 +67,8 @@ export default function MobileSidebar() {
       canAny,
       isSuperAdmin,
       permissionsLoading,
+      teamCan: team.can,
+      inCompany: team.isLoading ? null : team.inCompany,
     }),
   );
 

@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Spinner from '@/components/ui/Spinner';
 
 /**
@@ -45,11 +46,22 @@ const ALWAYS_ALLOWED_PREFIXES = [
 
 export default function EmployerPlanGuard({ children, skip = false }: Props) {
   const { snapshot, isLoading } = useEntitlements();
+  const team = useTeamContext();
   const router = useRouter();
   const pathname = usePathname();
 
+  // A team member can't buy the company's plan (unless billing is part of
+  // their role, from the billing pages): when the plan doesn't cover their
+  // seat the page says so (TeamRouteGuard) instead of sending them to pricing
   const allowedPath = ALWAYS_ALLOWED_PREFIXES.some((p) => pathname.startsWith(p));
-  const blocked = !skip && !allowedPath && !isLoading && snapshot != null && !snapshot.hasAnyActive;
+  const blocked =
+    !skip &&
+    !allowedPath &&
+    !isLoading &&
+    !team.isLoading &&
+    !team.isMember &&
+    snapshot != null &&
+    !snapshot.hasAnyActive;
 
   useEffect(() => {
     if (blocked) {
@@ -58,7 +70,7 @@ export default function EmployerPlanGuard({ children, skip = false }: Props) {
     }
   }, [blocked, router, pathname]);
 
-  if (isLoading || blocked) {
+  if (isLoading || team.isLoading || blocked) {
     return (
       <div className="flex h-[60vh] items-center justify-center">
         <Spinner size="lg" />

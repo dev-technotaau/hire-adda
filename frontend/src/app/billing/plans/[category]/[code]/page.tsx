@@ -30,6 +30,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -130,6 +131,8 @@ function poolGrants(grants: ResolvedEntitlement[]) {
 }
 
 export default function PlanDetailPage() {
+  // On a company's team, buying and plan changes need "Buy and manage plans"
+  const billing = useBillingAccess();
   const params = useParams();
   const slug = String(params?.category ?? '');
   const rawCode = String(params?.code ?? '');
@@ -356,22 +359,24 @@ export default function PlanDetailPage() {
 
             {/* ---------------- Plan actions ---------------- */}
             <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-              {plan && !plan.requiresQuote && (
+              {plan && !plan.requiresQuote && billing.canManage && (
                 <Link href={ROUTES.BILLING.CHECKOUT(code)}>
                   <Button size="sm" leftIcon={<RefreshCw className="h-4 w-4" />}>
                     {anyActive ? 'Renew or top up' : 'Buy again'}
                   </Button>
                 </Link>
               )}
-              <Link href={pricingHref}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<ArrowUpCircle className="h-4 w-4" />}
-                >
-                  Compare &amp; upgrade
-                </Button>
-              </Link>
+              {billing.canManage && (
+                <Link href={pricingHref}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<ArrowUpCircle className="h-4 w-4" />}
+                  >
+                    Compare &amp; upgrade
+                  </Button>
+                </Link>
+              )}
               <Link href={ROUTES.BILLING.CREDITS}>
                 <Button variant="outline" size="sm" leftIcon={<Coins className="h-4 w-4" />}>
                   Live usage
@@ -406,17 +411,18 @@ export default function PlanDetailPage() {
                   checkout link then.
                 </span>
               </p>
-              {new Date(pendingDowngrade.lockAfter).getTime() >= renderedAt && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => cancelDowngrade.mutate()}
-                  isLoading={cancelDowngrade.isPending}
-                  disabled={cancelDowngrade.isPending}
-                >
-                  Cancel downgrade
-                </Button>
-              )}
+              {new Date(pendingDowngrade.lockAfter).getTime() >= renderedAt &&
+                billing.canManage && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => cancelDowngrade.mutate()}
+                    isLoading={cancelDowngrade.isPending}
+                    disabled={cancelDowngrade.isPending}
+                  >
+                    Cancel downgrade
+                  </Button>
+                )}
             </div>
           </Card>
         )}

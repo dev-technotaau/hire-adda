@@ -18,6 +18,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import ResumeParseQuotaCard from '@/components/billing/ResumeParseQuotaCard';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import { upgradeService } from '@/services/upgrade.service';
@@ -196,6 +197,8 @@ export default function CreditsDashboardPage() {
 }
 
 function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }) {
+  // On a company's team, plan changes need "Buy and manage plans"
+  const billing = useBillingAccess();
   const pricingHref = usePricingHref();
   const queryClient = useQueryClient();
   const expiry = new Date(ent.validUntil);
@@ -272,7 +275,7 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
               — we&apos;ll send a checkout link then.
             </span>
           </p>
-          {!downgradeLocked && (
+          {!downgradeLocked && billing.canManage && (
             <Button
               variant="outline"
               size="sm"
@@ -357,11 +360,13 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
             </Button>
           </Link>
         )}
-        <Link href={pricingHref}>
-          <Button variant="outline" size="sm">
-            Upgrade
-          </Button>
-        </Link>
+        {billing.canManage && (
+          <Link href={pricingHref}>
+            <Button variant="outline" size="sm">
+              Upgrade
+            </Button>
+          </Link>
+        )}
         {ent.autoRenew && (
           <Link href="/billing/subscriptions">
             <Button variant="outline" size="sm">

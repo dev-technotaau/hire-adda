@@ -26,6 +26,7 @@ import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable } from '@/components/ui/data-table';
 import type { EditableField, RecordDetail, RecordVersion } from '@/types/external-jobs';
 import {
   CountTabs,
@@ -397,24 +398,45 @@ export default function RecordPage() {
               ]}
             />
             {decisions.scamRules && decisions.scamRules.length > 0 && (
-              <table className={`${T.table} mt-4`}>
-                <thead className={T.head}>
-                  <tr>
-                    <th className={T.th}>Scam rule</th>
-                    <th className={T.th}>Score</th>
-                    <th className={T.th}>Evidence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {decisions.scamRules.map((h, i) => (
-                    <tr key={i} className={T.row}>
-                      <td className={`${T.td} font-mono text-xs`}>{h.rule}</td>
-                      <td className={T.td}>{h.score}</td>
-                      <td className={`${T.td} text-xs`}>{h.evidence ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="mt-4">
+                <DataTable
+                  id="xj-record-scam-rules"
+                  data={decisions.scamRules}
+                  rowKey={(_h, i) => String(i)}
+                  exportCsv="scam-rules"
+                  search={false}
+                  tableClassName={T.table}
+                  headClassName={T.head}
+                  rowClassName={T.row}
+                  columns={[
+                    {
+                      id: 'rule',
+                      header: 'Scam rule',
+                      value: (h) => h.rule,
+                      headerClassName: T.th,
+                      cellClassName: `${T.td} font-mono text-xs`,
+                      cell: (h) => h.rule,
+                    },
+                    {
+                      id: 'score',
+                      header: 'Score',
+                      type: 'number',
+                      value: (h) => h.score,
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (h) => h.score,
+                    },
+                    {
+                      id: 'evidence',
+                      header: 'Evidence',
+                      value: (h) => h.evidence,
+                      headerClassName: T.th,
+                      cellClassName: `${T.td} text-xs`,
+                      cell: (h) => h.evidence ?? '—',
+                    },
+                  ]}
+                />
+              </div>
             )}
           </Section>
           <Section title="Deduplication">

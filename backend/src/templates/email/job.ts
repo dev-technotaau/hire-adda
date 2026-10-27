@@ -79,36 +79,42 @@ export const newApplicationForEmployer = (
   text: `Hi ${employerName}, ${candidateName} has applied for ${jobTitle}. Review the application: ${applicationLink}`,
 });
 
+/**
+ * The employer moved the application to "interview". The date and the way to
+ * join come from the hiring team (no interview date is stored yet), so the
+ * date shows only when one is passed.
+ */
 export const interviewScheduled = (
   candidateName: string,
   jobTitle: string,
-  date: string,
-  meetLink: string
+  companyName: string,
+  applicationLink: string,
+  date?: string | null
 ): EmailTemplate => ({
-  subject: `Interview Scheduled: ${jobTitle}`,
+  subject: `Interview Invitation: ${jobTitle} at ${companyName}`,
   html: emailLayout(
     `
         ${iconCircle('&#128197;', '#eef2ff')}
-        ${heading('Interview Scheduled')}
-        ${subtitle("You've been invited to an interview!")}
+        ${heading("You're Invited to Interview")}
+        ${subtitle(`${companyName} would like to meet you.`)}
         ${greeting(candidateName)}
-        ${paragraph(`Congratulations! The hiring team for the <strong>${jobTitle}</strong> role would like to schedule an interview with you.`)}
+        ${paragraph(`Congratulations! The hiring team at <strong>${companyName}</strong> would like to interview you for the <strong>${jobTitle}</strong> role.`)}
         ${infoBox([
           { label: 'Position', value: jobTitle },
-          { label: 'Date & Time', value: date },
-          { label: 'Format', value: 'Video Call' },
+          { label: 'Company', value: companyName },
+          { label: 'Date & Time', value: date || 'The hiring team will confirm it with you' },
         ])}
-        ${successBox('Please join the meeting 5 minutes before the scheduled time. Ensure your camera and microphone are working properly.')}
-        ${button('Join Interview', meetLink)}
+        ${successBox('Keep an eye on your email and Hire Adda notifications for the time and the joining details. Have your resume handy and read up on the role before you talk.')}
+        ${button('View Your Application', applicationLink)}
         ${divider()}
         ${smallText("If the button above doesn't work, copy and paste this link into your browser:")}
-        ${smallText(`<a href="${meetLink}" style="color:${BRAND.primary};word-break:break-all;">${meetLink}</a>`)}
-        ${paragraph('Need to reschedule? Please respond to this email as soon as possible.')}
+        ${smallText(`<a href="${applicationLink}" style="color:${BRAND.primary};word-break:break-all;">${applicationLink}</a>`)}
+        ${paragraph('If you need to reschedule, let the hiring team know as early as you can.')}
         ${signature()}
     `,
-    `Interview scheduled for ${jobTitle} on ${date}`
+    `${companyName} would like to interview you for ${jobTitle}`
   ),
-  text: `Hi ${candidateName}, your interview for ${jobTitle} is scheduled on ${date}. Join here: ${meetLink}. Please be ready 5 minutes early.`,
+  text: `Hi ${candidateName}, ${companyName} would like to interview you for ${jobTitle}.${date ? ` Date and time: ${date}.` : ' The hiring team will confirm the date and time with you.'} View your application: ${applicationLink}`,
 });
 
 export const jobOfferReceived = (

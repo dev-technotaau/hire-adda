@@ -82,6 +82,9 @@ export interface CompanyProfile {
   llpinNumber: string | null;
   tanNumber: string | null;
   isVerified: boolean;
+  /** Company integrity: CLEAR, UNDER_REVIEW (held: jobs paused, page hidden) or RESTRICTED */
+  integrityStatus?: 'CLEAR' | 'UNDER_REVIEW' | 'RESTRICTED';
+  integrityReason?: string | null;
   annualRevenueRange: string | null;
   fundingStage: FundingStage | null;
   totalFundingRaised: string | null;
@@ -101,7 +104,12 @@ export interface CompanyProfile {
   csrInitiatives: string | null;
   benefits: string[];
   structuredPerks: Array<{ category: string; perks: string[] }> | null;
-  workplacePolicies: Record<string, string> | null;
+  /**
+   * Saved as a list of { title, description }; rows from before that may be
+   * a { title: text } object. Read it through lib/company-profile's
+   * workplacePolicyList, which handles both.
+   */
+  workplacePolicies: Array<{ title: string; description?: string }> | Record<string, string> | null;
   interviewProcess: string | null;
   awardsRecognitions: Array<{
     title: string;
@@ -169,6 +177,8 @@ export interface CompanyProfile {
 }
 
 export interface UpdateCompanyRequest {
+  /** Company integrity: the matches confirmed as a different business (409 COMPANY_IDENTITY_CONFLICT) */
+  identityAcknowledged?: string[];
   accountType?: AccountType;
   hiringType?: HiringType;
   companyName?: string;

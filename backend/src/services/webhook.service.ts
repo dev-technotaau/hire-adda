@@ -36,10 +36,9 @@ async function eventOwners(event: string, payload: Record<string, unknown>): Pro
   } else if (event.startsWith('company.') || event.startsWith('verification.')) {
     const userId = id('userId');
     if (!userId) return [];
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the actor works in: a team member's change is the company's
+    const { findAccessibleCompany } = await import('./employer-context.service');
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) return [userId];
     companyId = company.id;
   }

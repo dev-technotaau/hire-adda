@@ -1,17 +1,35 @@
-import { Router } from 'express';
+import { requireTeamPermission } from '../middleware/team-permission';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import multer from 'multer';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requireMfaForAdmins } from '../middleware/require-mfa';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requireAnyPermission } from '../middleware/require-permission';
+import { employmentResponseLimiter, verificationSubmitLimiter } from '../middleware/rate-limit';
+import { AppError } from '../middleware/error';
 import * as verificationController from '../controllers/verification.controller';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
 import {
   requestVerificationSchema,
+  resubmitVerificationSchema,
   reviewVerificationSchema,
   escalateVerificationSchema,
+  revokeVerificationSchema,
+  revokeCompanyVerificationSchema,
+  verificationIdSchema,
+  setSlaDeadlineSchema,
+  setApprovalChainSchema,
+  approveAtLevelSchema,
+  employmentContactSchema,
+  employmentResponseSchema,
   listVerificationsSchema,
 } from '../schemas/verification.schema';
 import { audit } from '../middleware/audit';
@@ -32,20 +50,70 @@ const ALLOWED_DOCUMENT_TYPES = [
   'image/gif',
   'application/pdf',
 ];
+
+class UnsupportedFile extends Error {
+  constructor() {
+    super('Unsupported file type');
+  }
+}
+
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10, fieldSize: 16 * 1024 }, // 5MB
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_DOCUMENT_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error(`Invalid file type. Allowed: ${ALLOWED_DOCUMENT_TYPES.join(', ')}`));
+      cb(new UnsupportedFile());
     }
   },
 });
 
+/** A 400 the form shows next to the document field. */
+function documentError(message: string): AppError {
+  const err = new AppError(message, 400, 'VALIDATION_ERROR') as AppError & { details?: unknown };
+  err.details = [{ field: 'document', message, code: 'custom' }];
+  return err;
+}
+
+/** The single `document` upload, with upload errors turned into messages people can act on. */
+const documentUpload: RequestHandler = (req: Request, res: Response, next: NextFunction) =>
+  upload.single('document')(req, res, (err?: unknown) => {
+    if (!err) return next();
+    if (err instanceof UnsupportedFile) {
+      return next(documentError('Upload a PDF, JPG, PNG or WebP file'));
+    }
+    if (err instanceof multer.MulterError) {
+      return next(
+        documentError(
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'The document must be 5 MB or smaller'
+            : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
+              ? 'Attach one document'
+              : 'The upload could not be read. Please try again.'
+        )
+      );
+    }
+    return next(err);
+  });
+
+const ADMINS = restrictTo(Role.ADMIN, Role.SUPER_ADMIN);
+const CAN_VIEW = requireAnyPermission(
+  'verifications.candidate.view',
+  'verifications.employer.view'
+);
+const CAN_APPROVE = requireAnyPermission(
+  'verifications.candidate.approve',
+  'verifications.employer.approve'
+);
+
 // Public: Employer response to employment verification (no auth required)
-router.post('/employment-response/:token', verificationController.processEmploymentResponse);
+router.post(
+  '/employment-response/:token',
+  employmentResponseLimiter,
+  validate(employmentResponseSchema),
+  verificationController.processEmploymentResponse
+);
 
 router.use(protect);
 // Admins need MFA here too; candidates and employers are unaffected.
@@ -54,53 +122,77 @@ router.use(requireMfaForAdmins);
 // User: Request Verification
 router.post(
   '/request',
-  upload.single('document'),
+  requireTeamPermission('company.verification'),
+  verificationSubmitLimiter,
+  documentUpload,
   validate(requestVerificationSchema),
   verificationController.requestVerification
 );
 
-// Admin: Get Pending
-router.get(
-  '/pending',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
-  verificationController.getPendingVerifications
+// User: answer "changes requested" with new details and/or a new document
+router.post(
+  '/:id/resubmit',
+  requireTeamPermission('company.verification'),
+  verificationSubmitLimiter,
+  documentUpload,
+  validate(resubmitVerificationSchema),
+  verificationController.resubmitVerification
 );
+
+// Admin: Get Pending
+router.get('/pending', ADMINS, CAN_VIEW, verificationController.getPendingVerifications);
 
 // Admin: Review Request
 router.post(
   '/:id/review',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
   validate(reviewVerificationSchema),
   verificationController.reviewVerification
 );
 
+// Admin: withdraw an approval (an employer's takes the company badge with it)
+router.post(
+  '/:id/revoke',
+  ADMINS,
+  requireAnyPermission('verifications.candidate.revoke', 'verifications.employer.revoke'),
+  validate(revokeVerificationSchema),
+  verificationController.revokeVerification
+);
+
+// Admin: take a company's verified badge off, however it was granted
+router.post(
+  '/company/:userId/revoke',
+  ADMINS,
+  requireAnyPermission('verifications.employer.revoke'),
+  validate(revokeCompanyVerificationSchema),
+  verificationController.revokeCompanyVerification
+);
+
 // User: Get my verifications
-router.get('/mine', verificationController.getMyVerifications);
+router.get(
+  '/mine',
+  requireTeamPermission('company.verification'),
+  verificationController.getMyVerifications
+);
 
 // Admin: Get all verifications (not just pending)
 router.get(
   '/all',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
+  ADMINS,
+  CAN_VIEW,
   validate(listVerificationsSchema),
   verificationController.getAllVerifications
 );
 
 // Admin: Verification stats
-router.get(
-  '/stats',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.view', 'verifications.employer.view'),
-  verificationController.getVerificationStats
-);
+router.get('/stats', ADMINS, CAN_VIEW, verificationController.getVerificationStats);
 
 // Admin: Escalate verification
 router.post(
   '/:id/escalate',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
   validate(escalateVerificationSchema),
   audit('VERIFICATION_ESCALATE', 'Verification'),
   verificationController.escalateVerification
@@ -109,8 +201,9 @@ router.post(
 // Admin: Send employment verification contact email
 router.post(
   '/:id/employment-contact',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
+  validate(employmentContactSchema),
   audit('EMPLOYMENT_VERIFICATION_CONTACT', 'Verification'),
   verificationController.sendEmploymentContact
 );
@@ -118,22 +211,67 @@ router.post(
 // Admin: SLA & Approval Chain
 router.patch(
   '/:id/sla',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
+  validate(setSlaDeadlineSchema),
   verificationController.setSlaDeadline
 );
 router.post(
   '/:id/approval-chain',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
+  validate(setApprovalChainSchema),
   verificationController.setApprovalChain
+);
+router.delete(
+  '/:id/approval-chain',
+  ADMINS,
+  CAN_APPROVE,
+  validate(verificationIdSchema),
+  verificationController.clearApprovalChain
+);
+router.get(
+  '/:id/approvers',
+  ADMINS,
+  CAN_APPROVE,
+  validate(verificationIdSchema),
+  verificationController.getEligibleApprovers
 );
 router.post(
   '/:id/approve-level',
-  restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
-  requireAnyPermission('verifications.candidate.approve', 'verifications.employer.approve'),
+  ADMINS,
+  CAN_APPROVE,
+  validate(approveAtLevelSchema),
   audit('VERIFICATION_LEVEL_APPROVE', 'Verification'),
   verificationController.approveAtLevel
+);
+
+// Ask the GST registry about the request's GSTIN (company integrity). A paid
+// lookup when a provider is configured: kept, so it isn't repeated.
+router.post(
+  '/:id/registry',
+  ADMINS,
+  requireAnyPermission('verifications.employer.approve', 'verifications.employer.view'),
+  validate(verificationIdSchema),
+  verificationController.registryLookup
+);
+
+// The evidence: the requester's own, or a reviewer with the Documents grant.
+// After the static GETs above, so `/mine`, `/all`… never match `:id`.
+router.get(
+  '/:id/document',
+  requireTeamPermission('company.verification'),
+  validate(verificationIdSchema),
+  verificationController.getVerificationDocument
+);
+
+// Admin: one request with its history and checks
+router.get(
+  '/:id',
+  ADMINS,
+  CAN_VIEW,
+  validate(verificationIdSchema),
+  verificationController.getVerificationDetail
 );
 
 export default router;

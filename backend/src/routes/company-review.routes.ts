@@ -30,6 +30,7 @@ import { Router } from 'express';
 import { Role } from '@prisma/client';
 import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireTeamPermission } from '../middleware/team-permission';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { requirePermission } from '../middleware/require-permission';
 import {
@@ -79,12 +80,25 @@ router.get('/candidate/reviews', protect, restrictTo(Role.CANDIDATE), ctrl.listO
 router.delete('/candidate/reviews/:id', protect, restrictTo(Role.CANDIDATE), ctrl.deleteOwnReview);
 
 // ── Employer ─────────────────────────────────────────────────────────
-router.get('/employer/reviews', protect, restrictTo(Role.EMPLOYER), ctrl.listEmployerReviews);
-router.get('/employer/reviews/stats', protect, restrictTo(Role.EMPLOYER), ctrl.employerStats);
+router.get(
+  '/employer/reviews',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  requireTeamPermission('analytics.view'),
+  ctrl.listEmployerReviews
+);
+router.get(
+  '/employer/reviews/stats',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  requireTeamPermission('analytics.view'),
+  ctrl.employerStats
+);
 router.post(
   '/employer/reviews/:id/report',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('company.edit'),
   reviewReportLimiter,
   ctrl.employerReportReview
 );

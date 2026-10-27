@@ -9,13 +9,18 @@ import {
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import { getSignedDownloadUrl } from './storage.service';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
+import crypto from 'crypto';
+import path from 'path';
+import { downloadFileFromR2, putBufferToR2 } from './storage.service';
 import type { DecideClaimInput, ListClaimsQuery } from '../schemas/company-claim.schema';
 import {
   CLAIM_TARGET_SELECT,
+  DOCUMENT_FOLDER,
   INFO_LINK_DAYS,
   ONBOARD_LINK_DAYS,
   claimabilityOf,
+  verifiedPanHolder,
   daysFromNow,
   discardFiles,
   newLinkToken,
@@ -29,6 +34,19 @@ import {
   claimRejectedEmail,
 } from '../templates/email/company-claim';
 import { frontendUrl, sendClaimEmail } from './company-claim-notify';
+import { forensicsOf } from '../utils/document-forensics';
+import { emailDomainOf, isDisposableDomain, isFreeMailDomain } from '../utils/email-domain';
+import { domainHealth } from '../utils/domain-health';
+import { legalIdentityChecks } from '../utils/legal-identity';
+import { companyDomainOf, nameSimilarity } from '../ingest/companies/resolve';
+import { isIdentityBlocked, likeNameKey } from './company-identity.service';
+import {
+  REGISTRY_OVERRIDE_MIN_NOTE,
+  cachedGstinLookup,
+  registryChecks,
+  registryConfigured,
+  registryRedFlag,
+} from './legal-registry.service';
 
 /**
  * Company claims: the reviewers' side (Super Admin → Company Claims)
@@ -36,8 +54,8 @@ import { frontendUrl, sendClaimEmail } from './company-claim-notify';
  *
  * The queue, a claim with everything a reviewer weighs (the company, its
  * current owner account for a registered company, other claims, clashes of
- * GSTIN or CIN with other companies), the documents through signed URLs
- * (each opening is logged), and the three decisions. Each decision changes
+ * GSTIN or CIN with other companies), the documents (sent by the API; each
+ * opening is logged), and the three decisions. Each decision changes
  * the claim only from the states it allows, in one conditional update, so two
  * reviewers deciding at once can't both win.
  */
@@ -54,7 +72,6 @@ const REJECTABLE: CompanyClaimRequestStatus[] = [
 export const ONBOARD_WINDOW_DAYS = 30;
 /** Documents of a closed (rejected, expired, cancelled) claim are deleted after this many days. */
 export const CLOSED_DOCUMENT_RETENTION_DAYS = 90;
-const DOCUMENT_URL_SECONDS = 300;
 
 const fullName = (first: string, last: string) => `${first} ${last}`.trim();
 
@@ -81,7 +98,8 @@ const LIST_SELECT = {
   _count: { select: { documents: true } },
 } satisfies Prisma.CompanyClaimSelect;
 
-export async function listClaims(q: ListClaimsQuery) {
+/** `columnSort`: a column picked in the table header; it wins over `q.sort`. */
+export async function listClaims(q: ListClaimsQuery, columnSort?: ListSort) {
   const term = q.q?.trim();
   const where: Prisma.CompanyClaimWhereInput = {
     ...(q.status?.length ? { status: { in: q.status } } : {}),
@@ -106,7 +124,21 @@ export async function listClaims(q: ListClaimsQuery) {
     prisma.companyClaim.findMany({
       where,
       select: LIST_SELECT,
-      orderBy: { createdAt: q.sort === 'newest' ? 'desc' : 'asc' },
+      orderBy: listOrderBy<Prisma.CompanyClaimOrderByWithRelationInput>(
+        columnSort,
+        {
+          reference: (o) => ({ reference: o }),
+          company: (o) => ({ company: { companyName: o } }),
+          claimant: (o) => [{ firstName: o }, { lastName: o }],
+          subject: (o) => ({ subject: o }),
+          status: (o) => ({ status: o }),
+          documents: (o) => ({ documents: { _count: o } }),
+          createdAt: (o) => ({ createdAt: o }),
+          updatedAt: (o) => ({ updatedAt: o }),
+        },
+        { createdAt: q.sort === 'newest' ? 'desc' : 'asc' },
+        (o) => ({ id: o })
+      ),
       skip: (q.page - 1) * q.limit,
       take: q.limit,
     }),
@@ -144,6 +176,7 @@ export async function getClaim(id: string) {
       company: {
         select: {
           ...CLAIM_TARGET_SELECT,
+          integrityStatus: true,
           panNumber: true,
           addressLine1: true,
           addressLine2: true,
@@ -180,6 +213,8 @@ export async function getClaim(id: string) {
           sizeBytes: true,
           round: true,
           createdAt: true,
+          sha256: true,
+          forensics: true,
         },
         orderBy: [{ round: 'asc' }, { createdAt: 'asc' }],
       },
@@ -239,6 +274,7 @@ export async function getClaim(id: string) {
       : Promise.resolve(null),
   ]);
   const names = await namesOf([claim.reviewedBy, ...claim.events.map((e) => e.actorId)]);
+  const integrity = await integritySignals(claim);
   const verdict = claimabilityOf(claim.company);
   const { user: owner, ...company } = claim.company;
   const ownerChanged =
@@ -267,7 +303,12 @@ export async function getClaim(id: string) {
     ownerStats: ownerStats
       ? { teamSeats: ownerStats[0], nativeJobs: ownerStats[1], pendingVerifications: ownerStats[2] }
       : null,
-    documents: claim.documents,
+    documents: claim.documents.map(({ sha256, forensics, ...d }) => ({
+      ...d,
+      forensics: forensicsOf(forensics),
+      // The same file elsewhere: another claim, or a verification request
+      sameFileElsewhere: integrity.duplicateFiles[sha256] ?? { claims: 0, verifications: 0 },
+    })),
     events: claim.events.map((e) => ({
       ...e,
       actorName: e.actorId ? (names[e.actorId] ?? 'Admin') : null,
@@ -283,7 +324,127 @@ export async function getClaim(id: string) {
       currentGstMismatch: Boolean(
         claim.gstNumber && company.gstNumber && company.gstNumber !== claim.gstNumber
       ),
+      // Company integrity
+      identityChecks: integrity.identityChecks,
+      registry: integrity.registry,
+      registryConfigured: registryConfigured(),
+      panClashes: integrity.panClashes,
+      legalNameMatch: integrity.legalNameMatch,
+      ipReuse: integrity.ipReuse,
+      emailRisk: integrity.emailRisk,
+      domain: integrity.domain,
+      openCases: integrity.openCases,
+      integrityStatus: claim.company.integrityStatus,
     },
+  };
+}
+
+/** What company integrity knows about a claim, for the reviewer. */
+async function integritySignals(claim: {
+  id: string;
+  companyId: string;
+  email: string;
+  ipHash: string | null;
+  legalName: string;
+  relationship: string;
+  lastName: string;
+  gstNumber: string | null;
+  panNumber: string;
+  cinNumber: string | null;
+  llpinNumber: string | null;
+  website: string | null;
+  state: string;
+  company: { companyName: string; website: string | null; primaryDomain: string | null };
+  documents: Array<{ sha256: string }>;
+}) {
+  const hashes = [...new Set(claim.documents.map((d) => d.sha256))];
+  const domain =
+    companyDomainOf(claim.website) ??
+    claim.company.primaryDomain ??
+    companyDomainOf(claim.company.website);
+  const emailDomain = emailDomainOf(claim.email);
+  const [claimDocs, verificationDocs, ipReuse, panClashes, registry, openCases, health] =
+    await Promise.all([
+      hashes.length
+        ? prisma.companyClaimDocument.findMany({
+            where: { sha256: { in: hashes }, claimId: { not: claim.id } },
+            select: { sha256: true },
+          })
+        : Promise.resolve([]),
+      hashes.length
+        ? prisma.verificationRequest.findMany({
+            where: { documentSha256: { in: hashes } },
+            select: { documentSha256: true },
+          })
+        : Promise.resolve([]),
+      claim.ipHash
+        ? prisma.companyClaim.count({
+            where: {
+              ipHash: claim.ipHash,
+              id: { not: claim.id },
+              email: { not: claim.email },
+              createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+            },
+          })
+        : Promise.resolve(0),
+      prisma.companyProfile.findMany({
+        where: {
+          id: { not: claim.companyId },
+          mergedIntoId: null,
+          OR: [
+            { panNumber: { equals: claim.panNumber, mode: 'insensitive' } },
+            { gstNumber: { contains: claim.panNumber, mode: 'insensitive' } },
+          ],
+        },
+        select: { id: true, companyName: true, slug: true, isVerified: true },
+        take: 5,
+      }),
+      cachedGstinLookup(claim.gstNumber),
+      prisma.companyIdentityCase.findMany({
+        where: {
+          status: 'OPEN',
+          OR: [{ subjectCompanyId: claim.companyId }, { matchedCompanyId: claim.companyId }],
+        },
+        select: { id: true, reference: true, kind: true, severity: true },
+        take: 10,
+      }),
+      domainHealth(domain),
+    ]);
+  const duplicateFiles: Record<string, { claims: number; verifications: number }> = {};
+  for (const h of hashes) {
+    duplicateFiles[h] = {
+      claims: claimDocs.filter((d) => d.sha256 === h).length,
+      verifications: verificationDocs.filter((d) => d.documentSha256 === h).length,
+    };
+  }
+  const legalKey = likeNameKey(claim.legalName);
+  const companyKey = likeNameKey(claim.company.companyName);
+  return {
+    duplicateFiles,
+    identityChecks: [
+      ...legalIdentityChecks({
+        legalName: claim.legalName,
+        gstin: claim.gstNumber,
+        pan: claim.panNumber,
+        cin: claim.cinNumber,
+        llpin: claim.llpinNumber,
+        state: claim.state,
+        personSurname: claim.relationship === 'FOUNDER_OWNER' ? claim.lastName : null,
+      }),
+      ...(await registryChecks(registry, { name: claim.legalName, state: claim.state })),
+    ],
+    registry,
+    panClashes,
+    legalNameMatch:
+      legalKey && companyKey ? Math.round(nameSimilarity(legalKey, companyKey) * 100) : null,
+    ipReuse,
+    emailRisk: {
+      domain: emailDomain,
+      freeMail: isFreeMailDomain(emailDomain),
+      disposable: isDisposableDomain(emailDomain),
+    },
+    domain: health,
+    openCases,
   };
 }
 
@@ -311,18 +472,31 @@ function omitSecrets<T extends Record<string, unknown>>(claim: T) {
   return rest;
 }
 
-/** A short-lived link to one document; every opening is on the claim's timeline. */
-export async function documentUrl(args: { claimId: string; documentId: string; actorId: string }) {
+/**
+ * One document's bytes, for the API to send; every opening is on the claim's
+ * timeline.
+ *
+ * Not a signed link: the bucket is also served publicly (R2_PUBLIC_URL) and
+ * a presigned URL carries the object key, so whoever held one — a reviewer's
+ * browser history, a forwarded link — could rebuild a permanent public
+ * address. Here the key never leaves the server.
+ */
+export async function documentFile(args: { claimId: string; documentId: string; actorId: string }) {
   const doc = await prisma.companyClaimDocument.findFirst({
     where: { id: args.documentId, claimId: args.claimId },
     select: { id: true, storageKey: true, fileName: true, mimeType: true, kind: true },
   });
   if (!doc) throw new AppError('Document not found', 404);
-  let url: string;
+  let buffer: Buffer;
   try {
-    url = await getSignedDownloadUrl(doc.storageKey, DOCUMENT_URL_SECONDS);
+    buffer = await downloadFileFromR2(doc.storageKey);
   } catch {
     throw new AppError("The document couldn't be opened right now. Try again.", 503);
+  }
+  // Stored before Oct 2026 and opened through signed links: give it a key
+  // nobody has seen
+  if (!doc.storageKey.startsWith(`${DOCUMENT_FOLDER}/`)) {
+    await moveToPrivateFolder(doc, buffer);
   }
   await prisma.companyClaimEvent.create({
     data: {
@@ -332,12 +506,31 @@ export async function documentUrl(args: { claimId: string; documentId: string; a
       data: { documentId: doc.id, kind: doc.kind, fileName: doc.fileName },
     },
   });
-  return {
-    url,
-    fileName: doc.fileName,
-    mimeType: doc.mimeType,
-    expiresInSeconds: DOCUMENT_URL_SECONDS,
-  };
+  return { buffer, fileName: doc.fileName, mimeType: doc.mimeType };
+}
+
+/** Copy a document to a fresh key in the private folder, then delete the old object. */
+async function moveToPrivateFolder(
+  doc: { id: string; storageKey: string; mimeType: string },
+  buffer: Buffer
+): Promise<void> {
+  const newKey = `${DOCUMENT_FOLDER}/${crypto.randomUUID()}${path.extname(doc.storageKey)}`;
+  try {
+    // The bytes were scanned when they were uploaded
+    await putBufferToR2(buffer, newKey, doc.mimeType);
+    const moved = await prisma.companyClaimDocument.updateMany({
+      where: { id: doc.id, storageKey: doc.storageKey },
+      data: { storageKey: newKey },
+    });
+    // Moved by a second opening at the same moment: keep theirs
+    await discardFiles([moved.count === 0 ? newKey : doc.storageKey]);
+  } catch (err) {
+    logger.warn('Company claim document not moved to the private folder', {
+      documentId: doc.id,
+      err: err instanceof Error ? err.message : err,
+    });
+    await discardFiles([newKey]);
+  }
 }
 
 const CHANGED = () =>
@@ -416,6 +609,46 @@ export async function decideClaim(args: { id: string; actorId: string; input: De
         );
       }
     }
+    const panHolder = await verifiedPanHolder(claim.panNumber, claim.companyId);
+    if (panHolder) {
+      throw new AppError(
+        `${panHolder.companyName} is already verified on Hire Adda with this PAN (the same legal entity). Merge or link the page instead of approving a second company.`,
+        409,
+        'CLAIM_LEGAL_ID_TAKEN'
+      );
+    }
+    if (
+      await isIdentityBlocked([
+        { type: 'GSTIN', value: claim.gstNumber },
+        { type: 'PAN', value: claim.panNumber },
+        { type: 'CIN', value: claim.cinNumber },
+        { type: 'LLPIN', value: claim.llpinNumber },
+        { type: 'EMAIL', value: claim.email },
+        { type: 'DOMAIN', value: emailDomainOf(claim.email) },
+      ])
+    ) {
+      throw new AppError(
+        'One of these details is on the integrity blocklist. Check Company Integrity before approving.',
+        409,
+        'CLAIM_BLOCKED'
+      );
+    }
+    // The GST registry against the claim's GSTIN (never issued, or not
+    // active): approving takes the reviewer's explicit override and reason
+    let registryOverride: {
+      code: string;
+      gstin: string;
+      status: string | null;
+      reason: string;
+    } | null = null;
+    const flag = await registryRedFlag(claim.gstNumber, claim.legalName);
+    if (flag) {
+      const reason = input.registryOverrideNote?.trim() ?? '';
+      if (!input.registryOverride || reason.length < REGISTRY_OVERRIDE_MIN_NOTE) {
+        throw new AppError(flag.message, 409, flag.code);
+      }
+      registryOverride = { code: flag.code, gstin: flag.gstin, status: flag.status, reason };
+    }
     const link = newLinkToken();
     const expiresAt = daysFromNow(ONBOARD_LINK_DAYS);
     await prisma.$transaction(async (tx) => {
@@ -436,6 +669,12 @@ export async function decideClaim(args: { id: string; actorId: string; input: De
         },
       });
       if (won.count === 0) throw CHANGED();
+      const eventData = {
+        ...(claim.subject === CompanyClaimSubject.REGISTERED_ACCOUNT
+          ? { removeTeamMembers: input.removeTeamMembers }
+          : {}),
+        ...(registryOverride ? { registryOverride } : {}),
+      };
       await tx.companyClaimEvent.create({
         data: {
           claimId: claim.id,
@@ -443,10 +682,7 @@ export async function decideClaim(args: { id: string; actorId: string; input: De
           actorId: args.actorId,
           message: input.message ?? null,
           note: input.note ?? null,
-          data:
-            claim.subject === CompanyClaimSubject.REGISTERED_ACCOUNT
-              ? { removeTeamMembers: input.removeTeamMembers }
-              : undefined,
+          data: Object.keys(eventData).length ? eventData : undefined,
         },
       });
     });
@@ -773,4 +1009,25 @@ export async function runClaimMaintenance(): Promise<{
   };
   logger.info('Company claim upkeep', summary);
   return summary;
+}
+
+/** The GST registry's answer for a claim's GSTIN (company integrity); `force` asks again. */
+export async function registryForClaim(id: string, force: boolean) {
+  if (!registryConfigured()) {
+    throw new AppError(
+      'No GST registry is configured. Check the GSTIN by hand on https://services.gst.gov.in/services/searchtp.',
+      409,
+      'REGISTRY_NOT_CONFIGURED'
+    );
+  }
+  const claim = await prisma.companyClaim.findUnique({
+    where: { id },
+    select: { gstNumber: true, legalName: true },
+  });
+  if (!claim) throw new AppError('Claim not found', 404);
+  if (!claim.gstNumber) throw new AppError('This claim has no GSTIN.', 400, 'NO_GSTIN');
+  const { lookupGstin } = await import('./legal-registry.service');
+  const record = await lookupGstin(claim.gstNumber, { force, businessName: claim.legalName });
+  if (!record) throw new AppError('The GSTIN is not in a valid format.', 400, 'INVALID_GSTIN');
+  return record;
 }

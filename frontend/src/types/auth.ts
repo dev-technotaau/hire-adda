@@ -40,6 +40,25 @@ export interface RegisterRequest {
   role: 'CANDIDATE' | 'EMPLOYER';
   mobileNumber?: string;
   companyName?: string;
+  /**
+   * Company integrity (employers): what the person chose when their company
+   * matched one already on Hire Adda. NEW: register it (acknowledging the
+   * verified companies it resembles); JOIN: ask to join `joinCompanyId`.
+   */
+  companyIntent?: 'NEW' | 'JOIN';
+  joinCompanyId?: string;
+  joinMessage?: string;
+  /** Their job title at that company, shown with the request */
+  joinTitle?: string;
+  /**
+   * Signing up from a team invitation (employers): the account has no
+   * company of its own and joins the inviting company's team once its
+   * email is confirmed.
+   */
+  inviteToken?: string;
+  identityAcknowledged?: string[];
+  /** Unclaimed pages the person says are their company */
+  linkUnclaimedIds?: string[];
 }
 
 export interface AuthResponse {

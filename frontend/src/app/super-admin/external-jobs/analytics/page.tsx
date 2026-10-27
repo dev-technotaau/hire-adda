@@ -20,6 +20,7 @@ import Button from '@/components/ui/Button';
 import { PERM } from '@/constants/permissions';
 import { FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import type {
   Analytics,
   AnalyticsFilter,
@@ -936,39 +937,89 @@ function RunsSection({ d }: { d: Analytics }) {
           />
         </Stats>
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="overflow-x-auto lg:col-span-2">
-            <table className={T.table}>
-              <thead className={T.head}>
-                <tr>
-                  <th className={T.th}>Source</th>
-                  <th className={T.th}>Operation</th>
-                  <th className={`${T.th} text-right`}>Runs</th>
-                  <th className={`${T.th} text-right`}>Success</th>
-                  <th className={`${T.th} text-right`}>Partial</th>
-                  <th className={`${T.th} text-right`}>Suspect</th>
-                  <th className={`${T.th} text-right`}>Failed</th>
-                  <th className={`${T.th} text-right`}>p50 / p95</th>
-                  <th className={`${T.th} text-right`}>Items/run</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.table.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-3 py-6 text-center text-[var(--text-muted)]">
-                      No runs in this period.
-                    </td>
-                  </tr>
-                )}
-                {r.table.map((row) => (
-                  <tr key={`${row.source}-${row.operation}`} className={T.row}>
-                    <td className={T.td}>{row.source}</td>
-                    <td className={T.td}>{humanise(row.operation)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtNum(row.runs)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtPct(row.successPct)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtPct(row.partialPct)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtPct(row.suspectPct)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtPct(row.failurePct)}</td>
-                    <td className={`${T.td} text-right tabular-nums`}>
+          <div className="min-w-0 lg:col-span-2">
+            <DataTable
+              id="xj-analytics-runs"
+              data={r.table}
+              rowKey={(row) => `${row.source}-${row.operation}`}
+              exportCsv="run-reliability"
+              searchPlaceholder="Search sources…"
+              tableClassName={T.table}
+              headClassName={T.head}
+              rowClassName={T.row}
+              emptyText="No runs in this period."
+              columns={[
+                {
+                  id: 'source',
+                  header: 'Source',
+                  type: 'enum',
+                  filter: true,
+                  value: (row) => row.source,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (row) => row.source,
+                },
+                {
+                  id: 'operation',
+                  header: 'Operation',
+                  type: 'enum',
+                  filter: true,
+                  value: (row) => humanise(row.operation),
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (row) => humanise(row.operation),
+                },
+                {
+                  id: 'runs',
+                  header: 'Runs',
+                  type: 'number',
+                  value: (row) => row.runs,
+                  headerClassName: `${T.th} text-right`,
+                  cellClassName: `${T.td} text-right tabular-nums`,
+                  cell: (row) => fmtNum(row.runs),
+                },
+                ...(
+                  [
+                    ['successPct', 'Success'],
+                    ['partialPct', 'Partial'],
+                    ['suspectPct', 'Suspect'],
+                    ['failurePct', 'Failed'],
+                  ] as const
+                ).map(
+                  ([key, label]): DataTableColumn<(typeof r.table)[number]> => ({
+                    id: key,
+                    header: label,
+                    type: 'number',
+                    value: (row) => row[key],
+                    headerClassName: `${T.th} text-right`,
+                    cellClassName: `${T.td} text-right tabular-nums`,
+                    cell: (row) => fmtPct(row[key]),
+                  }),
+                ),
+                {
+                  id: 'cancelled',
+                  header: 'Cancelled',
+                  type: 'number',
+                  defaultHidden: true,
+                  value: (row) => row.cancelled,
+                  headerClassName: `${T.th} text-right`,
+                  cellClassName: `${T.td} text-right tabular-nums`,
+                  cell: (row) => fmtNum(row.cancelled),
+                },
+                {
+                  id: 'duration',
+                  header: 'p50 / p95',
+                  label: 'Duration p50 / p95',
+                  type: 'number',
+                  value: (row) => row.durationP50Ms,
+                  exportValue: (row) =>
+                    `${row.durationP50Ms === null ? '—' : `${Math.round(row.durationP50Ms / 1000)} s`} / ${
+                      row.durationP95Ms === null ? '—' : `${Math.round(row.durationP95Ms / 1000)} s`
+                    }`,
+                  headerClassName: `${T.th} text-right`,
+                  cellClassName: `${T.td} text-right tabular-nums`,
+                  cell: (row) => (
+                    <>
                       {row.durationP50Ms === null
                         ? '—'
                         : `${Math.round(row.durationP50Ms / 1000)} s`}{' '}
@@ -976,12 +1027,20 @@ function RunsSection({ d }: { d: Analytics }) {
                       {row.durationP95Ms === null
                         ? '—'
                         : `${Math.round(row.durationP95Ms / 1000)} s`}
-                    </td>
-                    <td className={`${T.td} text-right tabular-nums`}>{fmtNum(row.itemsPerRun)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </>
+                  ),
+                },
+                {
+                  id: 'itemsPerRun',
+                  header: 'Items/run',
+                  type: 'number',
+                  value: (row) => row.itemsPerRun,
+                  headerClassName: `${T.th} text-right`,
+                  cellClassName: `${T.td} text-right tabular-nums`,
+                  cell: (row) => fmtNum(row.itemsPerRun),
+                },
+              ]}
+            />
           </div>
           <div>
             <h3 className="mb-2 text-sm font-semibold">HTTP responses</h3>
@@ -1327,49 +1386,93 @@ function BySourceSection({ d }: { d: Analytics }) {
   const rows = useMemo(() => [...d.bySource].sort((a, b) => b.active - a.active), [d.bySource]);
   return (
     <Section title="By source" bodyClassName="p-0">
-      <div className="overflow-x-auto">
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Source</th>
-              <th className={T.th}>Route</th>
-              <th className={`${T.th} text-right`}>Live (last day)</th>
-              <th className={`${T.th} text-right`}>Added</th>
-              <th className={`${T.th} text-right`}>Published</th>
-              <th className={`${T.th} text-right`}>Closed</th>
-              <th className={`${T.th} text-right`}>Views</th>
-              <th className={`${T.th} text-right`}>Apply clicks</th>
-              <th className={`${T.th} text-right`}>Dead links</th>
-              <th className={`${T.th} text-right`}>Est. revenue</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={10} className="px-3 py-6 text-center text-[var(--text-muted)]">
-                  No sources in scope.
-                </td>
-              </tr>
-            )}
-            {rows.map((s) => (
-              <tr key={s.sourceId} className={T.row}>
-                <td className={T.td}>
+      <div className="p-3">
+        <DataTable
+          id="xj-analytics-by-source"
+          data={rows}
+          rowKey={(s) => s.sourceId}
+          exportCsv="analytics-by-source"
+          searchPlaceholder="Search sources…"
+          tableClassName={`${T.table} min-w-[900px]`}
+          headClassName={T.head}
+          rowClassName={T.row}
+          emptyText="No sources in scope."
+          columns={[
+            {
+              id: 'source',
+              header: 'Source',
+              value: (s) => s.source,
+              searchText: (s) => MEDIUM_LABEL[s.medium],
+              headerClassName: T.th,
+              cellClassName: T.td,
+              cell: (s) => (
+                <>
                   {s.source}
                   <div className="text-xs text-[var(--text-muted)]">{MEDIUM_LABEL[s.medium]}</div>
-                </td>
-                <td className={T.td}>{s.route}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.active)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.added)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.published)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.closed)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.views)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtNum(s.clicks)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>{fmtPct(s.deadLinkRatePct)}</td>
-                <td className={`${T.td} text-right tabular-nums`}>₹{fmtNum(s.estRevenueInr)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </>
+              ),
+            },
+            {
+              id: 'medium',
+              header: 'Medium',
+              type: 'enum',
+              filter: true,
+              defaultHidden: true,
+              value: (s) => MEDIUM_LABEL[s.medium],
+              headerClassName: T.th,
+              cellClassName: T.td,
+              cell: (s) => MEDIUM_LABEL[s.medium],
+            },
+            {
+              id: 'route',
+              header: 'Route',
+              type: 'enum',
+              filter: true,
+              value: (s) => s.route,
+              headerClassName: T.th,
+              cellClassName: T.td,
+              cell: (s) => s.route,
+            },
+            ...(
+              [
+                ['active', 'Live (last day)'],
+                ['added', 'Added'],
+                ['published', 'Published'],
+                ['closed', 'Closed'],
+                ['views', 'Views'],
+                ['clicks', 'Apply clicks'],
+              ] as const
+            ).map(
+              ([key, label]): DataTableColumn<(typeof rows)[number]> => ({
+                id: key,
+                header: label,
+                type: 'number',
+                value: (s) => s[key],
+                headerClassName: `${T.th} text-right`,
+                cellClassName: `${T.td} text-right tabular-nums`,
+                cell: (s) => fmtNum(s[key]),
+              }),
+            ),
+            {
+              id: 'deadLinks',
+              header: 'Dead links',
+              type: 'number',
+              value: (s) => s.deadLinkRatePct,
+              headerClassName: `${T.th} text-right`,
+              cellClassName: `${T.td} text-right tabular-nums`,
+              cell: (s) => fmtPct(s.deadLinkRatePct),
+            },
+            {
+              id: 'revenue',
+              header: 'Est. revenue',
+              type: 'number',
+              value: (s) => s.estRevenueInr,
+              headerClassName: `${T.th} text-right`,
+              cellClassName: `${T.td} text-right tabular-nums`,
+              cell: (s) => `₹${fmtNum(s.estRevenueInr)}`,
+            },
+          ]}
+        />
       </div>
     </Section>
   );

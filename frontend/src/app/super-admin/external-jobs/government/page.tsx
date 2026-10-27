@@ -18,6 +18,7 @@ import {
   Notice,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -30,6 +31,7 @@ import {
   useAct,
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -146,6 +148,110 @@ function FlagsTab({ canEdit, onEnter }: { canEdit: boolean; onEnter: (flag: GovF
       success: 'Dismissed',
     });
   }
+  const flagColumns: DataTableColumn<GovFlag>[] = [
+    {
+      id: 'link',
+      header: 'Link',
+      value: (f) => f.title ?? f.url,
+      searchText: (f) => f.url,
+      exportValue: (f) => (f.title ? `${f.title} (${f.url})` : f.url),
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (f) => (
+        <>
+          <a
+            href={f.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="inline-flex items-start gap-1 font-medium hover:underline"
+          >
+            {f.title ?? f.url} <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          </a>
+          {f.title && (
+            <div className="truncate font-mono text-xs text-[var(--text-muted)]">{f.url}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'foundOn',
+      header: 'Found on',
+      type: 'enum',
+      filter: true,
+      value: (f) => f.watch.name,
+      searchText: (f) => f.watch.domain,
+      exportValue: (f) =>
+        `${f.watch.name} (${f.watch.domain}, ${TERMS_LABEL[f.watch.copyrightTerms]})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (f) => (
+        <>
+          {f.watch.name}
+          <div className="text-xs text-[var(--text-muted)]">
+            {f.watch.domain} · {TERMS_LABEL[f.watch.copyrightTerms]}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'due',
+      header: status === 'OPEN' ? 'Due' : 'Handled',
+      label: status === 'OPEN' ? 'Due' : 'Handled',
+      type: status === 'OPEN' ? 'number' : 'date',
+      sortDescFirst: false,
+      value: (f) => (status === 'OPEN' ? f.msLeft : f.enteredAt),
+      exportValue: (f) =>
+        status === 'OPEN'
+          ? fmtMsLeft(f.msLeft)
+          : [fmtDateTime(f.enteredAt), f.externalId, f.note].filter(Boolean).join(' · '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (f) =>
+        status === 'OPEN' ? (
+          <span className={f.overdue ? 'font-semibold text-red-600' : ''}>
+            {fmtMsLeft(f.msLeft)}
+          </span>
+        ) : (
+          <span className="text-xs">
+            {fmtDateTime(f.enteredAt)}
+            {f.externalId && (
+              <div className="font-mono text-[var(--text-muted)]">{f.externalId}</div>
+            )}
+            {f.note && <div className="text-[var(--text-muted)]">{f.note}</div>}
+          </span>
+        ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (f) =>
+        status === 'OPEN' &&
+        canEdit && (
+          <div className="flex justify-end gap-1">
+            <Button
+              size="sm"
+              leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}
+              onClick={() => onEnter(f)}
+            >
+              Enter
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<X className="h-3.5 w-3.5" />}
+              isLoading={busy === `dismiss-${f.id}`}
+              onClick={() => dismiss(f)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <CountTabs
@@ -161,89 +267,28 @@ function FlagsTab({ canEdit, onEnter }: { canEdit: boolean; onEnter: (flag: GovF
         New links the change watcher found on official pages. Each should be entered (or dismissed)
         by the next business day.
       </p>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Link</th>
-              <th className={T.th}>Found on</th>
-              <th className={T.th}>{status === 'OPEN' ? 'Due' : 'Handled'}</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-gov-flags"
+        data={rows}
+        columns={flagColumns}
+        rowKey={(f) => f.id}
+        exportCsv="government-flags"
+        searchPlaceholder="Search links…"
+        pageSize={50}
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[900px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={4}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText={status === 'OPEN' ? 'Nothing waiting.' : 'None.'}
             />
-            {rows.map((f) => (
-              <tr key={f.id} className={T.row}>
-                <td className={`${T.td} max-w-md`}>
-                  <a
-                    href={f.url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="inline-flex items-start gap-1 font-medium hover:underline"
-                  >
-                    {f.title ?? f.url} <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  </a>
-                  {f.title && (
-                    <div className="truncate font-mono text-xs text-[var(--text-muted)]">
-                      {f.url}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {f.watch.name}
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {f.watch.domain} · {TERMS_LABEL[f.watch.copyrightTerms]}
-                  </div>
-                </td>
-                <td className={T.td}>
-                  {status === 'OPEN' ? (
-                    <span className={f.overdue ? 'font-semibold text-red-600' : ''}>
-                      {fmtMsLeft(f.msLeft)}
-                    </span>
-                  ) : (
-                    <span className="text-xs">
-                      {fmtDateTime(f.enteredAt)}
-                      {f.externalId && (
-                        <div className="font-mono text-[var(--text-muted)]">{f.externalId}</div>
-                      )}
-                      {f.note && <div className="text-[var(--text-muted)]">{f.note}</div>}
-                    </span>
-                  )}
-                </td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  {status === 'OPEN' && canEdit && (
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        size="sm"
-                        leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}
-                        onClick={() => onEnter(f)}
-                      >
-                        Enter
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        leftIcon={<X className="h-3.5 w-3.5" />}
-                        isLoading={busy === `dismiss-${f.id}`}
-                        onClick={() => dismiss(f)}
-                      >
-                        Dismiss
-                      </Button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
     </div>
   );
 }
@@ -277,6 +322,74 @@ function SecondCheckTab({
     enabled: sourceIds.length > 0,
   });
   const rows = data ?? [];
+  const noticeColumns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'notice',
+      header: 'Notice',
+      value: (r) => r.title,
+      searchText: (r) => r.companyName,
+      exportValue: (r) => `${r.title} (${r.companyName})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <Link href={R.XJ_RECORD(r.id)} className={T.link}>
+            {r.title}
+          </Link>
+          <div className="text-xs text-[var(--text-secondary)]">{r.companyName}</div>
+        </>
+      ),
+    },
+    {
+      id: 'state',
+      header: 'State',
+      type: 'enum',
+      filter: true,
+      value: (r) => r.state,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => <StatusBadge value={r.state} />,
+    },
+    {
+      id: 'lastDate',
+      header: 'Last date',
+      type: 'date',
+      filter: true,
+      sortDescFirst: false,
+      value: (r) => r.sourceExpiresAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (r.sourceExpiresAt ? fmtDateTime(r.sourceExpiresAt) : '—'),
+    },
+    {
+      id: 'changed',
+      header: 'Changed',
+      type: 'date',
+      value: (r) => r.lastChangedAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => fmtAgo(r.lastChangedAt),
+    },
+    {
+      id: 'corrigendum',
+      header: '',
+      label: 'Corrigendum',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (r) =>
+        canEdit && (
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => onCorrigendum(r.id)}
+          >
+            Corrigendum
+          </Button>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <CountTabs
@@ -293,55 +406,27 @@ function SecondCheckTab({
           record. The person who entered it cannot publish it.
         </p>
       )}
-      <div className={T.wrap}>
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Notice</th>
-              <th className={T.th}>State</th>
-              <th className={T.th}>Last date</th>
-              <th className={T.th}>Changed</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-gov-second-check"
+        data={rows}
+        columns={noticeColumns}
+        rowKey={(r) => r.id}
+        exportCsv="government-notices"
+        searchPlaceholder="Search notices…"
+        pageSize={50}
+        {...T_DATA_TABLE}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={5}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="None."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <Link href={R.XJ_RECORD(r.id)} className={T.link}>
-                    {r.title}
-                  </Link>
-                  <div className="text-xs text-[var(--text-secondary)]">{r.companyName}</div>
-                </td>
-                <td className={T.td}>
-                  <StatusBadge value={r.state} />
-                </td>
-                <td className={T.td}>{r.sourceExpiresAt ? fmtDateTime(r.sourceExpiresAt) : '—'}</td>
-                <td className={T.td}>{fmtAgo(r.lastChangedAt)}</td>
-                <td className={`${T.td} text-right`}>
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                      onClick={() => onCorrigendum(r.id)}
-                    >
-                      Corrigendum
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
     </div>
   );
 }
@@ -362,6 +447,144 @@ function WatchesTab({
     queryFn: () => xjService.govWatches(),
   });
   const rows = data ?? [];
+  const watchColumns: DataTableColumn<GovWatch>[] = [
+    {
+      id: 'page',
+      header: 'Page',
+      value: (w) => w.name,
+      searchText: (w) => w.url,
+      exportValue: (w) => `${w.name}${w.enabled ? '' : ' (off)'} — ${w.url}`,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (w) => (
+        <>
+          <div className="font-medium">
+            {w.name} {!w.enabled && <span className="text-xs text-[var(--text-muted)]">(off)</span>}
+          </div>
+          <a
+            href={w.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="truncate font-mono text-xs text-[var(--text-muted)] hover:underline"
+          >
+            {w.url}
+          </a>
+        </>
+      ),
+    },
+    {
+      id: 'terms',
+      header: 'Terms',
+      type: 'enum',
+      filter: true,
+      value: (w) => TERMS_LABEL[w.copyrightTerms],
+      exportValue: (w) =>
+        w.permissionRef
+          ? `${TERMS_LABEL[w.copyrightTerms]} (${w.permissionRef})`
+          : TERMS_LABEL[w.copyrightTerms],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (w) => (
+        <>
+          {TERMS_LABEL[w.copyrightTerms]}
+          {w.permissionRef && (
+            <div className="text-xs text-[var(--text-muted)]">{w.permissionRef}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'lastRead',
+      header: 'Last read',
+      type: 'date',
+      value: (w) => w.lastCheckedAt,
+      exportValue: (w) =>
+        w.lastStatus ? `${w.lastCheckedAt ?? ''} (${w.lastStatus})` : w.lastCheckedAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (w) => (
+        <>
+          {fmtAgo(w.lastCheckedAt)}
+          {w.lastStatus && <div className="text-xs text-[var(--text-muted)]">{w.lastStatus}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'links',
+      header: 'Links',
+      type: 'number',
+      value: (w) => w.linksSeen,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (w) => fmtNum(w.linksSeen),
+    },
+    {
+      id: 'openFlags',
+      header: 'Open flags',
+      type: 'number',
+      value: (w) => w.openFlags,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (w) =>
+        w.openFlags ? <span className="font-semibold text-amber-700">{w.openFlags}</span> : '0',
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (w) =>
+        canEdit && (
+          <div className="flex justify-end gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              isLoading={busy === `check-${w.id}`}
+              onClick={() =>
+                act(`check-${w.id}`, () => xjService.checkGovWatch(w.id), {
+                  success: (r) =>
+                    r.status === 'ok' ? `${fmtNum(r.newLinks)} new link(s)` : `Read: ${r.status}`,
+                })
+              }
+            >
+              Read now
+            </Button>
+            <button
+              type="button"
+              aria-label="Edit"
+              title="Edit"
+              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+              onClick={() => setEditing(w)}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Stop watching"
+              title="Stop watching"
+              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+              disabled={busy === `del-${w.id}`}
+              onClick={() =>
+                act(`del-${w.id}`, () => xjService.deleteGovWatch(w.id), {
+                  confirm: {
+                    title: `Stop watching ${w.name}`,
+                    message: 'Its flags are removed too.',
+                    confirmLabel: 'Stop',
+                    variant: 'danger',
+                  },
+                  success: 'Removed',
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -380,118 +603,27 @@ function WatchesTab({
           </Button>
         )}
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Page</th>
-              <th className={T.th}>Terms</th>
-              <th className={T.th}>Last read</th>
-              <th className={T.th}>Links</th>
-              <th className={T.th}>Open flags</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-gov-watches"
+        data={rows}
+        columns={watchColumns}
+        rowKey={(w) => w.id}
+        exportCsv="government-watches"
+        searchPlaceholder="Search pages…"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[900px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={6}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No pages watched yet."
             />
-            {rows.map((w) => (
-              <tr key={w.id} className={T.row}>
-                <td className={`${T.td} max-w-md`}>
-                  <div className="font-medium">
-                    {w.name}{' '}
-                    {!w.enabled && <span className="text-xs text-[var(--text-muted)]">(off)</span>}
-                  </div>
-                  <a
-                    href={w.url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="truncate font-mono text-xs text-[var(--text-muted)] hover:underline"
-                  >
-                    {w.url}
-                  </a>
-                </td>
-                <td className={T.td}>
-                  {TERMS_LABEL[w.copyrightTerms]}
-                  {w.permissionRef && (
-                    <div className="text-xs text-[var(--text-muted)]">{w.permissionRef}</div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {fmtAgo(w.lastCheckedAt)}
-                  {w.lastStatus && (
-                    <div className="text-xs text-[var(--text-muted)]">{w.lastStatus}</div>
-                  )}
-                </td>
-                <td className={T.td}>{fmtNum(w.linksSeen)}</td>
-                <td className={T.td}>
-                  {w.openFlags ? (
-                    <span className="font-semibold text-amber-700">{w.openFlags}</span>
-                  ) : (
-                    '0'
-                  )}
-                </td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  {canEdit && (
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                        isLoading={busy === `check-${w.id}`}
-                        onClick={() =>
-                          act(`check-${w.id}`, () => xjService.checkGovWatch(w.id), {
-                            success: (r) =>
-                              r.status === 'ok'
-                                ? `${fmtNum(r.newLinks)} new link(s)`
-                                : `Read: ${r.status}`,
-                          })
-                        }
-                      >
-                        Read now
-                      </Button>
-                      <button
-                        type="button"
-                        aria-label="Edit"
-                        title="Edit"
-                        className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-                        onClick={() => setEditing(w)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Stop watching"
-                        title="Stop watching"
-                        className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-                        disabled={busy === `del-${w.id}`}
-                        onClick={() =>
-                          act(`del-${w.id}`, () => xjService.deleteGovWatch(w.id), {
-                            confirm: {
-                              title: `Stop watching ${w.name}`,
-                              message: 'Its flags are removed too.',
-                              confirmLabel: 'Stop',
-                              variant: 'danger',
-                            },
-                            success: 'Removed',
-                          })
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {editing && (
         <WatchModal
           watch={editing === 'new' ? null : editing}

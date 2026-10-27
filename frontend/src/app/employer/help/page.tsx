@@ -1,29 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { HelpCircle, ChevronDown, Plus, MessageSquare, Clock, Send, Ticket } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Briefcase, ChevronDown, HelpCircle, X } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
-import PriorityWhatsappBanner from '@/components/billing/PriorityWhatsappBanner';
 import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
-import Textarea from '@/components/ui/Textarea';
-import Select from '@/components/ui/Select';
-import Tabs from '@/components/ui/Tabs';
-import Spinner from '@/components/ui/Spinner';
-import Pagination from '@/components/ui/Pagination';
-import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
-import { showToast } from '@/components/ui/Toast';
-import { ticketService } from '@/services/ticket.service';
-import { QUERY_KEYS, PAGINATION } from '@/constants/config';
-import { ROUTES } from '@/constants/routes';
+import PriorityWhatsappBanner from '@/components/billing/PriorityWhatsappBanner';
+import HelpCenterTickets from '@/components/support/HelpCenterTickets';
+import HiringEnquiryForm from '@/components/support/HiringEnquiryForm';
+import { hiringEnquiryService } from '@/services/hiring-enquiry.service';
+import { QUERY_KEYS } from '@/constants/config';
 import { formatRelativeDate } from '@/lib/utils';
-import type { ApiError } from '@/types/api';
-import type { TicketStatus, TicketCategory, CreateTicketRequest } from '@/types/ticket';
-import { TICKET_STATUS_LABELS, TICKET_STATUS_COLORS, TICKET_CATEGORY_LABELS } from '@/types/ticket';
+import { ENQUIRY_STATUS_COLORS } from '@/types/hiring-enquiry';
 
 // ── FAQ Data ──
 
@@ -51,7 +41,7 @@ const FAQS: FaqItem[] = [
   {
     question: 'How does company verification work?',
     answer:
-      'Go to "Verification" in the sidebar to start the process. Upload your business registration documents (GST certificate, PAN, incorporation certificate). Our team reviews submissions within 2-3 business days. Verified companies receive a badge on their profile and job postings, which increases candidate trust and application rates.',
+      'Go to "Verification" in the sidebar and choose GST verification (your GSTIN and the GST registration certificate) or, for an individual employer without GST, identity verification (a government ID such as your PAN card). Our team usually decides within 2 days; if anything needs fixing, you update the same request instead of starting over. Verified companies receive a badge on their profile and job postings, which increases candidate trust and application rates.',
   },
   {
     question: 'How does billing and subscription work?',
@@ -65,28 +55,12 @@ const FAQS: FaqItem[] = [
   },
 ];
 
-// ── Tab Config ──
-
-const STATUS_TABS = [
-  { key: 'all', label: 'All' },
-  { key: 'OPEN', label: 'Open' },
-  { key: 'RESOLVED', label: 'Resolved' },
-  { key: 'CLOSED', label: 'Closed' },
-];
-
-// ── Category Options ──
-
-const CATEGORY_OPTIONS = [
-  { value: 'GENERAL', label: 'General' },
-  { value: 'TECHNICAL', label: 'Technical' },
-  { value: 'BILLING', label: 'Billing' },
-  { value: 'JOB_POSTING', label: 'Job Posting' },
-  { value: 'VERIFICATION', label: 'Verification' },
-  { value: 'OTHER', label: 'Other' },
-];
-
 // ── Main Page ──
 
+/**
+ * Employer help centre: FAQs, the hiring team (enquiries go to their own
+ * pipeline, apart from support tickets) and the employer's tickets.
+ */
 export default function EmployerHelpPage() {
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
@@ -101,7 +75,8 @@ export default function EmployerHelpPage() {
         <PriorityWhatsappBanner role="employer" />
 
         <FaqSection />
-        <TicketsSection />
+        <HiringHelpSection />
+        <HelpCenterTickets role="employer" />
       </div>
     </DashboardLayout>
   );
@@ -159,235 +134,82 @@ function FaqSection() {
   );
 }
 
-// ── Tickets Section ──
+// ── Hiring help ──
 
-function TicketsSection() {
-  const router = useRouter();
+function HiringHelpSection() {
   const queryClient = useQueryClient();
-
-  const [activeTab, setActiveTab] = useState('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [showCreateForm, setShowCreateForm] = useState(false);
-
-  // ── Create ticket form state ──
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState<TicketCategory>('GENERAL');
-
-  const statusFilter = activeTab === 'all' ? undefined : (activeTab as TicketStatus);
-
-  const { data, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.TICKETS.MY_LIST, statusFilter, page, pageSize],
-    queryFn: () => ticketService.getMyTickets(page, pageSize, statusFilter),
+  const [open, setOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  const { data } = useQuery({
+    queryKey: QUERY_KEYS.HIRING_ENQUIRIES.MINE,
+    queryFn: () => hiringEnquiryService.mine(),
+    staleTime: 60_000,
   });
-
-  const tickets = data?.data?.items ?? [];
-  const totalPages = data?.data?.totalPages ?? 1;
-  const totalItems = data?.data?.total ?? 0;
-
-  const createMutation = useMutation({
-    mutationFn: (payload: CreateTicketRequest) => ticketService.createTicket(payload),
-    onSuccess: () => {
-      showToast.success('Ticket created successfully');
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TICKETS.MY_LIST });
-      setShowCreateForm(false);
-      setSubject('');
-      setDescription('');
-      setCategory('GENERAL');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to create ticket');
-    },
-  });
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject.trim() || !description.trim()) {
-      showToast.error('Please fill in all required fields');
-      return;
-    }
-    createMutation.mutate({ subject: subject.trim(), description: description.trim(), category });
-  };
-
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    setPage(1);
-  };
+  const enquiries = data?.data ?? [];
 
   return (
     <Card>
-      {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-            <Ticket className="text-primary h-5 w-5" />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
+            <Briefcase className="text-primary h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text)]">My Tickets</h2>
+            <h2 className="text-lg font-semibold text-[var(--text)]">Need help hiring?</h2>
             <p className="text-sm text-[var(--text-secondary)]">
-              Track and manage your support requests
+              Tell our hiring team which roles you need to fill and a specialist will call you back.
             </p>
           </div>
         </div>
         <Button
-          variant={showCreateForm ? 'outline' : 'primary'}
+          variant={open ? 'outline' : 'primary'}
           size="sm"
-          leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => setShowCreateForm(!showCreateForm)}
-          tooltip={showCreateForm ? 'Cancel creation' : 'Create new ticket'}
+          leftIcon={open ? <X className="h-4 w-4" /> : <Briefcase className="h-4 w-4" />}
+          onClick={() => {
+            setOpen(!open);
+            setFormKey((k) => k + 1);
+          }}
         >
-          {showCreateForm ? 'Cancel' : 'Create New Ticket'}
+          {open ? 'Close' : 'Talk to our hiring team'}
         </Button>
       </div>
 
-      {/* Create Ticket Form */}
-      {showCreateForm && (
-        <form
-          onSubmit={handleCreate}
-          className="mb-6 space-y-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-5"
-        >
-          <h3 className="text-sm font-semibold text-[var(--text)]">New Support Ticket</h3>
-          <Input
-            label="Subject"
-            placeholder="Brief summary of your issue"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            required
+      {open && (
+        <div className="mt-6 border-t border-[var(--border)] pt-6">
+          <HiringEnquiryForm
+            key={formKey}
+            surface="help-center"
+            pageContext="help-center-employer"
+            onSubmitted={() =>
+              queryClient.invalidateQueries({ queryKey: QUERY_KEYS.HIRING_ENQUIRIES.MINE })
+            }
+            onClose={() => setOpen(false)}
           />
-          <Textarea
-            label="Description"
-            placeholder="Describe your issue in detail..."
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={4}
-            required
-          />
-          <Select
-            label="Category"
-            options={CATEGORY_OPTIONS}
-            value={category}
-            onChange={(val) => setCategory(val as TicketCategory)}
-            placeholder="Select a category"
-          />
-          <div className="flex justify-end pt-1">
-            <Button
-              type="submit"
-              isLoading={createMutation.isPending}
-              leftIcon={<Send className="h-4 w-4" />}
-              tooltip="Submit support ticket"
-            >
-              Submit Ticket
-            </Button>
-          </div>
-        </form>
+        </div>
       )}
 
-      {/* Tabs */}
-      <Tabs tabs={STATUS_TABS} activeTab={activeTab} onChange={handleTabChange} />
-
-      {/* Ticket List */}
-      <div className="mt-4">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Spinner size="lg" />
-          </div>
-        ) : tickets.length === 0 ? (
-          <EmptyState
-            icon={MessageSquare}
-            title="No tickets found"
-            description={
-              activeTab === 'all'
-                ? 'You have not created any support tickets yet.'
-                : `No ${STATUS_TABS.find((t) => t.key === activeTab)?.label.toLowerCase()} tickets found.`
-            }
-            action={
-              !showCreateForm ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => setShowCreateForm(true)}
-                  tooltip="Create new ticket"
-                >
-                  Create New Ticket
-                </Button>
-              ) : undefined
-            }
-          />
-        ) : (
-          <div className="space-y-3">
-            {tickets.map((ticket) => (
-              <div
-                key={ticket.id}
-                onClick={() => router.push(ROUTES.EMPLOYER.TICKET_DETAIL(ticket.id))}
-                className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-all duration-200 hover:border-[var(--border-hover)] hover:shadow-[var(--shadow-md)]"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-[var(--text-muted)]">
-                      {ticket.ticketNumber}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                        TICKET_STATUS_COLORS[ticket.status]
-                      }`}
-                    >
-                      {TICKET_STATUS_LABELS[ticket.status]}
-                    </span>
-                    <span className="inline-flex items-center rounded-full bg-[var(--bg-tertiary)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
-                      {TICKET_CATEGORY_LABELS[ticket.category]}
-                    </span>
-                  </div>
-                  <p className="mt-1 truncate text-sm font-medium text-[var(--text)]">
-                    {ticket.subject}
+      {enquiries.length > 0 && (
+        <div className="mt-6 border-t border-[var(--border)] pt-4">
+          <h3 className="mb-3 text-sm font-semibold text-[var(--text)]">Your hiring enquiries</h3>
+          <ul className="divide-y divide-[var(--border)]">
+            {enquiries.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[var(--text)]">{e.hiringFor}</p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    <span className="font-mono">{e.enquiryNumber}</span> · {e.companyName} ·{' '}
+                    {formatRelativeDate(e.createdAt)}
+                    {e.assignedTo?.firstName ? ` · with ${e.assignedTo.firstName}` : ''}
                   </p>
                 </div>
-                <div className="ml-4 flex shrink-0 items-center gap-4">
-                  {ticket._count?.messages !== undefined && (
-                    <Tooltip content="Messages">
-                      <div
-                        className="flex items-center gap-1 text-[var(--text-muted)]"
-                        aria-label="Messages"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" />
-                        <span className="text-xs">{ticket._count.messages}</span>
-                      </div>
-                    </Tooltip>
-                  )}
-                  <Tooltip content="Last updated">
-                    <div
-                      className="flex items-center gap-1 text-[var(--text-muted)]"
-                      aria-label="Last updated"
-                    >
-                      <Clock className="h-3.5 w-3.5" />
-                      <span className="text-xs whitespace-nowrap">
-                        {formatRelativeDate(ticket.updatedAt)}
-                      </span>
-                    </div>
-                  </Tooltip>
-                </div>
-              </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${ENQUIRY_STATUS_COLORS[e.status]}`}
+                >
+                  {e.statusLabel}
+                </span>
+              </li>
             ))}
-          </div>
-        )}
-      </div>
-
-      {/* Pagination */}
-      {totalItems > 0 && (
-        <div className="mt-6">
-          <Pagination
-            currentPage={page}
-            totalPages={totalPages}
-            onPageChange={setPage}
-            totalItems={totalItems}
-            pageSize={pageSize}
-            onPageSizeChange={(s) => {
-              setPageSize(s);
-              setPage(1);
-            }}
-          />
+          </ul>
         </div>
       )}
     </Card>

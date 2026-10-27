@@ -74,6 +74,7 @@ import {
 } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { firstInvalidField, saveErrorMessage } from '@/lib/form-fields';
+import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
 import {
   buildJobPayload,
   findJobFormProblem,
@@ -676,6 +677,8 @@ export default function PostJobPage() {
         feature="job posting"
       >
         <div className="space-y-6">
+          {/* Company integrity: a held or restricted company can't put jobs live */}
+          <IntegrityBanner show={['status']} />
           {/* Assisted Hiring promo — first step only, hidden once purchased */}
           {showAssistedHiringPromo && (
             <button

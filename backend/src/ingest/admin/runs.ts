@@ -10,7 +10,8 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { createRun } from '../scheduler/operations';
 import { confirmSuspectRun, ignoreSuspectRun } from '../runner/suspect';
-import { countsBy, csvList, pageArgs, paged, serialiseRun } from './util';
+import { countsBy, csvList, pageArgs, paged, serialiseRun, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * Runs and logs (master §9.15; free-routes §3.13): run history, issues by
@@ -55,7 +56,25 @@ export async function listRuns(f: z.infer<typeof runFilterSchema>) {
   const [items, total, statuses] = await Promise.all([
     prisma.jobIngestRun.findMany({
       where,
-      orderBy: { startedAt: 'desc' },
+      orderBy: listOrderBy<Prisma.JobIngestRunOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          startedAt: (o) => ({ startedAt: o }),
+          source: (o) => ({ source: { displayName: o } }),
+          operation: (o) => ({ operation: o }),
+          trigger: (o) => ({ trigger: o }),
+          status: (o) => ({ status: o }),
+          durationMs: (o) => ({ durationMs: { sort: o, nulls: 'last' } }),
+          fetched: (o) => ({ fetched: o }),
+          created: (o) => ({ created: o }),
+          updated: (o) => ({ updated: o }),
+          published: (o) => ({ published: o }),
+          closed: (o) => ({ closed: o }),
+          issues: (o) => ({ issues: { _count: o } }),
+        },
+        { startedAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       include: {
@@ -107,7 +126,19 @@ export async function runDetail(id: string, f: z.infer<typeof issueFilterSchema>
   const [issues, issueTotal, byCode, reruns, pendingChanges] = await Promise.all([
     prisma.jobIngestIssue.findMany({
       where: issueWhere,
-      orderBy: { createdAt: 'asc' },
+      orderBy: listOrderBy<Prisma.JobIngestIssueOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          item: (o) => ({ externalId: { sort: o, nulls: 'last' } }),
+          stage: (o) => ({ stage: o }),
+          code: (o) => ({ code: o }),
+          severity: (o) => ({ severity: o }),
+          message: (o) => ({ message: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { createdAt: 'asc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
     }),

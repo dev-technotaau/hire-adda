@@ -8,6 +8,7 @@ import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role, CouponType, CouponStatus, CouponScope } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
+import { billingAccount } from '../middleware/billing-account';
 
 const validateBodySchema = z.object({
   code: z.string().min(3).max(40),
@@ -69,6 +70,8 @@ const idParamsSchema = z.object({ id: z.string().uuid() });
 // Public-ish (any authenticated user) — validate / preview / apply
 const publicRouter = Router();
 publicRouter.use(protect);
+// Checking a coupon is part of buying: a team member needs billing.manage
+publicRouter.use(billingAccount('manage'));
 publicRouter.post(
   '/validate',
   validate({ body: validateBodySchema }),

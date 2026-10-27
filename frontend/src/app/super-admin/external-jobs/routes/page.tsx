@@ -17,6 +17,7 @@ import {
   Field,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -34,6 +35,7 @@ import {
   SOURCE_STATUS_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -66,6 +68,128 @@ export default function RoutesPage() {
   }
 
   const rows = data ?? [];
+  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'route',
+      header: 'Route',
+      value: (r) => `${r.key} — ${r.name}`,
+      searchText: (r) => r.description,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <Link href={R.XJ_ROUTE(r.id)} className={T.link}>
+            {r.key} — {r.name}
+          </Link>
+          {r.description && (
+            <p className="mt-0.5 line-clamp-2 max-w-md text-xs text-[var(--text-secondary)]">
+              {r.description}
+            </p>
+          )}
+          {r.seeded && <span className="text-xs text-[var(--text-muted)]">Seeded</span>}
+        </>
+      ),
+    },
+    {
+      id: 'legalBasis',
+      header: 'Legal basis',
+      type: 'enum',
+      filter: true,
+      value: (r) => LEGAL_BASIS_LABEL[r.legalBasis],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => LEGAL_BASIS_LABEL[r.legalBasis],
+    },
+    {
+      id: 'publishMode',
+      header: 'Publish mode',
+      type: 'enum',
+      filter: true,
+      value: (r) => PUBLISH_MODE_LABEL[r.publishMode],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => PUBLISH_MODE_LABEL[r.publishMode],
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      filter: true,
+      value: (r) => r.status,
+      exportValue: (r) => (r.pauseReason ? `${r.status} (${r.pauseReason})` : r.status),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <StatusBadge value={r.status} />
+          {r.pauseReason && (
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">{r.pauseReason}</p>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'sources',
+      header: 'Sources',
+      type: 'number',
+      value: (r) => r.sources,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          {fmtNum(r.sources)}
+          <div className="text-xs text-[var(--text-muted)]">
+            {Object.entries(r.sourcesByStatus)
+              .map(
+                ([s, n]) =>
+                  `${SOURCE_STATUS_LABEL[s as keyof typeof SOURCE_STATUS_LABEL] ?? s} ${n}`,
+              )
+              .join(' · ')}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'live',
+      header: 'Live jobs',
+      type: 'number',
+      value: (r) => r.live,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => fmtNum(r.live),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Pause or resume',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (r) =>
+        can(PERM.EXTERNAL_JOBS_ROUTES_PAUSE) &&
+        (r.status === 'ACTIVE' ? (
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Pause className="h-3.5 w-3.5" />}
+            isLoading={busy === `pause-${r.id}`}
+            onClick={() => togglePause(r.id, true, r.key)}
+          >
+            Pause
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Play className="h-3.5 w-3.5" />}
+            isLoading={busy === `pause-${r.id}`}
+            onClick={() => togglePause(r.id, false, r.key)}
+          >
+            Resume
+          </Button>
+        )),
+    },
+  ];
   return (
     <XjPage
       title="Routes"
@@ -83,89 +207,26 @@ export default function RoutesPage() {
         ) : null
       }
     >
-      <div className={T.wrap}>
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Route</th>
-              <th className={T.th}>Legal basis</th>
-              <th className={T.th}>Publish mode</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Sources</th>
-              <th className={T.th}>Live jobs</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-routes"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        exportCsv="ingest-routes"
+        searchPlaceholder="Search routes…"
+        {...T_DATA_TABLE}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={7}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No routes yet."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <Link href={R.XJ_ROUTE(r.id)} className={T.link}>
-                    {r.key} — {r.name}
-                  </Link>
-                  {r.description && (
-                    <p className="mt-0.5 line-clamp-2 max-w-md text-xs text-[var(--text-secondary)]">
-                      {r.description}
-                    </p>
-                  )}
-                  {r.seeded && <span className="text-xs text-[var(--text-muted)]">Seeded</span>}
-                </td>
-                <td className={T.td}>{LEGAL_BASIS_LABEL[r.legalBasis]}</td>
-                <td className={T.td}>{PUBLISH_MODE_LABEL[r.publishMode]}</td>
-                <td className={T.td}>
-                  <StatusBadge value={r.status} />
-                  {r.pauseReason && (
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">{r.pauseReason}</p>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {fmtNum(r.sources)}
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {Object.entries(r.sourcesByStatus)
-                      .map(
-                        ([s, n]) =>
-                          `${SOURCE_STATUS_LABEL[s as keyof typeof SOURCE_STATUS_LABEL] ?? s} ${n}`,
-                      )
-                      .join(' · ')}
-                  </div>
-                </td>
-                <td className={T.td}>{fmtNum(r.live)}</td>
-                <td className={`${T.td} text-right`}>
-                  {can(PERM.EXTERNAL_JOBS_ROUTES_PAUSE) &&
-                    (r.status === 'ACTIVE' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        leftIcon={<Pause className="h-3.5 w-3.5" />}
-                        isLoading={busy === `pause-${r.id}`}
-                        onClick={() => togglePause(r.id, true, r.key)}
-                      >
-                        Pause
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        leftIcon={<Play className="h-3.5 w-3.5" />}
-                        isLoading={busy === `pause-${r.id}`}
-                        onClick={() => togglePause(r.id, false, r.key)}
-                      >
-                        Resume
-                      </Button>
-                    ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {creating && <RouteCreateModal onClose={() => setCreating(false)} />}
     </XjPage>
   );

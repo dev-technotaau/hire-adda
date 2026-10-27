@@ -4,6 +4,7 @@ import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { planGate } from '../middleware/plan-gate';
+import { requireTeamPermission } from '../middleware/team-permission';
 import { vendorRevealLimiter } from '../middleware/rate-limit';
 import * as vendorController from '../controllers/vendor.controller';
 
@@ -28,6 +29,8 @@ const router = Router();
 
 router.use(protect);
 router.use(restrictTo(Role.EMPLOYER, Role.SUPER_ADMIN));
+// The company's Vendor Connect: team members need vendors.manage
+router.use(requireTeamPermission('vendors.manage'));
 
 router.get('/me', vendorController.getMyProfile);
 router.put('/me', vendorController.upsertMyProfile);

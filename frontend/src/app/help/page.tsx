@@ -8,9 +8,11 @@ import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '@/store/auth.store';
+import { ROUTES } from '@/constants/routes';
 import { articleSchema, breadcrumbSchema, faqPageSchema, graph } from '@/lib/json-ld';
 import {
   ArrowRight,
+  Briefcase,
   ChevronDown,
   Mail,
   MessageCircle,
@@ -154,6 +156,12 @@ export default function HelpPage() {
   // entries, which is a lot to drop on the page at once.
   const [shownCount, setShownCount] = useState(HELP_FAQ_BATCH);
   const user = useAuthStore((s) => s.user);
+  const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  const supportHref = isStaff
+    ? ROUTES.ADMIN.TICKETS
+    : user?.role === 'EMPLOYER'
+      ? ROUTES.EMPLOYER.HELP
+      : ROUTES.CANDIDATE.HELP;
 
   const allFaqs = useMemo<FaqEntry[]>(() => getFaqsForLocale(locale), [locale]);
 
@@ -477,7 +485,7 @@ export default function HelpPage() {
         </div>
       </section>
 
-      {/* Logged-in User Ticket Section */}
+      {/* Logged-in User Ticket Section (staff get the ticket queue) */}
       {user && (
         <section className="border-t border-[var(--border)] bg-white py-12">
           <div className="mx-auto max-w-3xl px-4 text-center sm:px-6 lg:px-8">
@@ -485,18 +493,24 @@ export default function HelpPage() {
               <TicketCheck className="text-primary h-7 w-7" />
             </div>
             <h2 className="mt-4 text-xl font-bold text-[var(--text)]">
-              Need Personalized Support?
+              {isStaff ? 'Support Desk' : 'Need Personalized Support?'}
             </h2>
             <p className="mt-2 text-[var(--text-secondary)]">
-              Create a support ticket to track your issue and get a dedicated response from our
-              team.
+              {isStaff
+                ? 'Tickets from candidates, employers and visitors are waiting in the queue.'
+                : 'Create a support ticket to track your issue and get a dedicated response from our team.'}
             </p>
-            <Tooltip content="View your support tickets and create new ones">
-              <Link
-                href={user.role === 'EMPLOYER' ? '/employer/help' : '/candidate/help'}
-                className="mt-4 inline-block"
-              >
-                <Button size="lg">Go to My Support Dashboard</Button>
+            <Tooltip
+              content={
+                isStaff
+                  ? 'Open the support ticket queue'
+                  : 'View your support tickets and create new ones'
+              }
+            >
+              <Link href={supportHref} className="mt-4 inline-block">
+                <Button size="lg">
+                  {isStaff ? 'Open the Ticket Queue' : 'Go to My Support Dashboard'}
+                </Button>
               </Link>
             </Tooltip>
           </div>
@@ -579,6 +593,28 @@ export default function HelpPage() {
               );
             })}
           </div>
+
+          {/* Employers asking us to help them hire have their own team and
+              form; never offered to candidates (or to staff) */}
+          {(!user || user.role === 'EMPLOYER') && (
+            <div className="mt-8 flex flex-col items-center gap-4 rounded-2xl border border-[var(--border)] bg-white p-6 text-center shadow-sm sm:flex-row sm:text-left">
+              <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
+                <Briefcase className="text-primary h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold text-[var(--text)]">Hiring for your company?</h3>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Tell our hiring team which roles you need to fill. A hiring specialist will call
+                  you back with the fastest way to fill them.
+                </p>
+              </div>
+              <Link href={ROUTES.PUBLIC.HIRING_ENQUIRY} className="shrink-0">
+                <Button rightIcon={<ArrowRight className="h-4 w-4" />}>
+                  Talk to our hiring team
+                </Button>
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 

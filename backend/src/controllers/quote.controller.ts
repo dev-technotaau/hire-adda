@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import * as QuoteService from '../services/quote.service';
 import { success, created, noContent } from '../utils/response';
 import { commitIdempotency } from '../middleware/idempotency-key';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 interface SubmitBody {
   companyName: string;
@@ -42,7 +43,17 @@ export const submitQuote = async (
     const quote = await QuoteService.submitQuote({
       // Guests submit from the public pricing page (req.user is undefined);
       // authenticated callers attach their id.
-      userId: req.user?.id ?? null,
+      // A team member asks on the company's account (its owner's)
+      userId: req.user
+        ? (await import('../services/employer-context.service')).companyOwnerIdOf(
+            req.user.role === 'EMPLOYER'
+              ? await (
+                  await import('../services/employer-context.service')
+                ).getEmployerContext(req.user.id)
+              : null,
+            req.user.id
+          )
+        : null,
       companyName: req.body.companyName,
       contactPerson: req.body.contactPerson,
       designation: req.body.designation,
@@ -77,7 +88,7 @@ export const listMyQuotes = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const quotes = await QuoteService.listQuotesForUser(req.user!.id);
+    const quotes = await QuoteService.listQuotesForUser(billingUserIdOf(req));
     success(res, quotes, 'Quotes fetched');
   } catch (err) {
     next(err);
@@ -90,7 +101,7 @@ export const getMyQuote = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const quote = await QuoteService.getQuoteForUser(req.params.id, req.user!.id);
+    const quote = await QuoteService.getQuoteForUser(req.params.id, billingUserIdOf(req));
     success(res, quote, 'Quote fetched');
   } catch (err) {
     next(err);
@@ -105,7 +116,7 @@ export const acceptOffer = async (
   try {
     const result = await QuoteService.acceptOffer({
       offerId: req.params.offerId,
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
     });
     success(res, result, 'Offer accepted — proceed to checkout');
   } catch (err) {

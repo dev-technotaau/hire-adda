@@ -58,7 +58,7 @@ const values = [
     glyph: 'trust' as const,
     title: 'Trust',
     description:
-      'Every company on our platform is verified, and every interaction is secured. We believe trust is the foundation of meaningful professional connections.',
+      'A company earns the Verified badge only after our team checks its GST registration or its owner’s identity, and every interaction is secured. We believe trust is the foundation of meaningful professional connections.',
   },
   {
     tone: 'text-accent',

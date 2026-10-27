@@ -59,7 +59,9 @@ function Stat({ item, index }: { item: StatItem; index: number }) {
 export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
   const items: StatItem[] = [
     { icon: Briefcase, value: stats.activeJobs, label: 'Live jobs' },
-    { icon: Building2, value: stats.companies, label: 'Verified companies' },
+    // Every company the directory lists, unclaimed ones included (not only
+    // verified ones: under that label the count was 0)
+    { icon: Building2, value: stats.companies, label: 'Companies' },
     { icon: Users, value: stats.candidates, label: 'Registered candidates' },
     // Was "Successful placements" (applications marked HIRED). The final hire
     // happens off-platform, so that status is rarely set and the number
@@ -103,8 +105,7 @@ export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
             Powering careers &amp; hiring across India
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-base text-white/70">
-            Real momentum — live jobs, verified companies and a candidate community growing every
-            day.
+            Real momentum — live jobs, companies hiring and a candidate community growing every day.
           </p>
         </motion.div>
 

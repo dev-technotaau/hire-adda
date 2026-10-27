@@ -13,6 +13,7 @@ import { superAdminBillingService } from '@/services/super-admin-billing.service
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise, type AdminPlan } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 // Admins reach this page when granted 'billing.plans.view'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -84,6 +85,141 @@ export default function SuperAdminPlans() {
     }
   }
 
+  const columns: DataTableColumn<AdminPlan>[] = [
+    {
+      id: 'code',
+      header: 'Code',
+      value: (p) => p.code,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (p) => p.code,
+    },
+    {
+      id: 'name',
+      header: 'Name',
+      value: (p) => p.name,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-medium',
+      cell: (p) => p.name,
+    },
+    {
+      id: 'category',
+      header: 'Category',
+      type: 'enum',
+      filter: true,
+      value: (p) => p.category.replace(/_/g, ' ').toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (p) => p.category.replace(/_/g, ' ').toLowerCase(),
+    },
+    {
+      id: 'cycle',
+      header: 'Cycle',
+      type: 'enum',
+      filter: true,
+      value: (p) => p.billingCycle.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (p) => p.billingCycle.toLowerCase(),
+    },
+    {
+      id: 'price',
+      header: 'Price',
+      type: 'number',
+      filter: true,
+      // A quoted plan has no list price: it sorts last
+      value: (p) => (p.requiresQuote ? null : p.basePricePaise / 100),
+      exportValue: (p) => (p.requiresQuote ? 'Custom' : p.basePricePaise / 100),
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right font-semibold',
+      cell: (p) => (p.requiresQuote ? 'Custom' : formatPaise(p.basePricePaise, p.currency)),
+    },
+    {
+      id: 'validity',
+      header: 'Validity',
+      type: 'number',
+      value: (p) => p.validityDays,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (p) => `${p.validityDays ?? '—'} days`,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      filter: true,
+      value: (p) => p.status.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[p.status]}`}
+        >
+          {p.status.toLowerCase()}
+        </span>
+      ),
+    },
+    {
+      id: 'public',
+      header: 'Public',
+      type: 'boolean',
+      filter: true,
+      value: (p) => p.isPublic,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) =>
+        p.isPublic ? (
+          <CheckCircle2 className="h-4 w-4 text-green-600" />
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">private</span>
+        ),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) => (
+        <div className="flex gap-1">
+          <Tooltip content="Edit">
+            <Link
+              href={`/super-admin/billing/plans/${p.id}/edit`}
+              className="text-primary text-xs hover:underline"
+              aria-label="Edit"
+            >
+              <Eye className="h-4 w-4" />
+            </Link>
+          </Tooltip>
+          {p.status === 'DRAFT' && (
+            <Tooltip content="Publish">
+              <button
+                type="button"
+                onClick={() => void publish(p.id)}
+                className="text-xs text-green-700 hover:underline"
+                aria-label="Publish"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          )}
+          {p.status !== 'ARCHIVED' && (
+            <Tooltip content="Archive">
+              <button
+                type="button"
+                onClick={() => void archive(p.id)}
+                className="text-xs text-red-700 hover:underline"
+                aria-label="Archive"
+              >
+                <Archive className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
@@ -109,93 +245,21 @@ export default function SuperAdminPlans() {
         )}
         {!loading && !error && (
           <Card padding="md">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Code</th>
-                  <th className="py-2">Name</th>
-                  <th className="py-2">Category</th>
-                  <th className="py-2">Cycle</th>
-                  <th className="py-2 text-right">Price</th>
-                  <th className="py-2">Validity</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Public</th>
-                  <th className="py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((p) => (
-                  <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{p.code}</td>
-                    <td className="py-2.5 font-medium">{p.name}</td>
-                    <td className="py-2.5 text-xs text-[var(--text-muted)]">
-                      {p.category.replace(/_/g, ' ').toLowerCase()}
-                    </td>
-                    <td className="py-2.5 text-xs">{p.billingCycle.toLowerCase()}</td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {p.requiresQuote ? 'Custom' : formatPaise(p.basePricePaise, p.currency)}
-                    </td>
-                    <td className="py-2.5 text-xs">{p.validityDays ?? '—'} days</td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[p.status]}`}
-                      >
-                        {p.status.toLowerCase()}
-                      </span>
-                    </td>
-                    <td className="py-2.5">
-                      {p.isPublic ? (
-                        <CheckCircle2 className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <span className="text-xs text-[var(--text-muted)]">private</span>
-                      )}
-                    </td>
-                    <td className="py-2.5">
-                      <div className="flex gap-1">
-                        <Tooltip content="Edit">
-                          <Link
-                            href={`/super-admin/billing/plans/${p.id}/edit`}
-                            className="text-primary text-xs hover:underline"
-                            aria-label="Edit"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Link>
-                        </Tooltip>
-                        {p.status === 'DRAFT' && (
-                          <Tooltip content="Publish">
-                            <button
-                              type="button"
-                              onClick={() => void publish(p.id)}
-                              className="text-xs text-green-700 hover:underline"
-                              aria-label="Publish"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                            </button>
-                          </Tooltip>
-                        )}
-                        {p.status !== 'ARCHIVED' && (
-                          <Tooltip content="Archive">
-                            <button
-                              type="button"
-                              onClick={() => void archive(p.id)}
-                              className="text-xs text-red-700 hover:underline"
-                              aria-label="Archive"
-                            >
-                              <Archive className="h-4 w-4" />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {items.length === 0 && (
-              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-                No plans yet. Run <code>npm run db:seed:plans</code> or click Create plan.
-              </p>
-            )}
+            <DataTable
+              id="sa-billing-plans"
+              data={items}
+              columns={columns}
+              rowKey={(p) => p.id}
+              exportCsv="plans"
+              searchPlaceholder="Search code or name…"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+              emptyText={
+                <>
+                  No plans yet. Run <code>npm run db:seed:plans</code> or click Create plan.
+                </>
+              }
+            />
           </Card>
         )}
       </div>

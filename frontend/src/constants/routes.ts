@@ -4,6 +4,12 @@ export const ROUTES = {
     ABOUT: '/about',
     CONTACT: '/contact',
     HELP: '/help',
+    /** Employers asking us to help them hire (never linked from candidate surfaces) */
+    HIRING_ENQUIRY: '/hiring-enquiry',
+    /** A guest's ticket, from the link in our emails (?t=<token>) */
+    SUPPORT_TICKET: (ticketNumber: string) => `/support/ticket/${ticketNumber}`,
+    /** The resolution survey landing page */
+    SUPPORT_FEEDBACK: '/support/feedback',
     /**
      * Human-readable site map page. URL is `/site-map` (dashed) because the
      * undashed `/sitemap` conflicts with the `sitemap.xml` metadata file —
@@ -71,6 +77,7 @@ export const ROUTES = {
   EMPLOYER: {
     DASHBOARD: '/employer',
     ONBOARDING: '/employer/onboarding',
+    JOIN_REQUEST: '/employer/join-request',
     PROFILE: '/employer/profile',
     POST_JOB: '/employer/jobs/new',
     MY_JOBS: '/employer/jobs',
@@ -83,6 +90,10 @@ export const ROUTES = {
     CANDIDATE_DETAIL: (id: string) => `/employer/candidates/${id}`,
     SAVED_CANDIDATES: '/employer/candidates/saved',
     TEAM: '/employer/team',
+    TEAM_REQUESTS: '/employer/team/requests',
+    TEAM_ROLES: '/employer/team/roles',
+    TEAM_ACTIVITY: '/employer/team/activity',
+    TEAM_USAGE: '/employer/team/usage',
     ANALYTICS: '/employer/analytics',
     PROFILE_PREVIEW: '/employer/profile/preview',
     VERIFICATION: '/employer/verification',
@@ -90,6 +101,7 @@ export const ROUTES = {
     HELP: '/employer/help',
     TICKET_DETAIL: (id: string) => `/employer/help/${id}`,
     ASSISTED_HIRING: '/employer/assisted-hiring',
+    ASSISTED_HIRING_DETAIL: (id: string) => `/employer/assisted-hiring/${id}`,
     // Vendor Connect capability (employers with the VENDOR_CONNECT plan).
     VENDOR_HUB: '/employer/vendor',
     VENDOR_PROFILE: '/employer/vendor/profile',
@@ -173,6 +185,8 @@ export const ROUTES = {
     XJ_COMPANIES: '/super-admin/external-jobs/companies',
     COMPANY_CLAIMS: '/super-admin/company-claims',
     COMPANY_CLAIM: (id: string) => `/super-admin/company-claims/${id}`,
+    COMPANY_INTEGRITY: '/super-admin/company-integrity',
+    COMPANY_INTEGRITY_CASE: (id: string) => `/super-admin/company-integrity/${id}`,
     XJ_COMPANY: (id: string) => `/super-admin/external-jobs/companies/${id}`,
     XJ_RULES: '/super-admin/external-jobs/rules',
     XJ_REPORTS: '/super-admin/external-jobs/reports',
@@ -182,6 +196,15 @@ export const ROUTES = {
     ANALYTICS: '/super-admin/analytics',
     FEATURE_FLAGS: '/super-admin/feature-flags',
     TICKETS: '/super-admin/tickets',
+    ASSISTED_HIRING: '/super-admin/assisted-hiring',
+    ASSISTED_HIRING_DETAIL: (id: string) => `/super-admin/assisted-hiring/${id}`,
+    ASSISTED_HIRING_SETTINGS: '/super-admin/assisted-hiring/settings',
+    HIRING_ENQUIRIES: '/super-admin/hiring-enquiries',
+    HIRING_ENQUIRY_DETAIL: (id: string) => `/super-admin/hiring-enquiries/${id}`,
+    SUPPORT_CANNED_REPLIES: '/super-admin/support/canned-replies',
+    SUPPORT_AUTO_REPLIES: '/super-admin/support/auto-replies',
+    SUPPORT_SETTINGS: '/super-admin/support/settings',
+    SUPPORT_CONTACT_MESSAGES: '/super-admin/support/contact-messages',
     SETTINGS: '/super-admin/settings',
   },
   PORTAL: {
@@ -225,6 +248,7 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.ABOUT,
   ROUTES.PUBLIC.CONTACT,
   ROUTES.PUBLIC.HELP,
+  ROUTES.PUBLIC.HIRING_ENQUIRY,
   ROUTES.PUBLIC.PRIVACY,
   ROUTES.PUBLIC.TERMS,
   ROUTES.PUBLIC.COOKIE_POLICY,

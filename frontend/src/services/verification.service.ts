@@ -1,6 +1,8 @@
+import type { RegistryRecord } from '@/types/company-integrity';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { buildQueryString } from '@/lib/utils';
+import { blobFromResponse } from '@/lib/open-document';
 import type { ApiResponse, PaginatedResponse } from '@/types/api';
 import type {
   VerificationRequest,
@@ -8,6 +10,9 @@ import type {
   EscalateVerificationRequest,
   VerificationStats,
   VerificationFilters,
+  VerificationDetail,
+  VerificationSummary,
+  EligibleApprover,
 } from '@/types/verification';
 
 export const verificationService = {
@@ -27,10 +32,62 @@ export const verificationService = {
     return { ...body, data: body.data?.request ?? body.data };
   },
 
-  async getMyVerifications(): Promise<ApiResponse<VerificationRequest[]>> {
+  async getMyVerifications(): Promise<
+    ApiResponse<VerificationRequest[]> & { summary?: VerificationSummary }
+  > {
     const res = await api.get(API.VERIFICATIONS.MINE);
     const body = res.data;
-    return { ...body, data: body.data?.verifications ?? body.data };
+    return {
+      ...body,
+      data: body.data?.verifications ?? body.data,
+      summary: body.data?.summary,
+    };
+  },
+
+  /** Answer "changes requested": new details and/or a new document. */
+  async resubmitVerification(
+    id: string,
+    data?: Record<string, unknown>,
+    document?: File,
+  ): Promise<ApiResponse<VerificationRequest>> {
+    const formData = new FormData();
+    if (data) formData.append('data', JSON.stringify(data));
+    if (document) formData.append('document', document);
+    const res = await api.post(API.VERIFICATIONS.RESUBMIT(id), formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    const body = res.data;
+    return { ...body, data: body.data?.request ?? body.data };
+  },
+
+  /** One request with its history, the account's other requests and the checks (admin). */
+  async getVerificationDetail(id: string): Promise<ApiResponse<VerificationDetail>> {
+    const res = await api.get(API.VERIFICATIONS.DETAIL(id));
+    return res.data;
+  },
+
+  /** The attached document itself (the requester's own, or a reviewer's with access). */
+  async getDocumentBlob(id: string): Promise<Blob> {
+    const res = await api.get(API.VERIFICATIONS.DOCUMENT(id), {
+      responseType: 'blob',
+      validateStatus: () => true,
+    });
+    return blobFromResponse(res);
+  },
+
+  async revokeVerification(id: string, reason: string): Promise<ApiResponse<VerificationRequest>> {
+    const res = await api.post(API.VERIFICATIONS.REVOKE(id), { reason });
+    const body = res.data;
+    return { ...body, data: body.data?.request ?? body.data };
+  },
+
+  /** Take a company's verified badge off, however it was granted (admin). */
+  async revokeCompanyVerification(
+    userId: string,
+    reason: string,
+  ): Promise<ApiResponse<{ revokedRequestIds: string[]; companyWasVerified: boolean }>> {
+    const res = await api.post(API.VERIFICATIONS.REVOKE_COMPANY(userId), { reason });
+    return res.data;
   },
 
   async getPendingVerifications(
@@ -47,6 +104,12 @@ export const verificationService = {
     const qs = buildQueryString(filters as Record<string, string | undefined>);
     const res = await api.get(`${API.VERIFICATIONS.ALL}${qs}`);
     return res.data;
+  },
+
+  /** The GST registry's answer for a request's GSTIN (`force`: ask again). */
+  async registryLookup(id: string, force = false): Promise<RegistryRecord> {
+    const res = await api.post(API.VERIFICATIONS.REGISTRY(id), { force });
+    return res.data.data;
   },
 
   async reviewVerification(
@@ -111,8 +174,30 @@ export const verificationService = {
     return { ...body, data: body.data?.request ?? body.data };
   },
 
-  async approveAtLevel(id: string, comments?: string): Promise<ApiResponse<VerificationRequest>> {
-    const res = await api.post(API.VERIFICATIONS.APPROVE_LEVEL(id), { comments });
+  /** Admins who can be put in this request's approval chain. */
+  async getEligibleApprovers(id: string): Promise<ApiResponse<{ approvers: EligibleApprover[] }>> {
+    const res = await api.get(API.VERIFICATIONS.APPROVERS(id));
+    return res.data;
+  },
+
+  /** Remove the approval chain, so the request is decided directly again. */
+  async clearApprovalChain(id: string): Promise<ApiResponse<VerificationRequest>> {
+    const res = await api.delete(API.VERIFICATIONS.SET_APPROVAL_CHAIN(id));
+    const body = res.data;
+    return { ...body, data: body.data?.request ?? body.data };
+  },
+
+  async approveAtLevel(
+    id: string,
+    comments?: string,
+    integrity: {
+      integrityConfirmed?: boolean;
+      mergeUnclaimedIds?: string[];
+      registryOverride?: boolean;
+      registryOverrideNote?: string;
+    } = {},
+  ): Promise<ApiResponse<VerificationRequest>> {
+    const res = await api.post(API.VERIFICATIONS.APPROVE_LEVEL(id), { comments, ...integrity });
     const body = res.data;
     return { ...body, data: body.data?.request ?? body.data };
   },

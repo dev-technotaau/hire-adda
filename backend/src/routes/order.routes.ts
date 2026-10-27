@@ -10,6 +10,7 @@ import {
   listOrdersQuerySchema,
   orderIdParamsSchema,
 } from '../validators/order.validator';
+import { billingAccount } from '../middleware/billing-account';
 
 /**
  * `/api/v1/billing/orders/*`
@@ -23,6 +24,8 @@ import {
 const router = Router();
 
 router.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+router.use(billingAccount());
 
 router.post(
   '/',

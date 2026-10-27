@@ -13,6 +13,7 @@ import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 interface AdminSettlementDetail {
   id: string;
@@ -36,6 +37,62 @@ interface AdminSettlementDetail {
     refund?: { razorpayRefundId: string; reason: string };
   }>;
 }
+
+type SettlementTxn = NonNullable<AdminSettlementDetail['transactions']>[number];
+
+const TXN_COLUMNS: DataTableColumn<SettlementTxn>[] = [
+  {
+    id: 'type',
+    header: 'Type',
+    type: 'enum',
+    filter: true,
+    value: (t) => t.type,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3',
+    cell: (t) => (
+      <StatusBadge status={t.type} tone={t.type === 'REFUND' ? 'warning' : 'success'} pretty />
+    ),
+  },
+  {
+    id: 'reference',
+    header: 'Reference',
+    value: (t) => t.payment?.razorpayPaymentId ?? t.refund?.razorpayRefundId,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 font-mono text-xs',
+    cell: (t) =>
+      t.payment ? (
+        <Link
+          href={`/super-admin/billing/transactions/${t.paymentId}`}
+          className="text-blue-600 hover:underline"
+        >
+          {t.payment.razorpayPaymentId}
+        </Link>
+      ) : t.refund ? (
+        <Link
+          href={`/super-admin/billing/refunds/${t.refundId}`}
+          className="text-blue-600 hover:underline"
+        >
+          {t.refund.razorpayRefundId}
+        </Link>
+      ) : (
+        '—'
+      ),
+  },
+  {
+    id: 'amount',
+    header: 'Amount',
+    type: 'number',
+    value: (t) => ((t.type === 'REFUND' ? -1 : 1) * t.amountPaise) / 100,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right font-medium',
+    cell: (t) => (
+      <>
+        {t.type === 'REFUND' ? '−' : ''}
+        {formatPaise(t.amountPaise)}
+      </>
+    ),
+  },
+];
 
 export default function SuperAdminSettlementDetailPage() {
   const params = useParams();
@@ -177,52 +234,18 @@ export default function SuperAdminSettlementDetailPage() {
               />
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                    <th className="py-2 pr-3">Type</th>
-                    <th className="py-2 pr-3">Reference</th>
-                    <th className="py-2 pr-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.transactions.map((t) => (
-                    <tr key={t.id} className="border-b border-[var(--border)]">
-                      <td className="py-2 pr-3">
-                        <StatusBadge
-                          status={t.type}
-                          tone={t.type === 'REFUND' ? 'warning' : 'success'}
-                          pretty
-                        />
-                      </td>
-                      <td className="py-2 pr-3 font-mono text-xs">
-                        {t.payment ? (
-                          <Link
-                            href={`/super-admin/billing/transactions/${t.paymentId}`}
-                            className="text-blue-600 hover:underline"
-                          >
-                            {t.payment.razorpayPaymentId}
-                          </Link>
-                        ) : t.refund ? (
-                          <Link
-                            href={`/super-admin/billing/refunds/${t.refundId}`}
-                            className="text-blue-600 hover:underline"
-                          >
-                            {t.refund.razorpayRefundId}
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 text-right font-medium">
-                        {t.type === 'REFUND' ? '−' : ''}
-                        {formatPaise(t.amountPaise)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-4">
+              <DataTable
+                id="sa-billing-settlement-transactions"
+                data={data.transactions}
+                columns={TXN_COLUMNS}
+                rowKey={(t) => t.id}
+                exportCsv={`settlement-${data.razorpaySettlementId}`}
+                searchPlaceholder="Search references…"
+                pageSize={50}
+                headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                rowClassName="border-b border-[var(--border)]"
+              />
             </div>
           )}
         </Card>

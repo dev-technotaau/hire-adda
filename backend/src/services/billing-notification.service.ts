@@ -77,10 +77,10 @@ const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
   REMINDER_3: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   REMINDER_1: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
   PLAN_EXPIRED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
-  // Customer raised a refund request — an acknowledgement, not money moving,
-  // so it stays in-app + email (no SMS/WhatsApp spend on a "we got it").
-  REFUND_REQUESTED: { channels: ['in_app', 'email'], type: 'INFO' },
-  REFUND_REJECTED: { channels: ['in_app', 'email'], type: 'WARNING' },
+  // A refund request and its refusal go by WhatsApp too (since 26 Oct 2026:
+  // the owner chose parity with every other money event over the saving)
+  REFUND_REQUESTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
+  REFUND_REJECTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'WARNING' },
   REFUND_PROCESSED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
   CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   FRAUD_ALERT: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'ERROR' },
@@ -267,7 +267,13 @@ interface RenderArgs {
   metadata: Record<string, unknown>;
 }
 
-const APP_URL = env.FRONTEND_URL ?? 'https://hireadda.in';
+const APP_URL = (env.FRONTEND_URL ?? 'https://hireadda.in').replace(/\/+$/, '');
+
+/** "/billing/orders/1" → "https://hireadda.in/billing/orders/1"; full URLs unchanged. */
+function absoluteAppUrl(link: string): string {
+  if (/^https?:\/\//i.test(link)) return link;
+  return `${APP_URL}${link.startsWith('/') ? '' : '/'}${link}`;
+}
 
 async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplates> {
   const user = await prisma.user.findUnique({
@@ -293,7 +299,9 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       : typeof meta.amountPaise === 'number'
         ? meta.amountPaise
         : 0;
-  const link = args.link ?? `${APP_URL}/billing`;
+  // Callers pass app paths (right for the in-app notification); an email
+  // button needs the full address, or it opens nothing
+  const link = absoluteAppUrl(args.link ?? '/billing');
   const validUntilStr =
     typeof meta.validUntil === 'string' ? meta.validUntil : new Date().toISOString();
 
@@ -701,6 +709,15 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
+      if (waDest) {
+        const w = billingWa.refundRequestedWhatsapp(planName, amountPaise, link);
+        out.whatsappOptions = {
+          to: waDest,
+          templateName: w.templateName,
+          languageCode: w.languageCode,
+          components: w.components,
+        };
+      }
       break;
     }
     case BillingNotificationKind.REFUND_REJECTED: {
@@ -714,6 +731,16 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
+      }
+      if (waDest) {
+        // The order page shows the review notes
+        const w = billingWa.refundRejectedWhatsapp(planName, amountPaise, link);
+        out.whatsappOptions = {
+          to: waDest,
+          templateName: w.templateName,
+          languageCode: w.languageCode,
+          components: w.components,
+        };
       }
       break;
     }

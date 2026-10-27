@@ -153,7 +153,13 @@ async function blob(path: string, params?: Params): Promise<Blob> {
   return (await api.get(p(path), { params: toQuery(params), responseType: 'blob' })).data as Blob;
 }
 
-type PageQuery = { page?: number; limit?: number };
+/** A page of a list, and the column its table is sorted by (if any). */
+type PageQuery = {
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+};
 
 export const xjService = {
   // ── Overview and engine ──

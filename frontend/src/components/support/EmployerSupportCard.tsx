@@ -78,6 +78,8 @@ export default function EmployerSupportCard() {
         isOpen={contactOpen}
         onClose={() => setContactOpen(false)}
         showEmployerHelpline
+        audience="employer"
+        pageContext="employer-support-card"
       />
     </>
   );

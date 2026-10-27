@@ -26,6 +26,71 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { AdminPlan } from '@/types/billing';
 import { formatPaise } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+
+type LedgerEntry = Summary['ledger'][number];
+
+const LEDGER_COLUMNS: DataTableColumn<LedgerEntry>[] = [
+  {
+    id: 'date',
+    header: 'Date',
+    type: 'date',
+    filter: true,
+    value: (l) => l.createdAt,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+    cell: (l) => new Date(l.createdAt).toLocaleDateString('en-IN'),
+  },
+  {
+    id: 'type',
+    header: 'Type',
+    type: 'enum',
+    filter: true,
+    value: (l) => l.type.replace(/_/g, ' '),
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs',
+    cell: (l) => l.type.replace(/_/g, ' '),
+  },
+  {
+    id: 'reference',
+    header: 'Reference',
+    value: (l) => (l.refType || l.refId ? `${l.refType ?? ''}/${l.refId ?? ''}` : null),
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 font-mono text-xs',
+    cell: (l) =>
+      l.refType || l.refId ? (
+        <>
+          {l.refType ?? '—'}/{l.refId ? l.refId.slice(-8) : '—'}
+        </>
+      ) : (
+        '—'
+      ),
+  },
+  {
+    id: 'narration',
+    header: 'Narration',
+    value: (l) => l.narration,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+    cell: (l) => l.narration ?? '—',
+  },
+  {
+    id: 'amount',
+    header: 'Amount',
+    type: 'number',
+    filter: true,
+    value: (l) => ((l.type === 'REFUND' ? -1 : 1) * l.amountPaise) / 100,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: (l) =>
+      `py-2 pr-3 text-right text-sm font-medium ${l.type === 'REFUND' ? 'text-red-700' : 'text-emerald-700'}`,
+    cell: (l) => (
+      <>
+        {l.type === 'REFUND' ? '−' : ''}
+        {formatPaise(l.amountPaise, l.currency)}
+      </>
+    ),
+  },
+];
 
 interface Summary {
   user: {
@@ -71,8 +136,9 @@ interface Summary {
     type: string;
     amountPaise: number;
     currency: string;
-    refType: string;
-    refId: string;
+    // Both are optional on the ledger row
+    refType: string | null;
+    refId: string | null;
     narration: string | null;
     createdAt: string;
   }>;
@@ -357,40 +423,18 @@ export default function SuperAdminUserBillingPage() {
               <EmptyState title="No ledger entries" />
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                    <th className="py-2 pr-3">Date</th>
-                    <th className="py-2 pr-3">Type</th>
-                    <th className="py-2 pr-3">Reference</th>
-                    <th className="py-2 pr-3">Narration</th>
-                    <th className="py-2 pr-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.ledger.map((l) => (
-                    <tr key={l.id} className="border-b border-[var(--border)] last:border-0">
-                      <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                        {new Date(l.createdAt).toLocaleDateString('en-IN')}
-                      </td>
-                      <td className="py-2 pr-3 text-xs">{l.type.replace(/_/g, ' ')}</td>
-                      <td className="py-2 pr-3 font-mono text-xs">
-                        {l.refType}/{l.refId.slice(-8)}
-                      </td>
-                      <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                        {l.narration ?? '—'}
-                      </td>
-                      <td
-                        className={`py-2 pr-3 text-right text-sm font-medium ${l.type === 'REFUND' ? 'text-red-700' : 'text-emerald-700'}`}
-                      >
-                        {l.type === 'REFUND' ? '−' : ''}
-                        {formatPaise(l.amountPaise, l.currency)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-4">
+              <DataTable
+                id="sa-billing-user-ledger"
+                data={data.ledger}
+                columns={LEDGER_COLUMNS}
+                rowKey={(l) => l.id}
+                exportCsv="user-ledger"
+                searchPlaceholder="Search references and narrations…"
+                pageSize={50}
+                headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+              />
             </div>
           )}
         </Card>

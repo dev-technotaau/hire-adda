@@ -13,6 +13,28 @@ import {
 import { notificationService } from '../services/notification.service';
 import { NotificationType } from '@prisma/client';
 
+const APP_URL = (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '');
+
+/**
+ * WhatsApp that an export went to the person's email (data_export_ready),
+ * through the notification service: verified number, WhatsApp setting, inbox
+ * opt-outs. Fire-and-forget.
+ */
+function notifyExportReady(userId: string, exportType: string, appUrl: string): void {
+  void import('../templates/whatsapp')
+    .then(({ dataExportReadyWhatsapp }) =>
+      notificationService.sendWhatsappTemplate(
+        userId,
+        dataExportReadyWhatsapp(exportType, appUrl),
+        {
+          category: 'export',
+          method: 'handleDataExport',
+        }
+      )
+    )
+    .catch((err) => logger.error('Failed to enqueue WhatsApp data export ready', err));
+}
+
 interface DataExportJob {
   userId: string;
   email?: string;
@@ -59,37 +81,14 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               message: 'Your personal data export has been sent to your email.',
               type: NotificationType.SUCCESS,
               category: 'export',
-              link: '/candidate/settings',
+              // Role-less: proxy.ts sends each role to its own settings page
+              link: '/settings',
               channels: ['in_app'],
             })
             .catch(() => {});
 
           // Also notify via WhatsApp (fire-and-forget)
-          try {
-            const waUser = await prisma.user.findUnique({
-              where: { id: userId },
-              select: {
-                isWhatsappVerified: true,
-                whatsappNumber: true,
-                mobileNumber: true,
-              },
-            });
-            const target = waUser?.isWhatsappVerified
-              ? waUser.whatsappNumber || waUser.mobileNumber
-              : null;
-            if (target) {
-              const { dataExportReadyWhatsapp } = await import('../templates/whatsapp');
-              const { whatsappQueue } = await import('./whatsapp.queue');
-              const tmpl = dataExportReadyWhatsapp('account data', '/candidate/settings');
-              await whatsappQueue.add('send-whatsapp', {
-                to: target,
-                templateName: tmpl.templateName,
-                components: tmpl.components,
-              });
-            }
-          } catch (waErr) {
-            logger.error('Failed to enqueue WhatsApp data export ready', waErr);
-          }
+          notifyExportReady(userId, 'account data', `${APP_URL}/settings`);
 
           logger.info(`User data export completed and emailed for user ${userId}`);
           return { success: true };
@@ -235,6 +234,7 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               channels: ['in_app'],
             })
             .catch(() => {});
+          notifyExportReady(userId, 'candidate list', `${APP_URL}/employer/candidates`);
 
           logger.info(
             `Candidate export completed for user ${userId}: ${candidates.length} candidates, format: ${format}`
@@ -368,6 +368,7 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               channels: ['in_app'],
             })
             .catch(() => {});
+          notifyExportReady(userId, 'resume', `${APP_URL}/employer/candidates`);
 
           logger.info(
             `Resume export completed for user ${userId}: ${resumeCount} resumes, ${skippedCount} skipped`

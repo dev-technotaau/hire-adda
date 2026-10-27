@@ -151,6 +151,13 @@ router.post(
   audit('SEND_PASSWORD_RESET_OTP', 'User'),
   superAdminController.sendAdminPasswordResetOtp
 );
+// The account sets its own new password from a one-hour link
+router.post(
+  '/users/:id/password-reset-link',
+  requireSubjectPermission('credentials.password'),
+  audit('SEND_PASSWORD_RESET_LINK', 'User'),
+  superAdminController.sendPasswordResetLink
+);
 router.patch(
   '/users/:id/password',
   requireSubjectPermission('credentials.password'),

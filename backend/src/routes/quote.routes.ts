@@ -10,6 +10,7 @@ import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { requireIdempotencyKey } from '../middleware/idempotency-key';
 import { verifyTurnstile } from '../middleware/turnstile';
+import { billingAccount } from '../middleware/billing-account';
 
 const submitSchema = z.object({
   companyName: z.string().min(2).max(160),
@@ -69,6 +70,8 @@ userRouter.post(
   QuoteController.submitQuote
 );
 userRouter.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+userRouter.use(billingAccount());
 userRouter.get('/me', QuoteController.listMyQuotes);
 userRouter.get('/me/:id', validate({ params: idParamsSchema }), QuoteController.getMyQuote);
 userRouter.post(

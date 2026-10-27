@@ -3,6 +3,7 @@ import * as UpgradeService from '../services/upgrade.service';
 import * as DowngradeService from '../services/downgrade.service';
 import { success, created, noContent } from '../utils/response';
 import { commitIdempotency } from '../middleware/idempotency-key';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 interface PreviewBody {
   toPlanCode: string;
@@ -21,7 +22,7 @@ export const previewUpgrade = async (
 ): Promise<void> => {
   try {
     const preview = await UpgradeService.previewUpgrade({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       toPlanCode: req.body.toPlanCode,
       buyerStateCode: req.body.buyerStateCode,
       buyerIsIndian: req.body.buyerIsIndian,
@@ -40,9 +41,9 @@ export const executeUpgrade = async (
   try {
     const idemKey =
       (req as Request & { __idemKey?: string }).__idemKey ??
-      `upgrade-${req.user!.id}-${Date.now()}`;
+      `upgrade-${billingUserIdOf(req)}-${Date.now()}`;
     const result = await UpgradeService.executeUpgrade({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       toPlanCode: req.body.toPlanCode,
       buyerStateCode: req.body.buyerStateCode,
       buyerIsIndian: req.body.buyerIsIndian,
@@ -98,7 +99,7 @@ export const scheduleDowngrade = async (
 ): Promise<void> => {
   try {
     const result = await DowngradeService.scheduleDowngrade({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       fromEntitlementId: req.body.fromEntitlementId,
       toPlanId: req.body.toPlanId,
       toPlanCode: req.body.toPlanCode,
@@ -117,7 +118,7 @@ export const getPendingDowngrade = async (
 ): Promise<void> => {
   try {
     const result = await DowngradeService.getPendingDowngrade({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       entitlementId: req.params.entitlementId,
     });
     success(res, result, result ? 'Pending downgrade found' : 'No pending downgrade');
@@ -133,7 +134,7 @@ export const cancelPendingDowngrade = async (
 ): Promise<void> => {
   try {
     await DowngradeService.cancelPendingDowngrade({
-      userId: req.user!.id,
+      userId: billingUserIdOf(req),
       entitlementId: req.params.entitlementId,
     });
     noContent(res);

@@ -33,6 +33,12 @@ import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import Pagination from '@/components/ui/Pagination';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { showToast } from '@/components/ui/Toast';
 import type { EmailNameCount } from '@/types/email';
 
@@ -132,6 +138,7 @@ export default function SuperAdminEmailAnalyticsPage() {
 
   const [bounceType, setBounceType] = useState<'' | 'BOUNCE' | 'COMPLAINT'>('');
   const [bouncePage, setBouncePage] = useState(1);
+  const [bounceSort, setBounceSort] = useState<ServerSort | null>(null);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparison, setComparison] = useState<
@@ -183,9 +190,14 @@ export default function SuperAdminEmailAnalyticsPage() {
   });
 
   const bounceDataQ = useQuery({
-    queryKey: ['ea-bounces', bounceType, bouncePage],
+    queryKey: ['ea-bounces', bounceType, bouncePage, bounceSort],
     queryFn: () =>
-      svc.analyticsBounces({ type: bounceType || undefined, page: bouncePage, limit: 25 }),
+      svc.analyticsBounces({
+        type: bounceType || undefined,
+        page: bouncePage,
+        limit: 25,
+        ...sortParams(bounceSort),
+      }),
   });
   const campaignsQ = useQuery({
     queryKey: ['ea-compare-campaigns'],
@@ -210,6 +222,146 @@ export default function SuperAdminEmailAnalyticsPage() {
   const bounceLimit = bounceDataQ.data?.data?.limit ?? 25;
   const bounceTotalPages = Math.max(1, Math.ceil(bounceTotal / bounceLimit));
   const campaigns = campaignsQ.data?.data?.items ?? [];
+
+  const th = 'px-2 py-2 font-medium';
+  const domainColumns: DataTableColumn<(typeof domains)[number]>[] = [
+    {
+      id: 'domain',
+      header: 'Domain',
+      value: (d) => d.domain,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 font-medium text-[var(--text)]',
+      cell: (d) => d.domain,
+    },
+    {
+      id: 'sent',
+      header: 'Sent',
+      type: 'number',
+      filter: true,
+      value: (d) => d.sent,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+      cell: (d) => d.sent.toLocaleString(),
+    },
+    {
+      id: 'open',
+      header: 'Open %',
+      type: 'number',
+      value: (d) => d.openRate,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+      cell: (d) => `${d.openRate}%`,
+    },
+    {
+      id: 'click',
+      header: 'Click %',
+      type: 'number',
+      value: (d) => d.clickRate,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+      cell: (d) => `${d.clickRate}%`,
+    },
+    {
+      id: 'bounce',
+      header: 'Bounce %',
+      type: 'number',
+      filter: true,
+      value: (d) => d.bounceRate,
+      headerClassName: th,
+      cellClassName: (d) =>
+        `px-2 py-2 ${d.bounceRate >= BOUNCE_WARN ? 'text-red-600' : 'text-[var(--text-secondary)]'}`,
+      cell: (d) => `${d.bounceRate}%`,
+    },
+  ];
+  const bounceColumns: DataTableColumn<(typeof bounces)[number]>[] = [
+    {
+      id: 'email',
+      header: 'Email',
+      value: (b) => b.email,
+      headerClassName: th,
+      cellClassName: 'max-w-[220px] truncate px-2 py-2 font-medium text-[var(--text)]',
+      cell: (b) => b.email ?? '—',
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'eventType',
+      value: (b) => b.eventType,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2',
+      cell: (b) => (
+        <Badge variant={b.eventType === 'COMPLAINT' ? 'error' : 'warning'} size="sm">
+          {b.eventType}
+        </Badge>
+      ),
+    },
+    {
+      id: 'bounceType',
+      header: 'Bounce type',
+      sortKey: 'bounceType',
+      value: (b) => b.bounceType,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+      cell: (b) => b.bounceType ?? '—',
+    },
+    {
+      id: 'reason',
+      header: 'Reason',
+      sortKey: 'reason',
+      value: (b) => b.reason,
+      headerClassName: th,
+      cellClassName: 'max-w-[280px] truncate px-2 py-2 text-[var(--text-secondary)]',
+      cellProps: (b) => ({ title: b.reason ?? '' }),
+      cell: (b) => b.reason ?? '—',
+    },
+    {
+      id: 'when',
+      header: 'When',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (b) => b.createdAt,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 whitespace-nowrap text-[var(--text-muted)]',
+      cell: (b) => new Date(b.createdAt).toLocaleString(),
+    },
+  ];
+  type ComparisonRow = NonNullable<typeof comparison>[number];
+  const rate = (key: keyof ComparisonRow, label: string): DataTableColumn<ComparisonRow> => ({
+    id: String(key),
+    header: label,
+    type: 'number',
+    value: (c) => Number(c[key]),
+    headerClassName: th,
+    cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+    cell: (c) => `${c[key]}%`,
+  });
+  const comparisonColumns: DataTableColumn<ComparisonRow>[] = [
+    {
+      id: 'campaign',
+      header: 'Campaign',
+      value: (c) => c.name,
+      headerClassName: th,
+      cellClassName: 'max-w-[220px] truncate px-2 py-2 font-medium text-[var(--text)]',
+      cell: (c) => c.name,
+    },
+    {
+      id: 'sent',
+      header: 'Sent',
+      type: 'number',
+      value: (c) => c.sent,
+      headerClassName: th,
+      cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+      cell: (c) => c.sent.toLocaleString(),
+    },
+    rate('deliveryRate', 'Delivery'),
+    rate('openRate', 'Open'),
+    rate('clickRate', 'Click'),
+    rate('clickToOpenRate', 'CTOR'),
+    rate('bounceRate', 'Bounce'),
+    rate('complaintRate', 'Complaint'),
+    rate('unsubscribeRate', 'Unsub'),
+  ];
 
   // Deliverability alert level.
   const alert = useMemo(() => {
@@ -622,36 +774,17 @@ export default function SuperAdminEmailAnalyticsPage() {
           {domains.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">No sends in this window.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                    <th className="px-2 py-2 font-medium">Domain</th>
-                    <th className="px-2 py-2 font-medium">Sent</th>
-                    <th className="px-2 py-2 font-medium">Open %</th>
-                    <th className="px-2 py-2 font-medium">Click %</th>
-                    <th className="px-2 py-2 font-medium">Bounce %</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {domains.map((d) => (
-                    <tr key={d.domain} className="border-b border-[var(--border)]">
-                      <td className="px-2 py-2 font-medium text-[var(--text)]">{d.domain}</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">
-                        {d.sent.toLocaleString()}
-                      </td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{d.openRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{d.clickRate}%</td>
-                      <td
-                        className={`px-2 py-2 ${d.bounceRate >= BOUNCE_WARN ? 'text-red-600' : 'text-[var(--text-secondary)]'}`}
-                      >
-                        {d.bounceRate}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="sa-email-analytics-domains"
+              data={domains}
+              columns={domainColumns}
+              rowKey={(d) => d.domain}
+              exportCsv="email-recipient-domains"
+              searchPlaceholder="Search domains…"
+              pageSize={25}
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+              rowClassName="border-b border-[var(--border)]"
+            />
           )}
         </Card>
 
@@ -760,59 +893,43 @@ export default function SuperAdminEmailAnalyticsPage() {
               />
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                  <th className="px-2 py-2 font-medium">Email</th>
-                  <th className="px-2 py-2 font-medium">Type</th>
-                  <th className="px-2 py-2 font-medium">Bounce type</th>
-                  <th className="px-2 py-2 font-medium">Reason</th>
-                  <th className="px-2 py-2 font-medium">When</th>
+          <DataTable
+            id="sa-email-analytics-bounces"
+            mode="server"
+            data={bounces}
+            columns={bounceColumns}
+            rowKey={(b) => b.id}
+            serverSort={{
+              value: bounceSort,
+              onChange: (next) => {
+                setBounceSort(next);
+                setBouncePage(1);
+              },
+            }}
+            exportCsv="email-bounces"
+            headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+            rowClassName="border-b border-[var(--border)]"
+            renderBodyState={(colSpan) =>
+              bounceDataQ.isLoading ? (
+                <tr>
+                  <td colSpan={colSpan} className="px-2 py-6 text-center text-[var(--text-muted)]">
+                    Loading…
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {bounceDataQ.isLoading && (
+              ) : (
+                bounces.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-2 py-6 text-center text-[var(--text-muted)]">
-                      Loading…
-                    </td>
-                  </tr>
-                )}
-                {!bounceDataQ.isLoading && bounces.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-2 py-6 text-center text-[var(--text-muted)]">
+                    <td
+                      colSpan={colSpan}
+                      className="px-2 py-6 text-center text-[var(--text-muted)]"
+                    >
                       No bounce or complaint events.
                     </td>
                   </tr>
-                )}
-                {bounces.map((b) => (
-                  <tr key={b.id} className="border-b border-[var(--border)]">
-                    <td className="max-w-[220px] truncate px-2 py-2 font-medium text-[var(--text)]">
-                      {b.email ?? '—'}
-                    </td>
-                    <td className="px-2 py-2">
-                      <Badge variant={b.eventType === 'COMPLAINT' ? 'error' : 'warning'} size="sm">
-                        {b.eventType}
-                      </Badge>
-                    </td>
-                    <td className="px-2 py-2 text-[var(--text-secondary)]">
-                      {b.bounceType ?? '—'}
-                    </td>
-                    <td
-                      className="max-w-[280px] truncate px-2 py-2 text-[var(--text-secondary)]"
-                      title={b.reason ?? ''}
-                    >
-                      {b.reason ?? '—'}
-                    </td>
-                    <td className="px-2 py-2 whitespace-nowrap text-[var(--text-muted)]">
-                      {new Date(b.createdAt).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                )
+              )
+            }
+          />
           {bounceTotal > 0 && (
             <Pagination
               className="mt-3"
@@ -860,46 +977,16 @@ export default function SuperAdminEmailAnalyticsPage() {
             ))}
           </div>
           {comparison && comparison.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                    <th className="px-2 py-2 font-medium">Campaign</th>
-                    <th className="px-2 py-2 font-medium">Sent</th>
-                    <th className="px-2 py-2 font-medium">Delivery</th>
-                    <th className="px-2 py-2 font-medium">Open</th>
-                    <th className="px-2 py-2 font-medium">Click</th>
-                    <th className="px-2 py-2 font-medium">CTOR</th>
-                    <th className="px-2 py-2 font-medium">Bounce</th>
-                    <th className="px-2 py-2 font-medium">Complaint</th>
-                    <th className="px-2 py-2 font-medium">Unsub</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {comparison.map((c) => (
-                    <tr key={c.id} className="border-b border-[var(--border)]">
-                      <td className="max-w-[220px] truncate px-2 py-2 font-medium text-[var(--text)]">
-                        {c.name}
-                      </td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">
-                        {c.sent.toLocaleString()}
-                      </td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{c.deliveryRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{c.openRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{c.clickRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">
-                        {c.clickToOpenRate}%
-                      </td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{c.bounceRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{c.complaintRate}%</td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">
-                        {c.unsubscribeRate}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="sa-email-analytics-comparison"
+              data={comparison}
+              columns={comparisonColumns}
+              rowKey={(c) => c.id}
+              exportCsv="email-campaign-comparison"
+              search={false}
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+              rowClassName="border-b border-[var(--border)]"
+            />
           )}
         </Card>
       </div>

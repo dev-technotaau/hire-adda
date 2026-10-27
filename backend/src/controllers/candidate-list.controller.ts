@@ -1,11 +1,70 @@
 import type { Request, Response, NextFunction } from 'express';
+import type { Prisma } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
+import { loadEmployerContext } from '../middleware/team-permission';
+import type { EmployerContext } from '../services/employer-context.service';
 import type {
   CreateListInput,
   UpdateListInput,
   AddCandidatesToListInput,
 } from '../schemas/candidate-list.schema';
+
+/**
+ * Candidate lists are the company's: everyone on its team who may search
+ * the CV database (the router requires `candidates.search`) sees and adds
+ * to them, with who added each candidate (`addedByUserId`). The person who
+ * made a list, the owner and those who manage the team may rename or delete
+ * it. An employer outside any company keeps their own lists.
+ *
+ * Contacts follow the CV database's paywall: a list shows a candidate's
+ * email only once the company unlocked them (or they applied to its jobs).
+ */
+
+interface ListScope {
+  ctx: EmployerContext | null;
+  where: Prisma.CandidateListWhereInput;
+  companyId: string | null;
+}
+
+/** The lists this person works with: their company's, plus any they made before joining one. */
+async function listScope(req: Request): Promise<ListScope> {
+  const userId = req.user!.id;
+  const ctx = await loadEmployerContext(req);
+  if (!ctx) return { ctx, where: { employerId: userId, companyId: null }, companyId: null };
+  return {
+    ctx,
+    where: { OR: [{ companyId: ctx.companyId }, { employerId: userId, companyId: null }] },
+    companyId: ctx.companyId,
+  };
+}
+
+async function findList(req: Request, listId: string) {
+  const scope = await listScope(req);
+  const list = await prisma.candidateList.findFirst({
+    where: { AND: [{ id: listId }, scope.where] },
+  });
+  if (!list) throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
+  return { list, scope };
+}
+
+/** Renaming, recolouring, making default or deleting: the list's maker, the owner, or team managers. */
+function assertCanChangeList(
+  req: Request,
+  list: { employerId: string; companyId: string | null },
+  ctx: EmployerContext | null
+): void {
+  if (list.employerId === req.user!.id || !list.companyId || !ctx) return;
+  if (ctx.isOwner || ctx.permissions.includes('team.manage')) return;
+  throw new AppError(
+    'Only the person who made this list, the owner or someone who manages the team can change or delete it.',
+    403,
+    'TEAM_PERMISSION_DENIED'
+  );
+}
+
+const CREATOR_SELECT = { select: { id: true, firstName: true, lastName: true } } as const;
 
 /**
  * Create a new candidate list
@@ -19,13 +78,16 @@ export const createList = async (
     if (!req.user) throw new AppError('Not authorized', 401);
 
     const data: CreateListInput = req.body;
+    const scope = await listScope(req);
 
     const list = await prisma.candidateList.create({
       data: {
         ...data,
         employerId: req.user.id,
+        companyId: scope.companyId,
       },
       include: {
+        employer: CREATOR_SELECT,
         _count: {
           select: { members: true },
         },
@@ -39,15 +101,17 @@ export const createList = async (
 };
 
 /**
- * Get all lists for the employer
+ * Get all lists for the employer's company
  */
 export const getLists = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
+    const scope = await listScope(req);
 
     const lists = await prisma.candidateList.findMany({
-      where: { employerId: req.user.id },
+      where: scope.where,
       include: {
+        employer: CREATOR_SELECT,
         _count: {
           select: { members: true },
         },
@@ -55,7 +119,18 @@ export const getLists = async (req: Request, res: Response, next: NextFunction):
       orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
     });
 
-    res.json({ status: 'success', data: lists });
+    res.json({
+      status: 'success',
+      data: lists.map((l) => ({
+        ...l,
+        canChange:
+          l.employerId === req.user!.id ||
+          !l.companyId ||
+          !scope.ctx ||
+          scope.ctx.isOwner ||
+          scope.ctx.permissions.includes('team.manage'),
+      })),
+    });
   } catch (error) {
     next(error);
   }
@@ -70,13 +145,12 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
     const listId = req.params.listId as string;
     const page = Number(req.query.page) || 1;
     const limit = Math.min(Number(req.query.limit) || 20, 100);
+    const { scope } = await findList(req, listId);
 
     const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
+      where: { AND: [{ id: listId }, scope.where] },
       include: {
+        employer: CREATOR_SELECT,
         members: {
           take: limit,
           skip: (page - 1) * limit,
@@ -124,6 +198,31 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
       throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
     }
 
+    // The CV database's paywall: emails only for candidates the company unlocked
+    let visible = new Set<string>();
+    let allVisible = false;
+    try {
+      const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
+      const res = await getContactVisibilitySet(
+        req.user.id,
+        list.members.map((m) => m.candidateId)
+      );
+      visible = res.visible;
+      allVisible = res.all;
+    } catch {
+      /* fail closed: no emails */
+    }
+    const members = list.members.map((m) => {
+      const unlocked = allVisible || visible.has(m.candidateId);
+      return {
+        ...m,
+        contactUnlocked: unlocked,
+        candidate: m.candidate
+          ? { ...m.candidate, email: unlocked ? m.candidate.email : null }
+          : m.candidate,
+      };
+    });
+
     const totalMembers = list._count.members;
     const totalPages = Math.ceil(totalMembers / limit);
 
@@ -131,6 +230,13 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
       status: 'success',
       data: {
         ...list,
+        members,
+        canChange:
+          list.employerId === req.user.id ||
+          !list.companyId ||
+          !scope.ctx ||
+          scope.ctx.isOwner ||
+          scope.ctx.permissions.includes('team.manage'),
         pagination: {
           page,
           limit,
@@ -158,25 +264,27 @@ export const updateList = async (
     const listId = req.params.listId as string;
     const data: UpdateListInput = req.body;
 
-    const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
-    });
+    const { list, scope } = await findList(req, listId);
+    assertCanChangeList(req, list, scope.ctx);
 
-    if (!list) {
-      throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
-    }
-
-    const updated = await prisma.candidateList.update({
-      where: { id: listId },
-      data,
-      include: {
-        _count: {
-          select: { members: true },
+    const updated = await prisma.$transaction(async (tx) => {
+      // One default list in the company (or for the person outside one)
+      if (data.isDefault === true) {
+        await tx.candidateList.updateMany({
+          where: { AND: [scope.where, { id: { not: listId } }, { isDefault: true }] },
+          data: { isDefault: false },
+        });
+      }
+      return tx.candidateList.update({
+        where: { id: listId },
+        data,
+        include: {
+          employer: CREATOR_SELECT,
+          _count: {
+            select: { members: true },
+          },
         },
-      },
+      });
     });
 
     res.json({ status: 'success', data: updated });
@@ -197,16 +305,8 @@ export const deleteList = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const listId = req.params.listId as string;
 
-    const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
-    });
-
-    if (!list) {
-      throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
-    }
+    const { list, scope } = await findList(req, listId);
+    assertCanChangeList(req, list, scope.ctx);
 
     if (list.isDefault) {
       throw new AppError('Cannot delete default list', 400, 'CANNOT_DELETE_DEFAULT');
@@ -235,20 +335,20 @@ export const addCandidatesToList = async (
     const listId = req.params.listId as string;
     const { candidateIds, notes }: AddCandidatesToListInput = req.body;
 
-    const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
-    });
+    await findList(req, listId);
 
-    if (!list) {
-      throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
+    // Only candidates' accounts go on a list
+    const candidates = await prisma.user.findMany({
+      where: { id: { in: candidateIds }, role: Role.CANDIDATE },
+      select: { id: true },
+    });
+    if (candidates.length === 0) {
+      throw new AppError('None of these are candidates.', 400, 'NOT_CANDIDATES');
     }
 
     // Add candidates (skipDuplicates handles already-added candidates)
     await prisma.candidateListMember.createMany({
-      data: candidateIds.map((candidateId) => ({
+      data: candidates.map(({ id: candidateId }) => ({
         listId,
         candidateId,
         addedByUserId: req.user!.id,
@@ -256,6 +356,7 @@ export const addCandidatesToList = async (
       })),
       skipDuplicates: true,
     });
+    await prisma.candidateList.update({ where: { id: listId }, data: { updatedAt: new Date() } });
 
     // Get updated count
     const count = await prisma.candidateListMember.count({
@@ -264,8 +365,8 @@ export const addCandidatesToList = async (
 
     res.json({
       status: 'success',
-      message: `${candidateIds.length} candidate(s) added to list`,
-      data: { totalMembers: count },
+      message: `${candidates.length} candidate(s) added to list`,
+      data: { totalMembers: count, skipped: candidateIds.length - candidates.length },
     });
   } catch (error) {
     next(error);
@@ -285,16 +386,7 @@ export const removeCandidateFromList = async (
     const listId = req.params.listId as string;
     const candidateId = req.params.candidateId as string;
 
-    const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
-    });
-
-    if (!list) {
-      throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
-    }
+    await findList(req, listId);
 
     const member = await prisma.candidateListMember.findFirst({
       where: {
@@ -331,16 +423,7 @@ export const updateMemberNotes = async (
     const candidateId = req.params.candidateId as string;
     const { notes } = req.body;
 
-    const list = await prisma.candidateList.findFirst({
-      where: {
-        id: listId,
-        employerId: req.user.id,
-      },
-    });
-
-    if (!list) {
-      throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
-    }
+    await findList(req, listId);
 
     const member = await prisma.candidateListMember.findFirst({
       where: {

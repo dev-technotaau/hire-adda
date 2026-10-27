@@ -9,6 +9,7 @@ import {
   orderIdParamsSchema,
   refundRequestIdParamsSchema,
 } from '../validators/refund-request.validator';
+import { billingAccount } from '../middleware/billing-account';
 
 /**
  * `/api/v1/billing/refund-requests/*` — the CUSTOMER side of refunds.
@@ -23,6 +24,8 @@ import {
 const router = Router();
 
 router.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+router.use(billingAccount());
 
 router.get(
   '/eligibility/:orderId',

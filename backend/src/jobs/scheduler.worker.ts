@@ -32,6 +32,14 @@ import { handleViewCounterFlush } from './view-counter-flush.worker';
 import { handleKafkaEventRetention } from './kafka-event-retention.worker';
 import { handleJobMatchRetention } from './job-match-retention.worker';
 import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
+import { handleCompanyIntegritySweep } from './company-integrity.worker';
+import { handleAssistedHiringSweep } from './assisted-hiring.worker';
+import {
+  handleSupportSlaSweep,
+  handleSupportSurveyDispatch,
+  handleSupportAutoClose,
+  handleHiringEnquiryFollowUps,
+} from './support-maintenance.worker';
 import { handleBillingReminder } from './billing-reminder.worker';
 import { handleEntitlementExpiry } from './entitlement-expiry.worker';
 import { handleSettlementSync } from './settlement-sync.worker';
@@ -142,6 +150,18 @@ export function createSchedulerWorker(): Worker {
               return handleJobMatchRetention(job);
             case 'company-claim-maintenance':
               return handleCompanyClaimMaintenance(job);
+            case 'company-integrity-sweep':
+              return handleCompanyIntegritySweep(job);
+            case 'assisted-hiring-sla':
+              return handleAssistedHiringSweep(job);
+            case 'support-sla-sweep':
+              return handleSupportSlaSweep(job);
+            case 'support-survey-dispatch':
+              return handleSupportSurveyDispatch(job);
+            case 'support-auto-close':
+              return handleSupportAutoClose(job);
+            case 'hiring-enquiry-followups':
+              return handleHiringEnquiryFollowUps(job);
             case 'send-billing-reminders':
               return handleBillingReminder(job);
             case 'sweep-expired-entitlements':

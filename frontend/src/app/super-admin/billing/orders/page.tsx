@@ -11,6 +11,12 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import type { OrderStatus } from '@/types/order';
@@ -54,6 +60,7 @@ export default function SuperAdminOrdersPage() {
   const [status, setStatus] = useState<OrderStatus | ''>('');
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,6 +81,7 @@ export default function SuperAdminOrdersPage() {
         limit: pageSize,
         status: status || undefined,
         search: debounced.trim() || undefined,
+        ...sortParams(sort),
       })
       .then((res) => {
         if (!active) return;
@@ -89,7 +97,7 @@ export default function SuperAdminOrdersPage() {
     return () => {
       active = false;
     };
-  }, [page, pageSize, status, debounced]);
+  }, [page, pageSize, status, debounced, sort]);
 
   const exportCsv = useMemo(() => {
     const rows = [
@@ -128,6 +136,137 @@ export default function SuperAdminOrdersPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const th = 'py-2.5 pr-3';
+  const columns: DataTableColumn<AdminOrderRow>[] = [
+    {
+      id: 'receipt',
+      header: 'Receipt',
+      sortKey: 'receiptNumber',
+      value: (o) => o.receiptNumber ?? o.id.slice(-8),
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs',
+      cell: (o) => (
+        <Link
+          href={`/super-admin/billing/orders/${o.id}`}
+          className="text-[var(--text)] hover:text-blue-600 hover:underline"
+        >
+          {o.receiptNumber ?? o.id.slice(-8)}
+        </Link>
+      ),
+    },
+    {
+      id: 'razorpayOrderId',
+      header: 'Razorpay ID',
+      defaultHidden: true,
+      value: (o) => o.razorpayOrderId,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]',
+      cell: (o) => o.razorpayOrderId ?? '—',
+    },
+    {
+      id: 'user',
+      header: 'User',
+      sortKey: 'userEmail',
+      value: (o) => o.user?.email,
+      headerClassName: th,
+      cellClassName: th,
+      cell: (o) => (
+        <>
+          <p className="truncate text-[var(--text)]">{o.user?.email ?? '—'}</p>
+          {(o.user?.firstName || o.user?.lastName) && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {`${o.user.firstName ?? ''} ${o.user.lastName ?? ''}`.trim()}
+            </p>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'plan',
+      header: 'Plan',
+      sortKey: 'plan',
+      value: (o) => o.plan?.name,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-[var(--text)]',
+      cell: (o) => o.plan?.name ?? '—',
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      sortKey: 'totalPaise',
+      value: (o) => o.totalPaise,
+      headerClassName: 'py-2.5 pr-3 text-right',
+      cellClassName: 'py-2.5 pr-3 text-right font-semibold text-[var(--text)]',
+      cell: (o) => formatPaise(o.totalPaise, o.currency),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (o) => o.status,
+      headerClassName: th,
+      cellClassName: th,
+      cell: (o) => <StatusBadge status={o.status} pretty />,
+    },
+    {
+      id: 'fraud',
+      header: 'Fraud',
+      type: 'number',
+      sortKey: 'fraudScore',
+      value: (o) => o.fraudScore ?? 0,
+      headerClassName: th,
+      cellClassName: th,
+      cell: (o) =>
+        (o.fraudScore ?? 0) > 0 ? (
+          <StatusBadge
+            status={`Score ${o.fraudScore}`}
+            tone={(o.fraudScore ?? 0) >= 5 ? 'danger' : 'warning'}
+          />
+        ) : (
+          <span className="text-xs text-[var(--text-secondary)]">—</span>
+        ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (o) => o.createdAt,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (o) => new Date(o.createdAt).toLocaleString('en-IN'),
+    },
+    {
+      id: 'paid',
+      header: 'Paid',
+      type: 'date',
+      sortKey: 'paidAt',
+      defaultHidden: true,
+      value: (o) => o.paidAt,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (o) => (o.paidAt ? new Date(o.paidAt).toLocaleString('en-IN') : '—'),
+    },
+    {
+      id: 'view',
+      header: '',
+      label: 'View',
+      pin: 'end',
+      headerClassName: th,
+      cellClassName: th,
+      cell: (o) => (
+        <Link
+          href={`/super-admin/billing/orders/${o.id}`}
+          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+        >
+          View <ExternalLink size={12} />
+        </Link>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout
@@ -179,98 +318,43 @@ export default function SuperAdminOrdersPage() {
             ]}
           />
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs tracking-wide text-[var(--text-secondary)] uppercase">
-                  <th className="py-2.5 pr-3">Receipt</th>
-                  <th className="py-2.5 pr-3">User</th>
-                  <th className="py-2.5 pr-3">Plan</th>
-                  <th className="py-2.5 pr-3 text-right">Amount</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5 pr-3">Fraud</th>
-                  <th className="py-2.5 pr-3">Created</th>
-                  <th className="py-2.5 pr-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center">
-                      <Spinner />
-                    </td>
-                  </tr>
+          <div className="mt-4">
+            <DataTable
+              id="sa-billing-orders"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(o) => o.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              // The page's own "Export CSV (page)" button stays the export here
+              exportCsv={false}
+              tableClassName="w-full min-w-[900px] text-sm"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs tracking-wide text-[var(--text-secondary)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
                 ) : error ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-sm text-red-600">
-                      {error}
-                    </td>
-                  </tr>
+                  <div className="py-8 text-center text-sm text-red-600">{error}</div>
                 ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-2">
-                      <EmptyState
-                        title="No orders match your filters"
-                        description="Try clearing search or status filter."
-                        icon={Receipt}
-                      />
-                    </td>
-                  </tr>
-                ) : (
-                  items.map((o) => (
-                    <tr
-                      key={o.id}
-                      className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                    >
-                      <td className="py-2.5 pr-3 font-mono text-xs">
-                        <Link
-                          href={`/super-admin/billing/orders/${o.id}`}
-                          className="text-[var(--text)] hover:text-blue-600 hover:underline"
-                        >
-                          {o.receiptNumber ?? o.id.slice(-8)}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <p className="truncate text-[var(--text)]">{o.user?.email ?? '—'}</p>
-                        {(o.user?.firstName || o.user?.lastName) && (
-                          <p className="text-xs text-[var(--text-secondary)]">
-                            {`${o.user.firstName ?? ''} ${o.user.lastName ?? ''}`.trim()}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[var(--text)]">{o.plan?.name ?? '—'}</td>
-                      <td className="py-2.5 pr-3 text-right font-semibold text-[var(--text)]">
-                        {formatPaise(o.totalPaise, o.currency)}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <StatusBadge status={o.status} pretty />
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        {(o.fraudScore ?? 0) > 0 ? (
-                          <StatusBadge
-                            status={`Score ${o.fraudScore}`}
-                            tone={(o.fraudScore ?? 0) >= 5 ? 'danger' : 'warning'}
-                          />
-                        ) : (
-                          <span className="text-xs text-[var(--text-secondary)]">—</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-[var(--text-secondary)]">
-                        {new Date(o.createdAt).toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Link
-                          href={`/super-admin/billing/orders/${o.id}`}
-                          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                        >
-                          View <ExternalLink size={12} />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  <div className="py-2">
+                    <EmptyState
+                      title="No orders match your filters"
+                      description="Try clearing search or status filter."
+                      icon={Receipt}
+                    />
+                  </div>
+                ) : null
+              }
+            />
           </div>
 
           {!loading && !error && items.length > 0 ? (

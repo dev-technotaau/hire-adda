@@ -19,6 +19,7 @@ import {
   SearchBox,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -31,6 +32,12 @@ import {
   useCan,
   useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -68,11 +75,13 @@ function ProfilesTab() {
   const [hidden, setHidden] = useState('');
   const [merged, setMerged] = useState<'yes' | 'no'>('no');
   const [sort, setSort] = useState<'jobs' | 'name' | 'created'>('jobs');
+  // A column picked in the table header; the sort menu clears it
+  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
   const query = useDebounced(q);
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'companies', query, claim, hidden, merged, sort, page, limit],
+    queryKey: [XJ, 'companies', query, claim, hidden, merged, sort, columnSort, page, limit],
     queryFn: () =>
       xjService.companies({
         q: query || undefined,
@@ -80,12 +89,103 @@ function ProfilesTab() {
         hidden: (hidden || undefined) as 'yes' | 'no' | undefined,
         merged,
         sort,
+        ...sortParams(columnSort),
         page,
         limit,
       }),
   });
   const rows = data?.items ?? [];
   const reset = () => setPage(1);
+  type CompanyRow = (typeof rows)[number];
+  const tally = (
+    id: string,
+    header: string,
+    pick: (c: CompanyRow) => number,
+    sortKey?: string,
+  ): DataTableColumn<CompanyRow> => ({
+    id,
+    header,
+    type: 'number',
+    sortKey,
+    value: pick,
+    headerClassName: T.th,
+    cellClassName: T.td,
+    cell: (c) => fmtNum(pick(c)),
+  });
+  const columns: DataTableColumn<CompanyRow>[] = [
+    {
+      id: 'company',
+      header: 'Company',
+      sortKey: 'company',
+      value: (c) => c.companyName,
+      searchText: (c) => c.primaryDomain ?? c.website,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => (
+        <div className="flex items-center gap-2">
+          {c.logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.logo} alt="" className="h-7 w-7 rounded object-contain" />
+          ) : (
+            <span className="flex h-7 w-7 items-center justify-center rounded bg-[var(--bg-tertiary)] text-xs font-semibold">
+              {c.companyName.charAt(0)}
+            </span>
+          )}
+          <div>
+            <Link href={R.XJ_COMPANY(c.id)} className={T.link}>
+              {c.companyName}
+            </Link>
+            <div className="text-xs text-[var(--text-muted)]">
+              {c.primaryDomain ?? c.website ?? '—'}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'claim',
+      header: 'Claim',
+      type: 'enum',
+      sortKey: 'claim',
+      value: (c) => c.claimStatus,
+      exportValue: (c) =>
+        [c.claimStatus, c.publicSearchable ? null : 'hidden', c.mergedIntoId ? 'merged' : null]
+          .filter(Boolean)
+          .join(', '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => (
+        <>
+          <StatusBadge value={c.claimStatus} />
+          {!c.publicSearchable && <div className="mt-0.5 text-xs text-amber-700">Hidden</div>}
+          {c.mergedIntoId && <div className="mt-0.5 text-xs text-[var(--text-muted)]">Merged</div>}
+        </>
+      ),
+    },
+    tally('liveJobs', 'Live jobs', (c) => c.liveJobs, 'liveJobs'),
+    tally('boards', 'Boards', (c) => c._count.sourceBoards, 'boards'),
+    tally('aliases', 'Aliases', (c) => c._count.aliases, 'aliases'),
+    tally('followers', 'Followers', (c) => c._count.followers, 'followers'),
+    {
+      ...tally('matches', 'Matches', (c) => c._count.registrationMatches),
+      cell: (c) =>
+        c._count.registrationMatches ? (
+          <span className="font-medium text-amber-700">{c._count.registrationMatches}</span>
+        ) : (
+          '0'
+        ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (c) => c.createdAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (c) => fmtDate(c.createdAt),
+    },
+  ];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -136,7 +236,10 @@ function ProfilesTab() {
         />
         <FilterSelect
           value={sort}
-          onChange={(v) => setSort((v || 'jobs') as 'jobs' | 'name' | 'created')}
+          onChange={(v) => {
+            setSort((v || 'jobs') as 'jobs' | 'name' | 'created');
+            setColumnSort(null);
+          }}
           options={[
             { value: 'jobs', label: 'Most jobs' },
             { value: 'name', label: 'Name' },
@@ -146,78 +249,34 @@ function ProfilesTab() {
           className="w-36"
         />
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1000px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Company</th>
-              <th className={T.th}>Claim</th>
-              <th className={T.th}>Live jobs</th>
-              <th className={T.th}>Boards</th>
-              <th className={T.th}>Aliases</th>
-              <th className={T.th}>Followers</th>
-              <th className={T.th}>Matches</th>
-              <th className={T.th}>Created</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-companies"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: columnSort,
+          onChange: (next) => {
+            setColumnSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="external-companies"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1000px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={8}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No companies match."
             />
-            {rows.map((c) => (
-              <tr key={c.id} className={T.row}>
-                <td className={T.td}>
-                  <div className="flex items-center gap-2">
-                    {c.logo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.logo} alt="" className="h-7 w-7 rounded object-contain" />
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center rounded bg-[var(--bg-tertiary)] text-xs font-semibold">
-                        {c.companyName.charAt(0)}
-                      </span>
-                    )}
-                    <div>
-                      <Link href={R.XJ_COMPANY(c.id)} className={T.link}>
-                        {c.companyName}
-                      </Link>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {c.primaryDomain ?? c.website ?? '—'}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td className={T.td}>
-                  <StatusBadge value={c.claimStatus} />
-                  {!c.publicSearchable && (
-                    <div className="mt-0.5 text-xs text-amber-700">Hidden</div>
-                  )}
-                  {c.mergedIntoId && (
-                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">Merged</div>
-                  )}
-                </td>
-                <td className={T.td}>{fmtNum(c.liveJobs)}</td>
-                <td className={T.td}>{fmtNum(c._count.sourceBoards)}</td>
-                <td className={T.td}>{fmtNum(c._count.aliases)}</td>
-                <td className={T.td}>{fmtNum(c._count.followers)}</td>
-                <td className={T.td}>
-                  {c._count.registrationMatches ? (
-                    <span className="font-medium text-amber-700">
-                      {c._count.registrationMatches}
-                    </span>
-                  ) : (
-                    '0'
-                  )}
-                </td>
-                <td className={T.td}>{fmtDate(c.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -239,12 +298,102 @@ function MatchesTab() {
   const [status, setStatus] = useState<CompanyMatchStatus>('OPEN');
   const [page, setPage] = useState(1);
   const [deciding, setDeciding] = useState<RegistrationMatchRow | null>(null);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const { can } = useCan();
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'company-matches', status, page],
-    queryFn: () => xjService.registrationMatches({ status: [status], page, limit: 50 }),
+    queryKey: [XJ, 'company-matches', status, page, sort],
+    queryFn: () =>
+      xjService.registrationMatches({ status: [status], page, limit: 50, ...sortParams(sort) }),
   });
   const rows = data?.items ?? [];
+  const matchColumns: DataTableColumn<RegistrationMatchRow>[] = [
+    {
+      id: 'unclaimed',
+      header: 'Unclaimed profile',
+      sortKey: 'unclaimed',
+      value: (m) => m.unclaimedCompany.companyName,
+      searchText: (m) => m.unclaimedCompany.primaryDomain,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (m) => (
+        <>
+          <Link href={R.XJ_COMPANY(m.unclaimedCompany.id)} className={T.link}>
+            {m.unclaimedCompany.companyName}
+          </Link>
+          <div className="text-xs text-[var(--text-muted)]">
+            {m.unclaimedCompany.primaryDomain ?? '—'}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'employer',
+      header: 'Registered employer',
+      value: (m) => m.employerCompany?.companyName,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (m) =>
+        m.employerCompany ? (
+          <>
+            <div className="font-medium">
+              {m.employerCompany.companyName}
+              {m.employerCompany.isVerified && (
+                <span className="ml-1 text-xs text-emerald-700">verified</span>
+              )}
+            </div>
+            <div className="text-xs text-[var(--text-muted)]">
+              {m.employerCompany.website ?? '—'}
+            </div>
+          </>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">No company profile yet</span>
+        ),
+    },
+    {
+      id: 'matchedOn',
+      header: 'Matched on',
+      sortKey: 'matchedOn',
+      value: (m) => `${humanise(m.matchedBy)}: ${m.matchedValue}`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (m) => (
+        <>
+          {humanise(m.matchedBy)}: <span className="font-mono text-xs">{m.matchedValue}</span>
+        </>
+      ),
+    },
+    {
+      id: 'when',
+      header: 'When',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (m) => m.createdAt,
+      exportValue: (m) => (m.note ? `${m.createdAt} (${m.note})` : m.createdAt),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (m) => (
+        <>
+          {fmtAgo(m.createdAt)}
+          {m.note && <div className="text-xs text-[var(--text-muted)]">{m.note}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'decide',
+      header: '',
+      label: 'Decide',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (m) =>
+        m.status === 'OPEN' &&
+        can(PERM.EXTERNAL_JOBS_COMPANIES_CLAIMS) && (
+          <Button size="sm" onClick={() => setDeciding(m)}>
+            Decide
+          </Button>
+        ),
+    },
+  ];
   return (
     <div className="space-y-3">
       <p className="text-sm text-[var(--text-secondary)]">
@@ -265,72 +414,34 @@ function MatchesTab() {
           setPage(1);
         }}
       />
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Unclaimed profile</th>
-              <th className={T.th}>Registered employer</th>
-              <th className={T.th}>Matched on</th>
-              <th className={T.th}>When</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-company-matches"
+        mode="server"
+        data={rows}
+        columns={matchColumns}
+        rowKey={(m) => m.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="registration-matches"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[900px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={5}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No matches here."
             />
-            {rows.map((m) => (
-              <tr key={m.id} className={T.row}>
-                <td className={T.td}>
-                  <Link href={R.XJ_COMPANY(m.unclaimedCompany.id)} className={T.link}>
-                    {m.unclaimedCompany.companyName}
-                  </Link>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {m.unclaimedCompany.primaryDomain ?? '—'}
-                  </div>
-                </td>
-                <td className={T.td}>
-                  {m.employerCompany ? (
-                    <>
-                      <div className="font-medium">
-                        {m.employerCompany.companyName}
-                        {m.employerCompany.isVerified && (
-                          <span className="ml-1 text-xs text-emerald-700">verified</span>
-                        )}
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {m.employerCompany.website ?? '—'}
-                      </div>
-                    </>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)]">No company profile yet</span>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {humanise(m.matchedBy)}:{' '}
-                  <span className="font-mono text-xs">{m.matchedValue}</span>
-                </td>
-                <td className={T.td}>
-                  {fmtAgo(m.createdAt)}
-                  {m.note && <div className="text-xs text-[var(--text-muted)]">{m.note}</div>}
-                </td>
-                <td className={`${T.td} text-right`}>
-                  {m.status === 'OPEN' && can(PERM.EXTERNAL_JOBS_COMPANIES_CLAIMS) && (
-                    <Button size="sm" onClick={() => setDeciding(m)}>
-                      Decide
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -450,63 +561,81 @@ function LeadsTab() {
     queryFn: () => xjService.salesLeads({ page, limit: 50 }),
   });
   const rows = data?.items ?? [];
+  const leadColumns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'employer',
+      header: 'Employer',
+      value: (l) => l.company?.companyName,
+      searchText: (l) => l.company?.website,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (l) =>
+        l.company ? (
+          <>
+            <Link href={R.XJ_COMPANY(l.company.id)} className={T.link}>
+              {l.company.companyName}
+            </Link>
+            <div className="text-xs text-[var(--text-muted)]">{l.company.website ?? '—'}</div>
+          </>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      id: 'jobs',
+      header: 'Jobs found elsewhere',
+      type: 'number',
+      value: (l) => l.jobs,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (l) =>
+        l.company ? (
+          <Link
+            href={`${R.XJ_WAREHOUSE}?companyId=${l.company.id}&state=SUPPRESSED`}
+            className="hover:underline"
+          >
+            {fmtNum(l.jobs)}
+          </Link>
+        ) : (
+          fmtNum(l.jobs)
+        ),
+    },
+    {
+      id: 'lastSeen',
+      header: 'Last seen',
+      type: 'date',
+      value: (l) => l.lastSeenAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (l) => fmtAgo(l.lastSeenAt),
+    },
+  ];
   return (
     <div className="space-y-3">
       <p className="text-sm text-[var(--text-secondary)]">
         Registered employers whose jobs the engine found on other sites and suppressed: they post
         elsewhere but not here.
       </p>
-      <div className={T.wrap}>
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Employer</th>
-              <th className={T.th}>Jobs found elsewhere</th>
-              <th className={T.th}>Last seen</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-company-leads"
+        data={rows}
+        columns={leadColumns}
+        rowKey={(l, i) => l.company?.id ?? String(i)}
+        exportCsv="sales-leads"
+        search={false}
+        {...T_DATA_TABLE}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={3}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No leads yet."
             />
-            {rows.map((l, i) => (
-              <tr key={l.company?.id ?? i} className={T.row}>
-                <td className={T.td}>
-                  {l.company ? (
-                    <>
-                      <Link href={R.XJ_COMPANY(l.company.id)} className={T.link}>
-                        {l.company.companyName}
-                      </Link>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {l.company.website ?? '—'}
-                      </div>
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td className={T.td}>
-                  {l.company ? (
-                    <Link
-                      href={`${R.XJ_WAREHOUSE}?companyId=${l.company.id}&state=SUPPRESSED`}
-                      className="hover:underline"
-                    >
-                      {fmtNum(l.jobs)}
-                    </Link>
-                  ) : (
-                    fmtNum(l.jobs)
-                  )}
-                </td>
-                <td className={T.td}>{fmtAgo(l.lastSeenAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

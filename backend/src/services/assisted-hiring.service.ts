@@ -1,515 +1,1233 @@
 /**
- * Assisted Hiring fulfilment service.
+ * Assisted Hiring — the done-for-you engagement (₹1,499 `ASSIST_HIRING`)
+ * ═══════════════════════════════════════════════════════════════════════
  *
- * The plan promises:
- *   1. Requirement-discussion call
- *   2. 1 job-role hiring support
- *   3. Job-post setup assistance
- *   4. 4-5 matching CVs delivered to email
- *   5. Fast candidate sourcing
- *   6. WhatsApp support
- *   7. 7 days assistance
+ * The plan promises a requirement call, one role, help setting the job post
+ * up, 4–5 matched CVs by email, fast sourcing and WhatsApp support, inside
+ * a 7-day validity. A request carries the engagement from the purchase to
+ * its close; this file holds what both sides share and the employer's side.
+ * Hire Adda's team works through `assisted-hiring-staff.service.ts`; the
+ * sweep (`assisted-hiring-sla.ts`) sends reminders and closes delivered
+ * requests.
  *
- * This service backs the workflow that fulfils #1-#4 + #7. WhatsApp/SLA
- * markers are surfaced via entitlements and the ticket-priority hook.
+ * Lifecycle (every transition checked here, atomically, against the status
+ * it starts from; a request that moved meanwhile answers 409):
  *
- * Lifecycle:
- *   PENDING        — auto-created when an Order for ASSIST_HIRING goes PAID
- *   CALL_SCHEDULED — admin books the requirement-discussion call
- *   IN_PROGRESS    — admin team sourcing (after call)
- *   DELIVERED      — matched CVs emailed to the employer
- *   COMPLETED      — employer marks satisfied OR 7-day window closes
- *   CANCELLED      — refund / employer abandoned
+ *   PENDING ──call booked──▶ CALL_SCHEDULED ──sourcing──▶ IN_PROGRESS
+ *      └────────────sourcing────────────────────────────────▲   │ deliver
+ *                                         more requested ┌──┘   ▼
+ *                                                        └── DELIVERED ──▶ COMPLETED
+ *   anything not closed ──▶ CANCELLED (a reason; a full refund does it too)
  *
- * MATCHED_PROFILE_EMAIL resource (5 per plan) tracks how many CVs the
- * employer is entitled to receive — `addMatchedProfile` consumes one
- * unit through the standard `consumeResource` path.
+ * The request belongs to the company whose team it serves (`companyId`), so
+ * the owner and every member with `services.manage` see it, and a handover
+ * keeps it. The employer sees only delivered profiles and the history meant
+ * for them (status changes, deliveries, messages): internal notes, the call
+ * summary and undelivered candidates stay with the team. Delivered CVs are
+ * streamed (and stamped) by the API; delivered Hire Adda candidates' contact
+ * details unlock for the company (cv-unlock.service). Each delivered CV uses
+ * one `MATCHED_PROFILE_EMAIL` credit of the plan (best effort: the order
+ * already paid for the work).
  */
+import type { Prisma } from '@prisma/client';
+import {
+  AssistedHiringActor,
+  AssistedHiringProfileFeedback,
+  AssistedHiringSource,
+  AssistedHiringStatus,
+} from '@prisma/client';
 import { prisma } from '../config/prisma';
-import { AssistedHiringStatus } from '@prisma/client';
-import { BadRequestError, NotFoundError } from '../exceptions';
 import logger from '../config/logger';
+import { AppError, BadRequestError, NotFoundError } from '../exceptions';
+import type { EmployerContext } from './employer-context.service';
+import {
+  getAssistedHiringSettings,
+  type AssistedHiringSettings,
+} from './assisted-hiring-settings.service';
+import {
+  appUrl,
+  displayName,
+  requestUrl,
+  staffMember,
+  staffUrl,
+  staffWith,
+  tellEmployerTeam,
+  tellStaff,
+} from './assisted-hiring-notify';
+import { cvSourceOf, discardCv, readProfileCv } from './assisted-hiring-files';
+
+export { AssistedHiringStatus };
+
+const S = AssistedHiringStatus;
+
+export const PLACEHOLDER_ROLE = 'To be discussed on call';
+export const PLACEHOLDER_REQUIREMENT = 'Awaiting requirement-discussion call.';
+
+/** Being worked: before delivery */
+export const OPEN_STATUSES: AssistedHiringStatus[] = [S.PENDING, S.CALL_SCHEDULED, S.IN_PROGRESS];
+/** Not closed yet */
+export const LIVE_STATUSES: AssistedHiringStatus[] = [...OPEN_STATUSES, S.DELIVERED];
+
+/** How a status reads in a sentence ("This request is being sourced"). */
+export const STATUS_PHRASE: Record<AssistedHiringStatus, string> = {
+  PENDING: 'waiting for its call to be booked',
+  CALL_SCHEDULED: 'waiting for its call',
+  IN_PROGRESS: 'being sourced',
+  DELIVERED: 'delivered',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+};
+
+/** Where a staff action came from, for its audit entry. */
+export interface RequestMeta {
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+/** The role, or a neutral phrase while the brief still holds the placeholder. */
+export const roleLabel = (roleTitle: string | null | undefined) =>
+  roleTitle && roleTitle !== PLACEHOLDER_ROLE ? roleTitle : 'your role';
 
 // =====================================================================
-// Audit helper
+// History and audit
 // =====================================================================
 
-async function writeAudit(args: {
+/**
+ * A row in the request's history (and, for the team's actions, the audit
+ * log under `ASSISTED_HIRING_<action>`). Never throws.
+ */
+export async function recordEvent(args: {
+  requestId: string;
   action: string;
-  entityId: string;
-  performedBy: string;
-  details?: Record<string, unknown>;
+  actor: AssistedHiringActor;
+  actorUserId?: string | null;
+  /** The employer sees it */
+  visible?: boolean;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+  /** Audit a staff action (with where it came from) */
+  audit?: { request?: RequestMeta | null; details?: Record<string, unknown> };
 }): Promise<void> {
+  try {
+    await prisma.assistedHiringEvent.create({
+      data: {
+        requestId: args.requestId,
+        action: args.action,
+        actor: args.actor,
+        actorUserId: args.actorUserId ?? null,
+        visibleToEmployer: Boolean(args.visible),
+        body: args.body ?? null,
+        data: (args.data ?? undefined) as Prisma.InputJsonValue | undefined,
+      },
+    });
+  } catch (err) {
+    logger.warn(`Assisted hiring event not recorded: ${args.action}`, {
+      requestId: args.requestId,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+  if (!args.audit || !args.actorUserId) return;
   try {
     const { AuditService } = await import('./audit.service');
     await AuditService.log({
-      action: args.action,
+      action: `ASSISTED_HIRING_${args.action}`,
       entity: 'AssistedHiringRequest',
-      entityId: args.entityId,
-      performedBy: args.performedBy,
-      details: args.details ?? {},
+      entityId: args.requestId,
+      performedBy: args.actorUserId,
+      details: { ...(args.data ?? {}), ...(args.audit.details ?? {}) },
+      ipAddress: args.audit.request?.ip ?? undefined,
+      userAgent: args.audit.request?.userAgent ?? undefined,
     });
   } catch (err) {
-    logger.warn(`Audit log write failed: ${args.action}`, {
+    logger.warn(`Assisted hiring audit not written: ${args.action}`, {
       err: err instanceof Error ? err.message : err,
     });
   }
 }
 
 // =====================================================================
-// Order paid → request created automatically
+// State and loading
 // =====================================================================
 
+function stateError(status: AssistedHiringStatus, verb: string): AppError {
+  return new AppError(
+    `This request is ${STATUS_PHRASE[status]}, so it can't be ${verb}.`,
+    409,
+    'INVALID_STATE'
+  );
+}
+
+/** Refuse unless the request is in one of `allowed`. */
+export function assertStatus(
+  req: { status: AssistedHiringStatus },
+  allowed: AssistedHiringStatus[],
+  verb: string
+): void {
+  if (!allowed.includes(req.status)) throw stateError(req.status, verb);
+}
+
 /**
- * Called from `payment.service.recordPayment` when an Order for the
- * ASSIST_HIRING plan goes PAID. Idempotent on `orderId` so the unique
- * index stops duplicate creates if the webhook + verify endpoint race.
+ * Move a request from one of `from` with `data`, atomically: a request that
+ * changed in the meantime is refused with its current state.
+ */
+export async function transition(
+  id: string,
+  from: AssistedHiringStatus[],
+  data: Prisma.AssistedHiringRequestUpdateManyMutationInput,
+  verb: string,
+  extraWhere: Prisma.AssistedHiringRequestWhereInput = {}
+): Promise<void> {
+  const res = await prisma.assistedHiringRequest.updateMany({
+    where: { id, status: { in: from }, ...extraWhere },
+    data,
+  });
+  if (res.count === 1) return;
+  const current = await prisma.assistedHiringRequest.findUnique({
+    where: { id },
+    select: { status: true },
+  });
+  if (!current) throw new NotFoundError('Request not found');
+  if (!from.includes(current.status)) throw stateError(current.status, verb);
+  throw new AppError('This request changed a moment ago. Reload it and try again.', 409, 'CHANGED');
+}
+
+export const isExpired = (req: { expiresAt: Date | null }, now = new Date()) =>
+  Boolean(req.expiresAt && req.expiresAt.getTime() < now.getTime());
+
+/** Service-level flags for a request at `now`. */
+export function slaFlags(
+  req: {
+    status: AssistedHiringStatus;
+    assignedAdminId: string | null;
+    createdAt: Date;
+    expiresAt: Date | null;
+    callScheduledAt: Date | null;
+  },
+  settings: AssistedHiringSettings,
+  now = new Date()
+) {
+  const open = OPEN_STATUSES.includes(req.status);
+  const hoursSince = (now.getTime() - req.createdAt.getTime()) / 3_600_000;
+  const hoursLeft = req.expiresAt ? (req.expiresAt.getTime() - now.getTime()) / 3_600_000 : null;
+  return {
+    open,
+    overdue: open && hoursLeft !== null && hoursLeft < 0,
+    dueSoon: open && hoursLeft !== null && hoursLeft >= 0 && hoursLeft <= settings.sla.dueSoonHours,
+    unclaimedTooLong:
+      LIVE_STATUSES.includes(req.status) &&
+      !req.assignedAdminId &&
+      hoursSince > settings.sla.claimWithinHours,
+    callNotBooked:
+      req.status === S.PENDING && !req.callScheduledAt && hoursSince > settings.sla.callWithinHours,
+    hoursLeft: hoursLeft === null ? null : Math.round(hoursLeft * 10) / 10,
+  };
+}
+
+/** The account whose plan a delivery draws on: the company's current owner, else the buyer. */
+export async function billingUserOf(req: {
+  companyId: string | null;
+  employerId: string;
+}): Promise<string> {
+  if (req.companyId) {
+    const company = await prisma.companyProfile.findUnique({
+      where: { id: req.companyId },
+      select: { userId: true },
+    });
+    if (company?.userId) return company.userId;
+  }
+  return req.employerId;
+}
+
+// =====================================================================
+// Opening a request
+// =====================================================================
+
+const REFERENCE_LOCK = 'assisted_hiring_reference';
+
+/** The next reference, AH-000001 upwards (under a transaction lock). */
+export async function allocateReference(tx: Prisma.TransactionClient): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${REFERENCE_LOCK}))`;
+  const rows = await tx.$queryRaw<Array<{ max: number | null }>>`
+    SELECT MAX(CAST(SUBSTRING("reference" FROM 4) AS INTEGER)) AS max
+    FROM "AssistedHiringRequest" WHERE "reference" ~ '^AH-[0-9]+$'`;
+  return `AH-${String(Number(rows[0]?.max ?? 0) + 1).padStart(6, '0')}`;
+}
+
+/** Tell the employer's team the request is open, and the queue that it needs someone. */
+export async function announceNewRequest(requestId: string): Promise<void> {
+  const req = await prisma.assistedHiringRequest.findUnique({
+    where: { id: requestId },
+    include: { company: { select: { companyName: true } } },
+  });
+  if (!req) return;
+  const { assistedHiringOpenedEmail, assistedHiringStaffAlertEmail } =
+    await import('../templates/email/assisted-hiring');
+  const reference = req.reference ?? req.id.slice(0, 8);
+  await tellEmployerTeam(req, {
+    title: 'Your Assisted Hiring request is open',
+    message: `Tell us about the role (${reference}) so your specialist can get started.`,
+    type: 'SUCCESS',
+    email: (p) =>
+      assistedHiringOpenedEmail({
+        name: p.firstName ?? 'there',
+        reference,
+        expiresAt: req.expiresAt,
+        requestUrl: requestUrl(req.id),
+        manual: req.source === AssistedHiringSource.MANUAL,
+      }),
+  });
+  if (req.assignedAdminId) return;
+  const companyName = req.company?.companyName ?? 'A company';
+  await tellStaff(await staffWith('assisted_hiring.claim'), {
+    title: `New Assisted Hiring request ${reference}`,
+    message: `${companyName} ${req.source === AssistedHiringSource.MANUAL ? 'has a new request' : 'bought Assisted Hiring'}. Claim it to get started.`,
+    link: `/super-admin/assisted-hiring/${req.id}`,
+    requestId: req.id,
+    email: (p) =>
+      assistedHiringStaffAlertEmail({
+        name: p.firstName ?? 'there',
+        reference,
+        roleTitle: req.roleTitle,
+        companyName,
+        headline: 'New request: needs a specialist',
+        detail: req.expiresAt
+          ? `The engagement runs until ${req.expiresAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}.`
+          : null,
+        tone: 'info',
+        link: staffUrl(req.id),
+      }),
+  });
+}
+
+/**
+ * Called from `payment.service` when an Order for ASSIST_HIRING goes PAID
+ * (the webhook and the browser's verify both call it: the unique `orderId`
+ * makes the second a no-op). The request starts with a placeholder brief, so
+ * it can be listed and claimed before the employer types anything.
  */
 export async function createRequestFromOrder(orderId: string): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
       plan: { select: { code: true, validityDays: true } },
-      user: { select: { id: true, email: true, mobileNumber: true, firstName: true } },
+      user: { select: { id: true, email: true, mobileNumber: true } },
     },
   });
   if (!order || order.plan.code !== 'ASSIST_HIRING') return;
+  if (await prisma.assistedHiringRequest.findUnique({ where: { orderId } })) return;
 
-  const existing = await prisma.assistedHiringRequest.findUnique({
-    where: { orderId },
+  const company = await prisma.companyProfile.findUnique({
+    where: { userId: order.userId },
+    select: { id: true },
   });
-  if (existing) return;
-
   const validityDays = order.plan.validityDays ?? 7;
-  const expiresAt = new Date(Date.now() + validityDays * 86_400_000);
-
-  await prisma.assistedHiringRequest.create({
-    data: {
-      employerId: order.userId,
-      orderId,
-      // The actual role/requirement gets filled by the employer on the
-      // intake form OR by the admin during the call. Start with a
-      // placeholder so the row is queryable immediately.
-      roleTitle: 'To be discussed on call',
-      requirementText: 'Awaiting requirement-discussion call.',
-      contactEmail: order.user.email,
-      contactPhone: order.user.mobileNumber ?? null,
-      startedAt: new Date(),
-      expiresAt,
-      status: AssistedHiringStatus.PENDING,
-    },
-  });
-  logger.info(`AssistedHiringRequest created from order ${orderId}`);
-}
-
-// =====================================================================
-// Employer side: see + update own request
-// =====================================================================
-
-export async function getMyRequest(employerUserId: string) {
-  const row = await prisma.assistedHiringRequest.findFirst({
-    where: { employerId: employerUserId },
-    orderBy: { createdAt: 'desc' },
-    include: {
-      matchedProfiles: { orderBy: { createdAt: 'desc' } },
-      assignedAdmin: { select: { id: true, firstName: true, lastName: true, email: true } },
-    },
-  });
-  return row;
-}
-
-export interface UpdateRequirementInput {
-  roleTitle?: string;
-  requirementText?: string;
-  preferredSkills?: string[];
-  preferredLocation?: string;
-  budgetRange?: string;
-  noticePeriod?: string;
-  contactPhone?: string;
-}
-
-/** Employer fills/updates the requirement details (intake form). */
-export async function updateRequirement(args: {
-  employerUserId: string;
-  requestId: string;
-  input: UpdateRequirementInput;
-}) {
-  const row = await prisma.assistedHiringRequest.findFirst({
-    where: { id: args.requestId, employerId: args.employerUserId },
-  });
-  if (!row) throw new NotFoundError('Assisted-hiring request not found');
-  if (
-    row.status === AssistedHiringStatus.DELIVERED ||
-    row.status === AssistedHiringStatus.COMPLETED
-  ) {
-    throw new BadRequestError('Cannot edit a completed request.');
-  }
-  return prisma.assistedHiringRequest.update({
-    where: { id: row.id },
-    data: {
-      roleTitle: args.input.roleTitle ?? row.roleTitle,
-      requirementText: args.input.requirementText ?? row.requirementText,
-      preferredSkills: args.input.preferredSkills ?? row.preferredSkills,
-      preferredLocation: args.input.preferredLocation ?? row.preferredLocation,
-      budgetRange: args.input.budgetRange ?? row.budgetRange,
-      noticePeriod: args.input.noticePeriod ?? row.noticePeriod,
-      contactPhone: args.input.contactPhone ?? row.contactPhone,
-    },
-  });
-}
-
-// =====================================================================
-// Super-admin queue — list, claim, schedule call, add matched CV, deliver
-// =====================================================================
-
-export interface ListQueueArgs {
-  status?: AssistedHiringStatus;
-  page?: number;
-  limit?: number;
-}
-
-export async function listQueue(args: ListQueueArgs = {}) {
-  const page = Math.max(1, Math.floor(args.page ?? 1));
-  const limit = Math.min(100, Math.max(1, Math.floor(args.limit ?? 25)));
-  const skip = (page - 1) * limit;
-  const where: { status?: AssistedHiringStatus } = {};
-  if (args.status) where.status = args.status;
-
-  const [items, total] = await prisma.$transaction([
-    prisma.assistedHiringRequest.findMany({
-      where,
-      orderBy: [{ status: 'asc' }, { startedAt: 'asc' }],
-      skip,
-      take: limit,
-      include: {
-        employer: {
-          select: { id: true, email: true, firstName: true, lastName: true },
+  let createdId: string | null = null;
+  try {
+    createdId = await prisma.$transaction(async (tx) => {
+      const reference = await allocateReference(tx);
+      const row = await tx.assistedHiringRequest.create({
+        data: {
+          reference,
+          employerId: order.userId,
+          companyId: company?.id ?? null,
+          orderId,
+          source: AssistedHiringSource.ORDER,
+          roleTitle: PLACEHOLDER_ROLE,
+          requirementText: PLACEHOLDER_REQUIREMENT,
+          // Whoever paid (a member can buy on the company's account)
+          contactEmail: order.buyerEmail || order.user.email,
+          contactPhone: order.buyerPhone || order.user.mobileNumber || null,
+          startedAt: new Date(),
+          expiresAt: new Date(Date.now() + validityDays * 86_400_000),
+          status: S.PENDING,
         },
-        assignedAdmin: { select: { id: true, firstName: true, lastName: true, email: true } },
-        matchedProfiles: { select: { id: true } },
-      },
-    }),
-    prisma.assistedHiringRequest.count({ where }),
-  ]);
+        select: { id: true },
+      });
+      return row.id;
+    });
+  } catch (err) {
+    // The other confirmation of the same payment got there first
+    if ((err as { code?: string }).code === 'P2002') return;
+    throw err;
+  }
+  logger.info(`AssistedHiringRequest created from order ${orderId}`);
+  await recordEvent({
+    requestId: createdId,
+    action: 'REQUEST_OPENED',
+    actor: AssistedHiringActor.SYSTEM,
+    visible: true,
+    data: { orderId, validityDays },
+  });
+  await announceNewRequest(createdId);
+}
 
+// =====================================================================
+// The employer's side
+// =====================================================================
+
+/** The requests an employer may see: their company's, and older ones bought before a company. */
+export function employerAccessWhere(
+  userId: string,
+  ctx: EmployerContext | null
+): Prisma.AssistedHiringRequestWhereInput {
+  if (ctx) {
+    return {
+      OR: [{ companyId: ctx.companyId }, { companyId: null, employerId: ctx.ownerUserId }],
+    };
+  }
+  return { employerId: userId };
+}
+
+const DELIVERED_COUNT = {
+  _count: { select: { matchedProfiles: { where: { deliveredAt: { not: null } } } } },
+} as const;
+
+/** A short card for lists, the dashboard and the sidebar. */
+function summaryOf(
+  row: Prisma.AssistedHiringRequestGetPayload<{
+    include: {
+      assignedAdmin: { select: { firstName: true; lastName: true; email: true } };
+      _count: { select: { matchedProfiles: true } };
+    };
+  }>
+) {
   return {
-    items: items.map((r) => ({
-      ...r,
-      matchedCount: r.matchedProfiles.length,
-      // Don't ship full matched profile rows in the list — detail endpoint
-      // returns them.
-      matchedProfiles: undefined,
-    })),
-    pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    id: row.id,
+    reference: row.reference,
+    status: row.status,
+    roleTitle: row.roleTitle === PLACEHOLDER_ROLE ? null : row.roleTitle,
+    source: row.source,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    expired: isExpired(row),
+    callScheduledAt: row.callScheduledAt,
+    deliveredAt: row.deliveredAt,
+    completedAt: row.completedAt,
+    cancelledAt: row.cancelledAt,
+    deliveredCount: row._count.matchedProfiles,
+    briefSubmitted: Boolean(row.requirementSubmittedAt),
+    specialist: row.assignedAdmin ? { name: displayName(row.assignedAdmin) } : null,
   };
 }
 
-export async function getRequestDetail(requestId: string) {
-  const row = await prisma.assistedHiringRequest.findUnique({
-    where: { id: requestId },
+export async function listEmployerRequests(userId: string, ctx: EmployerContext | null) {
+  const rows = await prisma.assistedHiringRequest.findMany({
+    where: employerAccessWhere(userId, ctx),
+    orderBy: { createdAt: 'desc' },
+    take: 100,
     include: {
-      employer: { select: { id: true, email: true, firstName: true, lastName: true } },
-      jobPost: { select: { id: true, title: true } },
-      assignedAdmin: { select: { id: true, firstName: true, lastName: true, email: true } },
-      matchedProfiles: {
-        orderBy: { createdAt: 'desc' },
-        include: {
-          candidate: {
-            select: { id: true, firstName: true, lastName: true, email: true, avatar: true },
-          },
-        },
-      },
+      assignedAdmin: { select: { firstName: true, lastName: true, email: true } },
+      ...DELIVERED_COUNT,
     },
   });
-  if (!row) throw new NotFoundError('Request not found');
+  return rows.map(summaryOf);
+}
+
+/** For the sidebar and dashboard: is there any request, and the one in progress. */
+export async function employerSummary(userId: string, ctx: EmployerContext | null) {
+  const where = employerAccessWhere(userId, ctx);
+  const [total, active] = await Promise.all([
+    prisma.assistedHiringRequest.count({ where }),
+    prisma.assistedHiringRequest.findFirst({
+      where: { AND: [where, { status: { in: LIVE_STATUSES } }] },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        assignedAdmin: { select: { firstName: true, lastName: true, email: true } },
+        ...DELIVERED_COUNT,
+      },
+    }),
+  ]);
+  return { hasAny: total > 0, total, active: active ? summaryOf(active) : null };
+}
+
+async function findEmployerRequest(userId: string, ctx: EmployerContext | null, id: string) {
+  const row = await prisma.assistedHiringRequest.findFirst({
+    where: { AND: [{ id }, employerAccessWhere(userId, ctx)] },
+  });
+  // Someone else's request reads as not found, not as forbidden
+  if (!row) throw new NotFoundError('Assisted hiring request not found');
   return row;
 }
 
-export async function claimRequest(args: { adminUserId: string; requestId: string }) {
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: args.requestId },
-    data: { assignedAdminId: args.adminUserId },
-  });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_CLAIMED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-    details: { previousAssigneeId: null },
-  });
-  return updated;
+/** What the employer may do with the request now. */
+function employerCan(
+  row: {
+    status: AssistedHiringStatus;
+    expiresAt: Date | null;
+    moreRequestedAt: Date | null;
+    ratedAt: Date | null;
+    deliveryCount: number;
+  },
+  totalProfiles: number,
+  settings: AssistedHiringSettings
+) {
+  return {
+    editBrief: OPEN_STATUSES.includes(row.status),
+    callPreferences: row.status === S.PENDING || row.status === S.CALL_SCHEDULED,
+    message: row.status !== S.CANCELLED,
+    requestMore:
+      settings.delivery.allowMoreRequest &&
+      row.status === S.DELIVERED &&
+      !row.moreRequestedAt &&
+      !isExpired(row) &&
+      totalProfiles < settings.delivery.maxProfiles,
+    close: row.status === S.DELIVERED,
+    rate: row.status === S.COMPLETED && !row.ratedAt,
+    feedback: row.deliveryCount > 0 && row.status !== S.CANCELLED,
+  };
 }
 
-export async function scheduleCall(args: {
-  adminUserId: string;
-  requestId: string;
-  callAt: Date;
-  internalNotes?: string;
-}) {
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: args.requestId },
-    data: {
-      callScheduledAt: args.callAt,
-      status: AssistedHiringStatus.CALL_SCHEDULED,
-      internalNotes: args.internalNotes ?? undefined,
-    },
-  });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_CALL_SCHEDULED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-    details: { callAt: args.callAt.toISOString() },
-  });
-  return updated;
-}
-
-export async function startSourcing(args: { adminUserId: string; requestId: string }) {
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: args.requestId },
-    data: { status: AssistedHiringStatus.IN_PROGRESS },
-  });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_SOURCING_STARTED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-  });
-  return updated;
-}
-
-export interface AddMatchedProfileInput {
-  candidateUserId?: string;
-  candidateName: string;
-  candidateHeadline?: string;
-  candidateExperience?: string;
-  candidateLocation?: string;
-  resumeUrl?: string;
-  notes?: string;
-}
-
-/**
- * Admin attaches one CV to the request. Doesn't deliver yet — admin
- * curates 4-5 matched profiles before calling `deliverMatches`.
- */
-export async function addMatchedProfile(args: {
-  adminUserId: string;
-  requestId: string;
-  input: AddMatchedProfileInput;
-}) {
-  const request = await prisma.assistedHiringRequest.findUnique({
-    where: { id: args.requestId },
-    include: { matchedProfiles: { select: { id: true } } },
-  });
-  if (!request) throw new NotFoundError('Request not found');
-  // Soft cap — plan promises "4 to 5 matching profiles", but we let
-  // admins curate up to 10 in case some get disqualified before delivery.
-  if (request.matchedProfiles.length >= 10) {
-    throw new BadRequestError('Already at the curation cap (10) — remove some before adding more.');
-  }
-
-  const created = await prisma.assistedHiringMatchedProfile.create({
-    data: {
-      requestId: args.requestId,
-      candidateUserId: args.input.candidateUserId ?? null,
-      candidateName: args.input.candidateName,
-      candidateHeadline: args.input.candidateHeadline ?? null,
-      candidateExperience: args.input.candidateExperience ?? null,
-      candidateLocation: args.input.candidateLocation ?? null,
-      resumeUrl: args.input.resumeUrl ?? null,
-      notes: args.input.notes ?? null,
-    },
-  });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_PROFILE_ADDED',
-    entityId: args.requestId,
-    performedBy: args.adminUserId,
-    details: { matchedProfileId: created.id, candidateName: args.input.candidateName },
-  });
-  return created;
-}
-
-export async function removeMatchedProfile(args: {
-  adminUserId: string;
-  matchedProfileId: string;
-}) {
-  const row = await prisma.assistedHiringMatchedProfile.findUnique({
-    where: { id: args.matchedProfileId },
-  });
-  if (!row) throw new NotFoundError('Matched profile not found');
-  await prisma.assistedHiringMatchedProfile.delete({ where: { id: row.id } });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_PROFILE_REMOVED',
-    entityId: row.requestId,
-    performedBy: args.adminUserId,
-    details: { matchedProfileId: row.id },
-  });
-}
-
-/**
- * Email the curated matched profiles to the employer. Consumes the
- * MATCHED_PROFILE_EMAIL quota once for the delivery (not per profile).
- * Marks status DELIVERED.
- */
-export async function deliverMatches(args: {
-  adminUserId: string;
-  requestId: string;
-  customMessage?: string;
-}) {
-  const request = await prisma.assistedHiringRequest.findUnique({
-    where: { id: args.requestId },
+/** The request as the employer sees it. */
+export async function getEmployerRequest(userId: string, ctx: EmployerContext | null, id: string) {
+  const base = await findEmployerRequest(userId, ctx, id);
+  const settings = await getAssistedHiringSettings();
+  const row = await prisma.assistedHiringRequest.findUniqueOrThrow({
+    where: { id: base.id },
     include: {
-      matchedProfiles: { orderBy: { createdAt: 'asc' } },
-      employer: {
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          whatsappNumber: true,
-          mobileNumber: true,
-          isWhatsappVerified: true,
-        },
+      company: { select: { id: true, companyName: true } },
+      assignedAdmin: { select: { firstName: true, lastName: true, email: true } },
+      order: { select: { id: true, receiptNumber: true, paidAt: true } },
+      jobPost: { select: { id: true, title: true, status: true, slug: true } },
+      matchedProfiles: {
+        where: { deliveredAt: { not: null } },
+        orderBy: [{ deliveryBatch: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }],
       },
+      events: {
+        where: { visibleToEmployer: true },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+        include: { actorUser: { select: { firstName: true, lastName: true, email: true } } },
+      },
+      _count: { select: { matchedProfiles: true } },
     },
   });
-  if (!request) throw new NotFoundError('Request not found');
-  if (request.matchedProfiles.length < 1) {
-    throw new BadRequestError('Add at least one matched profile before delivering.');
-  }
-  if (request.status === AssistedHiringStatus.DELIVERED) {
-    throw new BadRequestError('Request already delivered.');
-  }
 
-  // Consume 1 MATCHED_PROFILE_EMAIL unit from the employer's quota
-  // (best-effort — already paid for it via the order).
-  try {
-    const { consumeResource } = await import('./entitlement.service');
-    await consumeResource({
-      userId: request.employerId,
-      unit: 'MATCHED_PROFILE_EMAIL',
-      amount: 1,
-      refType: 'ASSISTED_HIRING',
-      refId: request.id,
-    });
-  } catch (err) {
-    logger.warn('AssistedHiring quota consume failed (non-fatal)', {
-      err: err instanceof Error ? err.message : err,
-    });
-  }
-
-  // Send the email — uses the existing email queue + a dedicated
-  // template that lists the curated CVs.
-  void sendDeliveryEmail({
-    to: request.employer.email,
-    employerFirstName: request.employer.firstName ?? null,
-    roleTitle: request.roleTitle,
-    matchedProfiles: request.matchedProfiles,
-    customMessage: args.customMessage,
-  }).catch((err) =>
-    logger.warn('AssistedHiring delivery email failed', {
-      requestId: request.id,
-      err: err instanceof Error ? err.message : err,
+  const profiles = await Promise.all(
+    row.matchedProfiles.map(async (p) => {
+      const source = await cvSourceOf(p).catch(() => null);
+      return {
+        id: p.id,
+        candidateName: p.candidateName,
+        candidateHeadline: p.candidateHeadline,
+        candidateExperience: p.candidateExperience,
+        candidateLocation: p.candidateLocation,
+        candidateSkills: p.candidateSkills,
+        currentCompany: p.currentCompany,
+        expectedCtc: p.expectedCtc,
+        noticePeriod: p.noticePeriod,
+        candidateEmail: p.candidateEmail,
+        candidatePhone: p.candidatePhone,
+        notes: p.notes,
+        /** A Hire Adda candidate: their profile opens in the CV database, contacts unlocked */
+        candidateUserId: p.candidateUserId,
+        cvAvailable: source === 'UPLOAD' || source === 'LIBRARY' || source === 'CANDIDATE',
+        cvLink: source === 'LINK' ? p.resumeUrl : null,
+        deliveredAt: p.deliveredAt,
+        deliveryBatch: p.deliveryBatch,
+        employerStatus: p.employerStatus,
+        employerNote: p.employerNote,
+        employerStatusAt: p.employerStatusAt,
+      };
     })
   );
 
-  // Fire-and-forget WhatsApp notification to the employer (never blocks delivery).
-  try {
-    const target = request.employer.isWhatsappVerified
-      ? request.employer.whatsappNumber || request.employer.mobileNumber
-      : null;
-    if (target) {
-      const { assistedHiringDeliveredWhatsapp } = await import('../templates/whatsapp');
-      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
-      const reviewUrl = `${process.env.FRONTEND_URL || 'https://hireadda.in'}/employer/assisted-hiring`;
-      const tmpl = assistedHiringDeliveredWhatsapp(
-        String(request.matchedProfiles.length),
-        request.roleTitle,
-        reviewUrl
-      );
-      await whatsappQueue.add('send-whatsapp', {
-        to: target,
-        templateName: tmpl.templateName,
-        components: tmpl.components,
-      });
-    }
-  } catch (waErr) {
-    logger.error('Failed to enqueue WhatsApp assisted_hiring_delivered', waErr);
-  }
+  const events = row.events.map((e) => ({
+    id: e.id,
+    action: e.action,
+    actor: e.actor,
+    actorName:
+      e.actor === AssistedHiringActor.SYSTEM
+        ? 'Hire Adda'
+        : e.actor === AssistedHiringActor.STAFF
+          ? `${e.actorUser?.firstName ?? 'Your specialist'} (Hire Adda)`
+          : displayName(e.actorUser),
+    mine: e.actorUserId === userId,
+    body: e.body,
+    data: e.data,
+    createdAt: e.createdAt,
+  }));
 
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: request.id },
+  return {
+    id: row.id,
+    reference: row.reference,
+    status: row.status,
+    source: row.source,
+    company: row.company ? { id: row.company.id, name: row.company.companyName } : null,
+    roleTitle: row.roleTitle === PLACEHOLDER_ROLE ? '' : row.roleTitle,
+    requirementText: row.requirementText === PLACEHOLDER_REQUIREMENT ? '' : row.requirementText,
+    preferredSkills: row.preferredSkills,
+    preferredLocation: row.preferredLocation,
+    budgetRange: row.budgetRange,
+    noticePeriod: row.noticePeriod,
+    contactEmail: row.contactEmail,
+    contactPhone: row.contactPhone,
+    requirementSubmittedAt: row.requirementSubmittedAt,
+    preferredCallTimes: row.preferredCallTimes,
+    callPreferenceNote: row.callPreferenceNote,
+    call: row.callScheduledAt
+      ? {
+          at: row.callScheduledAt,
+          durationMinutes: row.callDurationMinutes,
+          meetingLink: row.callMeetingLink,
+          outcome: row.callOutcome,
+          heldAt: row.callHeldAt,
+        }
+      : null,
+    createdAt: row.createdAt,
+    startedAt: row.startedAt,
+    expiresAt: row.expiresAt,
+    expired: isExpired(row),
+    claimedAt: row.claimedAt,
+    sourcingStartedAt: row.sourcingStartedAt,
+    deliveredAt: row.deliveredAt,
+    deliveryCount: row.deliveryCount,
+    moreRequestedAt: row.moreRequestedAt,
+    moreRequestNote: row.moreRequestNote,
+    completedAt: row.completedAt,
+    cancelledAt: row.cancelledAt,
+    cancelReason: row.cancelReason,
+    hireConfirmedAt: row.hireConfirmedAt,
+    employerRating: row.employerRating,
+    employerFeedback: row.employerFeedback,
+    ratedAt: row.ratedAt,
+    specialist: row.assignedAdmin
+      ? { name: displayName(row.assignedAdmin), email: row.assignedAdmin.email }
+      : null,
+    order: row.order
+      ? { id: row.order.id, receiptNumber: row.order.receiptNumber, paidAt: row.order.paidAt }
+      : null,
+    jobPost: row.jobPost,
+    profiles,
+    events,
+    can: employerCan(row, row._count.matchedProfiles, settings),
+  };
+}
+
+/** Older clients: the company's latest request, as the employer sees it (or null). */
+export async function getMyRequest(userId: string, ctx: EmployerContext | null) {
+  const latest = await prisma.assistedHiringRequest.findFirst({
+    where: employerAccessWhere(userId, ctx),
+    orderBy: { createdAt: 'desc' },
+    select: { id: true },
+  });
+  return latest ? getEmployerRequest(userId, ctx, latest.id) : null;
+}
+
+export interface RequirementInput {
+  roleTitle?: string | null;
+  requirementText?: string | null;
+  preferredSkills?: string[];
+  preferredLocation?: string | null;
+  budgetRange?: string | null;
+  noticePeriod?: string | null;
+  contactPhone?: string | null;
+}
+
+/** The fields of a brief update that changed, as stored values. */
+export function briefChanges(
+  row: {
+    roleTitle: string;
+    requirementText: string;
+    preferredSkills: string[];
+    preferredLocation: string | null;
+    budgetRange: string | null;
+    noticePeriod: string | null;
+    contactPhone: string | null;
+  },
+  input: RequirementInput
+): { data: Prisma.AssistedHiringRequestUpdateManyMutationInput; changed: string[] } {
+  const data: Prisma.AssistedHiringRequestUpdateManyMutationInput = {};
+  const changed: string[] = [];
+  const set = <K extends keyof RequirementInput>(
+    key: K,
+    next: string | string[] | null,
+    current: string | string[] | null
+  ) => {
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    (data as Record<string, unknown>)[key] = next;
+    changed.push(key);
+  };
+  if (input.roleTitle !== undefined) {
+    set('roleTitle', input.roleTitle || PLACEHOLDER_ROLE, row.roleTitle);
+  }
+  if (input.requirementText !== undefined) {
+    set('requirementText', input.requirementText || PLACEHOLDER_REQUIREMENT, row.requirementText);
+  }
+  if (input.preferredSkills !== undefined) {
+    set('preferredSkills', input.preferredSkills, row.preferredSkills);
+  }
+  if (input.preferredLocation !== undefined) {
+    set('preferredLocation', input.preferredLocation || null, row.preferredLocation);
+  }
+  if (input.budgetRange !== undefined) {
+    set('budgetRange', input.budgetRange || null, row.budgetRange);
+  }
+  if (input.noticePeriod !== undefined) {
+    set('noticePeriod', input.noticePeriod || null, row.noticePeriod);
+  }
+  if (input.contactPhone !== undefined) {
+    set('contactPhone', input.contactPhone || null, row.contactPhone);
+  }
+  return { data, changed };
+}
+
+/** True once a brief holds a real role and description. */
+export const briefFilled = (roleTitle: string, requirementText: string) =>
+  roleTitle !== PLACEHOLDER_ROLE &&
+  requirementText !== PLACEHOLDER_REQUIREMENT &&
+  roleTitle.trim().length > 0 &&
+  requirementText.trim().length > 0;
+
+/** Tell whoever works the request about something the employer did. */
+export async function tellSpecialist(
+  req: {
+    id: string;
+    reference: string | null;
+    roleTitle: string;
+    assignedAdminId: string | null;
+    companyId: string | null;
+  },
+  args: { headline: string; detail?: string | null; email?: boolean }
+): Promise<void> {
+  const company = req.companyId
+    ? await prisma.companyProfile.findUnique({
+        where: { id: req.companyId },
+        select: { companyName: true },
+      })
+    : null;
+  const owner = await staffMember(req.assignedAdminId);
+  const people = owner ? [owner] : await staffWith('assisted_hiring.claim');
+  const reference = req.reference ?? req.id.slice(0, 8);
+  const companyName = company?.companyName ?? 'The employer';
+  const { assistedHiringStaffAlertEmail } = await import('../templates/email/assisted-hiring');
+  await tellStaff(people, {
+    title: `${reference}: ${args.headline}`,
+    message: args.detail ? `${companyName}: ${args.detail}` : companyName,
+    link: `/super-admin/assisted-hiring/${req.id}`,
+    requestId: req.id,
+    email:
+      args.email === false
+        ? undefined
+        : (p) =>
+            assistedHiringStaffAlertEmail({
+              name: p.firstName ?? 'there',
+              reference,
+              roleTitle: req.roleTitle,
+              companyName,
+              headline: args.headline,
+              detail: args.detail ?? null,
+              tone: 'info',
+              link: staffUrl(req.id),
+            }),
+  });
+}
+
+/** The employer fills in or changes the brief (until delivery). */
+export async function updateRequirement(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  input: RequirementInput;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  assertStatus(row, OPEN_STATUSES, 'edited (the brief is fixed once profiles are delivered)');
+  const { data, changed } = briefChanges(row, args.input);
+  if (changed.length === 0) return getEmployerRequest(args.userId, args.ctx, row.id);
+  const nextRole = (data.roleTitle as string | undefined) ?? row.roleTitle;
+  const nextText = (data.requirementText as string | undefined) ?? row.requirementText;
+  const firstTime = !row.requirementSubmittedAt && briefFilled(nextRole, nextText);
+  await transition(
+    row.id,
+    OPEN_STATUSES,
+    { ...data, ...(firstTime ? { requirementSubmittedAt: new Date() } : {}) },
+    'edited'
+  );
+  await recordEvent({
+    requestId: row.id,
+    action: firstTime ? 'BRIEF_SUBMITTED' : 'BRIEF_UPDATED',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    data: { fields: changed },
+  });
+  await tellSpecialist(row, {
+    headline: firstTime ? 'Brief submitted' : 'Brief updated',
+    detail: `Changed: ${changed.join(', ')}.`,
+    email: firstTime,
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
+}
+
+/** Up to three times the employer suggests for the call, and a note. */
+export async function setCallPreferences(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  times: Date[];
+  note: string | null;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  assertStatus(row, [S.PENDING, S.CALL_SCHEDULED], 'given call times');
+  const now = Date.now();
+  const times = [...new Set(args.times.map((t) => t.getTime()))]
+    .filter((t) => t > now)
+    .sort((a, b) => a - b)
+    .slice(0, 3)
+    .map((t) => new Date(t));
+  await transition(
+    row.id,
+    [S.PENDING, S.CALL_SCHEDULED],
+    { preferredCallTimes: times, callPreferenceNote: args.note },
+    'given call times'
+  );
+  await recordEvent({
+    requestId: row.id,
+    action: 'CALL_PREFERENCES',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    body: args.note,
+    data: { times: times.map((t) => t.toISOString()) },
+  });
+  await tellSpecialist(row, {
+    headline: 'Call times suggested',
+    detail: times.length
+      ? `Suggested: ${times
+          .map((t) =>
+            t.toLocaleString('en-IN', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              hour: 'numeric',
+              minute: '2-digit',
+              timeZone: 'Asia/Kolkata',
+            })
+          )
+          .join('; ')} IST.${args.note ? ` ${args.note}` : ''}`
+      : (args.note ?? 'Times cleared.'),
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
+}
+
+/** A message from the employer to the team (shown on both sides). */
+export async function postEmployerMessage(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  body: string;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  if (row.status === S.CANCELLED) throw stateError(row.status, 'messaged');
+  await recordEvent({
+    requestId: row.id,
+    action: 'MESSAGE',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    body: args.body,
+  });
+  await tellSpecialist(row, {
+    headline: 'Message from the employer',
+    detail: args.body.length > 400 ? `${args.body.slice(0, 399)}…` : args.body,
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
+}
+
+/** The employer's verdict on a delivered profile. */
+export async function setProfileFeedback(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  profileId: string;
+  status: AssistedHiringProfileFeedback | null;
+  note: string | null;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  if (row.status === S.CANCELLED) throw stateError(row.status, 'given feedback');
+  const profile = await prisma.assistedHiringMatchedProfile.findFirst({
+    where: { id: args.profileId, requestId: row.id, deliveredAt: { not: null } },
+  });
+  if (!profile) throw new NotFoundError('Profile not found');
+  await prisma.assistedHiringMatchedProfile.update({
+    where: { id: profile.id },
     data: {
-      status: AssistedHiringStatus.DELIVERED,
-      deliveredAt: new Date(),
+      employerStatus: args.status,
+      employerNote: args.note,
+      employerStatusAt: new Date(),
+      employerStatusById: args.userId,
     },
   });
-
-  void writeAudit({
-    action: 'ASSISTED_HIRING_DELIVERED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-    details: { profileCount: request.matchedProfiles.length },
+  if (args.status === AssistedHiringProfileFeedback.HIRED && !row.hireConfirmedAt) {
+    await prisma.assistedHiringRequest.update({
+      where: { id: row.id },
+      data: { hireConfirmedAt: new Date() },
+    });
+  }
+  const label =
+    args.status === AssistedHiringProfileFeedback.HIRED
+      ? 'hired'
+      : args.status === AssistedHiringProfileFeedback.INTERESTED
+        ? 'interested'
+        : args.status === AssistedHiringProfileFeedback.NOT_A_FIT
+          ? 'not a fit'
+          : 'no verdict';
+  await recordEvent({
+    requestId: row.id,
+    action: 'FEEDBACK',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    body: args.note,
+    data: { profileId: profile.id, candidateName: profile.candidateName, status: args.status },
   });
-
-  return updated;
+  await tellSpecialist(row, {
+    headline:
+      args.status === AssistedHiringProfileFeedback.HIRED
+        ? `Hired: ${profile.candidateName}`
+        : `Feedback on ${profile.candidateName}`,
+    detail: `Marked ${label}.${args.note ? ` "${args.note}"` : ''}`,
+    email: args.status === AssistedHiringProfileFeedback.HIRED,
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
 }
 
-async function sendDeliveryEmail(args: {
-  to: string;
-  employerFirstName: string | null;
-  roleTitle: string;
-  matchedProfiles: Array<{
-    candidateName: string;
-    candidateHeadline: string | null;
-    candidateExperience: string | null;
-    candidateLocation: string | null;
-    resumeUrl: string | null;
-    notes: string | null;
-  }>;
-  customMessage?: string;
-}): Promise<void> {
-  const { emailQueue } = await import('../jobs/email.queue');
-  const { assistedHiringDeliveryEmail } = await import('../templates/email/assisted-hiring');
-  const tmpl = assistedHiringDeliveryEmail({
-    recipientName: args.employerFirstName ?? undefined,
-    roleTitle: args.roleTitle,
-    profiles: args.matchedProfiles,
-    customMessage: args.customMessage,
-  });
-  await emailQueue.add('send-email', {
-    to: args.to,
-    subject: tmpl.subject,
-    html: tmpl.html,
-    text: tmpl.text,
-  });
-}
-
-export async function markCompleted(args: { adminUserId: string; requestId: string }) {
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: args.requestId },
-    data: { status: AssistedHiringStatus.COMPLETED },
-  });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_COMPLETED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-  });
-  return updated;
-}
-
-export async function cancelRequest(args: {
-  adminUserId: string;
+/** The employer asks once, within the validity, for another batch. */
+export async function requestMoreProfiles(args: {
+  userId: string;
+  ctx: EmployerContext | null;
   requestId: string;
-  reason?: string;
+  note: string | null;
 }) {
-  const updated = await prisma.assistedHiringRequest.update({
-    where: { id: args.requestId },
-    data: { status: AssistedHiringStatus.CANCELLED },
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  const settings = await getAssistedHiringSettings();
+  if (!settings.delivery.allowMoreRequest) {
+    throw new AppError(
+      'More profiles can be arranged with your specialist: send them a message.',
+      409,
+      'MORE_NOT_OFFERED'
+    );
+  }
+  assertStatus(row, [S.DELIVERED], 'asked for more profiles');
+  if (row.moreRequestedAt) {
+    throw new AppError(
+      'You already asked for more profiles on this request.',
+      409,
+      'MORE_ALREADY_REQUESTED'
+    );
+  }
+  if (isExpired(row)) {
+    throw new AppError(
+      "This request's validity has ended. Message your specialist if you need more time.",
+      409,
+      'REQUEST_EXPIRED'
+    );
+  }
+  const total = await prisma.assistedHiringMatchedProfile.count({ where: { requestId: row.id } });
+  if (total >= settings.delivery.maxProfiles) {
+    throw new AppError(
+      `This request already has ${total} profiles, the most one request holds.`,
+      409,
+      'PROFILE_CAP_REACHED'
+    );
+  }
+  await transition(
+    row.id,
+    [S.DELIVERED],
+    { status: S.IN_PROGRESS, moreRequestedAt: new Date(), moreRequestNote: args.note },
+    'asked for more profiles',
+    { moreRequestedAt: null }
+  );
+  await recordEvent({
+    requestId: row.id,
+    action: 'MORE_REQUESTED',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    body: args.note,
   });
-  void writeAudit({
-    action: 'ASSISTED_HIRING_CANCELLED',
-    entityId: updated.id,
-    performedBy: args.adminUserId,
-    details: { reason: args.reason ?? null },
+  await tellSpecialist(row, {
+    headline: 'More profiles requested',
+    detail: args.note ?? 'The employer would like another batch.',
   });
-  return updated;
+  return getEmployerRequest(args.userId, args.ctx, row.id);
 }
 
-export { AssistedHiringStatus };
+/** The employer closes a delivered request (optionally rating it). */
+export async function closeByEmployer(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  rating: number | null;
+  feedback: string | null;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  const now = new Date();
+  await transition(
+    row.id,
+    [S.DELIVERED],
+    {
+      status: S.COMPLETED,
+      completedAt: now,
+      completedById: args.userId,
+      ...(args.rating
+        ? { employerRating: args.rating, employerFeedback: args.feedback, ratedAt: now }
+        : {}),
+    },
+    'closed'
+  );
+  await recordEvent({
+    requestId: row.id,
+    action: 'COMPLETED',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    data: args.rating ? { rating: args.rating } : null,
+    body: args.feedback,
+  });
+  await tellSpecialist(row, {
+    headline: 'Closed by the employer',
+    detail: args.rating
+      ? `Rated ${args.rating}/5.${args.feedback ? ` "${args.feedback}"` : ''}`
+      : null,
+    email: false,
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
+}
+
+/** A rating after the request closed (once). */
+export async function rateRequest(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  rating: number;
+  feedback: string | null;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  assertStatus(row, [S.COMPLETED], 'rated');
+  const res = await prisma.assistedHiringRequest.updateMany({
+    where: { id: row.id, status: S.COMPLETED, ratedAt: null },
+    data: { employerRating: args.rating, employerFeedback: args.feedback, ratedAt: new Date() },
+  });
+  if (res.count === 0) {
+    throw new AppError('This request was already rated. Thank you!', 409, 'ALREADY_RATED');
+  }
+  await recordEvent({
+    requestId: row.id,
+    action: 'RATED',
+    actor: AssistedHiringActor.EMPLOYER,
+    actorUserId: args.userId,
+    visible: true,
+    data: { rating: args.rating },
+    body: args.feedback,
+  });
+  await tellSpecialist(row, {
+    headline: `Rated ${args.rating}/5`,
+    detail: args.feedback,
+    email: args.rating <= 2,
+  });
+  return getEmployerRequest(args.userId, args.ctx, row.id);
+}
+
+/** A delivered profile's CV for the employer (stamped with their company's name). */
+export async function getEmployerProfileCv(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+  profileId: string;
+}) {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  const profile = await prisma.assistedHiringMatchedProfile.findFirst({
+    where: { id: args.profileId, requestId: row.id, deliveredAt: { not: null } },
+  });
+  if (!profile) throw new NotFoundError('Profile not found');
+  const [settings, company] = await Promise.all([
+    getAssistedHiringSettings(),
+    row.companyId
+      ? prisma.companyProfile.findUnique({
+          where: { id: row.companyId },
+          select: { companyName: true },
+        })
+      : null,
+  ]);
+  return readProfileCv(profile, {
+    watermark: settings.delivery.watermarkCvs,
+    sharedWith: company?.companyName ?? null,
+    reference: row.reference,
+  });
+}
+
+/** The booked call as an iCalendar file. */
+export async function getCallCalendar(args: {
+  userId: string;
+  ctx: EmployerContext | null;
+  requestId: string;
+}): Promise<{ fileName: string; body: string }> {
+  const row = await findEmployerRequest(args.userId, args.ctx, args.requestId);
+  if (!row.callScheduledAt || !LIVE_STATUSES.includes(row.status)) {
+    throw new AppError('No call is booked for this request', 404, 'NO_CALL');
+  }
+  const { icsEvent } = await import('./assisted-hiring-notify');
+  const reference = row.reference ?? row.id.slice(0, 8);
+  return {
+    fileName: `requirement-call-${reference}.ics`,
+    body: icsEvent({
+      uid: `${row.id}-call`,
+      title: `Hire Adda requirement call: ${roleLabel(row.roleTitle)}`,
+      start: row.callScheduledAt,
+      minutes: row.callDurationMinutes ?? 30,
+      description: `Assisted Hiring ${reference}. ${row.callMeetingLink ? `Join: ${row.callMeetingLink}` : "We'll call you on the number in your brief."}\n${requestUrl(row.id)}`,
+      location: row.callMeetingLink,
+      url: requestUrl(row.id),
+    }),
+  };
+}
+
+// =====================================================================
+// Billing hooks
+// =====================================================================
+
+/**
+ * One `MATCHED_PROFILE_EMAIL` credit per delivered CV, from the plan the
+ * request's own order granted (even after the plan's window, when the
+ * request was extended). Best effort: the order paid for the service, so a
+ * used-up or refunded allowance is logged and the delivery stands. Manual
+ * requests have no order and use no credits.
+ */
+export async function consumeForDelivery(
+  req: {
+    id: string;
+    companyId: string | null;
+    employerId: string;
+    orderId: string | null;
+    source: AssistedHiringSource;
+  },
+  profiles: Array<{ id: string; candidateName: string }>
+): Promise<number> {
+  if (req.source !== AssistedHiringSource.ORDER || !req.orderId || profiles.length === 0) {
+    return 0;
+  }
+  const userId = await billingUserOf(req);
+  const { consumeFromOrderEntitlement } = await import('./entitlement.service');
+  let used = 0;
+  for (const p of profiles) {
+    try {
+      const drawn = await consumeFromOrderEntitlement({
+        orderId: req.orderId,
+        userId,
+        unit: 'MATCHED_PROFILE_EMAIL',
+        amount: 1,
+        refType: 'ASSISTED_HIRING',
+        refId: req.id,
+        notes: `Assisted hiring: ${p.candidateName} delivered`,
+      });
+      if (drawn === 0) {
+        logger.info('Assisted hiring: the order has no matched-profile credits left', {
+          requestId: req.id,
+          delivered: profiles.length,
+          drawn: used,
+        });
+        break;
+      }
+      used += drawn;
+    } catch (err) {
+      logger.warn('Assisted hiring credit not drawn (the delivery stands)', {
+        requestId: req.id,
+        profileId: p.id,
+        err: err instanceof Error ? err.message : err,
+      });
+      break;
+    }
+  }
+  return used;
+}
+
+/**
+ * Before an employer's account is deleted (admin.service `deleteUser`): the
+ * company's requests they bought move to the company's current owner, so
+ * deleting a member or a former owner never takes the company's request,
+ * its history and its shortlist with it. Requests outside any company go
+ * with the account; the returned cleanup removes their uploaded CVs from
+ * storage once it is gone.
+ */
+export async function prepareAccountDeletion(userId: string): Promise<() => Promise<void>> {
+  const companyRequests = await prisma.assistedHiringRequest.findMany({
+    where: { employerId: userId, companyId: { not: null } },
+    select: { id: true, company: { select: { userId: true } } },
+  });
+  for (const r of companyRequests) {
+    const owner = r.company?.userId;
+    if (owner && owner !== userId) {
+      await prisma.assistedHiringRequest.update({
+        where: { id: r.id },
+        data: { employerId: owner },
+      });
+    }
+  }
+  const leaving = await prisma.assistedHiringMatchedProfile.findMany({
+    where: { resumeKey: { not: null }, request: { employerId: userId } },
+    select: { resumeKey: true },
+  });
+  const keys = leaving.map((p) => p.resumeKey).filter((k): k is string => Boolean(k));
+  return async () => {
+    for (const key of keys) await discardCv(key);
+  };
+}
+
+/**
+ * A fully refunded order closes its request (refund.service). The employer's
+ * team and the specialist are told. Never throws.
+ */
+export async function cancelForRefund(orderId: string): Promise<void> {
+  try {
+    const req = await prisma.assistedHiringRequest.findUnique({ where: { orderId } });
+    if (!req || !LIVE_STATUSES.includes(req.status)) return;
+    const reason = 'The order was refunded.';
+    const res = await prisma.assistedHiringRequest.updateMany({
+      where: { id: req.id, status: { in: LIVE_STATUSES } },
+      data: { status: S.CANCELLED, cancelledAt: new Date(), cancelReason: reason },
+    });
+    if (res.count === 0) return;
+    await recordEvent({
+      requestId: req.id,
+      action: 'CANCELLED',
+      actor: AssistedHiringActor.SYSTEM,
+      visible: true,
+      body: reason,
+      data: { refunded: true },
+    });
+    const reference = req.reference ?? req.id.slice(0, 8);
+    const { assistedHiringCancelledEmail } = await import('../templates/email/assisted-hiring');
+    await tellEmployerTeam(req, {
+      title: 'Assisted Hiring request closed',
+      message: `${reference} was closed because the order was refunded.`,
+      type: 'WARNING',
+      email: (p) =>
+        assistedHiringCancelledEmail({
+          name: p.firstName ?? 'there',
+          reference,
+          roleTitle: req.roleTitle,
+          reason,
+          refunded: true,
+          requestUrl: requestUrl(req.id),
+        }),
+    });
+    await tellSpecialist(req, {
+      headline: 'Cancelled: order refunded',
+      detail: 'Stop work on this request.',
+    });
+  } catch (err) {
+    logger.error('Assisted hiring request not cancelled after a refund', {
+      orderId,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+}
+
+/** Shared by staff screens: the employer's page for a request. */
+export const employerRequestUrl = requestUrl;
+export const employerAppUrl = appUrl;
+
+/** A quick input check for ids in service calls. */
+export function assertUuid(id: string, what = 'Request'): void {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new BadRequestError(`${what} id is not valid`);
+}

@@ -18,6 +18,7 @@ import {
   FilterSelect,
   Pager,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -30,6 +31,12 @@ import {
 } from '@/components/super-admin/external-jobs/ui';
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
 import { MAPPING_FIELD_LABEL } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -50,19 +57,21 @@ export default function ReviewPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
   const [deciding, setDeciding] = useState<ReviewItem | null>(null);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
   const { can } = useCan();
   const canDecide = can(PERM.EXTERNAL_JOBS_REVIEW_DECIDE);
 
   const queue = useQuery({
-    queryKey: [XJ, 'review', tab, sourceId, page, limit],
+    queryKey: [XJ, 'review', tab, sourceId, page, limit, sort],
     queryFn: () =>
       xjService.review({
         queue: tab as ReviewQueueKey,
         sourceId: sourceId || undefined,
         page,
         limit,
+        ...sortParams(sort),
       }),
     enabled: tab !== 'unmapped',
   });
@@ -103,6 +112,266 @@ export default function ReviewPage() {
             : 'Queued to process again',
     });
   }
+
+  type UnmappedRow = NonNullable<typeof unmapped.data>['values'][number];
+  const unmappedField = (u: UnmappedRow) =>
+    MAPPING_FIELD_LABEL[u.field as keyof typeof MAPPING_FIELD_LABEL] ?? u.field;
+  const unmappedColumns: DataTableColumn<UnmappedRow>[] = [
+    {
+      id: 'field',
+      header: 'Field',
+      type: 'enum',
+      filter: true,
+      value: (u) => unmappedField(u),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (u) => unmappedField(u),
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      value: (u) => u.value,
+      headerClassName: T.th,
+      cellClassName: `${T.td} font-mono text-xs`,
+      cell: (u) => u.value,
+    },
+    {
+      id: 'records',
+      header: 'Records',
+      type: 'number',
+      value: (u) => u.count,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (u) => fmtNum(u.count),
+    },
+    {
+      id: 'sources',
+      header: 'Sources',
+      value: (u) => u.sources.join(', '),
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (u) => u.sources.join(', '),
+    },
+    {
+      id: 'rule',
+      header: '',
+      label: 'Write a rule',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right`,
+      cell: (u) => (
+        <Link
+          href={`${R.XJ_RULES}?tab=mapping&field=${encodeURIComponent(u.field)}&pattern=${encodeURIComponent(u.value)}`}
+          className="text-primary text-sm hover:underline"
+        >
+          Write a rule
+        </Link>
+      ),
+    },
+  ];
+  const decisionsOf = (item: ReviewItem) =>
+    (item.decisions ?? {}) as {
+      reason?: string;
+      scamRules?: Array<{ rule: string; score: number; evidence?: string }>;
+      companyReview?: Candidate[];
+    };
+  const reviewColumns: DataTableColumn<ReviewItem>[] = [
+    {
+      id: 'job',
+      header: 'Job',
+      sortKey: 'job',
+      value: (item) => item.title,
+      searchText: (item) => `${item.companyName} ${item.locationText ?? ''} ${item.applyHost}`,
+      exportValue: (item) => `${item.title} (${item.companyName}, ${item.locationText ?? '—'})`,
+      headerClassName: T.th,
+      cellClassName: `${T.td} max-w-md`,
+      cell: (item) => (
+        <>
+          <Link href={R.XJ_RECORD(item.id)} className={T.link}>
+            {item.title}
+          </Link>
+          <div className="text-xs text-[var(--text-secondary)]">
+            {item.companyName} · {item.locationText ?? '—'}
+          </div>
+          <a
+            href={item.applyUrl}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:underline"
+          >
+            {item.applyHost} <ExternalLink className="h-3 w-3" />
+          </a>
+        </>
+      ),
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      sortKey: 'source',
+      value: (item) => item.source.displayName,
+      searchText: (item) => item.board?.boardKey,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (item) => (
+        <>
+          {item.source.displayName}
+          {item.board && (
+            <div className="text-xs text-[var(--text-muted)]">{item.board.boardKey}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'detail',
+      header: tab === 'company' ? 'Possible companies' : tab === 'quarantine' ? 'Why' : 'Quality',
+      label: tab === 'company' ? 'Possible companies' : tab === 'quarantine' ? 'Why' : 'Quality',
+      type: tab === 'company' ? 'text' : 'number',
+      sortKey:
+        tab === 'quarantine' ? 'scamScore' : tab === 'low-quality' ? 'qualityScore' : undefined,
+      value: (item) =>
+        tab === 'quarantine'
+          ? item.scamScore
+          : tab === 'low-quality'
+            ? item.qualityScore
+            : (decisionsOf(item).companyReview ?? []).map((c) => c.name).join(', ') || null,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (item) => {
+        const dec = decisionsOf(item);
+        return (
+          <>
+            {tab === 'quarantine' && (
+              <>
+                <div className="font-medium text-red-700">Scam score {item.scamScore}</div>
+                {(dec.scamRules ?? []).map((h, i) => (
+                  <div key={i}>
+                    <span className="font-mono">{h.rule}</span> ({h.score})
+                    {h.evidence ? `: ${h.evidence}` : ''}
+                  </div>
+                ))}
+                {!dec.scamRules?.length && dec.reason && <div>{dec.reason}</div>}
+                {item.flags.length > 0 && (
+                  <div className="text-amber-700">{item.flags.join(', ')}</div>
+                )}
+              </>
+            )}
+            {tab === 'company' &&
+              ((dec.companyReview ?? []).length ? (
+                (dec.companyReview ?? []).map((c) => (
+                  <div key={c.id}>
+                    {c.name}{' '}
+                    <span className="text-[var(--text-muted)]">({Math.round(c.score * 100)}%)</span>
+                  </div>
+                ))
+              ) : (
+                <span className="text-[var(--text-muted)]">No candidates recorded</span>
+              ))}
+            {tab === 'low-quality' && (
+              <>
+                <div>Quality {item.qualityScore}</div>
+                {item.flags.length > 0 && (
+                  <div className="text-amber-700">{item.flags.join(', ')}</div>
+                )}
+              </>
+            )}
+          </>
+        );
+      },
+    },
+    {
+      id: 'seen',
+      header: 'Seen',
+      type: 'date',
+      sortKey: 'firstSeenAt',
+      value: (item) => item.firstSeenAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (item) => fmtAgo(item.firstSeenAt),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (item) => (
+        <>
+          {canDecide && tab === 'quarantine' && (
+            <div className="flex justify-end gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Check className="h-3.5 w-3.5" />}
+                isLoading={busy === `approve-${item.id}`}
+                onClick={() => quarantine(item, 'approve')}
+              >
+                Publish
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<X className="h-3.5 w-3.5" />}
+                isLoading={busy === `reject-${item.id}`}
+                onClick={() => quarantine(item, 'reject')}
+              >
+                Reject
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                isLoading={busy === `reprocess-${item.id}`}
+                onClick={() => quarantine(item, 'reprocess')}
+              >
+                Again
+              </Button>
+            </div>
+          )}
+          {canDecide && tab === 'company' && (
+            <Button size="sm" onClick={() => setDeciding(item)}>
+              Decide
+            </Button>
+          )}
+          {tab === 'low-quality' && can(PERM.EXTERNAL_JOBS_WAREHOUSE_PUBLISH) && (
+            <div className="flex justify-end gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={busy === `pub-${item.id}`}
+                onClick={() =>
+                  act(
+                    `pub-${item.id}`,
+                    () => xjService.recordAction(item.id, { action: 'publish' }),
+                    {
+                      success: 'Published',
+                    },
+                  )
+                }
+              >
+                Publish
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={busy === `rej-${item.id}`}
+                onClick={() =>
+                  act(
+                    `rej-${item.id}`,
+                    () =>
+                      xjService.recordAction(item.id, { action: 'reject', note: 'Low quality' }),
+                    { success: 'Rejected' },
+                  )
+                }
+              >
+                Reject
+              </Button>
+            </div>
+          )}
+        </>
+      ),
+    },
+  ];
 
   return (
     <XjPage
@@ -155,227 +424,58 @@ export default function ReviewPage() {
               ))}
             </div>
           )}
-          <div className={T.wrap}>
-            <table className={T.table}>
-              <thead className={T.head}>
-                <tr>
-                  <th className={T.th}>Field</th>
-                  <th className={T.th}>Value</th>
-                  <th className={T.th}>Records</th>
-                  <th className={T.th}>Sources</th>
-                  <th className={T.th} />
-                </tr>
-              </thead>
-              <tbody>
+          <DataTable
+            id="xj-review-unmapped"
+            data={unmapped.data?.values ?? []}
+            columns={unmappedColumns}
+            rowKey={(u) => `${u.field}-${u.value}`}
+            exportCsv="unmapped-values"
+            searchPlaceholder="Search values…"
+            pageSize={50}
+            {...T_DATA_TABLE}
+            renderBodyState={(colSpan) =>
+              (unmapped.isLoading || unmapped.error || !unmapped.data?.values.length) && (
                 <TableState
-                  colSpan={5}
+                  colSpan={colSpan}
                   loading={unmapped.isLoading}
                   error={unmapped.error}
                   empty={!unmapped.data?.values.length}
                   emptyText="Every value is mapped."
                 />
-                {(unmapped.data?.values ?? []).map((u) => (
-                  <tr key={`${u.field}-${u.value}`} className={T.row}>
-                    <td className={T.td}>
-                      {MAPPING_FIELD_LABEL[u.field as keyof typeof MAPPING_FIELD_LABEL] ?? u.field}
-                    </td>
-                    <td className={`${T.td} font-mono text-xs`}>{u.value}</td>
-                    <td className={T.td}>{fmtNum(u.count)}</td>
-                    <td className={`${T.td} text-xs`}>{u.sources.join(', ')}</td>
-                    <td className={`${T.td} text-right`}>
-                      <Link
-                        href={`${R.XJ_RULES}?tab=mapping&field=${encodeURIComponent(u.field)}&pattern=${encodeURIComponent(u.value)}`}
-                        className="text-primary text-sm hover:underline"
-                      >
-                        Write a rule
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              )
+            }
+          />
         </div>
       ) : (
         <>
-          <div className={T.wrap}>
-            <table className={`${T.table} min-w-[1000px]`}>
-              <thead className={T.head}>
-                <tr>
-                  <th className={T.th}>Job</th>
-                  <th className={T.th}>Source</th>
-                  <th className={T.th}>
-                    {tab === 'company'
-                      ? 'Possible companies'
-                      : tab === 'quarantine'
-                        ? 'Why'
-                        : 'Quality'}
-                  </th>
-                  <th className={T.th}>Seen</th>
-                  <th className={T.th} />
-                </tr>
-              </thead>
-              <tbody>
+          <DataTable
+            id="xj-review-queue"
+            mode="server"
+            data={rows}
+            columns={reviewColumns}
+            rowKey={(item) => item.id}
+            serverSort={{
+              value: sort,
+              onChange: (next) => {
+                setSort(next);
+                setPage(1);
+              },
+            }}
+            exportCsv="review-queue"
+            {...T_DATA_TABLE}
+            tableClassName={`${T.table} min-w-[1000px]`}
+            renderBodyState={(colSpan) =>
+              (queue.isLoading || queue.error || rows.length === 0) && (
                 <TableState
-                  colSpan={5}
+                  colSpan={colSpan}
                   loading={queue.isLoading}
                   error={queue.error}
                   empty={!rows.length}
                   emptyText="Nothing to review."
                 />
-                {rows.map((item) => {
-                  const dec = (item.decisions ?? {}) as {
-                    reason?: string;
-                    scamRules?: Array<{ rule: string; score: number; evidence?: string }>;
-                    companyReview?: Candidate[];
-                  };
-                  return (
-                    <tr key={item.id} className={T.row}>
-                      <td className={`${T.td} max-w-md`}>
-                        <Link href={R.XJ_RECORD(item.id)} className={T.link}>
-                          {item.title}
-                        </Link>
-                        <div className="text-xs text-[var(--text-secondary)]">
-                          {item.companyName} · {item.locationText ?? '—'}
-                        </div>
-                        <a
-                          href={item.applyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer nofollow"
-                          className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:underline"
-                        >
-                          {item.applyHost} <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </td>
-                      <td className={T.td}>
-                        {item.source.displayName}
-                        {item.board && (
-                          <div className="text-xs text-[var(--text-muted)]">
-                            {item.board.boardKey}
-                          </div>
-                        )}
-                      </td>
-                      <td className={`${T.td} text-xs`}>
-                        {tab === 'quarantine' && (
-                          <>
-                            <div className="font-medium text-red-700">
-                              Scam score {item.scamScore}
-                            </div>
-                            {(dec.scamRules ?? []).map((h, i) => (
-                              <div key={i}>
-                                <span className="font-mono">{h.rule}</span> ({h.score})
-                                {h.evidence ? `: ${h.evidence}` : ''}
-                              </div>
-                            ))}
-                            {!dec.scamRules?.length && dec.reason && <div>{dec.reason}</div>}
-                            {item.flags.length > 0 && (
-                              <div className="text-amber-700">{item.flags.join(', ')}</div>
-                            )}
-                          </>
-                        )}
-                        {tab === 'company' &&
-                          ((dec.companyReview ?? []).length ? (
-                            (dec.companyReview ?? []).map((c) => (
-                              <div key={c.id}>
-                                {c.name}{' '}
-                                <span className="text-[var(--text-muted)]">
-                                  ({Math.round(c.score * 100)}%)
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <span className="text-[var(--text-muted)]">No candidates recorded</span>
-                          ))}
-                        {tab === 'low-quality' && (
-                          <>
-                            <div>Quality {item.qualityScore}</div>
-                            {item.flags.length > 0 && (
-                              <div className="text-amber-700">{item.flags.join(', ')}</div>
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td className={T.td}>{fmtAgo(item.firstSeenAt)}</td>
-                      <td className={`${T.td} text-right whitespace-nowrap`}>
-                        {canDecide && tab === 'quarantine' && (
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              leftIcon={<Check className="h-3.5 w-3.5" />}
-                              isLoading={busy === `approve-${item.id}`}
-                              onClick={() => quarantine(item, 'approve')}
-                            >
-                              Publish
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              leftIcon={<X className="h-3.5 w-3.5" />}
-                              isLoading={busy === `reject-${item.id}`}
-                              onClick={() => quarantine(item, 'reject')}
-                            >
-                              Reject
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-                              isLoading={busy === `reprocess-${item.id}`}
-                              onClick={() => quarantine(item, 'reprocess')}
-                            >
-                              Again
-                            </Button>
-                          </div>
-                        )}
-                        {canDecide && tab === 'company' && (
-                          <Button size="sm" onClick={() => setDeciding(item)}>
-                            Decide
-                          </Button>
-                        )}
-                        {tab === 'low-quality' && can(PERM.EXTERNAL_JOBS_WAREHOUSE_PUBLISH) && (
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              isLoading={busy === `pub-${item.id}`}
-                              onClick={() =>
-                                act(
-                                  `pub-${item.id}`,
-                                  () => xjService.recordAction(item.id, { action: 'publish' }),
-                                  { success: 'Published' },
-                                )
-                              }
-                            >
-                              Publish
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              isLoading={busy === `rej-${item.id}`}
-                              onClick={() =>
-                                act(
-                                  `rej-${item.id}`,
-                                  () =>
-                                    xjService.recordAction(item.id, {
-                                      action: 'reject',
-                                      note: 'Low quality',
-                                    }),
-                                  { success: 'Rejected' },
-                                )
-                              }
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              )
+            }
+          />
           {queue.data && (
             <Pager
               page={queue.data.page}

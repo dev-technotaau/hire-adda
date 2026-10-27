@@ -19,6 +19,7 @@ import { Role } from '@prisma/client';
 import { audit } from '../middleware/audit';
 import { planGate } from '../middleware/plan-gate';
 import { hrContactRevealLimiter } from '../middleware/rate-limit';
+import { requireTeamPermission } from '../middleware/team-permission';
 
 const router = Router();
 
@@ -48,7 +49,13 @@ router.get(
 );
 
 // Employer: Get my posted jobs
-router.get('/employer/my-jobs', protect, restrictTo(Role.EMPLOYER), jobController.getMyJobs);
+router.get(
+  '/employer/my-jobs',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.view'),
+  jobController.getMyJobs
+);
 
 // Application management (static multi-segment paths)
 router.get('/applications/:applicationId', protect, jobController.getApplicationDetail);
@@ -62,6 +69,7 @@ router.patch(
   '/applications/:applicationId',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('applications.manage'),
   validate(updateApplicationStatusSchema),
   jobController.updateApplicationStatus
 );
@@ -72,6 +80,7 @@ router.patch(
   '/:id/offline-hires',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
   validate(updateOfflineHiresSchema),
   jobController.updateOfflineHires
 );
@@ -116,6 +125,7 @@ router.post(
   '/:id/clone',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
   audit('JOB_CREATE', 'JobPost'),
   jobController.cloneJob
 );
@@ -123,12 +133,14 @@ router.get(
   '/:id/applications',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('applications.view'),
   jobController.getJobApplications
 );
 router.put(
   '/:id',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
   validate(updateJobSchema),
   audit('JOB_UPDATE', 'JobPost'),
   jobController.updateJob
@@ -137,6 +149,7 @@ router.patch(
   '/:id/deactivate',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
   audit('JOB_CLOSE', 'JobPost'),
   jobController.deactivateJob
 );
@@ -146,6 +159,7 @@ router.post(
   '/',
   protect,
   restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
   planGate({
     require: ['feature.job_post'],
     minResource: { unit: 'JOB_POST', amount: 1 },

@@ -75,6 +75,11 @@ const SECTIONS: Section[] = [
       { label: 'Home', href: '/', description: 'Landing page and search entry' },
       { label: 'About', href: '/about', description: 'Mission, story, team and values' },
       { label: 'Contact', href: '/contact', description: 'Reach the support team' },
+      {
+        label: 'Hiring enquiry',
+        href: '/hiring-enquiry',
+        description: 'Employers: talk to our hiring team',
+      },
       { label: 'Help & FAQ', href: '/help', description: 'Answers to common questions' },
     ],
   },

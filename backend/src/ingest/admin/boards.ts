@@ -17,7 +17,8 @@ import { normaliseSeedWebsite } from '../discovery/seed-website';
 import { approveBoard, pauseBoard, rejectBoard, resumeBoard } from '../notices/boards';
 import { createRun } from '../scheduler/operations';
 import { ExternalCloseReason, purgeRecords } from '../persist/lifecycle';
-import { countsBy, csvList, pageArgs, paged, serialiseRun } from './util';
+import { countsBy, csvList, pageArgs, paged, serialiseRun, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * Boards (free-routes §3.13, §4.7; master §9.1 "Boards" tab) and the
@@ -72,7 +73,7 @@ export function boardWhere(f: z.infer<typeof boardFilterSchema>): Prisma.JobSour
 export async function listBoards(f: z.infer<typeof boardFilterSchema>) {
   const p = pageArgs(f);
   const where = boardWhere(f);
-  const orderBy: Prisma.JobSourceBoardOrderByWithRelationInput[] =
+  const usual: Prisma.JobSourceBoardOrderByWithRelationInput[] =
     f.sort === 'name'
       ? [{ displayName: 'asc' }, { boardKey: 'asc' }]
       : f.sort === 'india'
@@ -80,6 +81,21 @@ export async function listBoards(f: z.infer<typeof boardFilterSchema>) {
         : f.sort === 'lastRun'
           ? [{ lastFetchAt: { sort: 'desc', nulls: 'last' } }]
           : [{ discoveredAt: 'desc' }];
+  // A column picked in the table header wins over `sort`
+  const orderBy = listOrderBy<Prisma.JobSourceBoardOrderByWithRelationInput>(
+    tableSort(f),
+    {
+      board: (o) => [{ displayName: { sort: o, nulls: 'last' } }, { boardKey: o }],
+      source: (o) => ({ source: { displayName: o } }),
+      status: (o) => ({ status: o }),
+      india: (o) => ({ lastIndiaCount: { sort: o, nulls: 'last' } }),
+      noticeSentAt: (o) => ({ noticeSentAt: { sort: o, nulls: 'last' } }),
+      lastFetchAt: (o) => ({ lastFetchAt: { sort: o, nulls: 'last' } }),
+      discoveredAt: (o) => ({ discoveredAt: o }),
+    },
+    usual,
+    (o) => ({ id: o })
+  );
   const [rows, total, statuses] = await Promise.all([
     prisma.jobSourceBoard.findMany({
       where,
@@ -339,7 +355,18 @@ export async function listSeeds(f: z.infer<typeof seedFilterSchema>) {
   const [items, total, origins] = await Promise.all([
     prisma.ingestDiscoverySeed.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.IngestDiscoverySeedOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          name: (o) => ({ name: o }),
+          origin: (o) => ({ origin: o }),
+          createdAt: (o) => ({ createdAt: o }),
+          lastProbeAt: (o) => ({ lastProbeAt: { sort: o, nulls: 'last' } }),
+          lastFingerprintAt: (o) => ({ lastFingerprintAt: { sort: o, nulls: 'last' } }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
     }),

@@ -18,7 +18,8 @@
  * on the route (5-minute TTL).
  */
 import { prisma } from '../config/prisma';
-import { OrderStatus, PlanBillingCycle, SubscriptionStatus } from '@prisma/client';
+import { OrderStatus, PlanBillingCycle, SubscriptionStatus, type Prisma } from '@prisma/client';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 
 const MONTH_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
@@ -365,6 +366,7 @@ export async function listPaymentsAdmin(args: {
   search?: string; // razorpayPaymentId or order receipt
   page?: number;
   limit?: number;
+  sort?: ListSort;
 }) {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
@@ -381,7 +383,21 @@ export async function listPaymentsAdmin(args: {
   const [items, total] = await prisma.$transaction([
     prisma.payment.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: listOrderBy<Prisma.PaymentOrderByWithRelationInput>(
+        args.sort,
+        {
+          razorpayPaymentId: (o) => ({ razorpayPaymentId: o }),
+          receipt: (o) => ({ order: { receiptNumber: o } }),
+          userEmail: (o) => ({ user: { email: o } }),
+          method: (o) => ({ method: o }),
+          amountPaise: (o) => ({ amountPaise: o }),
+          status: (o) => ({ status: o }),
+          createdAt: (o) => ({ createdAt: o }),
+          capturedAt: (o) => ({ capturedAt: { sort: o, nulls: 'last' } }),
+        },
+        { createdAt: 'desc' },
+        (o) => ({ id: o })
+      ),
       take: limit,
       skip: (page - 1) * limit,
       include: {

@@ -418,6 +418,7 @@ import analyticsRoutes from './routes/analytics.routes';
 import contactRoutes from './routes/contact.routes';
 import publicRoutes from './routes/public.routes';
 import ticketRoutes from './routes/ticket.routes';
+import hiringEnquiryRoutes from './routes/hiring-enquiry.routes';
 import planRoutes, { superAdminPlanRouter } from './routes/plan.routes';
 import orderRoutes from './routes/order.routes';
 import refundRequestRoutes from './routes/refund-request.routes';
@@ -478,6 +479,7 @@ apiV1Router.use('/analytics', analyticsRoutes);
 apiV1Router.use('/contact', contactRoutes);
 apiV1Router.use('/public', publicRoutes);
 apiV1Router.use('/tickets', ticketRoutes);
+apiV1Router.use('/hiring-enquiries', hiringEnquiryRoutes);
 apiV1Router.use('/plans', planRoutes);
 apiV1Router.use('/super-admin/plans', superAdminPlanRouter);
 import superAdminWhatsappRoutes from './routes/super-admin-whatsapp.routes';
@@ -496,6 +498,12 @@ import companyClaimRoutes from './routes/company-claim.routes';
 import superAdminCompanyClaimsRoutes from './routes/super-admin-company-claims.routes';
 apiV1Router.use('/company-claims', companyClaimRoutes);
 apiV1Router.use('/super-admin/company-claims', superAdminCompanyClaimsRoutes);
+// Company integrity: duplicate and impersonation checks, reports, team joining,
+// and the reviewers' console.
+import companyIdentityRoutes from './routes/company-identity.routes';
+import superAdminCompanyIntegrityRoutes from './routes/super-admin-company-integrity.routes';
+apiV1Router.use('/company-identity', companyIdentityRoutes);
+apiV1Router.use('/super-admin/company-integrity', superAdminCompanyIntegrityRoutes);
 import whatsappOptinRoutes from './routes/whatsapp-optin.routes';
 apiV1Router.use('/whatsapp-optin', whatsappOptinRoutes);
 apiV1Router.use('/billing/orders', orderRoutes);

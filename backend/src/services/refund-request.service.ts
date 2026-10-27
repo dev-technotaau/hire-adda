@@ -269,6 +269,18 @@ const REQUEST_CONTEXT_INCLUDE = {
       status: true,
       paidAt: true,
       plan: { select: { code: true, name: true, category: true } },
+      // An Assisted Hiring order: how far the work got (reviewers weigh it;
+      // the refund policy excludes a fully delivered shortlist)
+      assistedHiringRequest: {
+        select: {
+          id: true,
+          reference: true,
+          status: true,
+          deliveredAt: true,
+          deliveryCount: true,
+          _count: { select: { matchedProfiles: { where: { deliveredAt: { not: null } } } } },
+        },
+      },
     },
   },
   refund: { select: { id: true, status: true, amountPaise: true, processedAt: true } },

@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Loader2, Info } from 'lucide-react';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { DataTable } from '@/components/ui/data-table';
 
 const num = (n: number) => n.toLocaleString('en-IN');
 const money = (n: number) =>
@@ -67,34 +68,52 @@ export default function MetaAnalyticsSection() {
             ) : a.templates.data.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">No template sends in this window.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="text-[var(--text-muted)]">
-                    <tr>
-                      <th className="py-1 pr-3 font-medium">Template</th>
-                      <th className="py-1 pr-3 text-right font-medium">Sent</th>
-                      <th className="py-1 pr-3 text-right font-medium">Delivered</th>
-                      <th className="py-1 pr-3 text-right font-medium">Read</th>
-                      <th className="py-1 pr-3 text-right font-medium">Clicked</th>
-                      <th className="py-1 text-right font-medium">Read rate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {a.templates.data.map((t) => (
-                      <tr key={t.templateId} className="border-t border-[var(--border)]">
-                        <td className="py-1.5 pr-3 font-medium text-[var(--text)]">{t.name}</td>
-                        <td className="py-1.5 pr-3 text-right">{num(t.sent)}</td>
-                        <td className="py-1.5 pr-3 text-right">{num(t.delivered)}</td>
-                        <td className="py-1.5 pr-3 text-right">{num(t.read)}</td>
-                        <td className="py-1.5 pr-3 text-right">{num(t.clicked)}</td>
-                        <td className="py-1.5 text-right text-[var(--text-muted)]">
-                          {pct(t.read, t.sent)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="sa-wa-meta-templates"
+                data={a.templates.data}
+                rowKey={(t) => t.templateId}
+                exportCsv="whatsapp-template-analytics"
+                searchPlaceholder="Search templates…"
+                tableClassName="w-full text-left text-xs"
+                headClassName="text-[var(--text-muted)]"
+                rowClassName="border-t border-[var(--border)]"
+                columns={[
+                  {
+                    id: 'template',
+                    header: 'Template',
+                    value: (t) => t.name,
+                    headerClassName: 'py-1 pr-3 font-medium',
+                    cellClassName: 'py-1.5 pr-3 font-medium text-[var(--text)]',
+                    cell: (t) => t.name,
+                  },
+                  ...(
+                    [
+                      ['sent', 'Sent'],
+                      ['delivered', 'Delivered'],
+                      ['read', 'Read'],
+                      ['clicked', 'Clicked'],
+                    ] as const
+                  ).map(([key, label]) => ({
+                    id: key,
+                    header: label,
+                    type: 'number' as const,
+                    value: (t: (typeof a.templates.data)[number]) => t[key],
+                    headerClassName: 'py-1 pr-3 text-right font-medium',
+                    cellClassName: 'py-1.5 pr-3 text-right',
+                    cell: (t: (typeof a.templates.data)[number]) => num(t[key]),
+                  })),
+                  {
+                    id: 'readRate',
+                    header: 'Read rate',
+                    type: 'number',
+                    value: (t) => (t.sent > 0 ? t.read / t.sent : null),
+                    exportValue: (t) => pct(t.read, t.sent),
+                    headerClassName: 'py-1 text-right font-medium',
+                    cellClassName: 'py-1.5 text-right text-[var(--text-muted)]',
+                    cell: (t) => pct(t.read, t.sent),
+                  },
+                ]}
+              />
             )}
           </div>
 

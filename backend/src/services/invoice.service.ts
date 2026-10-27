@@ -16,6 +16,7 @@ import type { Prisma } from '@prisma/client';
 import {
   InvoiceStatus,
   InvoiceType,
+  NotificationType,
   type Invoice,
   type InvoiceLine,
   type Plan,
@@ -614,7 +615,62 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
     pdfUrl,
   });
 
+  // The customer's copy, once: on the first PDF of a tax invoice (a
+  // regenerated PDF isn't news, and credit notes and receipts aren't invoices)
+  if (
+    !invoice.pdfUrl &&
+    invoice.type === InvoiceType.TAX_INVOICE &&
+    invoice.status !== InvoiceStatus.VOIDED
+  ) {
+    notifyInvoiceIssued(invoice).catch((err) =>
+      logger.warn('Invoice email failed', {
+        invoiceId: invoice.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  }
+
   return { pdfUrl, jsonUrl };
+}
+
+/**
+ * Email the invoice (templates/email/billing#invoiceIssuedEmail) and note it
+ * in the app. The button opens the invoice page in the app, never the stored
+ * file: the storage bucket is served publicly.
+ */
+async function notifyInvoiceIssued(
+  invoice: Pick<
+    Invoice,
+    'id' | 'userId' | 'invoiceNumber' | 'totalPaise' | 'issuedAt' | 'createdAt'
+  >
+): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: invoice.userId },
+    select: { email: true, firstName: true, isEmailVerified: true },
+  });
+  if (!user) return;
+  const { invoiceIssuedEmail } = await import('../templates/email/billing');
+  const { notificationService } = await import('./notification.service');
+  const path = `/billing/invoices/${invoice.id}`;
+  const tmpl = invoiceIssuedEmail({
+    name: user.firstName || 'there',
+    invoiceNumber: invoice.invoiceNumber,
+    totalPaise: invoice.totalPaise,
+    invoiceUrl: `${(env.FRONTEND_URL ?? 'https://hireadda.in').replace(/\/+$/, '')}${path}`,
+    issuedAt: invoice.issuedAt ?? invoice.createdAt,
+  });
+  await notificationService.send({
+    userId: invoice.userId,
+    title: `Invoice ${invoice.invoiceNumber} is ready`,
+    message: `Your GST invoice for ${formatINR(invoice.totalPaise)} is ready to download.`,
+    type: NotificationType.INFO,
+    category: 'billing',
+    link: path,
+    channels: user.isEmailVerified ? ['in_app', 'email'] : ['in_app'],
+    emailOptions: user.isEmailVerified
+      ? { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text }
+      : undefined,
+  });
 }
 
 // =====================================================================

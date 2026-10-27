@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShieldCheck,
@@ -8,13 +8,15 @@ import {
   XCircle,
   Clock,
   AlertCircle,
-  ChevronDown,
-  Search,
-  ExternalLink,
   Mail,
   AlertTriangle,
   CalendarClock,
   Lock,
+  BadgeCheck,
+  Eye,
+  Search,
+  Ban,
+  PencilLine,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
@@ -31,32 +33,31 @@ import Modal from '@/components/ui/Modal';
 import Textarea from '@/components/ui/Textarea';
 import Pagination from '@/components/ui/Pagination';
 import Tooltip from '@/components/ui/Tooltip';
+import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
+import VerificationDocumentButton from '@/components/verification/VerificationDocumentButton';
+import VerificationDetailModal from '@/components/verification/VerificationDetailModal';
+import IntegrityApprovalOptions, {
+  type IntegrityApproval,
+} from '@/components/verification/IntegrityApprovalOptions';
+import { REGISTRY_FLAG_CODES } from '@/types/company-integrity';
 import { verificationService } from '@/services/verification.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
-import { formatDate } from '@/lib/utils';
+import { debounce, formatDate } from '@/lib/utils';
+import { STATUS_META, displayStatus, slaState } from '@/lib/verification';
 import type {
   VerificationRequest,
   VerificationStatus,
   VerificationFilters,
+  VerificationStats,
 } from '@/types/verification';
 import type { ApiError } from '@/types/api';
-
-type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
-
-const statusVariants: Record<VerificationStatus, BadgeVariant> = {
-  PENDING: 'warning',
-  APPROVED: 'success',
-  REJECTED: 'error',
-  REQUESTED_CHANGES: 'info',
-};
-
-const statusLabels: Record<VerificationStatus, string> = {
-  PENDING: 'Pending',
-  APPROVED: 'Approved',
-  REJECTED: 'Rejected',
-  REQUESTED_CHANGES: 'Changes Requested',
-};
 
 const typeLabels: Record<string, string> = {
   GST: 'GST',
@@ -70,6 +71,7 @@ const statusFilterOptions = [
   { value: 'APPROVED', label: 'Approved' },
   { value: 'REJECTED', label: 'Rejected' },
   { value: 'REQUESTED_CHANGES', label: 'Changes Requested' },
+  { value: 'REVOKED', label: 'Revoked' },
 ];
 
 const typeFilterOptions = [
@@ -79,22 +81,65 @@ const typeFilterOptions = [
   { value: 'IDENTITY', label: 'Identity' },
 ];
 
+const subjectFilterOptions = [
+  { value: '', label: 'Candidates & employers' },
+  { value: 'EMPLOYER', label: 'Employers' },
+  { value: 'CANDIDATE', label: 'Candidates' },
+];
+
+/** Reading this aloud for a reviewer: what approving does. */
+function approvalEffect(v: VerificationRequest | null): string | null {
+  if (!v) return null;
+  if (v.user?.role === 'EMPLOYER' && (v.type === 'GST' || v.type === 'IDENTITY')) {
+    return v.type === 'GST'
+      ? "Approving gives the company the Verified badge and saves this GSTIN as the company's."
+      : 'Approving gives the company the Verified badge.';
+  }
+  if (v.user?.role === 'EMPLOYER' && v.type === 'EMPLOYMENT') {
+    return 'Employment verification is for candidates, so this request cannot be approved. Reject it and ask for GST or identity verification.';
+  }
+  return null;
+}
+
+const avatarOf = (v: VerificationRequest) =>
+  v.user?.avatar || v.user?.candidateProfile?.profileImage || v.user?.companyProfile?.logo || null;
+
 export default function AdminVerificationsPage() {
   const { can } = usePermissions();
   // Either subject's approve key enables the decision UI; the server then
   // resolves the exact subject from the request being reviewed.
   const canDecide =
     can(PERM.VERIFICATIONS_CANDIDATE_APPROVE) || can(PERM.VERIFICATIONS_EMPLOYER_APPROVE);
+  const canRevoke = (role: string | undefined) =>
+    role === 'EMPLOYER'
+      ? can(PERM.VERIFICATIONS_EMPLOYER_REVOKE)
+      : can(PERM.VERIFICATIONS_CANDIDATE_REVOKE);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [subjectFilter, setSubjectFilter] = useState('');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
+
+  // Details (also opened from a notification's ?request= link)
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   // Review modal
   const [reviewTarget, setReviewTarget] = useState<VerificationRequest | null>(null);
   const [reviewAction, setReviewAction] = useState<VerificationStatus>('APPROVED');
   const [reviewComments, setReviewComments] = useState('');
+  // Company integrity choices for an employer's approval (held company, merges)
+  const [integrityApproval, setIntegrityApproval] = useState<IntegrityApproval | null>(null);
+  // The API refused the approval over a GST registry red flag (its message)
+  const [registryFlag, setRegistryFlag] = useState<string | null>(null);
+
+  // Revoke modal
+  const [revokeTarget, setRevokeTarget] = useState<VerificationRequest | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
 
   // Escalate modal
   const [escalateTarget, setEscalateTarget] = useState<VerificationRequest | null>(null);
@@ -115,11 +160,36 @@ export default function AdminVerificationsPage() {
   const [slaTarget, setSlaTarget] = useState<VerificationRequest | null>(null);
   const [slaDeadline, setSlaDeadline] = useState('');
 
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get('request');
+      if (id) setDetailId(id);
+      // The SLA-breach alert links here with the overdue filter on
+      if (params.get('overdue') === 'true') setOverdueOnly(true);
+    } catch {
+      /* no query string */
+    }
+  }, []);
+
+  const applySearch = useMemo(
+    () =>
+      debounce((value: string) => {
+        setSearch(value.trim());
+        setPage(1);
+      }, 400),
+    [],
+  );
+
   const filters: VerificationFilters = {
     page,
     limit: pageSize,
-    ...(statusFilter && { status: statusFilter as VerificationStatus }),
+    ...(statusFilter && { status: statusFilter as VerificationFilters['status'] }),
     ...(typeFilter && { type: typeFilter as VerificationFilters['type'] }),
+    ...(subjectFilter && { subject: subjectFilter as VerificationFilters['subject'] }),
+    ...(search && { search }),
+    ...(overdueOnly && { overdue: 'true' as const }),
+    ...sortParams(sort),
   };
 
   const {
@@ -139,39 +209,71 @@ export default function AdminVerificationsPage() {
 
   const verifications = data?.data?.items || [];
   const pagination = data?.data;
-  const rawStats = statsData?.data as
-    | { pending: number; approved: number; rejected: number; total: number }
-    | { byStatus?: Record<string, number>; byType?: Record<string, number> }
-    | undefined;
+  const rawStats = statsData?.data as Partial<VerificationStats> | undefined;
 
-  // Normalize stats — backend may return { byStatus: {...} } or flat { pending, approved, ... }
-  type NormalizedStats = { pending: number; approved: number; rejected: number; total: number };
-  const stats: NormalizedStats | undefined = rawStats
-    ? 'byStatus' in rawStats
-      ? {
-          pending: rawStats.byStatus?.PENDING ?? 0,
-          approved: rawStats.byStatus?.APPROVED ?? 0,
-          rejected: rawStats.byStatus?.REJECTED ?? 0,
-          total: Object.values(rawStats.byStatus ?? {}).reduce((a, b) => a + b, 0),
-        }
-      : (rawStats as NormalizedStats)
+  // The server sends flat counts (and `byStatus`); older responses only had `byStatus`
+  const stats = rawStats
+    ? {
+        pending: rawStats.pending ?? rawStats.byStatus?.PENDING ?? 0,
+        approved: rawStats.approved ?? rawStats.byStatus?.APPROVED ?? 0,
+        rejected: rawStats.rejected ?? rawStats.byStatus?.REJECTED ?? 0,
+        requestedChanges: rawStats.requestedChanges ?? rawStats.byStatus?.REQUESTED_CHANGES ?? 0,
+        revoked: rawStats.revoked ?? 0,
+        overdue: rawStats.overdue ?? 0,
+        total:
+          rawStats.total ??
+          Object.values(rawStats.byStatus ?? {}).reduce((a, b) => a + (b as number), 0),
+      }
     : undefined;
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['verifications'] });
 
   const reviewMutation = useMutation({
     mutationFn: () =>
       verificationService.reviewVerification(reviewTarget!.id, {
         status: reviewAction,
-        comments: reviewComments || undefined,
+        comments: reviewComments.trim() || undefined,
+        ...(integrityChoices
+          ? {
+              integrityConfirmed: integrityChoices.integrityConfirmed,
+              mergeUnclaimedIds: integrityChoices.mergeUnclaimedIds,
+              ...(integrityChoices.registryOverride
+                ? {
+                    registryOverride: true,
+                    registryOverrideNote: integrityChoices.registryOverrideNote,
+                  }
+                : {}),
+            }
+          : {}),
       }),
     onSuccess: () => {
       showToast.success('Verification reviewed successfully');
-      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+      invalidate();
       setReviewTarget(null);
       setReviewComments('');
     },
     onError: (err) => {
       const error = err as unknown as ApiError;
+      // The registry answered against it just now: show the override
+      if (error.code && REGISTRY_FLAG_CODES.includes(error.code)) {
+        setRegistryFlag(error.message);
+        invalidate();
+      }
       showToast.error(error.message || 'Failed to review verification');
+    },
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: () => verificationService.revokeVerification(revokeTarget!.id, revokeReason.trim()),
+    onSuccess: () => {
+      showToast.success('Verification revoked');
+      invalidate();
+      setRevokeTarget(null);
+      setRevokeReason('');
+    },
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || 'Failed to revoke verification');
     },
   });
 
@@ -180,7 +282,7 @@ export default function AdminVerificationsPage() {
       verificationService.escalateVerification(escalateTarget!.id, { reason: escalateReason }),
     onSuccess: () => {
       showToast.success('Verification escalated');
-      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+      invalidate();
       setEscalateTarget(null);
       setEscalateReason('');
     },
@@ -194,7 +296,7 @@ export default function AdminVerificationsPage() {
     mutationFn: () => verificationService.sendEmploymentContact(contactTarget!.id, contactForm),
     onSuccess: () => {
       showToast.success('Employment verification email sent');
-      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+      invalidate();
       setContactTarget(null);
       setContactForm({
         contactName: '',
@@ -215,7 +317,7 @@ export default function AdminVerificationsPage() {
     mutationFn: () => verificationService.setSlaDeadline(slaTarget!.id, slaDeadline),
     onSuccess: () => {
       showToast.success('SLA deadline set');
-      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+      invalidate();
       setSlaTarget(null);
       setSlaDeadline('');
     },
@@ -225,29 +327,403 @@ export default function AdminVerificationsPage() {
     },
   });
 
-  const getSlaStatus = (deadline: string | null) => {
-    if (!deadline) return null;
-    const now = new Date();
-    const sla = new Date(deadline);
-    const hoursLeft = (sla.getTime() - now.getTime()) / (1000 * 60 * 60);
-    if (hoursLeft < 0) return { variant: 'error' as BadgeVariant, label: 'Overdue' };
-    if (hoursLeft < 24)
-      return { variant: 'warning' as BadgeVariant, label: `${Math.round(hoursLeft)}h left` };
-    const daysLeft = Math.ceil(hoursLeft / 24);
-    return { variant: 'success' as BadgeVariant, label: `${daysLeft}d left` };
-  };
-
   const openContactModal = (v: VerificationRequest) => {
+    const data = (v.data ?? {}) as Record<string, unknown>;
+    const str = (key: string) => (typeof data[key] === 'string' ? (data[key] as string) : '');
+    const period = [str('startDate'), str('endDate')].filter(Boolean).join(' – ');
     setContactTarget(v);
     setContactForm({
       contactName: '',
-      contactEmail: '',
-      companyName: v.user?.companyProfile?.companyName || '',
+      contactEmail: str('hrEmail'),
+      companyName: str('companyName') || v.user?.companyProfile?.companyName || '',
       candidateName: [v.user?.firstName, v.user?.lastName].filter(Boolean).join(' ') || '',
-      employmentPeriod: '',
-      role: '',
+      employmentPeriod: period,
+      role: str('designation'),
     });
   };
+
+  /** An open approval chain approves level by level, not from this dialog */
+  const chainOpen = (v: VerificationRequest | null) =>
+    (v?.approvalChain ?? []).some((step) => !step.approvedAt);
+
+  const openReview = (v: VerificationRequest) => {
+    setDetailId(null);
+    setRegistryFlag(null);
+    setReviewTarget(v);
+    setReviewAction(
+      chainOpen(v)
+        ? 'REQUESTED_CHANGES'
+        : v.user?.role === 'EMPLOYER' && v.type === 'EMPLOYMENT'
+          ? 'REJECTED'
+          : 'APPROVED',
+    );
+    setReviewComments('');
+  };
+
+  const openRevoke = (v: VerificationRequest) => {
+    setDetailId(null);
+    setRevokeTarget(v);
+    setRevokeReason('');
+  };
+
+  const commentRequired = reviewAction !== 'APPROVED';
+  // The integrity choices apply to an employer's approval only (and are the
+  // current request's: a candidate's request never shows them)
+  const integrityChoices =
+    reviewAction === 'APPROVED' && reviewTarget?.user?.role === 'EMPLOYER'
+      ? integrityApproval
+      : null;
+  const effect = approvalEffect(reviewTarget);
+
+  const statCards = stats
+    ? [
+        {
+          label: 'Pending',
+          value: stats.pending,
+          icon: Clock,
+          color: 'text-[var(--warning)]',
+          apply: () => {
+            setStatusFilter('PENDING');
+            setOverdueOnly(false);
+          },
+        },
+        {
+          label: 'Overdue',
+          value: stats.overdue,
+          icon: AlertTriangle,
+          color: 'text-[var(--error)]',
+          apply: () => {
+            setStatusFilter('');
+            setOverdueOnly(true);
+          },
+        },
+        {
+          label: 'Changes requested',
+          value: stats.requestedChanges,
+          icon: AlertCircle,
+          color: 'text-[var(--info)]',
+          apply: () => {
+            setStatusFilter('REQUESTED_CHANGES');
+            setOverdueOnly(false);
+          },
+        },
+        {
+          label: 'Approved',
+          value: stats.approved,
+          icon: CheckCircle,
+          color: 'text-[var(--success)]',
+          apply: () => {
+            setStatusFilter('APPROVED');
+            setOverdueOnly(false);
+          },
+        },
+        {
+          label: 'Rejected',
+          value: stats.rejected,
+          icon: XCircle,
+          color: 'text-[var(--error)]',
+          apply: () => {
+            setStatusFilter('REJECTED');
+            setOverdueOnly(false);
+          },
+        },
+        {
+          label: 'Revoked',
+          value: stats.revoked,
+          icon: Ban,
+          color: 'text-[var(--text-muted)]',
+          apply: () => {
+            setStatusFilter('REVOKED');
+            setOverdueOnly(false);
+          },
+        },
+      ]
+    : [];
+
+  const th = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+  const columns: DataTableColumn<VerificationRequest>[] = [
+    {
+      id: 'user',
+      header: 'User',
+      sortKey: 'user',
+      value: (v) => `${v.user?.firstName ?? ''} ${v.user?.lastName ?? ''}`.trim() || null,
+      exportValue: (v) =>
+        [
+          `${v.user?.firstName ?? ''} ${v.user?.lastName ?? ''}`.trim(),
+          v.user?.email,
+          v.user?.role === 'EMPLOYER' ? v.user.companyProfile?.companyName : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => {
+        const company = v.user?.role === 'EMPLOYER' ? v.user.companyProfile : null;
+        return (
+          <div className="flex items-center gap-3">
+            <Avatar
+              src={avatarOf(v)}
+              firstName={v.user?.firstName}
+              lastName={v.user?.lastName}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <p className="font-medium text-[var(--text)]">
+                {v.user?.firstName} {v.user?.lastName}
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">{v.user?.email}</p>
+              {company?.companyName && (
+                <p className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                  {company.companyName}
+                  {company.isVerified && (
+                    <Tooltip content="Verified company">
+                      <span aria-label="Verified company">
+                        <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
+                      </span>
+                    </Tooltip>
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'type',
+      value: (v) => typeLabels[v.type] || v.type,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => (
+        <Badge variant="neutral" size="sm">
+          {typeLabels[v.type] || v.type}
+        </Badge>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (v) => STATUS_META[displayStatus(v)].label,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => {
+        const status = displayStatus(v);
+        return (
+          <>
+            <Badge variant={STATUS_META[status].variant} size="sm">
+              {STATUS_META[status].label}
+            </Badge>
+            {v.status === 'PENDING' && (v.approvalChain?.length ?? 0) > 0 && (
+              <Tooltip content="Approved level by level by an approval chain">
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Chain: level{' '}
+                  {Math.min(
+                    (v.approvalChain ?? []).filter((s) => s.approvedAt).length + 1,
+                    v.approvalChain!.length,
+                  )}
+                  /{v.approvalChain!.length}
+                </p>
+              </Tooltip>
+            )}
+          </>
+        );
+      },
+    },
+    {
+      id: 'priority',
+      header: 'Priority',
+      type: 'enum',
+      sortKey: 'priority',
+      value: (v) => v.priority ?? 'NORMAL',
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => (
+        <div className="flex items-center gap-1.5">
+          <Badge
+            variant={
+              v.priority === 'URGENT' ? 'error' : v.priority === 'HIGH' ? 'warning' : 'neutral'
+            }
+            size="sm"
+          >
+            {v.priority ?? 'NORMAL'}
+          </Badge>
+          {v.autoEscalated && (
+            <Tooltip content="Auto-escalated due to SLA breach">
+              <span aria-label="Auto-escalated due to SLA breach">
+                <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />
+              </span>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'sla',
+      header: 'SLA',
+      sortKey: 'sla',
+      sortDescFirst: false,
+      value: (v) => slaState(v)?.label,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => {
+        const sla = slaState(v);
+        return sla ? (
+          <Tooltip content={sla.tooltip}>
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarClock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <Badge variant={sla.variant} size="sm">
+                {sla.label}
+              </Badge>
+            </span>
+          </Tooltip>
+        ) : (
+          <Tooltip content="This request has no review deadline">
+            <span className="text-[var(--text-muted)]">—</span>
+          </Tooltip>
+        );
+      },
+    },
+    {
+      id: 'submitted',
+      header: 'Submitted',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (v) => v.createdAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (v) => formatDate(v.createdAt),
+    },
+    {
+      id: 'reviewed',
+      header: 'Reviewed',
+      type: 'date',
+      sortKey: 'reviewedAt',
+      defaultHidden: true,
+      value: (v) => v.reviewedAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (v) => (v.reviewedAt ? formatDate(v.reviewedAt) : '—'),
+    },
+    {
+      id: 'document',
+      header: 'Document',
+      value: (v) =>
+        v.hasDocument && !v.documentRedacted ? 'Yes' : v.documentRedacted ? 'Restricted' : 'None',
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) =>
+        v.hasDocument && !v.documentRedacted ? (
+          <VerificationDocumentButton requestId={v.id} label="View" variant="link" />
+        ) : v.documentRedacted ? (
+          <Tooltip content="A document was submitted, but viewing identity evidence requires the Documents permission.">
+            <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+              <Lock className="h-3 w-3" /> Restricted
+            </span>
+          </Tooltip>
+        ) : (
+          <span className="text-[var(--text-muted)]">None</span>
+        ),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'px-4 py-3 text-right font-medium text-[var(--text-secondary)]',
+      cellClassName: 'px-4 py-3 text-right',
+      cell: (v) => {
+        const status = displayStatus(v);
+        return (
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<Eye className="h-3.5 w-3.5" />}
+              tooltip="Everything about this request: checks, history, documents"
+              onClick={() => setDetailId(v.id)}
+            >
+              Details
+            </Button>
+            {/* A Read Only Auditor holds verifications.*.view but
+                neither approve key — without this they were
+                offered a decision control on identity documents
+                that could only ever 403. */}
+            {v.status === 'PENDING' && canDecide && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  tooltip="Review this verification request"
+                  onClick={() => openReview(v)}
+                >
+                  Review
+                </Button>
+                {v.type === 'EMPLOYMENT' && v.user?.role !== 'EMPLOYER' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    tooltip="Contact previous employer for verification"
+                    leftIcon={<Mail className="h-3.5 w-3.5" />}
+                    onClick={() => openContactModal(v)}
+                  >
+                    Contact
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  tooltip="Escalate for higher-level review"
+                  onClick={() => setEscalateTarget(v)}
+                >
+                  Escalate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  tooltip="Set SLA deadline for this verification"
+                  leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    setSlaTarget(v);
+                    setSlaDeadline(
+                      v.slaDeadline ? new Date(v.slaDeadline).toISOString().slice(0, 16) : '',
+                    );
+                  }}
+                >
+                  SLA
+                </Button>
+              </>
+            )}
+            {v.status === 'REQUESTED_CHANGES' && canDecide && (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<PencilLine className="h-3.5 w-3.5" />}
+                tooltip="Decide without waiting for the user's update"
+                onClick={() => openReview(v)}
+              >
+                Re-review
+              </Button>
+            )}
+            {status === 'APPROVED' && canRevoke(v.user?.role) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                leftIcon={<Ban className="h-3.5 w-3.5" />}
+                tooltip="Withdraw this approval"
+                onClick={() => openRevoke(v)}
+              >
+                Revoke
+              </Button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <DashboardLayout
@@ -259,55 +735,54 @@ export default function AdminVerificationsPage() {
           <h1 className="text-2xl font-bold text-[var(--text)]">Verification Management</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             Review and manage employer and candidate verification requests.
+            {stats ? ` ${stats.total} request(s) in all.` : ''}
           </p>
         </div>
 
         {/* Stats */}
         {stats && (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              {
-                label: 'Pending',
-                value: stats.pending,
-                icon: Clock,
-                color: 'text-[var(--warning)]',
-              },
-              {
-                label: 'Approved',
-                value: stats.approved,
-                icon: CheckCircle,
-                color: 'text-[var(--success)]',
-              },
-              {
-                label: 'Rejected',
-                value: stats.rejected,
-                icon: XCircle,
-                color: 'text-[var(--error)]',
-              },
-              {
-                label: 'Total',
-                value: stats.total,
-                icon: ShieldCheck,
-                color: 'text-[var(--primary)]',
-              },
-            ].map((stat) => (
-              <Card key={stat.label}>
-                <div className="flex items-center gap-3">
-                  <stat.icon className={`h-8 w-8 ${stat.color}`} />
-                  <div>
-                    <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
-                    <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+            {statCards.map((stat) => (
+              <button
+                key={stat.label}
+                type="button"
+                onClick={() => {
+                  stat.apply();
+                  setPage(1);
+                }}
+                className="cursor-pointer text-left"
+                aria-label={`Show ${stat.label.toLowerCase()} requests`}
+              >
+                <Card>
+                  <div className="flex items-center gap-3">
+                    <stat.icon className={`h-8 w-8 ${stat.color}`} />
+                    <div>
+                      <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
+                      <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
+                    </div>
                   </div>
-                </div>
-              </Card>
+                </Card>
+              </button>
             ))}
           </div>
         )}
 
         {/* Filters */}
         <Card>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-            <div className="w-full sm:w-48">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
+            <div className="w-full lg:flex-1">
+              <Input
+                label="Search"
+                placeholder="Name, email, company or GSTIN"
+                value={searchInput}
+                leftIcon={<Search className="h-4 w-4" />}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  applySearch(e.target.value);
+                }}
+              />
+            </div>
+            <div className="w-full lg:w-48">
               <Select
                 label="Status"
                 options={statusFilterOptions}
@@ -318,7 +793,7 @@ export default function AdminVerificationsPage() {
                 }}
               />
             </div>
-            <div className="w-full sm:w-48">
+            <div className="w-full lg:w-40">
               <Select
                 label="Type"
                 options={typeFilterOptions}
@@ -329,6 +804,29 @@ export default function AdminVerificationsPage() {
                 }}
               />
             </div>
+            <div className="w-full lg:w-52">
+              <Select
+                label="Who"
+                options={subjectFilterOptions}
+                value={subjectFilter}
+                onChange={(val) => {
+                  setSubjectFilter(val);
+                  setPage(1);
+                }}
+              />
+            </div>
+            <label className="flex h-10 cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={overdueOnly}
+                onChange={(e) => {
+                  setOverdueOnly(e.target.checked);
+                  setPage(1);
+                }}
+                className="h-4 w-4 rounded border-[var(--border)]"
+              />
+              Overdue only
+            </label>
           </div>
         </Card>
 
@@ -353,193 +851,24 @@ export default function AdminVerificationsPage() {
               ))}
             </div>
           ) : verifications.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)]">
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      User
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Type
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Status
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Priority
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      SLA
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Submitted
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Document
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {verifications.map((v: VerificationRequest) => (
-                    <tr key={v.id} className="transition-colors hover:bg-[var(--bg-secondary)]">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-[var(--text)]">
-                          {v.user?.firstName} {v.user?.lastName}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)]">{v.user?.email}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant="neutral" size="sm">
-                          {typeLabels[v.type] || v.type}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant={statusVariants[v.status]} size="sm">
-                          {statusLabels[v.status]}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant={
-                              v.priority === 'URGENT'
-                                ? 'error'
-                                : v.priority === 'HIGH'
-                                  ? 'warning'
-                                  : 'neutral'
-                            }
-                            size="sm"
-                          >
-                            {v.priority}
-                          </Badge>
-                          {v.autoEscalated && (
-                            <Tooltip content="Auto-escalated due to SLA breach">
-                              <span aria-label="Auto-escalated due to SLA breach">
-                                <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />
-                              </span>
-                            </Tooltip>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {(() => {
-                          const sla = getSlaStatus(v.slaDeadline);
-                          if (!sla) return <span className="text-[var(--text-muted)]">—</span>;
-                          return (
-                            <div className="flex items-center gap-1.5">
-                              <CalendarClock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                              <Badge variant={sla.variant} size="sm">
-                                {sla.label}
-                              </Badge>
-                            </div>
-                          );
-                        })()}
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-muted)]">
-                        {formatDate(v.createdAt)}
-                      </td>
-                      <td className="px-4 py-3">
-                        {v.documentUrl ? (
-                          <Tooltip content="Open verification document in new tab">
-                            <a
-                              href={v.documentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary inline-flex items-center gap-1 hover:underline"
-                            >
-                              View <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </Tooltip>
-                        ) : v.documentRedacted ? (
-                          <Tooltip content="A document was submitted, but viewing identity evidence requires the Documents permission.">
-                            <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-                              <Lock className="h-3 w-3" /> Restricted
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">None</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {/* A Read Only Auditor holds verifications.*.view but
-                              neither approve key — without this they were
-                              offered a decision control on identity documents
-                              that could only ever 403. */}
-                          {v.status === 'PENDING' && canDecide && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                tooltip="Review this verification request"
-                                onClick={() => {
-                                  setReviewTarget(v);
-                                  setReviewAction('APPROVED');
-                                }}
-                              >
-                                Review
-                              </Button>
-                              {v.type === 'EMPLOYMENT' && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  tooltip="Contact previous employer for verification"
-                                  leftIcon={<Mail className="h-3.5 w-3.5" />}
-                                  onClick={() => openContactModal(v)}
-                                >
-                                  Contact
-                                </Button>
-                              )}
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                tooltip="Escalate for higher-level review"
-                                onClick={() => setEscalateTarget(v)}
-                              >
-                                Escalate
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                tooltip="Set SLA deadline for this verification"
-                                leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
-                                onClick={() => {
-                                  setSlaTarget(v);
-                                  setSlaDeadline(
-                                    v.slaDeadline
-                                      ? new Date(v.slaDeadline).toISOString().slice(0, 16)
-                                      : '',
-                                  );
-                                }}
-                              >
-                                SLA
-                              </Button>
-                            </>
-                          )}
-                          {v.status === 'REQUESTED_CHANGES' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              tooltip="Re-review updated verification"
-                              onClick={() => {
-                                setReviewTarget(v);
-                                setReviewAction('APPROVED');
-                              }}
-                            >
-                              Re-review
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="admin-verifications"
+              mode="server"
+              data={verifications}
+              columns={columns}
+              rowKey={(v) => v.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="verifications"
+              headRowClassName="border-b border-[var(--border)]"
+              bodyClassName="divide-y divide-[var(--border)]"
+              rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+            />
           ) : (
             <EmptyState
               icon={ShieldCheck}
@@ -563,6 +892,16 @@ export default function AdminVerificationsPage() {
           />
         )}
 
+        <VerificationDetailModal
+          requestId={detailId}
+          onClose={() => setDetailId(null)}
+          onSelect={setDetailId}
+          canDecide={canDecide}
+          canRevoke={canRevoke}
+          onReview={openReview}
+          onRevoke={openRevoke}
+        />
+
         {/* Review Modal */}
         <Modal
           isOpen={!!reviewTarget}
@@ -571,7 +910,7 @@ export default function AdminVerificationsPage() {
             setReviewComments('');
           }}
           title="Review Verification"
-          size="sm"
+          size="md"
           footer={
             <div className="flex justify-end gap-3">
               <Button
@@ -589,12 +928,20 @@ export default function AdminVerificationsPage() {
                 tooltip="Submit verification decision"
                 onClick={() => reviewMutation.mutate()}
                 isLoading={reviewMutation.isPending}
+                disabled={
+                  (commentRequired && reviewComments.trim().length < 3) ||
+                  Boolean(
+                    integrityChoices?.blocked ||
+                    integrityChoices?.needsConfirmation ||
+                    integrityChoices?.needsRegistryOverride,
+                  )
+                }
               >
                 {reviewAction === 'APPROVED'
                   ? 'Approve'
                   : reviewAction === 'REJECTED'
                     ? 'Reject'
-                    : 'Submit'}
+                    : 'Request changes'}
               </Button>
             </div>
           }
@@ -608,23 +955,124 @@ export default function AdminVerificationsPage() {
                 <span className="font-medium">Type:</span>{' '}
                 {reviewTarget?.type && typeLabels[reviewTarget.type]}
               </p>
+              {typeof reviewTarget?.data?.gstNumber === 'string' && (
+                <p className="text-sm text-[var(--text-secondary)]">
+                  <span className="font-medium">GSTIN:</span> {reviewTarget.data.gstNumber}
+                </p>
+              )}
             </div>
+            {chainOpen(reviewTarget) ? (
+              <p className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--info)]" />
+                This request has an approval chain, so it is approved level by level from its
+                Details. You can still reject it or ask for changes here.
+              </p>
+            ) : (
+              effect && (
+                <p className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+                  <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
+                  {effect}
+                </p>
+              )
+            )}
+            {reviewTarget && (
+              <Button
+                size="sm"
+                variant="link"
+                onClick={() => {
+                  const id = reviewTarget.id;
+                  setReviewTarget(null);
+                  setDetailId(id);
+                }}
+              >
+                See the checks and history first
+              </Button>
+            )}
             <Select
               label="Decision"
               options={[
-                { value: 'APPROVED', label: 'Approve' },
+                ...(chainOpen(reviewTarget) ? [] : [{ value: 'APPROVED', label: 'Approve' }]),
                 { value: 'REJECTED', label: 'Reject' },
                 { value: 'REQUESTED_CHANGES', label: 'Request Changes' },
               ]}
               value={reviewAction}
               onChange={(val) => setReviewAction(val as VerificationStatus)}
             />
+            {reviewTarget &&
+              reviewAction === 'APPROVED' &&
+              reviewTarget.user?.role === 'EMPLOYER' && (
+                <IntegrityApprovalOptions
+                  key={reviewTarget.id}
+                  requestId={reviewTarget.id}
+                  serverRegistryFlag={registryFlag}
+                  onChange={setIntegrityApproval}
+                />
+              )}
             <Textarea
-              label="Comments (optional)"
-              placeholder="Add comments for the user..."
+              label={commentRequired ? 'Comments for the user (required)' : 'Comments (optional)'}
+              placeholder={
+                reviewAction === 'REQUESTED_CHANGES'
+                  ? 'Say exactly what to change or send, e.g. "Upload all pages of the GST certificate"'
+                  : reviewAction === 'REJECTED'
+                    ? 'Say why, so the user knows what to do next'
+                    : 'Add comments for the user...'
+              }
               value={reviewComments}
               onChange={(e) => setReviewComments(e.target.value)}
               rows={3}
+              maxLength={2000}
+            />
+          </div>
+        </Modal>
+
+        {/* Revoke Modal */}
+        <Modal
+          isOpen={!!revokeTarget}
+          onClose={() => {
+            setRevokeTarget(null);
+            setRevokeReason('');
+          }}
+          title="Revoke Verification"
+          size="sm"
+          footer={
+            <div className="flex justify-end gap-3">
+              <Button
+                variant="outline"
+                tooltip="Keep the verification"
+                onClick={() => {
+                  setRevokeTarget(null);
+                  setRevokeReason('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                tooltip="Withdraw this approval"
+                onClick={() => revokeMutation.mutate()}
+                isLoading={revokeMutation.isPending}
+                disabled={revokeReason.trim().length < 5}
+              >
+                Revoke
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {revokeTarget?.user?.role === 'EMPLOYER' &&
+              (revokeTarget.type === 'GST' || revokeTarget.type === 'IDENTITY')
+                ? "This takes the company's Verified badge off its page and jobs. The employer is told why and can apply again."
+                : 'The user is told why and can apply again.'}
+            </p>
+            <Textarea
+              label="Reason (sent to the user)"
+              placeholder="e.g. The GST registration was cancelled on the GST portal."
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              rows={3}
+              maxLength={2000}
+              required
             />
           </div>
         </Modal>
@@ -713,7 +1161,7 @@ export default function AdminVerificationsPage() {
           <div className="space-y-4">
             <p className="text-sm text-[var(--text-secondary)]">
               An email will be sent to the previous employer to confirm or deny the candidate&apos;s
-              employment history.
+              employment history. The link in it works for 14 days.
             </p>
             <div className="grid grid-cols-2 gap-4">
               <Input
@@ -799,8 +1247,8 @@ export default function AdminVerificationsPage() {
         >
           <div className="space-y-4">
             <p className="text-sm text-[var(--text-secondary)]">
-              Set a deadline for this verification. If the SLA is breached, the request will be
-              auto-escalated to URGENT priority.
+              Every request gets a deadline when it is submitted (2 days for GST and identity, 5 for
+              employment). Change it here; if it passes, the request is auto-escalated to URGENT.
             </p>
             <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
               <p className="text-sm text-[var(--text-secondary)]">
@@ -810,6 +1258,12 @@ export default function AdminVerificationsPage() {
                 <span className="font-medium">Type:</span>{' '}
                 {slaTarget?.type && typeLabels[slaTarget.type]}
               </p>
+              {slaTarget?.slaDeadline && (
+                <p className="text-sm text-[var(--text-secondary)]">
+                  <span className="font-medium">Current deadline:</span>{' '}
+                  {formatDate(slaTarget.slaDeadline, 'MMM dd, yyyy, h:mm a')}
+                </p>
+              )}
             </div>
             <DatePicker
               label="Deadline"

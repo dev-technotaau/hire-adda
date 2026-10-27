@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -353,6 +354,8 @@ function ApplicationCard({
   isUpdating: boolean;
 }) {
   const [showActions, setShowActions] = useState(false);
+  // Moving applicants through the stages is "Manage applicants" on a team
+  const canManageApplicants = useTeamContext().can('applications.manage');
   const candidate = application.candidate;
   const user = candidate?.user;
   const name =
@@ -361,7 +364,7 @@ function ApplicationCard({
     'Unknown Candidate';
   const badgeColor =
     statusColorMap[APPLICATION_STATUS_COLORS[application.status] || 'neutral'] || 'neutral';
-  const actions = getAvailableActions(application.status);
+  const actions = canManageApplicants ? getAvailableActions(application.status) : [];
 
   return (
     <Card className="transition-shadow hover:shadow-sm">

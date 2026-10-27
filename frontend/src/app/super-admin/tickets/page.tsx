@@ -37,10 +37,12 @@ import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Skeleton from '@/components/ui/Skeleton';
 import { ticketService } from '@/services/ticket.service';
+import AnalyticsExtras from '@/components/super-admin/tickets/AnalyticsExtras';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { formatDate } from '@/lib/utils';
 import type { SupportTicket } from '@/types/ticket';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import {
   TICKET_STATUS_LABELS,
   TICKET_STATUS_COLORS,
@@ -83,6 +85,77 @@ function getDefaultDateRange() {
     endDate: end.toISOString().split('T')[0],
   };
 }
+
+const ESC_TH = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+
+function submitterName(ticket: SupportTicket): string {
+  return ticket.user
+    ? [ticket.user.firstName, ticket.user.lastName].filter(Boolean).join(' ') || 'N/A'
+    : ticket.guestName || 'Unknown';
+}
+
+const ESCALATION_COLUMNS: DataTableColumn<SupportTicket>[] = [
+  {
+    id: 'ticketNumber',
+    header: 'Ticket #',
+    value: (ticket) => ticket.ticketNumber,
+    headerClassName: ESC_TH,
+    cellClassName: 'px-4 py-3',
+    cell: (ticket) => (
+      <Tooltip content="View ticket details">
+        <Link
+          href={ROUTES.ADMIN.TICKET_DETAIL(ticket.id)}
+          className="text-primary cursor-pointer font-mono text-xs font-medium hover:underline"
+        >
+          {ticket.ticketNumber}
+        </Link>
+      </Tooltip>
+    ),
+  },
+  {
+    id: 'subject',
+    header: 'Subject',
+    value: (ticket) => ticket.subject,
+    headerClassName: ESC_TH,
+    cellClassName: 'max-w-[250px] truncate px-4 py-3 text-[var(--text)]',
+    cell: (ticket) => ticket.subject,
+  },
+  {
+    id: 'submitter',
+    header: 'Submitter',
+    value: (ticket) => submitterName(ticket),
+    headerClassName: ESC_TH,
+    cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+    cell: (ticket) => submitterName(ticket),
+  },
+  {
+    id: 'assignee',
+    header: 'Assigned To',
+    filter: 'enum',
+    value: (ticket) =>
+      ticket.assignedTo
+        ? `${ticket.assignedTo.firstName} ${ticket.assignedTo.lastName}`
+        : 'Unassigned',
+    headerClassName: ESC_TH,
+    cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+    cell: (ticket) =>
+      ticket.assignedTo ? (
+        `${ticket.assignedTo.firstName} ${ticket.assignedTo.lastName}`
+      ) : (
+        <span className="text-[var(--text-muted)]">Unassigned</span>
+      ),
+  },
+  {
+    id: 'date',
+    header: 'Date',
+    type: 'date',
+    filter: true,
+    value: (ticket) => ticket.createdAt,
+    headerClassName: ESC_TH,
+    cellClassName: 'px-4 py-3 whitespace-nowrap text-[var(--text-muted)]',
+    cell: (ticket) => formatDate(ticket.createdAt),
+  },
+];
 
 export default function SuperAdminTicketsPage() {
   const defaultRange = getDefaultDateRange();
@@ -425,6 +498,9 @@ export default function SuperAdminTicketsPage() {
           </div>
         )}
 
+        {/* Service levels, surveys, sources, topics, agents, reviews */}
+        <AnalyticsExtras analytics={analytics} loading={analyticsLoading} />
+
         {/* Recent Escalations Table */}
         <Card>
           <h3 className="mb-4 flex items-center gap-2 text-sm font-medium text-[var(--text)]">
@@ -432,68 +508,18 @@ export default function SuperAdminTicketsPage() {
             Recent Escalations (Not Satisfied)
           </h3>
           {escalatedTickets.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)]">
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Ticket #
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Subject
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Submitter
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Assigned To
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Date
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {escalatedTickets.map((ticket: SupportTicket) => {
-                    const submitterName = ticket.user
-                      ? [ticket.user.firstName, ticket.user.lastName].filter(Boolean).join(' ') ||
-                        'N/A'
-                      : ticket.guestName || 'Unknown';
-                    return (
-                      <tr
-                        key={ticket.id}
-                        className="transition-colors hover:bg-[var(--bg-secondary)]"
-                      >
-                        <td className="px-4 py-3">
-                          <Tooltip content="View ticket details">
-                            <Link
-                              href={ROUTES.ADMIN.TICKET_DETAIL(ticket.id)}
-                              className="text-primary cursor-pointer font-mono text-xs font-medium hover:underline"
-                            >
-                              {ticket.ticketNumber}
-                            </Link>
-                          </Tooltip>
-                        </td>
-                        <td className="max-w-[250px] truncate px-4 py-3 text-[var(--text)]">
-                          {ticket.subject}
-                        </td>
-                        <td className="px-4 py-3 text-[var(--text-secondary)]">{submitterName}</td>
-                        <td className="px-4 py-3 text-[var(--text-secondary)]">
-                          {ticket.assignedTo ? (
-                            `${ticket.assignedTo.firstName} ${ticket.assignedTo.lastName}`
-                          ) : (
-                            <span className="text-[var(--text-muted)]">Unassigned</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-[var(--text-muted)]">
-                          {formatDate(ticket.createdAt)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="sa-ticket-escalations"
+              data={escalatedTickets}
+              columns={ESCALATION_COLUMNS}
+              rowKey={(ticket) => ticket.id}
+              exportCsv="ticket-escalations"
+              searchPlaceholder="Search escalations…"
+              pageSize={25}
+              headRowClassName="border-b border-[var(--border)]"
+              bodyClassName="divide-y divide-[var(--border)]"
+              rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+            />
           ) : (
             <div className="py-8 text-center text-sm text-[var(--text-muted)]">
               No escalated tickets in this period.

@@ -20,7 +20,8 @@ import {
 import { decideOptOutRequest } from '../notices/optout-requests';
 import { normaliseCompanyName } from '../pipeline/dedupe-keys';
 import { approveNoticeTemplate, noticeTemplateState, NOTICE_VARIABLES } from '../notices/template';
-import { countsBy, csvList, pageArgs, paged, tableFile } from './util';
+import { countsBy, csvList, pageArgs, paged, tableFile, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * The Employer notices page (free-routes §3.7, task 1.29): every board's
@@ -84,7 +85,19 @@ export async function listNotices(f: z.infer<typeof noticeFilterSchema>) {
     prisma.jobSourceBoard.findMany({
       where,
       omit: { credentialsEnc: true },
-      orderBy: [{ noticePeriodEndsAt: { sort: 'asc', nulls: 'last' } }, { updatedAt: 'desc' }],
+      orderBy: listOrderBy<Prisma.JobSourceBoardOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          board: (o) => [{ displayName: { sort: o, nulls: 'last' } }, { boardKey: o }],
+          status: (o) => ({ status: o }),
+          noticeSentAt: (o) => ({ noticeSentAt: { sort: o, nulls: 'last' } }),
+          recipient: (o) => ({ noticeContact: { sort: o, nulls: 'last' } }),
+          noticePeriodEndsAt: (o) => ({ noticePeriodEndsAt: { sort: o, nulls: 'last' } }),
+          updatedAt: (o) => ({ updatedAt: o }),
+        },
+        [{ noticePeriodEndsAt: { sort: 'asc', nulls: 'last' } }, { updatedAt: 'desc' }],
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       include: {
@@ -349,7 +362,18 @@ export async function listRequests(f: z.infer<typeof requestFilterSchema>) {
   const [items, total, byStatus] = await Promise.all([
     prisma.employerOptOutRequest.findMany({
       where,
-      orderBy: { dueAt: 'asc' },
+      orderBy: listOrderBy<Prisma.EmployerOptOutRequestOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          from: (o) => ({ requesterEmail: o }),
+          kind: (o) => ({ kind: o }),
+          status: (o) => ({ status: o }),
+          dueAt: (o) => ({ dueAt: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        { dueAt: 'asc' },
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       omit: { ipHash: true },

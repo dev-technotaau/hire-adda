@@ -12,6 +12,12 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 
 const PAGE_SIZE = 50;
@@ -63,8 +69,17 @@ export default function SuperAdminWebhooksPage() {
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [status, setStatus] = useState('');
   const [event, setEvent] = useState('');
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // 350ms search debounce
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const reload = async () => {
     setLoading(true);
@@ -75,6 +90,8 @@ export default function SuperAdminWebhooksPage() {
         limit: pageSize,
         status: status || undefined,
         event: event || undefined,
+        search: debounced.trim() || undefined,
+        ...sortParams(sort),
       });
       setItems(res.items);
       setTotal(res.total);
@@ -88,7 +105,112 @@ export default function SuperAdminWebhooksPage() {
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, status, event]);
+  }, [page, pageSize, status, event, debounced, sort]);
+
+  const th = 'py-2.5 pr-3';
+  const columns: DataTableColumn<WebhookRow>[] = [
+    {
+      id: 'event',
+      header: 'Event',
+      type: 'enum',
+      sortKey: 'event',
+      value: (w) => w.event,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs',
+      cell: (w) => w.event,
+    },
+    {
+      id: 'razorpayEventId',
+      header: 'Razorpay event ID',
+      sortKey: 'razorpayEventId',
+      value: (w) => w.razorpayEventId,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]',
+      cell: (w) => w.razorpayEventId.slice(-16),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (w) => w.status,
+      headerClassName: th,
+      cellClassName: th,
+      cell: (w) => <StatusBadge status={w.status} pretty />,
+    },
+    {
+      id: 'retries',
+      header: 'Retries',
+      type: 'number',
+      sortKey: 'retryCount',
+      value: (w) => w.retryCount,
+      headerClassName: 'py-2.5 pr-3 text-right',
+      cellClassName: 'py-2.5 pr-3 text-right text-xs',
+      cell: (w) => w.retryCount,
+    },
+    {
+      id: 'replays',
+      header: 'Replays',
+      type: 'number',
+      sortKey: 'replayCount',
+      value: (w) => w.replayCount,
+      headerClassName: 'py-2.5 pr-3 text-right',
+      cellClassName: 'py-2.5 pr-3 text-right text-xs',
+      cell: (w) => w.replayCount,
+    },
+    {
+      id: 'received',
+      header: 'Received',
+      type: 'date',
+      sortKey: 'receivedAt',
+      value: (w) => w.receivedAt,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (w) => new Date(w.receivedAt).toLocaleString('en-IN'),
+    },
+    {
+      id: 'processed',
+      header: 'Processed',
+      type: 'date',
+      sortKey: 'processedAt',
+      defaultHidden: true,
+      value: (w) => w.processedAt,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (w) => (w.processedAt ? new Date(w.processedAt).toLocaleString('en-IN') : '—'),
+    },
+    {
+      id: 'error',
+      header: 'Error',
+      value: (w) => w.errorMessage,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-red-600',
+      cell: (w) =>
+        w.errorMessage ? (
+          <Tooltip content={w.errorMessage}>
+            <span className="block max-w-xs truncate">{w.errorMessage}</span>
+          </Tooltip>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      id: 'view',
+      header: '',
+      label: 'View',
+      pin: 'end',
+      headerClassName: th,
+      cellClassName: th,
+      cell: (w) => (
+        <Link
+          href={`/super-admin/billing/webhooks/${w.id}`}
+          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+        >
+          View <ExternalLink size={12} />
+        </Link>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout
@@ -112,6 +234,14 @@ export default function SuperAdminWebhooksPage() {
 
         <Card padding="md">
           <AdminFilterBar
+            search={{
+              value: search,
+              onChange: (v) => {
+                setSearch(v);
+                setPage(1);
+              },
+              placeholder: 'Search Razorpay event ID or error message',
+            }}
             filters={[
               {
                 key: 'status',
@@ -136,79 +266,38 @@ export default function SuperAdminWebhooksPage() {
             ]}
           />
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2.5 pr-3">Event</th>
-                  <th className="py-2.5 pr-3">Razorpay event ID</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5 pr-3 text-right">Retries</th>
-                  <th className="py-2.5 pr-3 text-right">Replays</th>
-                  <th className="py-2.5 pr-3">Received</th>
-                  <th className="py-2.5 pr-3">Error</th>
-                  <th className="py-2.5 pr-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center">
-                      <Spinner />
-                    </td>
-                  </tr>
+          <div className="mt-4">
+            <DataTable
+              id="sa-billing-webhooks"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(w) => w.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="webhook-events"
+              tableClassName="w-full min-w-[900px] text-sm"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
                 ) : error ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-sm text-red-600">
-                      {error}
-                    </td>
-                  </tr>
+                  <div className="py-8 text-center text-sm text-red-600">{error}</div>
                 ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-2">
-                      <EmptyState title="No webhook events match your filters" icon={Webhook} />
-                    </td>
-                  </tr>
-                ) : (
-                  items.map((w) => (
-                    <tr
-                      key={w.id}
-                      className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                    >
-                      <td className="py-2.5 pr-3 font-mono text-xs">{w.event}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]">
-                        {w.razorpayEventId.slice(-16)}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <StatusBadge status={w.status} pretty />
-                      </td>
-                      <td className="py-2.5 pr-3 text-right text-xs">{w.retryCount}</td>
-                      <td className="py-2.5 pr-3 text-right text-xs">{w.replayCount}</td>
-                      <td className="py-2.5 pr-3 text-xs text-[var(--text-secondary)]">
-                        {new Date(w.receivedAt).toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-red-600">
-                        {w.errorMessage ? (
-                          <Tooltip content={w.errorMessage}>
-                            <span className="block max-w-xs truncate">{w.errorMessage}</span>
-                          </Tooltip>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Link
-                          href={`/super-admin/billing/webhooks/${w.id}`}
-                          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                        >
-                          View <ExternalLink size={12} />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  <div className="py-2">
+                    <EmptyState title="No webhook events match your filters" icon={Webhook} />
+                  </div>
+                ) : null
+              }
+            />
           </div>
 
           {!loading && !error && items.length > 0 ? (

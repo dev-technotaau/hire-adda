@@ -30,6 +30,44 @@ import {
   type FinancialDashboard,
 } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+
+type TopPlan = FinancialDashboard['topPlans'][number];
+
+const TOP_PLAN_COLUMNS: DataTableColumn<TopPlan>[] = [
+  {
+    id: 'plan',
+    header: 'Plan',
+    value: (p) => p.planName,
+    searchText: (p) => p.planCode,
+    headerClassName: 'py-2',
+    cellClassName: 'py-2.5',
+    cell: (p) => (
+      <>
+        <span className="font-medium text-[var(--text)]">{p.planName}</span>
+        <span className="ml-2 text-xs text-[var(--text-muted)]">{p.planCode}</span>
+      </>
+    ),
+  },
+  {
+    id: 'orders',
+    header: 'Orders',
+    type: 'number',
+    value: (p) => p.orderCount,
+    headerClassName: 'py-2 text-right',
+    cellClassName: 'py-2.5 text-right',
+    cell: (p) => p.orderCount,
+  },
+  {
+    id: 'revenue',
+    header: 'Revenue',
+    type: 'number',
+    value: (p) => p.revenuePaise / 100,
+    headerClassName: 'py-2 text-right',
+    cellClassName: 'py-2.5 text-right font-semibold',
+    cell: (p) => formatPaise(p.revenuePaise),
+  },
+];
 
 // Admins reach this page when granted 'billing.dashboard'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -218,29 +256,16 @@ export default function SuperAdminBillingDashboard() {
               No paid orders in the last 30 days yet.
             </p>
           ) : (
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Plan</th>
-                  <th className="py-2 text-right">Orders</th>
-                  <th className="py-2 text-right">Revenue</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.topPlans.map((p) => (
-                  <tr key={p.planId} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5">
-                      <span className="font-medium text-[var(--text)]">{p.planName}</span>
-                      <span className="ml-2 text-xs text-[var(--text-muted)]">{p.planCode}</span>
-                    </td>
-                    <td className="py-2.5 text-right">{p.orderCount}</td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {formatPaise(p.revenuePaise)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              id="sa-billing-dashboard-top-plans"
+              data={data.topPlans}
+              columns={TOP_PLAN_COLUMNS}
+              rowKey={(p) => p.planId}
+              exportCsv="top-plans-30d"
+              searchPlaceholder="Search plans…"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+            />
           )}
         </Card>
       </div>

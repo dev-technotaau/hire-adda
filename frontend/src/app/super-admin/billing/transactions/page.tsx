@@ -9,6 +9,12 @@ import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   superAdminBillingService,
   type AdminPaymentRow,
   type PaymentStatus,
@@ -64,6 +70,7 @@ export default function SuperAdminTransactions() {
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [method, setMethod] = useState<PaymentMethod | ''>('');
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -74,6 +81,7 @@ export default function SuperAdminTransactions() {
         status: (status || undefined) as PaymentStatus | undefined,
         method: (method || undefined) as PaymentMethod | undefined,
         search: search.trim() || undefined,
+        ...sortParams(sort),
       })
       .then((res) => {
         if (active) setData(res);
@@ -87,7 +95,129 @@ export default function SuperAdminTransactions() {
     return () => {
       active = false;
     };
-  }, [page, limit, status, method, search]);
+  }, [page, limit, status, method, search, sort]);
+
+  const columns: DataTableColumn<AdminPaymentRow>[] = [
+    {
+      id: 'payment',
+      header: 'Payment',
+      sortKey: 'razorpayPaymentId',
+      value: (p) => p.razorpayPaymentId,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (p) => p.razorpayPaymentId,
+    },
+    {
+      id: 'order',
+      header: 'Order',
+      sortKey: 'receipt',
+      value: (p) => p.order?.receiptNumber,
+      exportValue: (p) =>
+        [p.order?.receiptNumber, p.order?.plan?.code].filter(Boolean).join(' ') || null,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (p) => (
+        <>
+          {p.order?.receiptNumber ?? '—'}
+          {p.order?.plan && (
+            <span className="ml-2 text-[var(--text-muted)]">{p.order.plan.code}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'user',
+      header: 'User',
+      sortKey: 'userEmail',
+      value: (p) => p.user?.email,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (p) => p.user?.email ?? '—',
+    },
+    {
+      id: 'method',
+      header: 'Method',
+      type: 'enum',
+      sortKey: 'method',
+      value: (p) => p.method.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) => (
+        <>
+          {p.method.toLowerCase()}
+          {p.cardLast4 && (
+            <span className="ml-1 text-xs text-[var(--text-muted)]">••{p.cardLast4}</span>
+          )}
+          {p.vpa && <span className="ml-1 text-xs text-[var(--text-muted)]">{p.vpa}</span>}
+        </>
+      ),
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      sortKey: 'amountPaise',
+      value: (p) => p.amountPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right font-semibold',
+      cell: (p) => formatPaise(p.amountPaise, p.currency),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (p) => p.status.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) => (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[p.status]}`}
+        >
+          {p.status === 'CAPTURED' ? (
+            <CheckCircle2 className="h-3 w-3" />
+          ) : p.status === 'FAILED' ? (
+            <XCircle className="h-3 w-3" />
+          ) : p.status === 'REFUNDED' ? (
+            <RefreshCw className="h-3 w-3" />
+          ) : (
+            <Clock className="h-3 w-3" />
+          )}
+          {p.status.toLowerCase()}
+        </span>
+      ),
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (p) => p.createdAt,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (p) => new Date(p.createdAt).toLocaleString('en-IN'),
+    },
+    {
+      id: 'captured',
+      header: 'Captured',
+      type: 'date',
+      sortKey: 'capturedAt',
+      defaultHidden: true,
+      value: (p) => p.capturedAt,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
+      cell: (p) => (p.capturedAt ? new Date(p.capturedAt).toLocaleString('en-IN') : '—'),
+    },
+    {
+      id: 'error',
+      header: 'Error',
+      defaultHidden: true,
+      value: (p) => p.errorDescription ?? p.errorCode,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs text-red-600',
+      cell: (p) => p.errorDescription ?? p.errorCode ?? '—',
+    },
+  ];
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.transactions.view">
@@ -159,71 +289,24 @@ export default function SuperAdminTransactions() {
         )}
         {!loading && !error && data && (
           <Card padding="md" className="mt-4">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Payment</th>
-                  <th className="py-2">Order</th>
-                  <th className="py-2">User</th>
-                  <th className="py-2">Method</th>
-                  <th className="py-2 text-right">Amount</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((p) => (
-                  <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{p.razorpayPaymentId}</td>
-                    <td className="py-2.5 text-xs">
-                      {p.order?.receiptNumber ?? '—'}
-                      {p.order?.plan && (
-                        <span className="ml-2 text-[var(--text-muted)]">{p.order.plan.code}</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 text-xs">{p.user?.email ?? '—'}</td>
-                    <td className="py-2.5">
-                      {p.method.toLowerCase()}
-                      {p.cardLast4 && (
-                        <span className="ml-1 text-xs text-[var(--text-muted)]">
-                          ••{p.cardLast4}
-                        </span>
-                      )}
-                      {p.vpa && (
-                        <span className="ml-1 text-xs text-[var(--text-muted)]">{p.vpa}</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {formatPaise(p.amountPaise, p.currency)}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[p.status]}`}
-                      >
-                        {p.status === 'CAPTURED' ? (
-                          <CheckCircle2 className="h-3 w-3" />
-                        ) : p.status === 'FAILED' ? (
-                          <XCircle className="h-3 w-3" />
-                        ) : p.status === 'REFUNDED' ? (
-                          <RefreshCw className="h-3 w-3" />
-                        ) : (
-                          <Clock className="h-3 w-3" />
-                        )}
-                        {p.status.toLowerCase()}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-xs text-[var(--text-muted)]">
-                      {new Date(p.createdAt).toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {data.items.length === 0 && (
-              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-                No transactions match these filters.
-              </p>
-            )}
+            <DataTable
+              id="sa-billing-transactions"
+              mode="server"
+              data={data.items}
+              columns={columns}
+              rowKey={(p) => p.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="transactions"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+              emptyText="No transactions match these filters."
+            />
             <Pagination
               currentPage={page}
               totalPages={Math.ceil(data.total / limit)}

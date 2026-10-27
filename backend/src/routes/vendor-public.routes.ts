@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Role } from '@prisma/client';
 import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { requireTeamPermission } from '../middleware/team-permission';
 import * as vendorController from '../controllers/vendor.controller';
 
 const router = Router();
@@ -13,6 +14,7 @@ router.get(
   '/me/sent-leads',
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
   vendorController.listSentLeads
 );
 
@@ -26,6 +28,7 @@ router.post(
   '/:slug/leads',
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
   vendorController.sendLead
 );
 
@@ -34,6 +37,7 @@ router.post(
   '/match-preview',
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
   vendorController.matchPreview
 );
 
@@ -44,6 +48,7 @@ router.post(
   '/match-and-send',
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
   vendorController.matchAndSend
 );
 
@@ -52,6 +57,7 @@ router.post(
   '/:slug/reviews',
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
   vendorController.upsertReview
 );
 

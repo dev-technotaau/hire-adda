@@ -9,6 +9,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { CuratedType } from '@prisma/client';
 import * as curatedService from '../services/curated.service';
 import { BadRequestError, NotFoundError } from '../exceptions';
+import { readListSort } from '../utils/list-sort';
 
 const VALID_TYPES = new Set(Object.values(CuratedType));
 
@@ -33,6 +34,7 @@ export const list = async (req: Request, res: Response, next: NextFunction) => {
       q: typeof req.query.q === 'string' ? (req.query.q as string) : undefined,
       page: req.query.page ? Number(req.query.page) : undefined,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      sort: readListSort(req.query),
     });
 
     res.status(200).json({ status: 'success', data: result });

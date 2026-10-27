@@ -22,10 +22,40 @@ export const registerSchema = z.object({
         .boolean()
         .refine((val) => val === true, 'You must agree to terms')
         .optional(),
+      // Company integrity (employers): what the person chose when the
+      // company matched one already on Hire Adda. NEW: register it anyway
+      // (acknowledging the verified companies it resembles); JOIN: ask to
+      // join `joinCompanyId`'s team instead of creating a company.
+      companyIntent: z.enum(['NEW', 'JOIN']).optional(),
+      joinCompanyId: z.string().uuid().optional(),
+      joinMessage: z.string().trim().max(500).optional(),
+      /** Their job title at that company, shown with the request */
+      joinTitle: z
+        .string()
+        .trim()
+        .max(80)
+        .regex(/^[^<>]*$/, "Job title can't contain < or >")
+        .optional(),
+      identityAcknowledged: z.array(z.string().max(80)).max(20).optional(),
+      /** Unclaimed pages the person says are their company: merged first */
+      linkUnclaimedIds: z.array(z.string().uuid()).max(10).optional(),
+      /**
+       * Signing up from a team invitation (employers): no company of their
+       * own; the invitation is accepted once the email is confirmed.
+       */
+      inviteToken: z
+        .string()
+        .trim()
+        .regex(/^[a-f0-9]{16,128}$/i, 'This invitation link is not valid')
+        .optional(),
     })
     .refine((data) => data.email || data.mobileNumber, {
       message: 'Either email or mobile number is required',
       path: ['email'],
+    })
+    .refine((data) => data.companyIntent !== 'JOIN' || Boolean(data.joinCompanyId), {
+      message: 'Choose the company to join',
+      path: ['joinCompanyId'],
     }),
 });
 

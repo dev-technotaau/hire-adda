@@ -4,8 +4,42 @@ import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requirePermission } from '../middleware/require-permission';
 import { trackAdminActivity } from '../middleware/admin-activity';
-import { audit } from '../middleware/audit';
+import { validate } from '../validators/validate';
+import {
+  activityQuerySchema,
+  blockParamsSchema,
+  companyParamsSchema,
+  listTeamsQuerySchema,
+  memberParamsSchema,
+  reasonBodySchema,
+  removeBodySchema,
+  transferBodySchema,
+  updateMemberBodySchema,
+} from '../schemas/super-admin-teams.schema';
 import * as teamsController from '../controllers/super-admin-teams.controller';
+
+/**
+ * /api/v1/super-admin/teams: every employer team (services/super-admin-teams.service.ts)
+ *
+ *   GET    /                              teams.view      companies and their teams
+ *   GET    /stats                         teams.view      platform-wide numbers
+ *   GET    /:companyId                    teams.view      one team in full
+ *   GET    /:companyId/activity           teams.view      its history, paged
+ *   PATCH  /members/:memberId             teams.manage    role, permissions, title
+ *   POST   /members/:memberId/suspend     teams.manage
+ *   POST   /members/:memberId/reactivate  teams.manage
+ *   POST   /invitations/:memberId/revoke  teams.manage    withdraw an open invitation
+ *   DELETE /:companyId/blocks/:blockId    teams.manage    lift a company's block on a requester
+ *   DELETE /members/:memberId             teams.revoke    take someone off a team (`keepOff`:
+ *                                                         keep them off it, the default)
+ *   DELETE /:companyId/platform-blocks/:blockId
+ *                                         teams.revoke    let someone kept off be added again
+ *   POST   /:companyId/transfer-ownership teams.transfer  move the company to a member
+ *
+ * Each change is audited by the service (SUPER_ADMIN_TEAM_*, with the
+ * reason, the admin's IP and browser) and lands in the company's history.
+ * Literal segments are declared before `/:companyId`.
+ */
 
 const router = Router();
 
@@ -13,16 +47,75 @@ router.use(protect);
 router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
 router.use(trackAdminActivity);
 
-router.get('/', requirePermission('teams.view'), teamsController.list);
-// Force-revoke a member — bypasses owner-side RBAC for compliance. Declared
-// before `/:companyId` so the literal `members` segment is not swallowed by
-// the parameterised route.
+router.get(
+  '/',
+  requirePermission('teams.view'),
+  validate({ query: listTeamsQuerySchema }),
+  teamsController.list
+);
+router.get('/stats', requirePermission('teams.view'), teamsController.stats);
+
+router.patch(
+  '/members/:memberId',
+  requirePermission('teams.manage'),
+  validate({ params: memberParamsSchema, body: updateMemberBodySchema }),
+  teamsController.updateMember
+);
+router.post(
+  '/members/:memberId/suspend',
+  requirePermission('teams.manage'),
+  validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  teamsController.suspend
+);
+router.post(
+  '/members/:memberId/reactivate',
+  requirePermission('teams.manage'),
+  validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  teamsController.reactivate
+);
+// Force-remove a member: compliance and abuse
 router.delete(
   '/members/:memberId',
   requirePermission('teams.revoke'),
-  audit('TEAM_MEMBER_FORCE_REVOKE', 'EmployerTeamMember'),
+  validate({ params: memberParamsSchema, body: removeBodySchema }),
   teamsController.forceRevoke
 );
-router.get('/:companyId', requirePermission('teams.view'), teamsController.detail);
+router.post(
+  '/invitations/:memberId/revoke',
+  requirePermission('teams.manage'),
+  validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  teamsController.revokeInvitation
+);
+
+router.get(
+  '/:companyId',
+  requirePermission('teams.view'),
+  validate({ params: companyParamsSchema }),
+  teamsController.detail
+);
+router.get(
+  '/:companyId/activity',
+  requirePermission('teams.view'),
+  validate({ params: companyParamsSchema, query: activityQuerySchema }),
+  teamsController.activity
+);
+router.post(
+  '/:companyId/transfer-ownership',
+  requirePermission('teams.transfer'),
+  validate({ params: companyParamsSchema, body: transferBodySchema }),
+  teamsController.transferOwnership
+);
+router.delete(
+  '/:companyId/blocks/:blockId',
+  requirePermission('teams.manage'),
+  validate({ params: blockParamsSchema, body: reasonBodySchema }),
+  teamsController.unblock
+);
+router.delete(
+  '/:companyId/platform-blocks/:blockId',
+  requirePermission('teams.revoke'),
+  validate({ params: blockParamsSchema, body: reasonBodySchema }),
+  teamsController.liftPlatformBlock
+);
 
 export default router;

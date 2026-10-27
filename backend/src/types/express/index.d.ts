@@ -1,5 +1,6 @@
 import type { Role } from '@prisma/client';
 import type { EffectivePermissions } from '../../services/permission.service';
+import type { EmployerContext } from '../../services/employer-context.service';
 
 declare global {
   namespace Express {
@@ -28,6 +29,17 @@ declare global {
        * finer-grained check (e.g. per-field) without another Redis/DB hit.
        */
       adminPermissions?: EffectivePermissions;
+      /**
+       * The employer's company workspace (owner or team seat), memoised for
+       * the request by `loadEmployerContext` (middleware/team-permission.ts).
+       * `null`: an employer in no company; `undefined`: not looked up yet.
+       */
+      employerContext?: EmployerContext | null;
+      /**
+       * The billing account this request works on (middleware/billing-account.ts):
+       * the company's (its owner's) for a team member, else the caller's own.
+       */
+      billingUserId?: string;
     }
   }
 }

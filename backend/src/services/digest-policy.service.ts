@@ -139,11 +139,9 @@ async function loadPrefs(userId: string): Promise<{ prefs: DigestPrefs; role: st
     });
     raw = p?.notificationPreferences ?? null;
   } else if (user.role === 'EMPLOYER') {
-    const p = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { notificationPreferences: true },
-    });
-    raw = p?.notificationPreferences ?? null;
+    // The owner's are the company's; a team member has their own
+    const { employerNotificationPreferences } = await import('./employer-context.service');
+    raw = await employerNotificationPreferences(userId);
   }
   return { prefs: (raw as DigestPrefs) ?? {}, role: user.role };
 }

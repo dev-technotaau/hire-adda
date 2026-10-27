@@ -24,6 +24,13 @@ const nextConfig: NextConfig = {
   // Loaded from node_modules at runtime rather than bundled: prom-client
   // (app/api/metrics) reads Node internals such as cluster and perf_hooks.
   serverExternalPackages: ['prom-client'],
+  experimental: {
+    // proxy.ts runs on /api/proxy/*, and Next hands a route only the first
+    // `proxyClientMaxBodySize` of a request body it has buffered for the proxy
+    // (10 MB by default). Help desk messages carry up to 18 MB of files, so
+    // this matches the frontend ingress and internal nginx limit (20 MB).
+    proxyClientMaxBodySize: '20mb',
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'res.cloudinary.com' },
@@ -80,8 +87,11 @@ const nextConfig: NextConfig = {
             // Both origins are already in `frame-src` of the CSP, so no
             // new security surface — we're just letting the iframes use
             // features they need.
+            // display-capture=(self): the help desk's "Capture screen"
+            // (components/support/SupportAttachmentInput.tsx) takes one frame
+            // through the browser's own share picker; no iframe gets it.
             value:
-              'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(), fullscreen=(self), picture-in-picture=(self "https://challenges.cloudflare.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
+              'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(self), fullscreen=(self), picture-in-picture=(self "https://challenges.cloudflare.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
           },
           {
             key: 'Strict-Transport-Security',

@@ -7,6 +7,7 @@ import * as SubscriptionService from '../services/subscription.service';
 import * as FraudService from '../services/fraud.service';
 import * as BillingAnalytics from '../services/billing-analytics.service';
 import { success, created } from '../utils/response';
+import { readListSort } from '../utils/list-sort';
 import type {
   RefundReason,
   RefundStatus,
@@ -57,15 +58,22 @@ export const initiateRefund = async (
 };
 
 export const listRefundsAdmin = async (
-  req: Request<unknown, unknown, unknown, { status?: RefundStatus; page?: number; limit?: number }>,
+  req: Request<
+    unknown,
+    unknown,
+    unknown,
+    { status?: RefundStatus; search?: string; page?: number; limit?: number }
+  >,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
     const result = await RefundService.listRefundsAdmin({
       status: req.query.status,
+      search: req.query.search,
       page: req.query.page,
       limit: req.query.limit,
+      sort: readListSort(req.query),
     });
     res.status(200).json({
       success: true,
@@ -86,7 +94,7 @@ export const listSettlementsAdmin = async (
     unknown,
     unknown,
     unknown,
-    { status?: SettlementStatus; page?: number; limit?: number }
+    { status?: SettlementStatus; search?: string; page?: number; limit?: number }
   >,
   res: Response,
   next: NextFunction
@@ -94,8 +102,10 @@ export const listSettlementsAdmin = async (
   try {
     const result = await SettlementService.listSettlementsAdmin({
       status: req.query.status,
+      search: req.query.search,
       page: req.query.page,
       limit: req.query.limit,
+      sort: readListSort(req.query),
     });
     res.status(200).json({
       success: true,
@@ -415,6 +425,7 @@ export const listPaymentsAdmin = async (
       search: req.query.search,
       page: req.query.page,
       limit: req.query.limit,
+      sort: readListSort(req.query),
     });
     res.status(200).json({
       success: true,
@@ -442,6 +453,7 @@ export const listOrdersAdmin = async (
       search: req.query.search,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     });
     success(res, result, 'Orders fetched');
   } catch (err) {
@@ -471,8 +483,10 @@ export const listSubscriptionsAdmin = async (
     const result = await SuperAdminBilling.listSubscriptionsAdmin({
       status: req.query.status,
       userId: req.query.userId,
+      search: req.query.search,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     });
     success(res, result, 'Subscriptions fetched');
   } catch (err) {
@@ -591,8 +605,10 @@ export const listWebhookEventsAdmin = async (
     const result = await SuperAdminBilling.listWebhookEventsAdmin({
       status: req.query.status,
       event: req.query.event,
+      search: req.query.search,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     });
     success(res, result, 'Webhook events fetched');
   } catch (err) {
@@ -639,8 +655,10 @@ export const listBillingAuditAdmin = async (
       action: req.query.action,
       entity: req.query.entity,
       performedBy: req.query.performedBy,
+      search: req.query.search,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     });
     success(res, result, 'Audit log fetched');
   } catch (err) {
@@ -657,8 +675,10 @@ export const listLedgerAdmin = async (
     const result = await SuperAdminBilling.listLedgerAdmin({
       userId: req.query.userId,
       type: req.query.type,
+      search: req.query.search,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     });
     success(res, result, 'Ledger fetched');
   } catch (err) {

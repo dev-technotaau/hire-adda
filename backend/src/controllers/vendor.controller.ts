@@ -2,6 +2,15 @@ import type { Request, Response, NextFunction } from 'express';
 import type { VendorLeadStatus } from '@prisma/client';
 import * as vendorService from '../services/vendor.service';
 import { AppError, BadRequestError } from '../exceptions';
+import { companyOwnerIdOf } from '../services/employer-context.service';
+
+/**
+ * Vendor Connect is the company's: its vendor profile, lead inbox, requests
+ * and reviews live on the company's account (its owner's), whoever on the
+ * team (vendors.manage) works them.
+ */
+const actingId = (req: Request): string =>
+  companyOwnerIdOf(req.employerContext ?? null, req.user!.id);
 
 // ── Vendor's own profile ──
 
@@ -12,7 +21,7 @@ export const getMyProfile = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const profile = await vendorService.getMyProfile(req.user.id);
+    const profile = await vendorService.getMyProfile(actingId(req));
     res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
@@ -26,7 +35,7 @@ export const upsertMyProfile = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const profile = await vendorService.createOrUpdateProfile(req.user.id, req.body);
+    const profile = await vendorService.createOrUpdateProfile(actingId(req), req.body);
     res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
@@ -41,7 +50,7 @@ export const uploadLogo = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     if (!req.file) throw new AppError('No file uploaded', 400);
-    const profile = await vendorService.uploadLogo(req.user.id, req.file);
+    const profile = await vendorService.uploadLogo(actingId(req), req.file);
     res.status(200).json({ status: 'success', data: { logo: profile.logo } });
   } catch (err) {
     next(err);
@@ -56,7 +65,7 @@ export const setPublicFlag = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const isPublic = Boolean(req.body?.isPublic);
-    const profile = await vendorService.setPublicFlag(req.user.id, isPublic);
+    const profile = await vendorService.setPublicFlag(actingId(req), isPublic);
     res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
@@ -75,7 +84,7 @@ export const listMyLeads = async (
     const status = req.query.status as VendorLeadStatus | undefined;
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = req.query.limit ? Number(req.query.limit) : 20;
-    const result = await vendorService.listMyLeads(req.user.id, { status, page, limit });
+    const result = await vendorService.listMyLeads(actingId(req), { status, page, limit });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
     next(err);
@@ -95,7 +104,7 @@ export const listSentLeads = async (
     const status = ['PENDING', 'RESPONDED', 'ACCEPTED', 'DECLINED', 'EXPIRED'].includes(statusRaw)
       ? (statusRaw as VendorLeadStatus)
       : undefined;
-    const result = await vendorService.listSentLeads(req.user.id, {
+    const result = await vendorService.listSentLeads(actingId(req), {
       status,
       page: req.query.page ? Number(req.query.page) : 1,
       limit: req.query.limit ? Number(req.query.limit) : 20,
@@ -124,7 +133,7 @@ export const listJobBoard = async (
       ? (sortRaw as 'newest' | 'salary')
       : 'relevance';
     const result = await vendorService.listJobBoard({
-      userId: req.user.id,
+      userId: actingId(req),
       keyword: req.query.keyword as string | undefined,
       location: req.query.location as string | undefined,
       industry: req.query.industry as string | undefined,
@@ -155,7 +164,7 @@ export const revealJobContact = async (
     const jobId = String(req.params.jobId ?? '');
     if (!jobId) throw new BadRequestError('jobId is required');
     const result = await vendorService.revealJobContact({
-      userId: req.user.id,
+      userId: actingId(req),
       jobPostId: jobId,
       ipAddress: req.ip,
       userAgent: req.get('user-agent') ?? undefined,
@@ -171,7 +180,7 @@ export const saveJob = async (req: Request, res: Response, next: NextFunction): 
     if (!req.user) throw new AppError('Not authorized', 401);
     const jobId = String(req.params.jobId ?? '');
     if (!jobId) throw new BadRequestError('jobId is required');
-    const result = await vendorService.saveJobToBoard(req.user.id, jobId);
+    const result = await vendorService.saveJobToBoard(actingId(req), jobId);
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
     next(err);
@@ -183,7 +192,7 @@ export const unsaveJob = async (req: Request, res: Response, next: NextFunction)
     if (!req.user) throw new AppError('Not authorized', 401);
     const jobId = String(req.params.jobId ?? '');
     if (!jobId) throw new BadRequestError('jobId is required');
-    const result = await vendorService.unsaveJobFromBoard(req.user.id, jobId);
+    const result = await vendorService.unsaveJobFromBoard(actingId(req), jobId);
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
     next(err);
@@ -203,7 +212,7 @@ export const respondToLead = async (
       throw new BadRequestError('status must be RESPONDED, ACCEPTED, or DECLINED');
     }
     const lead = await vendorService.respondToLead({
-      userId: req.user.id,
+      userId: actingId(req),
       leadId,
       status: status as 'RESPONDED' | 'ACCEPTED' | 'DECLINED',
       responseText: req.body?.responseText,
@@ -281,7 +290,7 @@ export const upsertReview = async (
       throw new BadRequestError('rating is required');
     }
     const review = await vendorService.createReview({
-      reviewerUserId: req.user.id,
+      reviewerUserId: actingId(req),
       vendorSlug: slug,
       rating,
       text: typeof req.body?.text === 'string' ? req.body.text : undefined,
@@ -302,7 +311,7 @@ export const matchAndSend = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const result = await vendorService.matchAndSendLead({
-      employerUserId: req.user.id,
+      employerUserId: actingId(req),
       requirementText: req.body?.requirementText ?? '',
       contactEmail: req.body?.contactEmail ?? req.user.email ?? '',
       contactPhone: req.body?.contactPhone,
@@ -344,7 +353,7 @@ export const sendLead = async (req: Request, res: Response, next: NextFunction):
     const slug = String(req.params.slug ?? '');
     const lead = await vendorService.sendLeadToVendor({
       vendorSlug: slug,
-      employerUserId: req.user.id,
+      employerUserId: actingId(req),
       requirementText: req.body?.requirementText ?? '',
       contactEmail: req.body?.contactEmail ?? req.user.email ?? '',
       contactPhone: req.body?.contactPhone,

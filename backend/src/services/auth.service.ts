@@ -33,12 +33,12 @@ import type {
   ForgotPasswordInput,
 } from '../schemas/auth.schema';
 import type { Role, Prisma } from '@prisma/client';
+import type { IdentityVerdict } from './company-identity.service';
 import { emailQueue } from '../jobs/email.queue';
 import {
   verifyEmail as verifyEmailTemplate,
   passwordResetOtp as passwordResetOtpTemplate,
   changePasswordOtp as changePasswordOtpTemplate,
-  loginAlert,
 } from '../templates/email/auth';
 import { sessionService, sessionLapse } from './session.service';
 import { checkImpossibleTravel } from '../utils/impossible-travel';
@@ -50,6 +50,18 @@ import { trackEvent, getClientId } from './analytics.service';
 import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
 
 const SALT_ROUNDS = 12;
+
+/**
+ * Tell the account it was locked after too many failed sign-ins, at most once
+ * a day: once a lock has passed, every further miss locks it again, and an
+ * attacker shouldn't be able to keep the inbox filling.
+ */
+function notifyLockedOnce(userId: string, previousLock: Date | null, lockUntil: Date): void {
+  if (previousLock && previousLock.getTime() > Date.now() - 24 * 60 * 60 * 1000) return;
+  void import('./notification.service')
+    .then(({ notificationService }) => notificationService.notifyAccountLocked(userId, lockUntil))
+    .catch(() => {});
+}
 
 function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
   const cooldown = getOtpResendCooldown();
@@ -102,6 +114,51 @@ export const register = async (
     }
   }
 
+  // ── Company integrity (employers) ──
+  // Checked before anything is created, so a refused registration leaves
+  // nothing behind. A company already on Hire Adda under this name, domain
+  // or email domain is answered with a 409 the form turns into choices:
+  // join its team, claim its page, or (unless refused) register a different
+  // business — acknowledged, and held for review when it resembles a
+  // verified company.
+  // ── Joining a team by invitation (employers) ──
+  // The invitation must be open and sent to this email. The account gets no
+  // company of its own and takes the seat once its email is confirmed.
+  let invitationSeatId: string | null = null;
+  if (role === 'EMPLOYER' && data.inviteToken && email) {
+    const { signupInvitation } = await import('./team.service');
+    invitationSeatId = await signupInvitation(data.inviteToken, email);
+  }
+
+  const joinCompanyId =
+    role === 'EMPLOYER' && !invitationSeatId && data.companyIntent === 'JOIN'
+      ? (data.joinCompanyId ?? null)
+      : null;
+  let identity: IdentityVerdict | null = null;
+  if (role === 'EMPLOYER' && !invitationSeatId) {
+    if (joinCompanyId) {
+      const { assertJoinTarget } = await import('./company-join-request.service');
+      // Refused now, while they can still choose another way, if they'd be refused later
+      await assertJoinTarget(joinCompanyId, email);
+    } else if (data.companyName) {
+      const { evaluateIdentity, acknowledged, identityConflictError } =
+        await import('./company-identity.service');
+      identity = await evaluateIdentity(
+        { companyName: data.companyName, email },
+        { checkEmailDomain: true }
+      );
+      if (identity.decision === 'BLOCK') throw identityConflictError(identity);
+      if (identity.decision === 'CONFIRM' && !acknowledged(identity, data.identityAcknowledged)) {
+        throw identityConflictError(identity);
+      }
+      // Anything else that matched (an unclaimed page, a registered company):
+      // the person must have seen it and chosen to register their own.
+      if (data.companyIntent !== 'NEW' && identity.matches.length > 0) {
+        throw identityConflictError(identity, { choose: true });
+      }
+    }
+  }
+
   // Validate password strength
   const strengthCheck = validatePasswordStrength(password);
   if (!strengthCheck.isValid) {
@@ -136,11 +193,93 @@ export const register = async (
 
   logger.info(`New user registered: ${email} (${role})`);
 
-  // Create company profile for employers if companyName was provided
-  if (role === 'EMPLOYER' && data.companyName) {
-    await prisma.companyProfile
-      .create({ data: { userId: user.id, companyName: data.companyName } })
-      .catch((err) => logger.error('Failed to create company profile during registration', err));
+  if (role === 'EMPLOYER' && invitationSeatId) {
+    // Joining by invitation: the seat is taken when the email is confirmed
+    const { rememberSignupInvitation } = await import('./team.service');
+    await rememberSignupInvitation(user.id, invitationSeatId);
+  } else if (role === 'EMPLOYER' && joinCompanyId) {
+    // No company of their own: a request to join one, which reaches the
+    // company once this email is confirmed (company-integrity.service).
+    try {
+      const { createJoinRequest } = await import('./company-join-request.service');
+      await createJoinRequest({
+        userId: user.id,
+        companyId: joinCompanyId,
+        message: data.joinMessage ?? null,
+        title: data.joinTitle ?? null,
+      });
+    } catch (err) {
+      logger.error('Join request not created during registration', err);
+    }
+  } else if (role === 'EMPLOYER' && data.companyName) {
+    // Create company profile for employers if companyName was provided
+    const hold = identity?.holdOnProceed ?? false;
+    const { holdReasonFor } = await import('./company-integrity.service');
+    const company = await prisma.companyProfile
+      .create({
+        data: {
+          userId: user.id,
+          companyName: data.companyName,
+          // Held: out of search and the directory until it is checked
+          ...(hold && identity
+            ? {
+                integrityStatus: 'UNDER_REVIEW' as const,
+                integrityReason: holdReasonFor(identity),
+                integrityUpdatedAt: new Date(),
+                publicSearchable: false,
+                integrityPrevPublic: true,
+              }
+            : {}),
+        },
+        select: { id: true },
+      })
+      .catch((err) => {
+        logger.error('Failed to create company profile during registration', err);
+        return null;
+      });
+    if (company) {
+      const verdict = identity;
+      void (async () => {
+        try {
+          if (verdict && verdict.decision !== 'ALLOW') {
+            const { openCasesFromVerdict } = await import('./company-integrity.service');
+            // Verified owners hear once this email is confirmed
+            await openCasesFromVerdict({
+              subjectCompanyId: company.id,
+              subjectName: data.companyName ?? null,
+              verdict,
+              source: 'REGISTRATION',
+              confirmed: verdict.decision === 'CONFIRM',
+              linkedCompanyIds: data.linkUnclaimedIds ?? null,
+              alertNow: false,
+            });
+          }
+          // Unclaimed pages with the same name or domain go to the super-admin
+          const { flagRegistrationMatch } = await import('../ingest/companies/registration-match');
+          await flagRegistrationMatch({
+            userId: user.id,
+            companyId: company.id,
+            companyName: data.companyName ?? null,
+            website: null,
+          });
+          if (data.linkUnclaimedIds?.length) {
+            await prisma.companyRegistrationMatch.updateMany({
+              where: {
+                userId: user.id,
+                unclaimedCompanyId: { in: data.linkUnclaimedIds },
+                status: 'OPEN',
+              },
+              data: { employerConfirmedAt: new Date() },
+            });
+          }
+        } catch (err) {
+          logger.warn('Registration integrity follow-ups failed', {
+            userId: user.id,
+            err: err instanceof Error ? err.message : err,
+          });
+        }
+      })();
+    }
   }
 
   // Auto-grant the EMP_FREE plan so new employers see the dashboard with a
@@ -310,14 +449,16 @@ export const login = async (
     if (newAttempts >= maxAttempts) {
       // Lock account
       const lockDuration = parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10);
+      const lockUntil = new Date(Date.now() + lockDuration * 60 * 1000);
       await prisma.user.update({
         where: { id: user.id },
         data: {
           loginAttempts: newAttempts,
-          lockUntil: new Date(Date.now() + lockDuration * 60 * 1000),
+          lockUntil,
         },
       });
       logger.warn(`Account locked due to failed attempts: ${email}`);
+      notifyLockedOnce(user.id, user.lockUntil, lockUntil);
       throw new AppError(
         `Too many failed attempts. Account locked for ${lockDuration} minutes.`,
         423
@@ -376,12 +517,15 @@ export const login = async (
         // Increment login attempts on MFA failure (prevents brute-force)
         const newAttempts = user.loginAttempts + 1;
         const lockData: Record<string, unknown> = { loginAttempts: newAttempts };
+        let lockUntil: Date | null = null;
         if (newAttempts >= parseInt(env.MAX_LOGIN_ATTEMPTS, 10)) {
-          lockData.lockUntil = new Date(
+          lockUntil = new Date(
             Date.now() + parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10) * 60 * 1000
           );
+          lockData.lockUntil = lockUntil;
         }
         await prisma.user.update({ where: { id: user.id }, data: lockData });
+        if (lockUntil) notifyLockedOnce(user.id, user.lockUntil, lockUntil);
         throw new AppError('Invalid MFA code', 401);
       }
 
@@ -408,24 +552,11 @@ export const login = async (
   // Impossible travel detection (non-blocking)
   if (ipAddress && user.lastLoginIp) {
     checkImpossibleTravel(ipAddress, user.lastLoginIp, user.lastLoginAt)
-      .then((warning) => {
-        if (warning) {
-          // Send security alert email
-          const alertContent = loginAlert(
-            new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
-            ipAddress,
-            userAgent
-          );
-          return emailQueue
-            .add('send-email', {
-              to: user.email,
-              subject: '⚠️ Suspicious Login Detected — Hire Adda',
-              html: alertContent.html,
-              text: alertContent.text,
-            })
-            .catch(() => {});
-        }
-        return undefined;
+      .then(async (warning) => {
+        if (!warning) return undefined;
+        // Email (as before), WhatsApp and the app: a security alert always goes
+        const { notificationService } = await import('./notification.service');
+        return notificationService.notifySuspiciousSignIn(user.id, { ipAddress, userAgent });
       })
       .catch(() => {});
   }
@@ -812,6 +943,18 @@ export const verifyEmail = async (
   // Fire the welcome EMAIL now that email is verified — the registration-time
   // welcome skipped it because email wasn't verified yet. Fire-and-forget.
   sendWelcomeEmail(user.id).catch(() => {});
+
+  // Company integrity: what waited for a confirmed email — the request to
+  // join a company reaches it, verified owners hear of a look-alike company.
+  // An account made from a team invitation takes its seat first (awaited:
+  // the next page already shows the company; it never throws).
+  if (user.role === 'EMPLOYER') {
+    const { acceptSignupInvitation } = await import('./team.service');
+    await acceptSignupInvitation(user.id);
+    void import('./company-integrity.service')
+      .then(({ afterEmployerEmailVerified }) => afterEmployerEmailVerified(user.id))
+      .catch(() => {});
+  }
 
   // Generate tokens so user is auto-logged-in after verification (session created inside)
   const { accessToken, refreshToken, sessionId } = await generateTokens(user, userAgent, ipAddress);
@@ -1861,6 +2004,13 @@ export const requestAccountDeletion = async (
 ): Promise<void> => {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+
+  // An employer's team seats end now; an owner with a team hands the
+  // company over first (refused with OWNER_HAS_TEAM)
+  if (user.role === 'EMPLOYER') {
+    const { releaseSeatsForDeletedAccount } = await import('./team.service');
+    await releaseSeatsForDeletedAccount(userId);
+  }
 
   await prisma.user.update({
     where: { id: userId },

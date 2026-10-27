@@ -14,6 +14,7 @@ import {
   UserPlus,
   Star,
   ShieldAlert,
+  Headphones,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -74,13 +75,21 @@ const CANDIDATE_CATEGORY_TABS: TabDef[] = [
   { key: 'CAT:followed_company_update', label: 'Following updates', icon: Heart },
 ];
 
+const ASSISTED_HIRING_TAB: TabDef = {
+  key: 'CAT:assisted_hiring',
+  label: 'Assisted Hiring',
+  icon: Headphones,
+};
+
 const EMPLOYER_CATEGORY_TABS: TabDef[] = [
   { key: 'CAT:company_follower', label: 'New followers', icon: UserPlus },
   { key: 'CAT:company_new_review', label: 'New reviews', icon: Star },
+  ASSISTED_HIRING_TAB,
 ];
 
 const SUPER_ADMIN_CATEGORY_TABS: TabDef[] = [
   { key: 'CAT:review_auto_flagged', label: 'Auto-flagged reviews', icon: ShieldAlert },
+  ASSISTED_HIRING_TAB,
 ];
 
 export default function NotificationsPage() {
@@ -98,6 +107,8 @@ export default function NotificationsPage() {
     ...(role === 'CANDIDATE' ? CANDIDATE_CATEGORY_TABS : []),
     ...(role === 'EMPLOYER' ? EMPLOYER_CATEGORY_TABS : []),
     ...(role === 'SUPER_ADMIN' ? SUPER_ADMIN_CATEGORY_TABS : []),
+    // Admins working Assisted Hiring requests get its alerts too
+    ...(role === 'ADMIN' ? [ASSISTED_HIRING_TAB] : []),
     ...TYPE_TABS,
   ];
 

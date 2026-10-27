@@ -1,3 +1,10 @@
+import type {
+  DocumentForensics,
+  DomainHealth,
+  IdentityCheck,
+  RegistryRecord,
+} from '@/types/company-integrity';
+
 /**
  * Company claims: someone who represents a company listed on Hire Adda (an
  * unclaimed profile, or a registered company that isn't verified) proves it
@@ -162,6 +169,10 @@ export interface ClaimDocument {
   sizeBytes: number;
   round: number;
   createdAt: string;
+  /** What the file says about itself (company integrity) */
+  forensics?: DocumentForensics | null;
+  /** The same file sent with other claims or verification requests */
+  sameFileElsewhere?: { claims: number; verifications: number };
 }
 
 export interface ClaimEvent {
@@ -290,11 +301,38 @@ export interface ClaimDetail {
     }>;
     sameEmailOtherCompanies: number;
     currentGstMismatch: boolean;
+    // Company integrity
+    identityChecks?: IdentityCheck[];
+    registry?: RegistryRecord | null;
+    registryConfigured?: boolean;
+    panClashes?: Array<{
+      id: string;
+      companyName: string;
+      slug: string | null;
+      isVerified: boolean;
+    }>;
+    /** How alike the declared legal name and the company's name are (0–100) */
+    legalNameMatch?: number | null;
+    /** Other claims from the same connection in 90 days, with other emails */
+    ipReuse?: number;
+    emailRisk?: { domain: string | null; freeMail: boolean; disposable: boolean };
+    domain?: DomainHealth | null;
+    openCases?: Array<{ id: string; reference: string; kind: string; severity: string }>;
+    integrityStatus?: 'CLEAR' | 'UNDER_REVIEW' | 'RESTRICTED';
   };
 }
 
 export type ClaimDecision =
-  | { decision: 'APPROVE'; message?: string; removeTeamMembers: boolean; note?: string }
+  | {
+      decision: 'APPROVE';
+      message?: string;
+      removeTeamMembers: boolean;
+      note?: string;
+      /** Approve although the GST registry says the GSTIN was never issued or isn't active */
+      registryOverride?: boolean;
+      /** Why (kept in the claim's history) */
+      registryOverrideNote?: string;
+    }
   | { decision: 'REJECT'; message: string; note?: string }
   | {
       decision: 'REQUEST_INFO';

@@ -21,6 +21,7 @@ import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Coins, Receipt, ShoppingBag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -83,6 +84,8 @@ function poolResources(ents: ResolvedEntitlement[]): PooledResource[] {
 }
 
 export default function PlanCategoryPage() {
+  // On a company's team, buying needs "Buy and manage plans"
+  const billing = useBillingAccess();
   const params = useParams();
   const slug = String(params?.category ?? '');
   const category = parseCategorySlug(slug);
@@ -241,11 +244,13 @@ export default function PlanCategoryPage() {
                   Order history
                 </Button>
               </Link>
-              <Link href={pricingHref}>
-                <Button size="sm" leftIcon={<ShoppingBag className="h-4 w-4" />}>
-                  {held.length === 0 ? 'View plans' : 'Upgrade or top up'}
-                </Button>
-              </Link>
+              {(held.length === 0 || billing.canManage) && (
+                <Link href={pricingHref}>
+                  <Button size="sm" leftIcon={<ShoppingBag className="h-4 w-4" />}>
+                    {held.length === 0 ? 'View plans' : 'Upgrade or top up'}
+                  </Button>
+                </Link>
+              )}
             </div>
           </div>
         </Panel>

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -85,6 +86,11 @@ export default function JobDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [showDeactivateModal, setShowDeactivateModal] = useState(false);
+  // On a team, what this person may do with the job (the owner may do everything)
+  const team = useTeamContext();
+  const canManageJobs = team.can('jobs.manage');
+  const canSeeApplicants = team.can('applications.view');
+  const canSearchCandidates = team.can('candidates.search');
 
   const { data: jobData, isLoading: jobLoading } = useQuery({
     queryKey: QUERY_KEYS.JOBS.DETAIL(id),
@@ -95,11 +101,11 @@ export default function JobDetailPage() {
   const { data: applicationsData, isLoading: appsLoading } = useQuery({
     queryKey: [...QUERY_KEYS.JOBS.APPLICATIONS(id), 1, 5],
     queryFn: () => jobService.getJobApplications(id, 1, 5),
-    enabled: !!id,
+    enabled: !!id && canSeeApplicants,
   });
 
-  const { data: aiCandidatesData } = useRecommendedCandidates(id);
-  const aiCandidates = aiCandidatesData?.data || [];
+  const { data: aiCandidatesData } = useRecommendedCandidates(canSearchCandidates ? id : '');
+  const aiCandidates = canSearchCandidates ? aiCandidatesData?.data || [] : [];
 
   const deactivateMutation = useMutation({
     mutationFn: () => jobService.deactivateJob(id),
@@ -304,44 +310,48 @@ export default function JobDetailPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Tooltip content="Find candidates that match this job">
-                <Link
-                  href={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
-                    const params = new URLSearchParams();
-                    if (job.skillsRequired?.length)
-                      params.set('skills', job.skillsRequired.join(','));
-                    if (job.location) params.set('location', job.location);
-                    if (job.experienceMin != null)
-                      params.set('experienceMin', job.experienceMin.toString());
-                    if (job.experienceMax != null)
-                      params.set('experienceMax', job.experienceMax.toString());
-                    if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
-                    if (job.educationRequired)
-                      params.set('highestEducationLevel', job.educationRequired);
-                    if (job.workMode) params.set('preferredWorkMode', job.workMode);
-                    if (job.type) params.set('preferredJobType', job.type);
-                    if (job.industry) params.set('industry', job.industry);
-                    if (job.department) params.set('department', job.department);
-                    return params.toString();
-                  })()}`}
-                >
-                  <Button variant="primary" size="sm" leftIcon={<Users className="h-4 w-4" />}>
-                    Find Candidates
+              {canSearchCandidates && (
+                <Tooltip content="Find candidates that match this job">
+                  <Link
+                    href={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
+                      const params = new URLSearchParams();
+                      if (job.skillsRequired?.length)
+                        params.set('skills', job.skillsRequired.join(','));
+                      if (job.location) params.set('location', job.location);
+                      if (job.experienceMin != null)
+                        params.set('experienceMin', job.experienceMin.toString());
+                      if (job.experienceMax != null)
+                        params.set('experienceMax', job.experienceMax.toString());
+                      if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
+                      if (job.educationRequired)
+                        params.set('highestEducationLevel', job.educationRequired);
+                      if (job.workMode) params.set('preferredWorkMode', job.workMode);
+                      if (job.type) params.set('preferredJobType', job.type);
+                      if (job.industry) params.set('industry', job.industry);
+                      if (job.department) params.set('department', job.department);
+                      return params.toString();
+                    })()}`}
+                  >
+                    <Button variant="primary" size="sm" leftIcon={<Users className="h-4 w-4" />}>
+                      Find Candidates
+                    </Button>
+                  </Link>
+                </Tooltip>
+              )}
+              {canManageJobs && (
+                <Tooltip content="Clone this job as a new draft">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Copy className="h-4 w-4" />}
+                    onClick={() => cloneMutation.mutate()}
+                    isLoading={cloneMutation.isPending}
+                  >
+                    Clone
                   </Button>
-                </Link>
-              </Tooltip>
-              <Tooltip content="Clone this job as a new draft">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Copy className="h-4 w-4" />}
-                  onClick={() => cloneMutation.mutate()}
-                  isLoading={cloneMutation.isPending}
-                >
-                  Clone
-                </Button>
-              </Tooltip>
-              {synced ? (
+                </Tooltip>
+              )}
+              {!canManageJobs ? null : synced ? (
                 <Tooltip content="This job syncs from your applicant tracking system: edit or close it there">
                   <span>
                     <Button
@@ -419,40 +429,42 @@ export default function JobDetailPage() {
                   anyone hired outside Hire Adda here so the listing closes at the right time.
                 </p>
               </div>
-              <div className="flex shrink-0 items-end gap-2">
-                <Input
-                  label="Offline hires"
-                  type="number"
-                  min={0}
-                  max={job.numberOfOpenings}
-                  className="w-32"
-                  value={
-                    offlineHiresInput !== ''
-                      ? offlineHiresInput
-                      : String(job.offlineHiresCount ?? 0)
-                  }
-                  onChange={(e) => setOfflineHiresInput(e.target.value)}
-                />
-                <Button
-                  size="sm"
-                  isLoading={offlineHiresMutation.isPending}
-                  disabled={
-                    offlineHiresInput === '' ||
-                    Number(offlineHiresInput) === (job.offlineHiresCount ?? 0)
-                  }
-                  onClick={() => {
-                    const next = Number(offlineHiresInput);
-                    if (!Number.isFinite(next) || next < 0) {
-                      showToast.error('Enter a valid number of offline hires');
-                      return;
+              {canManageJobs && (
+                <div className="flex shrink-0 items-end gap-2">
+                  <Input
+                    label="Offline hires"
+                    type="number"
+                    min={0}
+                    max={job.numberOfOpenings}
+                    className="w-32"
+                    value={
+                      offlineHiresInput !== ''
+                        ? offlineHiresInput
+                        : String(job.offlineHiresCount ?? 0)
                     }
-                    offlineHiresMutation.mutate(next);
-                  }}
-                  tooltip="Save the number of hires made outside Hire Adda"
-                >
-                  Save
-                </Button>
-              </div>
+                    onChange={(e) => setOfflineHiresInput(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    isLoading={offlineHiresMutation.isPending}
+                    disabled={
+                      offlineHiresInput === '' ||
+                      Number(offlineHiresInput) === (job.offlineHiresCount ?? 0)
+                    }
+                    onClick={() => {
+                      const next = Number(offlineHiresInput);
+                      if (!Number.isFinite(next) || next < 0) {
+                        showToast.error('Enter a valid number of offline hires');
+                        return;
+                      }
+                      offlineHiresMutation.mutate(next);
+                    }}
+                    tooltip="Save the number of hires made outside Hire Adda"
+                  >
+                    Save
+                  </Button>
+                </div>
+              )}
             </div>
           </Card>
         )}
@@ -471,7 +483,7 @@ export default function JobDetailPage() {
                     this job to stop receiving new applications.
                   </p>
                 </div>
-                {!synced && (
+                {!synced && canManageJobs && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -1189,125 +1201,130 @@ export default function JobDetailPage() {
         )}
 
         {/* Recent Applications */}
-        <Card>
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[var(--text)]">Recent Applications</h2>
-            <Tooltip content="View all applications for this job">
-              <Link href={ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  rightIcon={<ChevronRight className="h-4 w-4" />}
-                  tooltip="View all applications"
-                >
-                  View All
-                </Button>
-              </Link>
-            </Tooltip>
-          </div>
-
-          {appsLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <Skeleton key={i} variant="card" />
-              ))}
-            </div>
-          ) : applications.length > 0 ? (
-            <div className="space-y-3">
-              {applications.map((app) => {
-                const candidate = app.candidate;
-                const user = candidate?.user;
-                const name =
-                  [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
-                  user?.email ||
-                  'Unknown';
-                const badgeColor =
-                  statusColorMap[APPLICATION_STATUS_COLORS[app.status] || 'neutral'] || 'neutral';
-
-                return (
-                  <div
-                    key={app.id}
-                    className="flex flex-col gap-3 rounded-lg border border-[var(--border)] p-4 sm:flex-row sm:items-center sm:justify-between"
+        {canSeeApplicants && (
+          <Card>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[var(--text)]">Recent Applications</h2>
+              <Tooltip content="View all applications for this job">
+                <Link href={ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    rightIcon={<ChevronRight className="h-4 w-4" />}
+                    tooltip="View all applications"
                   >
-                    <div className="min-w-0">
-                      <Tooltip content="View candidate profile">
-                        <Link
-                          href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate?.id || '')}
-                          className="hover:text-primary font-medium text-[var(--text)] hover:underline"
-                        >
-                          {name}
-                        </Link>
-                      </Tooltip>
-                      {candidate?.headline && (
-                        <p className="text-sm text-[var(--text-muted)]">{candidate.headline}</p>
-                      )}
-                      <div className="mt-1 flex items-center gap-3 text-xs text-[var(--text-muted)]">
-                        {candidate?.experienceYears !== undefined && (
-                          <span>{candidate.experienceYears} yrs exp</span>
+                    View All
+                  </Button>
+                </Link>
+              </Tooltip>
+            </div>
+
+            {appsLoading ? (
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} variant="card" />
+                ))}
+              </div>
+            ) : applications.length > 0 ? (
+              <div className="space-y-3">
+                {applications.map((app) => {
+                  const candidate = app.candidate;
+                  const user = candidate?.user;
+                  const name =
+                    [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+                    user?.email ||
+                    'Unknown';
+                  const badgeColor =
+                    statusColorMap[APPLICATION_STATUS_COLORS[app.status] || 'neutral'] || 'neutral';
+
+                  return (
+                    <div
+                      key={app.id}
+                      className="flex flex-col gap-3 rounded-lg border border-[var(--border)] p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <Tooltip content="View candidate profile">
+                          <Link
+                            href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate?.id || '')}
+                            className="hover:text-primary font-medium text-[var(--text)] hover:underline"
+                          >
+                            {name}
+                          </Link>
+                        </Tooltip>
+                        {candidate?.headline && (
+                          <p className="text-sm text-[var(--text-muted)]">{candidate.headline}</p>
                         )}
-                        <span>Applied {formatRelativeDate(app.appliedAt)}</span>
+                        <div className="mt-1 flex items-center gap-3 text-xs text-[var(--text-muted)]">
+                          {candidate?.experienceYears !== undefined && (
+                            <span>{candidate.experienceYears} yrs exp</span>
+                          )}
+                          <span>Applied {formatRelativeDate(app.appliedAt)}</span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {app.matchScore !== null && (
+                          <span className="text-primary text-xs font-medium">
+                            {Math.round(app.matchScore)}% match
+                          </span>
+                        )}
+                        <Badge variant={badgeColor} size="sm">
+                          {APPLICATION_STATUS_LABELS[app.status] || app.status}
+                        </Badge>
+                        {app.status === 'APPLIED' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              statusMutation.mutate({
+                                applicationId: app.id,
+                                status: 'SHORTLISTED',
+                              })
+                            }
+                            disabled={statusMutation.isPending}
+                            tooltip="Shortlist this candidate"
+                          >
+                            <Star className="mr-1 h-3 w-3" /> Shortlist
+                          </Button>
+                        )}
+                        {app.status === 'SHORTLISTED' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              statusMutation.mutate({ applicationId: app.id, status: 'SELECTED' })
+                            }
+                            disabled={statusMutation.isPending}
+                            tooltip="Select this candidate"
+                          >
+                            <UserCheck className="mr-1 h-3 w-3" /> Select
+                          </Button>
+                        )}
+                        {['APPLIED', 'SHORTLISTED', 'SELECTED'].includes(app.status) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              statusMutation.mutate({ applicationId: app.id, status: 'REJECTED' })
+                            }
+                            disabled={statusMutation.isPending}
+                            className="text-[var(--error)]"
+                            tooltip="Reject this candidate"
+                          >
+                            <UserX className="h-3 w-3" />
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {app.matchScore !== null && (
-                        <span className="text-primary text-xs font-medium">
-                          {Math.round(app.matchScore)}% match
-                        </span>
-                      )}
-                      <Badge variant={badgeColor} size="sm">
-                        {APPLICATION_STATUS_LABELS[app.status] || app.status}
-                      </Badge>
-                      {app.status === 'APPLIED' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            statusMutation.mutate({ applicationId: app.id, status: 'SHORTLISTED' })
-                          }
-                          disabled={statusMutation.isPending}
-                          tooltip="Shortlist this candidate"
-                        >
-                          <Star className="mr-1 h-3 w-3" /> Shortlist
-                        </Button>
-                      )}
-                      {app.status === 'SHORTLISTED' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            statusMutation.mutate({ applicationId: app.id, status: 'SELECTED' })
-                          }
-                          disabled={statusMutation.isPending}
-                          tooltip="Select this candidate"
-                        >
-                          <UserCheck className="mr-1 h-3 w-3" /> Select
-                        </Button>
-                      )}
-                      {['APPLIED', 'SHORTLISTED', 'SELECTED'].includes(app.status) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            statusMutation.mutate({ applicationId: app.id, status: 'REJECTED' })
-                          }
-                          disabled={statusMutation.isPending}
-                          className="text-[var(--error)]"
-                          tooltip="Reject this candidate"
-                        >
-                          <UserX className="h-3 w-3" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-              No applications received yet.
-            </p>
-          )}
-        </Card>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
+                No applications received yet.
+              </p>
+            )}
+          </Card>
+        )}
 
         {/* Deactivate Modal */}
         <Modal

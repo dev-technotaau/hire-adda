@@ -9,6 +9,13 @@ import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Pagination from '@/components/ui/Pagination';
 import {
+  DataTable,
+  TableSearch,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
+import {
   superAdminBillingService,
   type AdminSettlement,
 } from '@/services/super-admin-billing.service';
@@ -34,12 +41,20 @@ export default function SuperAdminSettlements() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(100);
   const [total, setTotal] = useState(0);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
     try {
-      const res = await superAdminBillingService.listSettlementsAdmin({ page, limit });
+      const res = await superAdminBillingService.listSettlementsAdmin({
+        page,
+        limit,
+        search: debounced.trim() || undefined,
+        ...sortParams(sort),
+      });
       setItems(res.items);
       setTotal(res.total ?? 0);
     } catch (err) {
@@ -51,7 +66,13 @@ export default function SuperAdminSettlements() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, limit]);
+  }, [page, limit, debounced, sort]);
+
+  // 350ms search debounce
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
 
   async function sync() {
     setSyncing(true);
@@ -66,6 +87,105 @@ export default function SuperAdminSettlements() {
   }
 
   const totalNet = items.reduce((s, x) => s + x.netPaise, 0);
+
+  const sum = (rows: AdminSettlement[], pick: (s: AdminSettlement) => number) =>
+    formatPaise(rows.reduce((total, s) => total + pick(s), 0));
+  const columns: DataTableColumn<AdminSettlement>[] = [
+    {
+      id: 'razorpayId',
+      header: 'Razorpay id',
+      sortKey: 'razorpaySettlementId',
+      value: (s) => s.razorpaySettlementId,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (s) => s.razorpaySettlementId,
+      footer: () => 'This page',
+      footerClassName: 'py-2.5 text-xs text-[var(--text-muted)] uppercase',
+    },
+    {
+      id: 'settledOn',
+      header: 'Settled on',
+      type: 'date',
+      sortKey: 'settledOnDate',
+      value: (s) => s.settledOnDate,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 text-xs',
+      cell: (s) => new Date(s.settledOnDate).toLocaleDateString('en-IN'),
+    },
+    {
+      id: 'utr',
+      header: 'UTR',
+      sortKey: 'utr',
+      value: (s) => s.utr,
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5 font-mono text-xs',
+      cell: (s) => s.utr ?? '—',
+    },
+    {
+      id: 'gross',
+      header: 'Gross',
+      type: 'number',
+      sortKey: 'amountPaise',
+      value: (s) => s.amountPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right',
+      cell: (s) => formatPaise(s.amountPaise),
+      footer: (rows) => sum(rows, (s) => s.amountPaise),
+      footerClassName: 'py-2.5 text-right',
+    },
+    {
+      id: 'fees',
+      header: 'Fees',
+      type: 'number',
+      sortKey: 'feesPaise',
+      value: (s) => s.feesPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right text-[var(--text-muted)]',
+      cell: (s) => formatPaise(s.feesPaise),
+      footer: (rows) => sum(rows, (s) => s.feesPaise),
+      footerClassName: 'py-2.5 text-right text-[var(--text-muted)]',
+    },
+    {
+      id: 'tax',
+      header: 'Tax',
+      type: 'number',
+      sortKey: 'taxPaise',
+      value: (s) => s.taxPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right text-[var(--text-muted)]',
+      cell: (s) => formatPaise(s.taxPaise),
+      footer: (rows) => sum(rows, (s) => s.taxPaise),
+      footerClassName: 'py-2.5 text-right text-[var(--text-muted)]',
+    },
+    {
+      id: 'net',
+      header: 'Net',
+      type: 'number',
+      sortKey: 'netPaise',
+      value: (s) => s.netPaise / 100,
+      headerClassName: 'py-2 text-right',
+      cellClassName: 'py-2.5 text-right font-semibold',
+      cell: (s) => formatPaise(s.netPaise),
+      footer: (rows) => sum(rows, (s) => s.netPaise),
+      footerClassName: 'py-2.5 text-right font-semibold',
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (s) => s.status.toLowerCase(),
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (s) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[s.status]}`}
+        >
+          {s.status.toLowerCase()}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.settlements.view">
@@ -95,51 +215,39 @@ export default function SuperAdminSettlements() {
         )}
         {!loading && !error && (
           <Card padding="md">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase">
-                <tr>
-                  <th className="py-2">Razorpay id</th>
-                  <th className="py-2">Settled on</th>
-                  <th className="py-2">UTR</th>
-                  <th className="py-2 text-right">Gross</th>
-                  <th className="py-2 text-right">Fees</th>
-                  <th className="py-2 text-right">Tax</th>
-                  <th className="py-2 text-right">Net</th>
-                  <th className="py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((s) => (
-                  <tr key={s.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{s.razorpaySettlementId}</td>
-                    <td className="py-2.5 text-xs">
-                      {new Date(s.settledOnDate).toLocaleDateString('en-IN')}
-                    </td>
-                    <td className="py-2.5 font-mono text-xs">{s.utr ?? '—'}</td>
-                    <td className="py-2.5 text-right">{formatPaise(s.amountPaise)}</td>
-                    <td className="py-2.5 text-right text-[var(--text-muted)]">
-                      {formatPaise(s.feesPaise)}
-                    </td>
-                    <td className="py-2.5 text-right text-[var(--text-muted)]">
-                      {formatPaise(s.taxPaise)}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold">{formatPaise(s.netPaise)}</td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[s.status]}`}
-                      >
-                        {s.status.toLowerCase()}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {items.length === 0 && (
-              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-                No settlements yet — they appear T+2/T+3 after Razorpay payouts.
-              </p>
-            )}
+            <DataTable
+              id="sa-billing-settlements"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(s) => s.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              toolbarStart={
+                <TableSearch
+                  value={search}
+                  onChange={(v) => {
+                    setSearch(v);
+                    setPage(1);
+                  }}
+                  placeholder="Search Razorpay id or UTR"
+                />
+              }
+              exportCsv="settlements"
+              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+              footerRowClassName={items.length > 1 ? 'border-t border-[var(--border)]' : 'hidden'}
+              emptyText={
+                debounced.trim()
+                  ? 'No settlements match the search.'
+                  : 'No settlements yet — they appear T+2/T+3 after Razorpay payouts.'
+              }
+            />
             {total > 0 && (
               <div className="mt-4 border-t border-[var(--border)] pt-4">
                 <Pagination

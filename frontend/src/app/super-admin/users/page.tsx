@@ -20,6 +20,8 @@ import {
   Bell,
   X,
   Filter,
+  BadgeCheck,
+  Mail,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
@@ -30,6 +32,12 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
@@ -37,6 +45,7 @@ import CreateUserModal from '@/components/super-admin/CreateUserModal';
 import Dropdown from '@/components/ui/Dropdown';
 import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
+import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
@@ -44,7 +53,7 @@ import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, debounce } from '@/lib/utils';
+import { formatDate, debounce, userPicture } from '@/lib/utils';
 import type { UserListItem } from '@/types/admin';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -103,6 +112,7 @@ export default function SuperAdminUsersPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   // Bulk selection
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
@@ -159,6 +169,7 @@ export default function SuperAdminUsersPage() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [isResending, setIsResending] = useState(false);
+  const [isSendingResetLink, setIsSendingResetLink] = useState(false);
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -206,6 +217,22 @@ export default function SuperAdminUsersPage() {
     setResendTimer(0);
   };
 
+  // The account chooses its own new password from a one-hour emailed link
+  const handleSendResetLink = async () => {
+    if (!resetPwTarget) return;
+    setIsSendingResetLink(true);
+    try {
+      await adminService.sendPasswordResetLink(resetPwTarget.id);
+      showToast.success(`Password reset link sent to ${resetPwTarget.email}`);
+      closeResetPwModal();
+    } catch (err) {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || "The reset link couldn't be sent");
+    } finally {
+      setIsSendingResetLink(false);
+    }
+  };
+
   const filters: Record<string, string | number | string[] | undefined> = {
     page,
     limit: pageSize,
@@ -216,6 +243,7 @@ export default function SuperAdminUsersPage() {
     ...(profileCompletenessMax !== undefined && { profileCompletenessMax }),
     ...(lastActiveFilter && { lastActive: lastActiveFilter }),
     ...(verifiedFilters.length > 0 && { verified: verifiedFilters }),
+    ...sortParams(sort),
   };
 
   const { data, isLoading } = useQuery({
@@ -430,6 +458,184 @@ export default function SuperAdminUsersPage() {
         return 'neutral';
     }
   };
+
+  const th = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+  const userColumns: DataTableColumn<UserListItem>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      sortKey: 'name',
+      value: (user) =>
+        user.firstName && user.lastName
+          ? `${user.firstName} ${user.lastName}`
+          : user.firstName || 'N/A',
+      exportValue: (user) =>
+        [
+          user.firstName && user.lastName
+            ? `${user.firstName} ${user.lastName}`
+            : user.firstName || 'N/A',
+          user.role === 'EMPLOYER' ? user.companyProfile?.companyName : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
+      cell: (user) => (
+        <div className="flex items-center gap-3">
+          <Avatar
+            src={userPicture(user)}
+            firstName={user.firstName}
+            lastName={user.lastName}
+            size="sm"
+          />
+          <div className="min-w-0">
+            <Tooltip content="View user details">
+              <Link
+                href={ROUTES.SUPER_ADMIN.USER_DETAIL(user.id)}
+                className="hover:text-primary cursor-pointer transition-colors"
+              >
+                {user.firstName && user.lastName
+                  ? `${user.firstName} ${user.lastName}`
+                  : user.firstName || 'N/A'}
+              </Link>
+            </Tooltip>
+            {user.role === 'EMPLOYER' && user.companyProfile?.companyName && (
+              <p className="flex items-center gap-1 text-xs font-normal text-[var(--text-muted)]">
+                {user.companyProfile.companyName}
+                {user.companyProfile.isVerified && (
+                  <Tooltip content="Verified company">
+                    <span aria-label="Verified company">
+                      <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
+                    </span>
+                  </Tooltip>
+                )}
+              </p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      sortKey: 'email',
+      value: (user) => user.email,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+      cell: (user) => user.email,
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      type: 'enum',
+      sortKey: 'role',
+      value: (user) => ROLE_LABELS[user.role] || user.role,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) => (
+        <Badge variant={getRoleBadgeVariant(user.role)} size="sm">
+          {ROLE_LABELS[user.role] || user.role}
+        </Badge>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (user) => (user.isSuspended ? 'Suspended' : user.isActive ? 'Active' : 'Inactive'),
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) =>
+        user.isSuspended ? (
+          <Badge variant="error" size="sm">
+            Suspended
+          </Badge>
+        ) : user.isActive ? (
+          <Badge variant="success" size="sm">
+            Active
+          </Badge>
+        ) : (
+          <Badge variant="neutral" size="sm">
+            Inactive
+          </Badge>
+        ),
+    },
+    {
+      id: 'verified',
+      header: 'Verified',
+      type: 'boolean',
+      sortKey: 'verified',
+      value: (user) => user.isEmailVerified,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) =>
+        user.isEmailVerified ? (
+          <Badge variant="success" size="sm">
+            Yes
+          </Badge>
+        ) : (
+          <Badge variant="neutral" size="sm">
+            No
+          </Badge>
+        ),
+    },
+    {
+      id: 'lastLogin',
+      header: 'Last Login',
+      type: 'date',
+      sortKey: 'lastLoginAt',
+      value: (user) => user.lastLoginAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'),
+    },
+    {
+      id: 'lastActive',
+      header: 'Last Active',
+      type: 'date',
+      sortKey: 'lastActiveAt',
+      defaultHidden: true,
+      value: (user) => user.lastActiveAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.lastActiveAt ? formatDate(user.lastActiveAt) : 'Never'),
+    },
+    {
+      id: 'joined',
+      header: 'Joined',
+      type: 'date',
+      sortKey: 'createdAt',
+      defaultHidden: true,
+      value: (user) => user.createdAt,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (user) => (user.createdAt ? formatDate(user.createdAt) : '—'),
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      pin: 'end',
+      headerClassName: 'px-4 py-3 text-right font-medium text-[var(--text-secondary)]',
+      cellClassName: 'px-4 py-3 text-right',
+      cell: (user) => (
+        <Dropdown
+          align="right"
+          trigger={
+            <Tooltip content="User actions">
+              <button
+                type="button"
+                className="cursor-pointer rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          }
+          items={getUserActions(user)}
+        />
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout
@@ -732,13 +938,18 @@ export default function SuperAdminUsersPage() {
               ))}
             </div>
           ) : users.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)]">
-                    <th className="w-12 px-4 py-3">
+            <div>
+              <DataTable
+                id="sa-users"
+                mode="server"
+                data={users}
+                columns={[
+                  {
+                    id: 'select',
+                    header: (
                       <input
                         type="checkbox"
+                        aria-label="Select every user on this page"
                         checked={users.length > 0 && selectedUserIds.size === users.length}
                         onChange={(e) => {
                           if (e.target.checked) {
@@ -749,116 +960,44 @@ export default function SuperAdminUsersPage() {
                         }}
                         className="h-4 w-4 rounded border-[var(--border)]"
                       />
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Name
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Email
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Role
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Status
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Verified
-                    </th>
-                    <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                      Last Login
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {users.map((user) => (
-                    <tr key={user.id} className="transition-colors hover:bg-[var(--bg-secondary)]">
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedUserIds.has(user.id)}
-                          onChange={(e) => {
-                            const newSelected = new Set(selectedUserIds);
-                            if (e.target.checked) {
-                              newSelected.add(user.id);
-                            } else {
-                              newSelected.delete(user.id);
-                            }
-                            setSelectedUserIds(newSelected);
-                          }}
-                          className="h-4 w-4 rounded border-[var(--border)]"
-                        />
-                      </td>
-                      <td className="px-4 py-3 font-medium text-[var(--text)]">
-                        <Tooltip content="View user details">
-                          <Link
-                            href={ROUTES.SUPER_ADMIN.USER_DETAIL(user.id)}
-                            className="hover:text-primary cursor-pointer transition-colors"
-                          >
-                            {user.firstName && user.lastName
-                              ? `${user.firstName} ${user.lastName}`
-                              : user.firstName || 'N/A'}
-                          </Link>
-                        </Tooltip>
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-secondary)]">{user.email}</td>
-                      <td className="px-4 py-3">
-                        <Badge variant={getRoleBadgeVariant(user.role)} size="sm">
-                          {ROLE_LABELS[user.role] || user.role}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        {user.isSuspended ? (
-                          <Badge variant="error" size="sm">
-                            Suspended
-                          </Badge>
-                        ) : user.isActive ? (
-                          <Badge variant="success" size="sm">
-                            Active
-                          </Badge>
-                        ) : (
-                          <Badge variant="neutral" size="sm">
-                            Inactive
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {user.isEmailVerified ? (
-                          <Badge variant="success" size="sm">
-                            Yes
-                          </Badge>
-                        ) : (
-                          <Badge variant="neutral" size="sm">
-                            No
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-muted)]">
-                        {user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Never'}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Dropdown
-                          align="right"
-                          trigger={
-                            <Tooltip content="User actions">
-                              <button
-                                type="button"
-                                className="cursor-pointer rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                              >
-                                <MoreVertical className="h-4 w-4" />
-                              </button>
-                            </Tooltip>
+                    ),
+                    label: 'Select',
+                    pin: 'start',
+                    headerClassName: 'w-12 px-4 py-3',
+                    cellClassName: 'px-4 py-3',
+                    cell: (user) => (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${user.email}`}
+                        checked={selectedUserIds.has(user.id)}
+                        onChange={(e) => {
+                          const newSelected = new Set(selectedUserIds);
+                          if (e.target.checked) {
+                            newSelected.add(user.id);
+                          } else {
+                            newSelected.delete(user.id);
                           }
-                          items={getUserActions(user)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          setSelectedUserIds(newSelected);
+                        }}
+                        className="h-4 w-4 rounded border-[var(--border)]"
+                      />
+                    ),
+                  },
+                  ...userColumns,
+                ]}
+                rowKey={(user) => user.id}
+                exportCsv="users"
+                serverSort={{
+                  value: sort,
+                  onChange: (next) => {
+                    setSort(next);
+                    setPage(1);
+                  },
+                }}
+                headRowClassName="border-b border-[var(--border)]"
+                bodyClassName="divide-y divide-[var(--border)]"
+                rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+              />
             </div>
           ) : (
             <EmptyState
@@ -1095,12 +1234,35 @@ export default function SuperAdminUsersPage() {
           }
         >
           {resetStep === 'send' ? (
-            <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
-              <p className="text-sm text-[var(--text-secondary)]">
-                A 6-digit verification code will be sent to <strong>{resetPwTarget?.email}</strong>{' '}
-                to confirm the password reset. This will revoke all their active sessions.
-              </p>
+            <div className="space-y-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+                <p className="text-sm text-[var(--text-secondary)]">
+                  A 6-digit verification code will be sent to{' '}
+                  <strong>{resetPwTarget?.email}</strong> to confirm the password reset. This will
+                  revoke all their active sessions.
+                </p>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] px-4 py-3">
+                <p className="text-sm font-medium text-[var(--text)]">
+                  Or let them choose it themselves
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Email them a link, valid for one hour, to set a new password. Nobody at Hire Adda
+                  sees it, and it signs them out everywhere once used.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  leftIcon={<Mail className="h-4 w-4" />}
+                  onClick={handleSendResetLink}
+                  isLoading={isSendingResetLink}
+                  tooltip="Email a one-hour password reset link"
+                >
+                  Email a Reset Link
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-5">

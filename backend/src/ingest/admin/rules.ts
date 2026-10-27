@@ -24,7 +24,8 @@ import {
 import { normaliseForMatch } from '../pipeline/text';
 import { ExternalCloseReason, addVersion, closeRecord } from '../persist/lifecycle';
 import { startBulk } from '../warehouse/bulk';
-import { csvList, pageArgs, paged } from './util';
+import { csvList, pageArgs, paged, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * The Rules page (master §9.5–§9.6; free-routes §3.10): mapping rules with a
@@ -67,7 +68,20 @@ export async function listRules(f: z.infer<typeof ruleFilterSchema>) {
   const [items, total] = await Promise.all([
     prisma.jobMappingRule.findMany({
       where,
-      orderBy: [{ field: 'asc' }, { priority: 'asc' }, { createdAt: 'asc' }],
+      orderBy: listOrderBy<Prisma.JobMappingRuleOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          field: (o) => [{ field: o }, { priority: 'asc' }],
+          match: (o) => [{ matchType: o }, { pattern: o }],
+          scope: (o) => ({ source: { displayName: o } }),
+          priority: (o) => ({ priority: o }),
+          hits: (o) => ({ hits: o }),
+          enabled: (o) => ({ enabled: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        [{ field: 'asc' }, { priority: 'asc' }, { createdAt: 'asc' }],
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       include: { source: { select: { key: true, displayName: true } } },
@@ -313,7 +327,19 @@ export async function listBlocklist(f: z.infer<typeof blocklistFilterSchema>) {
   const [items, total, byType] = await Promise.all([
     prisma.ingestBlocklist.findMany({
       where,
-      orderBy: [{ type: 'asc' }, { value: 'asc' }],
+      orderBy: listOrderBy<Prisma.IngestBlocklistOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          type: (o) => [{ type: o }, { value: 'asc' }],
+          value: (o) => ({ value: o }),
+          scope: (o) => ({ scope: o }),
+          reason: (o) => ({ reason: o }),
+          expiresAt: (o) => ({ expiresAt: { sort: o, nulls: 'last' } }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        [{ type: 'asc' }, { value: 'asc' }],
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
     }),

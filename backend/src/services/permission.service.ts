@@ -3,6 +3,7 @@ import prisma from '../config/prisma';
 import redis from '../config/redis';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
+import { AuditService } from './audit.service';
 import {
   ALL_PERMISSION_KEYS,
   GRANTABLE_PERMISSION_KEYS,
@@ -757,21 +758,51 @@ export async function sweepExpired(): Promise<{ grants: number; assignments: num
  * keys to get a working account. Each is a coherent job description, not a
  * grab-bag.
  *
- * They are `isSystem` (undeletable, cloneable) and are created ONLY if
- * absent — an operator who edits "Support Agent" keeps their edits across
- * every subsequent deploy. We never overwrite.
+ * They are `isSystem` (undeletable, cloneable). What a deploy may change on
+ * an existing one is deliberately small (`ensureSystemRoles`): keys added to
+ * a definition here are added to the role once, keys an operator removed
+ * are never put back, and nothing is ever taken away. A description is
+ * replaced only while it still reads as one we shipped.
  *
- * Note what is deliberately absent: none of them include `billing.refunds.*`,
- * `platform.system_config.edit`, or anything that moves money or changes
- * platform behaviour. Those are grants a human should make consciously.
+ * Settings and platform behaviour stay out of every role
+ * (`platform.system_config.edit` and each area's own settings), as do full
+ * exports of users and jobs: grants a human should make consciously. The one
+ * role that moves money is Billing Operations: working refunds is its job,
+ * and its description says so.
  */
-const SYSTEM_ROLES: Array<{
+interface SystemRoleSpec {
   name: string;
   slug: string;
   description: string;
+  /** Descriptions shipped before: replaced while the role still has one */
+  previousDescriptions?: string[];
   color: string;
   keys: string[];
-}> = [
+}
+
+/** Assisted Hiring work that every specialist does. */
+const ASSISTED_HIRING_WORK = [
+  'assisted_hiring.view',
+  'assisted_hiring.claim',
+  'assisted_hiring.edit',
+  'assisted_hiring.workflow.schedule_call',
+  'assisted_hiring.workflow.start',
+  'assisted_hiring.workflow.deliver',
+  'assisted_hiring.workflow.complete',
+  'assisted_hiring.workflow.extend',
+  'assisted_hiring.profiles',
+  'assisted_hiring.notes',
+  'assisted_hiring.messages',
+  'assisted_hiring.job_post',
+  // The off-platform CV library is a source for the shortlist
+  'resume_watermark.off_platform.view',
+  // Posting the role for the company, then finishing it on the edit page
+  'jobs.listing.view',
+  'jobs.authoring.create',
+  'jobs.authoring.edit',
+];
+
+const SYSTEM_ROLES: SystemRoleSpec[] = [
   {
     name: 'Support Agent',
     slug: 'support-agent',
@@ -799,7 +830,10 @@ const SYSTEM_ROLES: Array<{
     name: 'Content Moderator',
     slug: 'content-moderator',
     description:
+      'Polices job posts, reviews, flagged content, verifications and company claims and integrity cases, with the uploaded documents. Can approve, reject and flag, and delete reviews, but not restrict or remove accounts.',
+    previousDescriptions: [
       'Polices job posts, reviews and flagged content. Can approve, reject and flag — and delete reviews, but not accounts.',
+    ],
     color: 'amber',
     keys: [
       'jobs.listing.view',
@@ -808,8 +842,17 @@ const SYSTEM_ROLES: Array<{
       'reviews',
       'verifications.candidate',
       'verifications.employer',
+      // Approving a verification means reading what was uploaded
+      'verifications.documents.view',
       'curated_listings',
       'analytics.overview',
+      // The company trust queues; holds, restrictions and the blocklist are
+      // Company Trust & Safety's
+      'company_claims.view',
+      'company_claims.documents',
+      'company_claims.decide',
+      'company_integrity.view',
+      'company_integrity.decide',
     ],
   },
   {
@@ -842,7 +885,10 @@ const SYSTEM_ROLES: Array<{
     name: 'Billing Operations',
     slug: 'billing-operations',
     description:
+      'Reads the financial centre and works refunds (approving one sends the money back), disputes and quotes. Cannot edit the plan catalogue or billing settings.',
+    previousDescriptions: [
       'Reads the financial centre and works refunds, disputes and quotes. Cannot edit the plan catalogue or billing settings.',
+    ],
     color: 'emerald',
     keys: [
       'billing.dashboard',
@@ -864,11 +910,21 @@ const SYSTEM_ROLES: Array<{
     name: 'Read Only Auditor',
     slug: 'read-only-auditor',
     description:
+      'Sees every queue, record, setting and log, and changes nothing. Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes and sign-in sessions.',
+    previousDescriptions: [
       'Sees everything that can be seen and changes nothing. Useful for compliance reviews and onboarding.',
+    ],
     color: 'slate',
     keys: [
       'users.candidates.account.view',
+      'users.candidates.activity.applications',
+      'users.candidates.activity.verifications',
+      'users.candidates.activity.audit',
       'users.employers.account.view',
+      'users.employers.company.view',
+      'users.employers.activity.jobs',
+      'users.employers.activity.verifications',
+      'users.employers.activity.audit',
       'jobs.listing.view',
       'jobs.applications.view',
       'jobs.applications.stats',
@@ -876,62 +932,502 @@ const SYSTEM_ROLES: Array<{
       'verifications.employer.view',
       'moderation.keywords.view',
       'reviews.view',
+      'reviews.reports.view',
       'support.tickets.view',
       'support.tickets.view_all',
+      'support.contact.view',
+      'support.macros.view',
+      'support.automation.view',
+      'support.settings.view',
+      'support.enquiries.view',
       'support.analytics',
       'whatsapp.inbox.view',
+      'whatsapp.templates.view',
+      'whatsapp.templates.analytics',
+      'whatsapp.campaigns.view',
+      'whatsapp.campaigns.analytics',
+      'whatsapp.segments.view',
+      'whatsapp.suppression.view',
+      'whatsapp.channels.view',
       'whatsapp.analytics.view',
+      'whatsapp.settings.view',
       'email.inbox.view',
+      'email.sets.view',
+      'email.segments.view',
+      'email.templates.view',
+      'email.templates.versions',
+      'email.templates.preview',
+      'email.campaigns.view',
+      'email.campaigns.analytics',
+      'email.senders.view',
+      'email.suppression.view',
+      'email.unsubscribes.view',
       'email.analytics.view',
+      'email.bulk_jobs.view',
+      'email.settings.view',
       'billing.dashboard',
+      'billing.orders.view',
+      'billing.transactions.view',
+      'billing.subscriptions.view',
+      'billing.invoices.view',
+      'billing.refunds.view',
+      'billing.settlements.view',
+      'billing.disputes.view',
+      'billing.plans.view',
+      'billing.coupons.view',
+      'billing.coupons.analytics',
+      'billing.quotes.view',
+      'billing.fraud.view',
+      'billing.entitlements.view',
+      'billing.ledger.view',
+      'billing.webhooks.view',
       'billing.audit',
+      'billing.settings.view',
       'vendors.view',
-      'teams.view',
+      'vendors.reviews.view',
+      'vendors.analytics',
+      'assisted_hiring.view',
+      'curated_listings.view',
+      'resume_watermark.config.view',
       'follows.view',
       'follows.stats',
+      'teams.view',
+      'company_claims.view',
+      'company_integrity.view',
       'analytics',
+      'reports.view',
+      'reports.jobs_monitor.view',
       'platform.audit_logs.view',
+      'platform.feature_flags.view',
+      'platform.system_config.view',
+      'platform.email_templates.view',
+      'platform.email_templates.preview',
+      'external_jobs.overview.view',
+      'external_jobs.routes.view',
+      'external_jobs.sources.view',
+      'external_jobs.boards.view',
+      'external_jobs.schedules.view',
+      'external_jobs.runs.view',
+      'external_jobs.warehouse.view',
+      'external_jobs.review.view',
+      'external_jobs.duplicates.view',
+      'external_jobs.jobs.view',
+      'external_jobs.changes.view',
+      'external_jobs.notices.view',
+      'external_jobs.companies.view',
+      'external_jobs.rules.view',
+      'external_jobs.government.view',
+      'external_jobs.reports.view',
+      'external_jobs.analytics.view',
+      'external_jobs.settings.view',
+    ],
+  },
+  {
+    name: 'Assisted Hiring Specialist',
+    slug: 'assisted-hiring-specialist',
+    description:
+      'Works Assisted Hiring requests: takes them, books the requirement call, builds and delivers the shortlist, posts the job for the company and messages it. Cannot assign others, cancel a request, open one without an order or change settings.',
+    color: 'cyan',
+    keys: ASSISTED_HIRING_WORK,
+  },
+  {
+    name: 'Assisted Hiring Manager',
+    slug: 'assisted-hiring-manager',
+    description:
+      'Runs the Assisted Hiring desk: everything a specialist does, plus assigning requests, cancelling them and opening one for a company without an order. Settings stay a separate grant.',
+    color: 'cyan',
+    keys: [
+      ...ASSISTED_HIRING_WORK,
+      'assisted_hiring.assign',
+      'assisted_hiring.workflow',
+      'assisted_hiring.create',
+    ],
+  },
+  {
+    name: 'Company Trust & Safety',
+    slug: 'company-trust-safety',
+    description:
+      'Company claims and integrity: reviews claims and employer verifications with their documents, works duplicate and impersonation cases, holds or restricts companies and keeps the blocklist. Integrity settings and suspending accounts stay separate grants.',
+    color: 'rose',
+    keys: [
+      'company_claims',
+      'company_integrity.view',
+      'company_integrity.decide',
+      'company_integrity.restrict',
+      'company_integrity.blocklist',
+      'verifications.employer',
+      'verifications.documents.view',
+      'users.employers.account.view',
+      'users.employers.company.view',
+      'teams.view',
+      'jobs.listing.view',
+    ],
+  },
+  {
+    name: 'Hiring Enquiries',
+    slug: 'hiring-enquiries',
+    description:
+      'Answers hiring enquiries from employers (HE-…): reads them, replies, assigns and closes them, and looks up the employer and their company.',
+    color: 'blue',
+    keys: ['support.enquiries', 'users.employers.account.view', 'users.employers.company.view'],
+  },
+  {
+    name: 'External Jobs Operator',
+    slug: 'external-jobs-operator',
+    description:
+      'Runs the external jobs pipeline day to day: sources, routes, boards, schedules and runs, the warehouse, review and duplicates, live jobs, changes, notices, companies, rules, government notices and reports. Deleting, pausing routes, hiding sources, licences, confirming suspect runs, bulk actions, exports, merges and recording opt-outs stay separate grants; the engine, credentials, purge, the notice template and settings stay with super-admins.',
+    color: 'violet',
+    keys: [
+      'external_jobs.overview.view',
+      'external_jobs.routes.view',
+      'external_jobs.routes.create',
+      'external_jobs.routes.edit',
+      'external_jobs.sources.view',
+      'external_jobs.sources.create',
+      'external_jobs.sources.edit',
+      'external_jobs.sources.run',
+      'external_jobs.sources.lifecycle.pause',
+      'external_jobs.boards.view',
+      'external_jobs.boards.edit',
+      'external_jobs.boards.approve',
+      'external_jobs.schedules.view',
+      'external_jobs.schedules.edit',
+      'external_jobs.runs.view',
+      'external_jobs.runs.retry',
+      'external_jobs.warehouse.view',
+      'external_jobs.warehouse.edit',
+      'external_jobs.warehouse.publish',
+      'external_jobs.review.view',
+      'external_jobs.review.decide',
+      'external_jobs.duplicates.view',
+      'external_jobs.duplicates.decide',
+      'external_jobs.jobs.view',
+      'external_jobs.jobs.hide',
+      'external_jobs.jobs.pin',
+      'external_jobs.jobs.override',
+      'external_jobs.jobs.recheck',
+      'external_jobs.changes.view',
+      'external_jobs.changes.revert',
+      'external_jobs.notices.view',
+      'external_jobs.notices.send',
+      'external_jobs.companies.view',
+      'external_jobs.companies.edit',
+      'external_jobs.companies.claims',
+      'external_jobs.rules.view',
+      'external_jobs.rules.edit',
+      'external_jobs.government.view',
+      'external_jobs.government.edit',
+      'external_jobs.reports.view',
+      'external_jobs.reports.resolve',
+      'external_jobs.analytics.view',
+      'external_jobs.settings.view',
+    ],
+  },
+  {
+    name: 'Resume Watermark Operator',
+    slug: 'resume-watermark-operator',
+    description:
+      'Watermarks CVs: views on-platform resumes and keeps the off-platform CV library, and downloads watermarked copies one at a time. Bulk downloads, deleting and the configuration stay separate grants.',
+    color: 'slate',
+    keys: [
+      'resume_watermark.config.view',
+      'resume_watermark.on_platform.view',
+      'resume_watermark.on_platform.download',
+      'resume_watermark.off_platform.view',
+      'resume_watermark.off_platform.create',
+      'resume_watermark.off_platform.edit',
+      'resume_watermark.off_platform.upload',
+      'resume_watermark.off_platform.download',
+    ],
+  },
+  {
+    name: 'Employer Teams Support',
+    slug: 'employer-teams-support',
+    description:
+      "Helps companies with their teams: sees members, invitations and requests to join, and changes a member's role, suspends or reactivates them when asked. Removing members and changing a company's owner stay separate grants.",
+    color: 'blue',
+    keys: [
+      'teams.view',
+      'teams.manage',
+      'users.employers.account.view',
+      'users.employers.company.view',
+    ],
+  },
+  {
+    name: 'Reports & Analytics',
+    slug: 'reports-analytics',
+    description:
+      'Reads every analytics dashboard and builds, previews and generates reports (they can include personal details when asked), and follows export jobs and can cancel them. The full user and job exports stay separate grants.',
+    color: 'emerald',
+    keys: [
+      'analytics',
+      'reports.view',
+      'reports.preview',
+      'reports.generate',
+      'reports.exports.analytics',
+      'reports.jobs_monitor',
     ],
   },
 ];
 
 /**
- * Create any missing system roles. Idempotent; safe to run on every boot.
- * Never updates an existing row — operator edits win.
+ * What each of the first five roles was created with, before definitions
+ * could grow (27 Oct 2026). A role with no record of what it was given
+ * counts these as given, so a key an operator removed doesn't come back.
+ */
+const ORIGINAL_ROLE_KEYS: Record<string, string[]> = {
+  'support-agent': [
+    'users.candidates.account.view',
+    'users.candidates.activity.applications',
+    'users.employers.account.view',
+    'users.employers.activity.jobs',
+    'support.tickets.view',
+    'support.tickets.view_all',
+    'support.tickets.reply',
+    'support.tickets.notes',
+    'support.tickets.assign',
+    'support.tickets.status',
+    'support.tickets.close',
+    'support.contact.view',
+    'jobs.listing.view',
+    'analytics.overview',
+  ],
+  'content-moderator': [
+    'jobs.listing.view',
+    'jobs.moderation',
+    'moderation',
+    'reviews',
+    'verifications.candidate',
+    'verifications.employer',
+    'curated_listings',
+    'analytics.overview',
+  ],
+  'growth-marketing': [
+    'whatsapp.inbox',
+    'whatsapp.contacts',
+    'whatsapp.templates',
+    'whatsapp.campaigns',
+    'whatsapp.segments',
+    'whatsapp.automation',
+    'whatsapp.analytics',
+    'email.inbox',
+    'email.contacts',
+    'email.sets',
+    'email.segments',
+    'email.templates',
+    'email.campaigns',
+    'email.automation',
+    'email.analytics',
+    'email.bulk_jobs',
+    'analytics.overview',
+  ],
+  'billing-operations': [
+    'billing.dashboard',
+    'billing.orders',
+    'billing.transactions',
+    'billing.subscriptions.view',
+    'billing.invoices',
+    'billing.refunds',
+    'billing.settlements',
+    'billing.disputes',
+    'billing.quotes',
+    'billing.coupons.view',
+    'billing.plans.view',
+    'billing.ledger.view',
+    'billing.audit',
+  ],
+  'read-only-auditor': [
+    'users.candidates.account.view',
+    'users.employers.account.view',
+    'jobs.listing.view',
+    'jobs.applications.view',
+    'jobs.applications.stats',
+    'verifications.candidate.view',
+    'verifications.employer.view',
+    'moderation.keywords.view',
+    'reviews.view',
+    'support.tickets.view',
+    'support.tickets.view_all',
+    'support.analytics',
+    'whatsapp.inbox.view',
+    'whatsapp.analytics.view',
+    'email.inbox.view',
+    'email.analytics.view',
+    'billing.dashboard',
+    'billing.audit',
+    'vendors.view',
+    'teams.view',
+    'follows.view',
+    'follows.stats',
+    'analytics',
+    'platform.audit_logs.view',
+  ],
+};
+
+/** SystemConfig: the definition keys each system role has been given, by slug. */
+const SYSTEM_ROLES_APPLIED_KEY = 'pbac.system_roles.applied';
+const SYSTEM_ROLES_LOCK = 'pbac_system_roles';
+
+const isKeyLists = (v: unknown): v is Record<string, string[]> =>
+  Boolean(v) &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.values(v as object).every((x) => Array.isArray(x));
+
+interface SystemRoleChange {
+  roleId: string;
+  name: string;
+  created: boolean;
+  added: string[];
+  describedAgain: boolean;
+}
+
+/**
+ * Create the missing system roles and give existing ones what their
+ * definition gained since. Add-only and operator-safe:
+ *  · a definition key is added once: SystemConfig records what each role
+ *    was given, so a key an operator removed is never put back;
+ *  · nothing is ever removed, and keys an operator added stay;
+ *  · a description is replaced only while it is still one we shipped;
+ *  · a new role whose name a custom role already uses gets " (built-in)",
+ *    and a custom role holding a built-in slug is left alone.
+ * Runs on every boot under an advisory lock, so replicas starting together
+ * apply it once. Each change is audited (by the system) and the holders'
+ * permission caches dropped. Returns the number of roles created.
  */
 export async function ensureSystemRoles(createdBy = 'system'): Promise<number> {
-  let created = 0;
+  const changes: SystemRoleChange[] = [];
 
-  for (const spec of SYSTEM_ROLES) {
-    const existing = await prisma.adminRole.findUnique({ where: { slug: spec.slug } });
-    if (existing) continue;
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${SYSTEM_ROLES_LOCK}))`;
+      const record = await tx.systemConfig.findUnique({ where: { key: SYSTEM_ROLES_APPLIED_KEY } });
+      const stored = record?.value;
+      const applied: Record<string, string[]> = isKeyLists(stored) ? { ...stored } : {};
+      let recordChanged = false;
 
-    // A key that vanished from the registry in a later refactor must not
-    // block the whole role from being created.
-    const keys = spec.keys.filter(isGrantablePermission);
-    const dropped = spec.keys.length - keys.length;
-    if (dropped > 0) {
-      logger.warn(
-        `System role "${spec.name}": ${dropped} permission key(s) are no longer in the registry and were skipped.`
-      );
-    }
+      for (const spec of SYSTEM_ROLES) {
+        // A key that vanished from the registry in a later refactor must not
+        // block the whole role.
+        const keys = spec.keys.filter(isGrantablePermission);
+        if (keys.length < spec.keys.length) {
+          logger.warn(
+            `System role "${spec.name}": ${spec.keys.length - keys.length} permission key(s) are no longer in the registry and were skipped.`
+          );
+        }
 
-    await prisma.adminRole.create({
-      data: {
-        name: spec.name,
-        slug: spec.slug,
-        description: spec.description,
-        color: spec.color,
-        isSystem: true,
-        createdBy,
-        permissions: { create: keys.map((permissionKey) => ({ permissionKey })) },
+        const existing = await tx.adminRole.findUnique({
+          where: { slug: spec.slug },
+          include: { permissions: { select: { permissionKey: true } } },
+        });
+
+        if (!existing) {
+          let name = spec.name;
+          if (await tx.adminRole.findUnique({ where: { name } })) {
+            name = `${spec.name} (built-in)`;
+            if (await tx.adminRole.findUnique({ where: { name } })) {
+              logger.warn(`System role "${spec.name}": its name is taken, so it was not created.`);
+              continue;
+            }
+          }
+          const role = await tx.adminRole.create({
+            data: {
+              name,
+              slug: spec.slug,
+              description: spec.description,
+              color: spec.color,
+              isSystem: true,
+              createdBy,
+              permissions: { create: keys.map((permissionKey) => ({ permissionKey })) },
+            },
+          });
+          applied[spec.slug] = keys;
+          recordChanged = true;
+          changes.push({
+            roleId: role.id,
+            name,
+            created: true,
+            added: keys,
+            describedAgain: false,
+          });
+          continue;
+        }
+
+        if (!existing.isSystem) {
+          logger.warn(
+            `System role "${spec.name}": the custom role "${existing.name}" holds its slug, so it was left alone.`
+          );
+          continue;
+        }
+
+        const given = new Set(applied[spec.slug] ?? ORIGINAL_ROLE_KEYS[spec.slug] ?? keys);
+        const held = new Set(existing.permissions.map((p) => p.permissionKey));
+        const added = keys.filter((k) => !given.has(k) && !held.has(k));
+        if (added.length) {
+          await tx.adminRolePermission.createMany({
+            data: added.map((permissionKey) => ({ roleId: existing.id, permissionKey })),
+            skipDuplicates: true,
+          });
+        }
+        const describedAgain =
+          existing.description !== spec.description &&
+          Boolean(spec.previousDescriptions?.includes(existing.description ?? ''));
+        if (describedAgain) {
+          await tx.adminRole.update({
+            where: { id: existing.id },
+            data: { description: spec.description },
+          });
+        }
+
+        const nowGiven = [...new Set([...given, ...keys])];
+        if (applied[spec.slug]?.length !== nowGiven.length) {
+          applied[spec.slug] = nowGiven;
+          recordChanged = true;
+        }
+        if (added.length || describedAgain) {
+          changes.push({
+            roleId: existing.id,
+            name: existing.name,
+            created: false,
+            added,
+            describedAgain,
+          });
+        }
+      }
+
+      if (recordChanged) {
+        await tx.systemConfig.upsert({
+          where: { key: SYSTEM_ROLES_APPLIED_KEY },
+          create: { key: SYSTEM_ROLES_APPLIED_KEY, value: applied },
+          update: { value: applied },
+        });
+      }
+    },
+    { timeout: 30_000 }
+  );
+
+  for (const change of changes) {
+    // Roles are live-linked: holders' caches go with the change
+    if (!change.created) await invalidateRole(change.roleId);
+    await AuditService.log({
+      action: change.created ? 'ADMIN_ROLE_CREATE' : 'ADMIN_ROLE_UPDATE',
+      entity: 'AdminRole',
+      entityId: change.roleId,
+      performedBy: null,
+      details: {
+        source: 'built-in role definitions',
+        name: change.name,
+        ...(change.created ? { permissions: change.added } : { added: change.added }),
+        ...(change.describedAgain ? { description: 'updated to the current built-in text' } : {}),
       },
     });
-    created += 1;
+    logger.info(
+      change.created
+        ? `PBAC: created the system role "${change.name}" (${change.added.length} permission(s))`
+        : `PBAC: system role "${change.name}" gained ${change.added.length} permission(s)${change.describedAgain ? ' and its new description' : ''}`
+    );
   }
-
-  if (created > 0) logger.info(`PBAC: created ${created} system role(s)`);
-  return created;
+  return changes.filter((c) => c.created).length;
 }
 
 export const permissionService = {

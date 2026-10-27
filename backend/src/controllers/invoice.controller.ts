@@ -9,6 +9,7 @@ import { success, noContent } from '../utils/response';
 import { NotFoundError } from '../exceptions';
 import { prisma } from '../config/prisma';
 import type { InvoiceStatus } from '@prisma/client';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 interface ListQuery {
   page?: number;
@@ -22,7 +23,7 @@ export const listMyInvoices = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const result = await listInvoicesForUser(req.user!.id, {
+    const result = await listInvoicesForUser(billingUserIdOf(req), {
       page: req.query.page,
       limit: req.query.limit,
       status: req.query.status,
@@ -50,7 +51,7 @@ export const getMyInvoice = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const invoice = await getInvoiceForUser(req.params.id, req.user!.id);
+    const invoice = await getInvoiceForUser(req.params.id, billingUserIdOf(req));
     success(res, invoice, 'Invoice fetched');
   } catch (err) {
     next(err);
@@ -68,7 +69,7 @@ export const downloadMyInvoicePdf = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const invoice = await getInvoiceForUser(req.params.id, req.user!.id);
+    const invoice = await getInvoiceForUser(req.params.id, billingUserIdOf(req));
     if (invoice.pdfUrl) {
       res.redirect(302, invoice.pdfUrl);
       return;

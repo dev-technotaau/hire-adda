@@ -30,6 +30,12 @@ export interface PaginationParams {
   limit?: number;
 }
 
+/** Column sorting for admin lists; `sortBy` is a column the list can sort by. */
+export interface ListSortParams {
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
 export interface ApiError {
   status: 'fail' | 'error';
   message: string;

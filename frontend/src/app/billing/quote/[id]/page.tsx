@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Sparkles, CheckCircle2, Clock, AlertCircle, Building2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -27,6 +28,8 @@ const STATUS_TONE: Record<QuoteRequestStatus, string> = {
 };
 
 export default function MyQuoteDetailPage() {
+  // On a company's team, accepting an offer (and paying) needs "Buy and manage plans"
+  const billing = useBillingAccess();
   const params = useParams();
   const router = useRouter();
   const id = String(params?.id ?? '');
@@ -190,7 +193,7 @@ export default function MyQuoteDetailPage() {
                       </span>
                     </div>
 
-                    {isAcceptable && (
+                    {isAcceptable && billing.canManage && (
                       <Button
                         variant="primary"
                         className="mt-4 w-full"

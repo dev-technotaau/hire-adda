@@ -9,6 +9,7 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaKeywordRule } from '@/types/whatsapp';
+import { DataTable } from '@/components/ui/data-table';
 import type { ApiError } from '@/types/api';
 import KeywordRuleModal from './KeywordRuleModal';
 
@@ -103,81 +104,132 @@ export default function KeywordRulesManager() {
         )}
 
         {!isLoading && !isError && rules.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                  <th className="px-4 py-2.5 font-medium">Name</th>
-                  <th className="px-4 py-2.5 font-medium">Match</th>
-                  <th className="px-4 py-2.5 font-medium">Reply</th>
-                  <th className="px-4 py-2.5 font-medium">Priority</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((rule) => (
-                  <tr
-                    key={rule.id}
-                    className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
-                  >
-                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">{rule.name}</td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-mono text-[var(--text)]">{rule.match}</span>
-                      <span className="ml-1.5 text-xs text-[var(--text-muted)]">
-                        {MATCH_TYPE_LABEL[rule.matchType]}
-                      </span>
-                    </td>
-                    <td className="max-w-[18rem] px-4 py-2.5">
-                      {rule.replyTemplateId ? (
-                        <Badge variant="info">Template: {templateName(rule.replyTemplateId)}</Badge>
-                      ) : (
-                        <span className="line-clamp-2 text-[var(--text-secondary)]">
-                          {rule.replyText || '—'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">{rule.priority}</td>
-                    <td className="px-4 py-2.5">
-                      <Badge variant={rule.isActive ? 'success' : 'neutral'}>
-                        {rule.isActive ? 'Active' : 'Inactive'}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          tooltip={rule.isActive ? 'Disable' : 'Enable'}
-                          isLoading={toggleMut.isPending && toggleMut.variables?.id === rule.id}
-                          onClick={() => toggleMut.mutate(rule)}
-                        >
-                          <Power className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          tooltip="Edit"
-                          onClick={() => setEditing(rule)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          tooltip="Delete"
-                          isLoading={deleteMut.isPending && deleteMut.variables === rule.id}
-                          onClick={() => handleDelete(rule)}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            id="sa-wa-keyword-rules"
+            data={rules}
+            rowKey={(rule) => rule.id}
+            exportCsv="whatsapp-keyword-rules"
+            searchPlaceholder="Search rules…"
+            headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
+            rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+            columns={[
+              {
+                id: 'name',
+                header: 'Name',
+                value: (rule) => rule.name,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 font-medium text-[var(--text)]',
+                cell: (rule) => rule.name,
+              },
+              {
+                id: 'match',
+                header: 'Match',
+                value: (rule) => rule.match,
+                searchText: (rule) => MATCH_TYPE_LABEL[rule.matchType],
+                exportValue: (rule) => `${rule.match} (${MATCH_TYPE_LABEL[rule.matchType]})`,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5',
+                cell: (rule) => (
+                  <>
+                    <span className="font-mono text-[var(--text)]">{rule.match}</span>
+                    <span className="ml-1.5 text-xs text-[var(--text-muted)]">
+                      {MATCH_TYPE_LABEL[rule.matchType]}
+                    </span>
+                  </>
+                ),
+              },
+              {
+                id: 'matchType',
+                header: 'Match type',
+                type: 'enum',
+                filter: true,
+                defaultHidden: true,
+                value: (rule) => MATCH_TYPE_LABEL[rule.matchType],
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+                cell: (rule) => MATCH_TYPE_LABEL[rule.matchType],
+              },
+              {
+                id: 'reply',
+                header: 'Reply',
+                value: (rule) =>
+                  rule.replyTemplateId
+                    ? `Template: ${templateName(rule.replyTemplateId)}`
+                    : rule.replyText || null,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'max-w-[18rem] px-4 py-2.5',
+                cell: (rule) =>
+                  rule.replyTemplateId ? (
+                    <Badge variant="info">Template: {templateName(rule.replyTemplateId)}</Badge>
+                  ) : (
+                    <span className="line-clamp-2 text-[var(--text-secondary)]">
+                      {rule.replyText || '—'}
+                    </span>
+                  ),
+              },
+              {
+                id: 'priority',
+                header: 'Priority',
+                type: 'number',
+                value: (rule) => rule.priority,
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5 text-[var(--text-secondary)]',
+                cell: (rule) => rule.priority,
+              },
+              {
+                id: 'status',
+                header: 'Status',
+                type: 'boolean',
+                filter: true,
+                value: (rule) => rule.isActive,
+                exportValue: (rule) => (rule.isActive ? 'Active' : 'Inactive'),
+                headerClassName: 'px-4 py-2.5 font-medium',
+                cellClassName: 'px-4 py-2.5',
+                cell: (rule) => (
+                  <Badge variant={rule.isActive ? 'success' : 'neutral'}>
+                    {rule.isActive ? 'Active' : 'Inactive'}
+                  </Badge>
+                ),
+              },
+              {
+                id: 'actions',
+                header: 'Actions',
+                pin: 'end',
+                headerClassName: 'px-4 py-2.5 text-right font-medium',
+                cellClassName: 'px-4 py-2.5',
+                cell: (rule) => (
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      tooltip={rule.isActive ? 'Disable' : 'Enable'}
+                      isLoading={toggleMut.isPending && toggleMut.variables?.id === rule.id}
+                      onClick={() => toggleMut.mutate(rule)}
+                    >
+                      <Power className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      tooltip="Edit"
+                      onClick={() => setEditing(rule)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      tooltip="Delete"
+                      isLoading={deleteMut.isPending && deleteMut.variables === rule.id}
+                      onClick={() => handleDelete(rule)}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-600" />
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
         )}
       </div>
 

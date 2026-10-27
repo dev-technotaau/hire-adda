@@ -11,6 +11,7 @@ import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable } from '@/components/ui/data-table';
 import type { LegalBasis, PublishMode, SourceCategory } from '@/types/external-jobs';
 import {
   ErrorBox,
@@ -298,49 +299,89 @@ export default function RouteDetailPage() {
         }
         bodyClassName="p-0"
       >
-        <div className="overflow-x-auto">
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Source</th>
-                <th className={T.th}>Medium</th>
-                <th className={T.th}>Status</th>
-                <th className={T.th}>Publish mode</th>
-                <th className={T.th}>Live</th>
-                <th className={T.th}>Last success</th>
-              </tr>
-            </thead>
-            <tbody>
-              {route.sources.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--text-muted)]">
-                    No sources under this route yet.
-                  </td>
-                </tr>
-              )}
-              {route.sources.map((s) => (
-                <tr key={s.id} className={T.row}>
-                  <td className={T.td}>
+        <div className="p-3">
+          <DataTable
+            id="xj-route-sources"
+            data={route.sources}
+            rowKey={(s) => s.id}
+            exportCsv={`route-${route.key}-sources`}
+            searchPlaceholder="Search sources…"
+            tableClassName={T.table}
+            headClassName={T.head}
+            rowClassName={T.row}
+            emptyText="No sources under this route yet."
+            columns={[
+              {
+                id: 'source',
+                header: 'Source',
+                value: (s) => s.displayName,
+                searchText: (s) => s.key,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) => (
+                  <>
                     <Link href={R.XJ_SOURCE(s.id)} className={T.link}>
                       {s.displayName}
                     </Link>
                     <div className="font-mono text-xs text-[var(--text-muted)]">{s.key}</div>
-                  </td>
-                  <td className={T.td}>{MEDIUM_LABEL[s.medium]}</td>
-                  <td className={T.td}>
-                    <StatusBadge value={s.status} />
-                  </td>
-                  <td className={T.td}>
-                    {s.publishMode
-                      ? PUBLISH_MODE_LABEL[s.publishMode]
-                      : `Route (${PUBLISH_MODE_LABEL[route.publishMode]})`}
-                  </td>
-                  <td className={T.td}>{fmtNum(s.activeJobCount)}</td>
-                  <td className={T.td}>{fmtAgo(s.lastSuccessAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </>
+                ),
+              },
+              {
+                id: 'medium',
+                header: 'Medium',
+                type: 'enum',
+                filter: true,
+                value: (s) => MEDIUM_LABEL[s.medium],
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) => MEDIUM_LABEL[s.medium],
+              },
+              {
+                id: 'status',
+                header: 'Status',
+                type: 'enum',
+                filter: true,
+                value: (s) => s.status,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) => <StatusBadge value={s.status} />,
+              },
+              {
+                id: 'publishMode',
+                header: 'Publish mode',
+                type: 'enum',
+                value: (s) =>
+                  s.publishMode
+                    ? PUBLISH_MODE_LABEL[s.publishMode]
+                    : `Route (${PUBLISH_MODE_LABEL[route.publishMode]})`,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) =>
+                  s.publishMode
+                    ? PUBLISH_MODE_LABEL[s.publishMode]
+                    : `Route (${PUBLISH_MODE_LABEL[route.publishMode]})`,
+              },
+              {
+                id: 'live',
+                header: 'Live',
+                type: 'number',
+                value: (s) => s.activeJobCount,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) => fmtNum(s.activeJobCount),
+              },
+              {
+                id: 'lastSuccess',
+                header: 'Last success',
+                type: 'date',
+                value: (s) => s.lastSuccessAt,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (s) => fmtAgo(s.lastSuccessAt),
+              },
+            ]}
+          />
         </div>
       </Section>
 

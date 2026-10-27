@@ -325,7 +325,13 @@ export const getProfileViews = async (
     const { profileViewService } = await import('../services/profile-view.service');
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = req.query.limit ? Number(req.query.limit) : 10;
-    const result = await profileViewService.getProfileViews(req.user.id, page, limit);
+    // The company page's views are recorded under its owner's account
+    const { companyOwnerIdOf } = await import('../services/employer-context.service');
+    const result = await profileViewService.getProfileViews(
+      companyOwnerIdOf(req.employerContext ?? null, req.user.id),
+      page,
+      limit
+    );
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);

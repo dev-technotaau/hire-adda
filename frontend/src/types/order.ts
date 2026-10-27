@@ -159,6 +159,8 @@ export interface OrderDetail extends OrderListItem {
   upgradeFromOrderId: string | null;
   /** Subscription that triggered this Order (for renewal-cycle orders). */
   parentSubscriptionId: string | null;
+  /** The Assisted Hiring request the order opened (customer view; once created). */
+  assistedHiringRequest?: { id: string; reference: string | null } | null;
   /** Coupon applied to this order (super-admin context). */
   coupon: {
     id: string;

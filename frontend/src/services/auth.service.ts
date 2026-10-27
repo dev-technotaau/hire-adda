@@ -32,6 +32,8 @@ export function toBffError(err: unknown): never {
     statusCode: axiosErr.response?.status || 0,
     code: nested?.code as string | undefined,
     requestId: nested?.requestId as string | undefined,
+    // e.g. a COMPANY_IDENTITY_CONFLICT's matches, for the register form
+    ...(nested?.details !== undefined && { details: nested.details }),
   } as ApiError;
 }
 

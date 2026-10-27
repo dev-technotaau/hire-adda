@@ -7,9 +7,6 @@ import {
   greeting,
   signature,
   button,
-  infoBox,
-  successBox,
-  dangerBox,
   divider,
   iconCircle,
   smallText,
@@ -66,90 +63,6 @@ export const profileCompletionReminder = (name: string, progress: number): Email
       `Your Hire Adda profile is ${progress}% complete. Finish it to get 5x more interviews.`
     ),
     text: `Hi ${name}, your profile is ${progress}% complete. Candidates with complete profiles get 5x more interview calls. Complete it now: ${BRAND.url}/profile`,
-  };
-};
-
-export const documentVerificationStatus = (
-  docName: string,
-  status: 'approved' | 'rejected',
-  reason?: string
-): EmailTemplate => {
-  const isApproved = status === 'approved';
-
-  return {
-    subject: `Document ${isApproved ? 'Approved' : 'Requires Attention'}: ${docName}`,
-    html: emailLayout(
-      `
-            ${iconCircle(isApproved ? '&#9989;' : '&#9888;', isApproved ? BRAND.successLight : BRAND.warningLight)}
-            ${heading(isApproved ? 'Document Approved' : 'Document Requires Attention')}
-            ${subtitle(`Verification update for: ${docName}`)}
-
-            ${
-              isApproved
-                ? successBox(
-                    `Your document <strong>${docName}</strong> has been successfully verified and approved. No further action is required.`
-                  )
-                : dangerBox(
-                    `Your document <strong>${docName}</strong> could not be verified.${reason ? ` <strong>Reason:</strong> ${reason}` : ''}`
-                  )
-            }
-
-            ${!isApproved ? paragraph('Please upload a new version of this document to continue with the verification process. Ensure the document is:') : ''}
-            ${
-              !isApproved
-                ? `
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">
-              <tr>
-                <td style="padding:8px 0;font-size:15px;color:#374151;line-height:1.8;">
-                  &bull;&nbsp;&nbsp;Clear and fully legible<br>
-                  &bull;&nbsp;&nbsp;Not expired or outdated<br>
-                  &bull;&nbsp;&nbsp;In PDF, JPG, or PNG format
-                </td>
-              </tr>
-            </table>`
-                : ''
-            }
-            ${!isApproved ? button('Re-upload Document', `${BRAND.url}/profile/documents`) : ''}
-            ${isApproved ? button('View Your Profile', `${BRAND.url}/profile`) : ''}
-            ${signature()}
-        `,
-      `Your document ${docName} has been ${status}.`
-    ),
-    text: `Your document ${docName} has been ${status}.${reason ? ` Reason: ${reason}.` : ''} ${!isApproved ? `Please re-upload at ${BRAND.url}/profile/documents` : ''}`,
-  };
-};
-
-/**
- * Verification request submitted notification.
- */
-export const verificationSubmitted = (
-  firstName: string | null,
-  verificationType: string
-): EmailTemplate => {
-  const name = firstName || 'there';
-  const typeLabel = verificationType.toLowerCase();
-
-  return {
-    subject: `Verification Request Submitted — ${verificationType}`,
-    html: emailLayout(
-      `
-          ${iconCircle('&#128196;', '#eef2ff')}
-          ${heading('Verification Request Submitted')}
-          ${subtitle('Your request is now under review.')}
-          ${greeting(name)}
-          ${paragraph(`Your <strong>${typeLabel}</strong> verification request has been submitted and is now under review.`)}
-          ${infoBox([
-            { label: 'Verification Type', value: verificationType },
-            { label: 'Status', value: 'Under Review' },
-            { label: 'Estimated Time', value: '1–2 business days' },
-          ])}
-          ${paragraph("We'll notify you once the review is complete.")}
-          ${button('Check Status', `${BRAND.url}/candidate/verification`)}
-          ${signature()}
-      `,
-      `Your ${typeLabel} verification request has been submitted.`
-    ),
-    text: `Hi ${name}, your ${typeLabel} verification request has been submitted and is under review. We'll notify you once the review is complete. Check status: ${BRAND.url}/candidate/verification`,
   };
 };
 

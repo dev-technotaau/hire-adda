@@ -17,6 +17,7 @@ import {
   Pager,
   SearchBox,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -28,6 +29,12 @@ import {
   useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
 import { BoardsPanel } from '@/components/super-admin/external-jobs/BoardsPanel';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 /**
  * Boards across every multi-board source (free-routes §4.7): the candidate
@@ -74,12 +81,13 @@ function SeedsPanel() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
   const [adding, setAdding] = useState(false);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const query = useDebounced(q);
   const { act, busy } = useAct();
   const { can } = useCan();
   const canEdit = can(PERM.EXTERNAL_JOBS_BOARDS_EDIT);
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'seeds', query, found, origin, page, limit],
+    queryKey: [XJ, 'seeds', query, found, origin, page, limit, sort],
     queryFn: () =>
       xjService.seeds({
         q: query || undefined,
@@ -87,9 +95,177 @@ function SeedsPanel() {
         origin: origin || undefined,
         page,
         limit,
+        ...sortParams(sort),
       }),
   });
   const rows = data?.items ?? [];
+  type SeedRow = (typeof rows)[number];
+  const refsOf = (s: SeedRow) =>
+    Array.isArray(s.atsRefs)
+      ? (s.atsRefs as Array<{ ats?: string; board?: string; url?: string }>)
+      : [];
+  const columns: DataTableColumn<SeedRow>[] = [
+    {
+      id: 'employer',
+      header: 'Employer',
+      sortKey: 'name',
+      value: (s) => s.name,
+      searchText: (s) => `${s.domain ?? ''} ${s.scope}`,
+      exportValue: (s) => `${s.name} (${s.domain ?? '—'}, ${s.scope})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          <div className="font-medium">{s.name}</div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {s.domain ?? '—'} · {s.scope}
+          </div>
+          {s.careersUrl && (
+            <a
+              href={s.careersUrl}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="text-primary text-xs hover:underline"
+            >
+              Careers page
+            </a>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'origin',
+      header: 'Origin',
+      type: 'enum',
+      sortKey: 'origin',
+      value: (s) => s.origin,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => s.origin,
+    },
+    {
+      id: 'found',
+      header: 'Found',
+      value: (s) =>
+        refsOf(s)
+          .map((r) => `${r.ats ?? '?'}: ${r.board ?? '?'}`)
+          .join(', ') || 'No ATS',
+      exportValue: (s) =>
+        [
+          refsOf(s)
+            .map((r) => `${r.ats ?? '?'}: ${r.board ?? '?'}`)
+            .join(', ') || 'No ATS',
+          s.jobBoards.length ? `Job boards: ${s.jobBoards.join(', ')}` : null,
+        ]
+          .filter(Boolean)
+          .join('; '),
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (s) => {
+        const refs = refsOf(s);
+        return (
+          <>
+            {refs.length > 0 ? (
+              refs.map((r, i) => (
+                <div key={i} className="font-mono">
+                  {r.url ? (
+                    <a
+                      href={r.url}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="hover:underline"
+                    >
+                      {r.ats ?? '?'}: {r.board ?? '?'}
+                    </a>
+                  ) : (
+                    `${r.ats ?? '?'}: ${r.board ?? '?'}`
+                  )}
+                </div>
+              ))
+            ) : (
+              <span className="text-[var(--text-muted)]">No ATS</span>
+            )}
+            {s.jobBoards.length > 0 && (
+              <div className="text-amber-700">Job boards: {s.jobBoards.join(', ')}</div>
+            )}
+          </>
+        );
+      },
+    },
+    {
+      id: 'probed',
+      header: 'Probed',
+      sortKey: 'lastProbeAt',
+      value: (s) => s.probedKinds.join(', ') || null,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (s) => s.probedKinds.join(', ') || '—',
+    },
+    {
+      id: 'lastFingerprint',
+      header: 'Last fingerprint',
+      type: 'date',
+      sortKey: 'lastFingerprintAt',
+      value: (s) => s.lastFingerprintAt,
+      exportValue: (s) =>
+        s.lastStatus ? `${s.lastFingerprintAt ?? ''} (${s.lastStatus})` : s.lastFingerprintAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (s) => (
+        <>
+          {fmtAgo(s.lastFingerprintAt)}
+          {s.lastStatus && <div className="text-xs text-[var(--text-muted)]">{s.lastStatus}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (s) =>
+        canEdit && (
+          <div className="flex justify-end gap-1">
+            <button
+              type="button"
+              title="Fingerprint again at the next discovery run"
+              aria-label="Fingerprint again"
+              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+              disabled={busy === `reset-${s.id}`}
+              onClick={() =>
+                act(`reset-${s.id}`, () => xjService.resetSeed(s.id), {
+                  success: 'Queued for the next discovery run',
+                })
+              }
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              title="Delete"
+              aria-label="Delete"
+              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+              disabled={busy === `del-${s.id}`}
+              onClick={() =>
+                act(`del-${s.id}`, () => xjService.deleteSeed(s.id), {
+                  confirm: {
+                    title: `Delete ${s.name}`,
+                    message: 'Discovery stops fingerprinting this employer.',
+                    variant: 'danger',
+                    confirmLabel: 'Delete',
+                  },
+                  success: 'Deleted',
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ),
+    },
+  ];
 
   return (
     <div className="space-y-3">
@@ -143,127 +319,34 @@ function SeedsPanel() {
           </Button>
         )}
       </div>
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[900px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Employer</th>
-              <th className={T.th}>Origin</th>
-              <th className={T.th}>Found</th>
-              <th className={T.th}>Probed</th>
-              <th className={T.th}>Last fingerprint</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-discovery-seeds"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="discovery-seeds"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[900px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={6}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No seeds yet."
             />
-            {rows.map((s) => {
-              const refs = Array.isArray(s.atsRefs)
-                ? (s.atsRefs as Array<{ ats?: string; board?: string; url?: string }>)
-                : [];
-              return (
-                <tr key={s.id} className={T.row}>
-                  <td className={T.td}>
-                    <div className="font-medium">{s.name}</div>
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {s.domain ?? '—'} · {s.scope}
-                    </div>
-                    {s.careersUrl && (
-                      <a
-                        href={s.careersUrl}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow"
-                        className="text-primary text-xs hover:underline"
-                      >
-                        Careers page
-                      </a>
-                    )}
-                  </td>
-                  <td className={T.td}>{s.origin}</td>
-                  <td className={`${T.td} text-xs`}>
-                    {refs.length > 0 ? (
-                      refs.map((r, i) => (
-                        <div key={i} className="font-mono">
-                          {r.url ? (
-                            <a
-                              href={r.url}
-                              target="_blank"
-                              rel="noopener noreferrer nofollow"
-                              className="hover:underline"
-                            >
-                              {r.ats ?? '?'}: {r.board ?? '?'}
-                            </a>
-                          ) : (
-                            `${r.ats ?? '?'}: ${r.board ?? '?'}`
-                          )}
-                        </div>
-                      ))
-                    ) : (
-                      <span className="text-[var(--text-muted)]">No ATS</span>
-                    )}
-                    {s.jobBoards.length > 0 && (
-                      <div className="text-amber-700">Job boards: {s.jobBoards.join(', ')}</div>
-                    )}
-                  </td>
-                  <td className={`${T.td} text-xs`}>{s.probedKinds.join(', ') || '—'}</td>
-                  <td className={T.td}>
-                    {fmtAgo(s.lastFingerprintAt)}
-                    {s.lastStatus && (
-                      <div className="text-xs text-[var(--text-muted)]">{s.lastStatus}</div>
-                    )}
-                  </td>
-                  <td className={`${T.td} text-right whitespace-nowrap`}>
-                    {canEdit && (
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          title="Fingerprint again at the next discovery run"
-                          aria-label="Fingerprint again"
-                          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-                          disabled={busy === `reset-${s.id}`}
-                          onClick={() =>
-                            act(`reset-${s.id}`, () => xjService.resetSeed(s.id), {
-                              success: 'Queued for the next discovery run',
-                            })
-                          }
-                        >
-                          <RotateCcw className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete"
-                          aria-label="Delete"
-                          className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-                          disabled={busy === `del-${s.id}`}
-                          onClick={() =>
-                            act(`del-${s.id}`, () => xjService.deleteSeed(s.id), {
-                              confirm: {
-                                title: `Delete ${s.name}`,
-                                message: 'Discovery stops fingerprinting this employer.',
-                                variant: 'danger',
-                                confirmLabel: 'Delete',
-                              },
-                              success: 'Deleted',
-                            })
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

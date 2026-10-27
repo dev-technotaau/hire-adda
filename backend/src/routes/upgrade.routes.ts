@@ -5,6 +5,7 @@ import { protect } from '../middleware/auth';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { requireIdempotencyKey } from '../middleware/idempotency-key';
+import { billingAccount } from '../middleware/billing-account';
 
 /**
  * Plan upgrades / downgrades.
@@ -26,6 +27,8 @@ const executeBodySchema = previewBodySchema.extend({
 
 const router = Router();
 router.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+router.use(billingAccount());
 
 router.post('/preview', validate({ body: previewBodySchema }), UpgradeController.previewUpgrade);
 

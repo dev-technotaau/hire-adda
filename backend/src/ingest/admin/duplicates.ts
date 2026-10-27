@@ -10,7 +10,8 @@ import { AppError } from '../../middleware/error';
 import { nativeKey, precedenceOf, recordKey } from '../dedupe/resolve';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
 import { normalisedOf, promoteDuplicate, publishExisting } from '../warehouse/actions';
-import { csvList, pageArgs, paged } from './util';
+import { csvList, pageArgs, paged, tableSort } from './util';
+import { listOrderBy } from '../../utils/list-sort';
 
 /**
  * The Duplicates page (free-routes §3.16, task 1.30): clusters with their
@@ -42,7 +43,19 @@ export async function listClusters(f: z.infer<typeof clusterFilterSchema>) {
   const [clusters, total, byStatus] = await Promise.all([
     prisma.jobDuplicateCluster.findMany({
       where,
-      orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+      orderBy: listOrderBy<Prisma.JobDuplicateClusterOrderByWithRelationInput>(
+        tableSort(f),
+        {
+          matchType: (o) => [{ matchType: o }, { confidence: o }],
+          confidence: (o) => ({ confidence: o }),
+          status: (o) => ({ status: o }),
+          memberCount: (o) => ({ memberCount: o }),
+          updatedAt: (o) => ({ updatedAt: o }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        [{ status: 'asc' }, { updatedAt: 'desc' }],
+        (o) => ({ id: o })
+      ),
       skip: p.skip,
       take: p.take,
       include: {

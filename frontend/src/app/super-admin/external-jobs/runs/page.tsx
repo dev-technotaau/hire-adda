@@ -15,6 +15,7 @@ import {
   Section,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   XjPage,
@@ -31,6 +32,12 @@ import {
   TRIGGER_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -58,6 +65,7 @@ export default function RunsPage() {
   const [dryRun, setDryRun] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
   const routeOptions = useRouteOptions();
@@ -76,13 +84,134 @@ export default function RunsPage() {
     to: to ? new Date(`${to}T23:59:59+05:30`).toISOString() : undefined,
   };
   const { data, isLoading, error } = useQuery({
-    queryKey: [XJ, 'runs', filter, page, limit],
-    queryFn: () => xjService.runs({ ...filter, page, limit }),
+    queryKey: [XJ, 'runs', filter, page, limit, sort],
+    queryFn: () => xjService.runs({ ...filter, page, limit, ...sortParams(sort) }),
     refetchInterval: 20_000,
   });
   const rows = data?.items ?? [];
   const counts = data?.statusCounts ?? {};
   const reset = () => setPage(1);
+
+  const count = (
+    id: string,
+    header: string,
+    pick: (r: (typeof rows)[number]) => number,
+    sortKey = id,
+  ): DataTableColumn<(typeof rows)[number]> => ({
+    id,
+    header,
+    type: 'number',
+    sortKey,
+    value: pick,
+    headerClassName: T.th,
+    cellClassName: T.td,
+    cell: (r) => fmtNum(pick(r)),
+  });
+  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'started',
+      header: 'Started',
+      type: 'date',
+      sortKey: 'startedAt',
+      value: (r) => r.startedAt,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <Link href={R.XJ_RUN(r.id)} className={T.link}>
+          {fmtDateTime(r.startedAt)}
+        </Link>
+      ),
+    },
+    {
+      id: 'source',
+      header: 'Source / board',
+      sortKey: 'source',
+      value: (r) => r.source.displayName,
+      searchText: (r) => r.board?.displayName ?? r.board?.boardKey,
+      exportValue: (r) =>
+        r.board
+          ? `${r.source.displayName} / ${r.board.displayName ?? r.board.boardKey}`
+          : r.source.displayName,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <Link href={R.XJ_SOURCE(r.source.id)} className="hover:underline">
+            {r.source.displayName}
+          </Link>
+          {r.board && (
+            <div className="text-xs text-[var(--text-muted)]">
+              {r.board.displayName ?? r.board.boardKey}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'operation',
+      header: 'Operation',
+      type: 'enum',
+      sortKey: 'operation',
+      value: (r) => OPERATION_LABEL[r.operation],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          {OPERATION_LABEL[r.operation]}
+          {r.dryRun && <div className="text-xs text-[var(--text-muted)]">Dry run</div>}
+        </>
+      ),
+    },
+    {
+      id: 'trigger',
+      header: 'Trigger',
+      type: 'enum',
+      sortKey: 'trigger',
+      value: (r) => TRIGGER_LABEL[r.trigger],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => TRIGGER_LABEL[r.trigger],
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (r) => RUN_STATUS_LABEL[r.status],
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <StatusBadge value={r.status} label={RUN_STATUS_LABEL[r.status]} />
+          {r.status === 'SUSPECT' && !r.suspectDecision && (
+            <div className="mt-0.5 text-xs text-amber-700">Needs a decision</div>
+          )}
+          {r.cancelRequested && r.status === 'RUNNING' && (
+            <div className="mt-0.5 text-xs text-[var(--text-muted)]">Cancelling…</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'duration',
+      header: 'Duration',
+      type: 'number',
+      sortKey: 'durationMs',
+      value: (r) => r.durationMs,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => fmtDuration(r.durationMs),
+    },
+    count('fetched', 'Fetched', (r) => r.fetched),
+    count('created', 'New', (r) => r.created),
+    count('updated', 'Updated', (r) => r.updated),
+    count('published', 'Published', (r) => r.published),
+    count('closed', 'Closed', (r) => r.closed),
+    {
+      ...count('issues', 'Issues', (r) => r._count.issues),
+      cellClassName: (r) => `${T.td} ${r._count.issues ? 'text-amber-700' : ''}`,
+    },
+  ];
 
   return (
     <XjPage
@@ -195,77 +324,34 @@ export default function RunsPage() {
         </label>
       </div>
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1200px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Started</th>
-              <th className={T.th}>Source / board</th>
-              <th className={T.th}>Operation</th>
-              <th className={T.th}>Trigger</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Duration</th>
-              <th className={T.th}>Fetched</th>
-              <th className={T.th}>New</th>
-              <th className={T.th}>Updated</th>
-              <th className={T.th}>Published</th>
-              <th className={T.th}>Closed</th>
-              <th className={T.th}>Issues</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-runs"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: sort,
+          onChange: (next) => {
+            setSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="ingest-runs"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1200px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={12}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No runs match."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <Link href={R.XJ_RUN(r.id)} className={T.link}>
-                    {fmtDateTime(r.startedAt)}
-                  </Link>
-                </td>
-                <td className={T.td}>
-                  <Link href={R.XJ_SOURCE(r.source.id)} className="hover:underline">
-                    {r.source.displayName}
-                  </Link>
-                  {r.board && (
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {r.board.displayName ?? r.board.boardKey}
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {OPERATION_LABEL[r.operation]}
-                  {r.dryRun && <div className="text-xs text-[var(--text-muted)]">Dry run</div>}
-                </td>
-                <td className={T.td}>{TRIGGER_LABEL[r.trigger]}</td>
-                <td className={T.td}>
-                  <StatusBadge value={r.status} label={RUN_STATUS_LABEL[r.status]} />
-                  {r.status === 'SUSPECT' && !r.suspectDecision && (
-                    <div className="mt-0.5 text-xs text-amber-700">Needs a decision</div>
-                  )}
-                  {r.cancelRequested && r.status === 'RUNNING' && (
-                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">Cancelling…</div>
-                  )}
-                </td>
-                <td className={T.td}>{fmtDuration(r.durationMs)}</td>
-                <td className={T.td}>{fmtNum(r.fetched)}</td>
-                <td className={T.td}>{fmtNum(r.created)}</td>
-                <td className={T.td}>{fmtNum(r.updated)}</td>
-                <td className={T.td}>{fmtNum(r.published)}</td>
-                <td className={T.td}>{fmtNum(r.closed)}</td>
-                <td className={`${T.td} ${r._count.issues ? 'text-amber-700' : ''}`}>
-                  {fmtNum(r._count.issues)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

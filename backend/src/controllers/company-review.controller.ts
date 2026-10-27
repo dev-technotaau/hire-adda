@@ -431,11 +431,8 @@ export const listEmployerReviews = async (req: Request, res: Response, next: Nex
 export const employerStats = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const employerUserId = authedUserId(req);
-    const { prisma } = await import('../config/prisma');
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId: employerUserId },
-      select: { id: true },
-    });
+    const { findAccessibleCompany } = await import('../services/employer-context.service');
+    const company = await findAccessibleCompany(employerUserId, { id: true });
     if (!company) throw new NotFoundError('Company profile not found');
     const data = await svc.getReviewStats(company.id);
     res.status(200).json({ status: 'success', data });

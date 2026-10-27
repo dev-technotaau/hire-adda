@@ -15,11 +15,12 @@ import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../con
 import { revokeAllUserTokens } from './token.service';
 import { sessionService } from './session.service';
 import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
-import { hashToken, generateOtp } from '../utils/crypto';
+import { hashToken, generateOtp, generateSecureToken } from '../utils/crypto';
 import { emailQueue } from '../jobs/email.queue';
 import {
   verifyEmail as verifyEmailTemplate,
   passwordResetOtp as passwordResetOtpTemplate,
+  passwordReset as passwordResetLinkTemplate,
 } from '../templates/email/auth';
 
 const SALT_ROUNDS = 12;
@@ -735,7 +736,58 @@ class SuperAdminService {
       },
     });
 
+    // Tell them (email + WhatsApp; they can't sign in to see anything else)
+    void import('./notification.service')
+      .then(({ notificationService }) => notificationService.notifyUserDeactivated(userId))
+      .catch(() => {});
+
     logger.info(`User ${userId} deactivated by super admin ${superAdminId}`);
+  }
+
+  /**
+   * Email the account a one-hour link to set a new password itself
+   * (templates/email/auth#passwordReset), so staff never choose or see it. The
+   * link opens /auth/reset-password, which the account's own reset uses too;
+   * a newer code or link replaces this one.
+   */
+  async sendPasswordResetLink(userId: string, superAdminId: string) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new AppError('User not found', 404);
+    if (user.role === Role.ADMIN) {
+      throw new AppError(
+        'Admin accounts require verified password change. Use the /password/initiate endpoint.',
+        400
+      );
+    }
+    if (user.role === Role.SUPER_ADMIN && userId !== superAdminId) {
+      throw new AppError('Cannot reset another super admin password', 403);
+    }
+    if (!user.isActive || user.isSuspended) {
+      throw new AppError('Reactivate this account before sending a reset link', 400);
+    }
+
+    const token = generateSecureToken(32);
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordResetToken: hashToken(token),
+        passwordResetExpires: new Date(Date.now() + 60 * 60 * 1000), // 1 hour, as the email says
+      },
+    });
+
+    const frontend = (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '');
+    const emailContent = passwordResetLinkTemplate(
+      `${frontend}/auth/reset-password?token=${token}`
+    );
+    await emailQueue.add('send-email', {
+      to: user.email,
+      subject: emailContent.subject,
+      html: emailContent.html,
+      text: emailContent.text,
+    });
+
+    logger.info(`Password reset link sent to user ${userId} by super admin ${superAdminId}`);
+    return { email: user.email };
   }
 
   // ── Admin Email / Mobile / WhatsApp Managed Verification ──

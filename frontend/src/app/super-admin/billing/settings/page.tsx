@@ -10,6 +10,7 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Select from '@/components/ui/Select';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import {
   superAdminBillingService,
   type AdminFraudRule,
@@ -67,6 +68,33 @@ const ENV_HINTS: Array<{ key: string; description: string; defaultValue: string 
     key: 'HA_E_INVOICE_REQUIRED',
     description: 'Generate IRN/QR via IRP — required when turnover crosses ₹5 crore.',
     defaultValue: 'false',
+  },
+];
+
+const ENV_COLUMNS: DataTableColumn<(typeof ENV_HINTS)[number]>[] = [
+  {
+    id: 'key',
+    header: 'Env var',
+    value: (env) => env.key,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 font-mono text-xs',
+    cell: (env) => env.key,
+  },
+  {
+    id: 'description',
+    header: 'Description',
+    value: (env) => env.description,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+    cell: (env) => env.description,
+  },
+  {
+    id: 'default',
+    header: 'Default',
+    value: (env) => env.defaultValue,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right font-mono text-xs',
+    cell: (env) => env.defaultValue,
   },
 ];
 
@@ -286,27 +314,17 @@ export default function SuperAdminBillingSettingsPage() {
             These values live in the deploy environment (kubernetes secret). Update via your
             Helm/SealedSecret pipeline — the app picks them up at next pod restart.
           </p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2 pr-3">Env var</th>
-                  <th className="py-2 pr-3">Description</th>
-                  <th className="py-2 pr-3 text-right">Default</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ENV_HINTS.map((env) => (
-                  <tr key={env.key} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2 pr-3 font-mono text-xs">{env.key}</td>
-                    <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                      {env.description}
-                    </td>
-                    <td className="py-2 pr-3 text-right font-mono text-xs">{env.defaultValue}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <DataTable
+              id="sa-billing-settings-env"
+              data={ENV_HINTS}
+              columns={ENV_COLUMNS}
+              rowKey={(env) => env.key}
+              exportCsv="billing-env-vars"
+              searchPlaceholder="Search variables…"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+              rowClassName="border-b border-[var(--border)] last:border-0"
+            />
           </div>
         </Card>
 

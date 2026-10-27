@@ -43,6 +43,15 @@ export interface RefundRequestWithContext extends RefundRequest {
     status: OrderStatus;
     paidAt: string | null;
     plan: { code: string; name: string; category: PlanCategory };
+    /** An Assisted Hiring order: how far the work got */
+    assistedHiringRequest?: {
+      id: string;
+      reference: string | null;
+      status: string;
+      deliveredAt: string | null;
+      deliveryCount: number;
+      _count: { matchedProfiles: number };
+    } | null;
   };
   refund: {
     id: string;

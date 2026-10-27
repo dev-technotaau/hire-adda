@@ -32,6 +32,7 @@ import {
   Bell,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import CompanyVerificationNudge from '@/components/verification/CompanyVerificationNudge';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -43,11 +44,16 @@ import Tooltip from '@/components/ui/Tooltip';
 import PlanStatusBanner from '@/components/billing/PlanStatusBanner';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
+import AssistedHiringDashboardCard from '@/components/assisted-hiring/AssistedHiringDashboardCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
 import BarChart from '@/components/charts/BarChart';
 import AreaChart from '@/components/charts/AreaChart';
 import PieChart from '@/components/charts/PieChart';
 import { employerService } from '@/services/employer.service';
+import { companyIdentityService } from '@/services/company-integrity.service';
+import IntegrityBanner, {
+  INTEGRITY_STATUS_KEY,
+} from '@/components/company-integrity/IntegrityBanner';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
@@ -59,6 +65,9 @@ import {
 } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useNotifications } from '@/hooks/use-notifications';
+import { useTeamContext } from '@/hooks/use-team-context';
+import RoleBadge from '@/components/team/RoleBadge';
+import TeamAccessNotice from '@/components/team/TeamAccessNotice';
 import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
 import type { ApiError } from '@/types/api';
 
@@ -165,17 +174,44 @@ export default function EmployerDashboard() {
   // the 404-only error check keeps transient 5xx/network failures from bouncing
   // an onboarded employer (on a flag-less device) back into the wizard.
   const companyMissing = (companyErrorObj as unknown as ApiError | null)?.statusCode === 404;
+
+  // Company integrity: a team member works in the owner's company (no
+  // company of their own to set up), and someone waiting for a company to
+  // add them waits on that request's page instead of the wizard.
+  const { data: integrity, isLoading: integrityLoading } = useQuery({
+    queryKey: INTEGRITY_STATUS_KEY,
+    queryFn: () => companyIdentityService.me(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  // Team: a member (even one whose access is paused) never sets up a company
+  const team = useTeamContext();
+  const onTeam = Boolean(integrity?.membership) || team.isMember;
+  const seatPaused = team.isMember && !team.active;
+  // Someone with a request to join waiting, or invitations to answer, goes to
+  // that page (it lists both, and setting up a company of their own)
+  const waitingToJoin =
+    companyMissing &&
+    (Boolean(integrity?.joinRequests.some((r) => r.status === 'PENDING')) ||
+      (!team.context && (team.data?.invitations?.length ?? 0) > 0));
+
   const needsOnboarding =
     !!user?.id &&
     !companyLoading &&
+    !integrityLoading &&
+    !team.isLoading &&
+    !onTeam &&
+    !waitingToJoin &&
     !wasOnboardingSkipped(`ha_employer_onboarding_${user.id}`) &&
     ((companyError && companyMissing) || (companyData?.data && !companyData.data.description));
 
   useEffect(() => {
-    if (needsOnboarding) {
+    if (waitingToJoin) {
+      router.replace(ROUTES.EMPLOYER.JOIN_REQUEST);
+    } else if (needsOnboarding) {
       router.replace(ROUTES.EMPLOYER.ONBOARDING);
     }
-  }, [needsOnboarding, router]);
+  }, [needsOnboarding, waitingToJoin, router]);
 
   const { data: metricsData, isLoading: metricsLoading } = useQuery({
     queryKey: ['employers', 'engagement-metrics'],
@@ -186,6 +222,8 @@ export default function EmployerDashboard() {
   const { data: analyticsData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.ANALYTICS({ groupBy: 'week' }),
     queryFn: () => employerService.getAnalytics({ groupBy: 'week' }),
+    // A team member whose role doesn't include analytics doesn't ask
+    enabled: team.can('analytics.view'),
   });
   const analytics = analyticsData?.data;
 
@@ -339,11 +377,30 @@ export default function EmployerDashboard() {
   // thing the user sees is a centered spinner on a neutral background;
   // it then fades into either the wizard (on redirect) or the real
   // dashboard (when the company profile resolves with a description).
-  if (!user?.id || companyLoading || needsOnboarding) {
+  if (
+    !user?.id ||
+    companyLoading ||
+    integrityLoading ||
+    team.isLoading ||
+    needsOnboarding ||
+    waitingToJoin
+  ) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
       </div>
+    );
+  }
+
+  // A member whose seat is suspended, or not covered by the company's plan:
+  // nothing here would load, so say why instead
+  if (seatPaused) {
+    return (
+      <DashboardLayout requiredRole={['EMPLOYER']}>
+        <div className="py-8">
+          <TeamAccessNotice />
+        </div>
+      </DashboardLayout>
     );
   }
 
@@ -357,10 +414,15 @@ export default function EmployerDashboard() {
         {/* `signedIn` — this is the employer dashboard, so it surfaces the
             dedicated employer helpline (public/auth/pricing show toll-free). */}
         <EmployerHelplineBanner compact variant="rounded" signedIn />
+        {/* Company integrity: held or restricted, "is this you?" alerts,
+            unclaimed pages that look like this company, team membership */}
+        <IntegrityBanner />
         {/* WhatsApp support — auto-shown to plans that include WhatsApp
             support (Standard, Premium, CV Pro, Assisted Hiring). Hidden
             for free-tier employers. */}
         <WhatsappSupportCard />
+        {/* The Assisted Hiring request in progress, and what it needs next */}
+        <AssistedHiringDashboardCard />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">
@@ -369,14 +431,29 @@ export default function EmployerDashboard() {
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               {getDashboardSubtitle(user?.role)}
             </p>
+            {team.context && (
+              <Link
+                href={ROUTES.EMPLOYER.TEAM_ROLES}
+                className="mt-2 inline-flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
+                title="Your role and what it allows"
+              >
+                <span className="font-medium">{team.context.company.name}</span>
+                <RoleBadge role={team.context.role} />
+                {team.context.title && (
+                  <span className="text-[var(--text-muted)]">{team.context.title}</span>
+                )}
+              </Link>
+            )}
           </div>
-          <Tooltip content="Create a new job listing">
-            <Link href={ROUTES.EMPLOYER.POST_JOB}>
-              <Button variant="highlight" tooltip="Create a new job listing">
-                <Plus className="mr-1.5 h-4 w-4" /> Post a Job
-              </Button>
-            </Link>
-          </Tooltip>
+          {team.can('jobs.manage') && (
+            <Tooltip content="Create a new job listing">
+              <Link href={ROUTES.EMPLOYER.POST_JOB}>
+                <Button variant="highlight" tooltip="Create a new job listing">
+                  <Plus className="mr-1.5 h-4 w-4" /> Post a Job
+                </Button>
+              </Link>
+            </Tooltip>
+          )}
         </div>
 
         {/* Active plan summary + quotas — or "Choose a plan" CTA */}
@@ -406,6 +483,9 @@ export default function EmployerDashboard() {
             </div>
           </Card>
         )}
+
+        {/* Company verification: what it needs next (nothing once verified) */}
+        {team.can('company.verification') && <CompanyVerificationNudge />}
 
         {/* Profile Completeness */}
         {!compLoading && completeness?.data && completeness.data.score < 100 && (
@@ -1229,78 +1309,86 @@ export default function EmployerDashboard() {
         <div>
           <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Tooltip content="Create a new job listing">
-              <Link href={ROUTES.EMPLOYER.POST_JOB}>
-                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                      <Plus className="text-primary h-5 w-5" />
+            {team.can('jobs.manage') && (
+              <Tooltip content="Create a new job listing">
+                <Link href={ROUTES.EMPLOYER.POST_JOB}>
+                  <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                        <Plus className="text-primary h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          Post a Job
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">Create a new listing</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        Post a Job
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)]">Create a new listing</p>
+                  </Card>
+                </Link>
+              </Tooltip>
+            )}
+            {team.can('candidates.search') && (
+              <Tooltip content="Search the talent pool for candidates">
+                <Link href={ROUTES.EMPLOYER.CANDIDATES}>
+                  <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
+                        <Users className="h-5 w-5 text-[var(--success)]" />
+                      </div>
+                      <div>
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          Find Candidates
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">Search talent pool</p>
+                      </div>
                     </div>
-                  </div>
-                </Card>
-              </Link>
-            </Tooltip>
-            <Tooltip content="Search the talent pool for candidates">
-              <Link href={ROUTES.EMPLOYER.CANDIDATES}>
-                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                      <Users className="h-5 w-5 text-[var(--success)]" />
+                  </Card>
+                </Link>
+              </Tooltip>
+            )}
+            {team.can('candidates.search') && (
+              <Tooltip content="Review your shortlisted talent">
+                <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES}>
+                  <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                        <Bookmark className="text-secondary h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          Saved Candidates
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Review your shortlisted talent
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        Find Candidates
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)]">Search talent pool</p>
+                  </Card>
+                </Link>
+              </Tooltip>
+            )}
+            {team.can('analytics.view') && (
+              <Tooltip content="Track your hiring performance analytics">
+                <Link href={ROUTES.EMPLOYER.ANALYTICS}>
+                  <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
+                        <BarChart3 className="text-accent h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          Analytics
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Track your hiring performance
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                </Card>
-              </Link>
-            </Tooltip>
-            <Tooltip content="Review your shortlisted talent">
-              <Link href={ROUTES.EMPLOYER.SAVED_CANDIDATES}>
-                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div className="bg-secondary-light flex h-10 w-10 items-center justify-center rounded-lg">
-                      <Bookmark className="text-secondary h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        Saved Candidates
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        Review your shortlisted talent
-                      </p>
-                    </div>
-                  </div>
-                </Card>
-              </Link>
-            </Tooltip>
-            <Tooltip content="Track your hiring performance analytics">
-              <Link href={ROUTES.EMPLOYER.ANALYTICS}>
-                <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
-                  <div className="flex items-center gap-3">
-                    <div className="bg-accent-light flex h-10 w-10 items-center justify-center rounded-lg">
-                      <BarChart3 className="text-accent h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
-                        Analytics
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        Track your hiring performance
-                      </p>
-                    </div>
-                  </div>
-                </Card>
-              </Link>
-            </Tooltip>
+                  </Card>
+                </Link>
+              </Tooltip>
+            )}
             <Tooltip content="Manage account, security and preferences">
               <Link href={ROUTES.EMPLOYER.SETTINGS}>
                 <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">

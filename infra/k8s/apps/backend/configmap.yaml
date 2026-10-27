@@ -214,6 +214,13 @@ data:
   RAZORPAY_NOTIFY_EMAIL: 'true'
   RAZORPAY_NOTIFY_SMS: 'true'
 
+  # ── GST Registry Lookups (company integrity) ──
+  # Reviewers see the GST registry's answer for each GSTIN on a verification
+  # request or company claim. GSTINAPI_KEY (and CASHFREE_VERIFICATION_CLIENT_ID /
+  # CASHFREE_VERIFICATION_CLIENT_SECRET, if Cashfree is used) are in SealedSecret.
+  GST_REGISTRY_PROVIDER: 'gstinapi'
+  CASHFREE_VERIFICATION_ENV: 'production'
+
   # ── Billing Identity (Seller — printed on invoices) ──
   # Parent: Opportunity Makers Group (Proprietorship of Harpreet Kaur)
   HA_GSTIN: '03EBLPK4190M1ZA'

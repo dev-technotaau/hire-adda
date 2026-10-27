@@ -941,7 +941,12 @@ export const initializeServices = async (): Promise<void> => {
     registerService('Profile Reminder Queue', 'ready', 'Completion nudges');
     registerService('Resume Parse Queue', 'ready', 'Document AI async');
     registerService('Scheduled Publish Queue', 'ready', 'Timed job publish');
-    registerService('SLA Check Queue', 'ready', 'Ticket SLA monitor');
+    registerService('SLA Check Queue', 'ready', 'Verification SLA monitor');
+    registerService(
+      'Help Desk Upkeep',
+      'ready',
+      'Ticket SLA, surveys, auto-close, enquiry follow-ups'
+    );
     registerService('Token Cleanup Queue', 'ready', 'Expired token sweep');
     registerService('Weekly Digest Queue', 'ready', 'Digest emails');
   } else {
@@ -955,6 +960,7 @@ export const initializeServices = async (): Promise<void> => {
     registerService('Resume Parse Queue', 'disabled', 'Requires Redis');
     registerService('Scheduled Publish Queue', 'disabled', 'Requires Redis');
     registerService('SLA Check Queue', 'disabled', 'Requires Redis');
+    registerService('Help Desk Upkeep', 'disabled', 'Requires Redis');
     registerService('Token Cleanup Queue', 'disabled', 'Requires Redis');
     registerService('Weekly Digest Queue', 'disabled', 'Requires Redis');
   }

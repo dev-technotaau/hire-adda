@@ -21,6 +21,7 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import {
   ErrorBox,
@@ -38,6 +39,13 @@ import {
   textareaCls,
 } from '@/components/super-admin/external-jobs/ui';
 import ClaimStatusBadge from '@/components/company-claim/ClaimStatusBadge';
+import IdentityChecks, {
+  ForensicsSummary,
+  RegistryOverrideField,
+  RegistryPanel,
+  registryOverrideMissing,
+  type RegistryOverride,
+} from '@/components/company-integrity/admin/IdentityChecks';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -50,6 +58,7 @@ import {
   type ClaimDetail,
   type ClaimEvent,
 } from '@/types/company-claim';
+import { REGISTRY_FLAG_CODES, registryRedFlagOf } from '@/types/company-integrity';
 
 /**
  * One company claim: what the claimant declared next to what the company
@@ -198,6 +207,7 @@ export default function CompanyClaimPage() {
       }
     >
       <Signals data={data} />
+      <IntegritySection data={data} />
 
       {claim.status === 'APPROVED' && (
         <Notice tone="info">
@@ -385,6 +395,24 @@ export default function CompanyClaimPage() {
                     <div className="truncate text-xs text-[var(--text-muted)]">
                       {d.fileName} · {fmtBytes(d.sizeBytes)} · {fmtDateTime(d.createdAt)}
                     </div>
+                    {d.sameFileElsewhere &&
+                      d.sameFileElsewhere.claims + d.sameFileElsewhere.verifications > 0 && (
+                        <div className="text-xs font-medium text-red-700">
+                          The same file was sent with{' '}
+                          {[
+                            d.sameFileElsewhere.claims
+                              ? `${d.sameFileElsewhere.claims} other claim(s)`
+                              : null,
+                            d.sameFileElsewhere.verifications
+                              ? `${d.sameFileElsewhere.verifications} verification request(s)`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' and ')}
+                          .
+                        </div>
+                      )}
+                    <ForensicsSummary forensics={d.forensics ?? null} />
                   </div>
                 </div>
                 {canDocs && (
@@ -582,6 +610,126 @@ function Signals({ data }: { data: ClaimDetail }) {
   );
 }
 
+/** Company integrity: what the numbers, the registry and the claimant's details say. */
+function IntegritySection({ data }: { data: ClaimDetail }) {
+  const qc = useQueryClient();
+  const { signals, claim } = data;
+  if (!signals.identityChecks) return null;
+  const items: Array<{ tone: 'error' | 'warning' | 'success' | 'info'; text: ReactNode }> = [];
+  for (const p of signals.panClashes ?? []) {
+    items.push({
+      tone: p.isVerified ? 'error' : 'warning',
+      text: (
+        <>
+          The PAN is also on{' '}
+          {p.slug ? (
+            <Link href={ROUTES.PUBLIC.COMPANY_PUBLIC(p.slug)} target="_blank" className="underline">
+              {p.companyName}
+            </Link>
+          ) : (
+            p.companyName
+          )}
+          {p.isVerified
+            ? ', which is verified (the same legal entity): approving is refused.'
+            : ' (the same legal entity): one of them is a duplicate.'}
+        </>
+      ),
+    });
+  }
+  if (signals.emailRisk?.disposable) {
+    items.push({ tone: 'error', text: 'The claimant used a throwaway email address.' });
+  } else if (signals.emailRisk?.freeMail) {
+    items.push({
+      tone: 'info',
+      text: `The claimant used a personal email (${signals.emailRisk.domain}), not one on a company domain.`,
+    });
+  }
+  if ((signals.ipReuse ?? 0) > 0) {
+    items.push({
+      tone: 'warning',
+      text: `${signals.ipReuse} other claim(s) in 90 days came from the same connection with other email addresses.`,
+    });
+  }
+  if (typeof signals.legalNameMatch === 'number' && signals.legalNameMatch < 60) {
+    items.push({
+      tone: 'warning',
+      text: `The registered name "${claim.legalName}" is only ${signals.legalNameMatch}% like the company's name: check it is the same business.`,
+    });
+  }
+  if (signals.domain) {
+    if (signals.domain.resolves === false) {
+      items.push({
+        tone: 'warning',
+        text: `The company domain ${signals.domain.domain} doesn't resolve: there is no website or service on it.`,
+      });
+    } else if (signals.domain.hasMail === false) {
+      items.push({
+        tone: 'info',
+        text: `The company domain ${signals.domain.domain} has no mail servers.`,
+      });
+    }
+  }
+  if (signals.integrityStatus && signals.integrityStatus !== 'CLEAR') {
+    items.push({
+      tone: signals.integrityStatus === 'RESTRICTED' ? 'error' : 'warning',
+      text:
+        signals.integrityStatus === 'RESTRICTED'
+          ? 'The company is restricted by the integrity team.'
+          : 'The company is held for an identity check (its jobs paused, its page hidden). Completing this claim clears the hold.',
+    });
+  }
+  for (const c of signals.openCases ?? []) {
+    items.push({
+      tone: 'warning',
+      text: (
+        <>
+          Open integrity case{' '}
+          <Link
+            href={ROUTES.SUPER_ADMIN.COMPANY_INTEGRITY_CASE(c.id)}
+            target="_blank"
+            className="font-mono underline"
+          >
+            {c.reference}
+          </Link>{' '}
+          ({c.kind.toLowerCase().replace(/_/g, ' ')}, {c.severity.toLowerCase()}).
+        </>
+      ),
+    });
+  }
+  return (
+    <Section
+      title="Company integrity"
+      description="What the numbers, the GST registry and the claimant's details say."
+    >
+      {items.length > 0 && (
+        <div className="mb-4 space-y-2">
+          {items.map((s, i) => (
+            <Notice key={i} tone={s.tone}>
+              {s.text}
+            </Notice>
+          ))}
+        </div>
+      )}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <IdentityChecks checks={signals.identityChecks} />
+        {claim.gstNumber && (
+          <RegistryPanel
+            gstin={claim.gstNumber}
+            record={signals.registry ?? null}
+            configured={Boolean(signals.registryConfigured)}
+            onCheck={async (force) => {
+              const record = await superAdminCompanyClaimsService.registry(claim.id, force);
+              // The approve dialog reads the claim: a red flag shows there too
+              void qc.invalidateQueries({ queryKey: ['company-claims', 'detail', claim.id] });
+              return record;
+            }}
+          />
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function CompareTable({ rows }: { rows: Array<[string, string | null, string | null]> }) {
   return (
     <table className="w-full text-sm">
@@ -625,20 +773,14 @@ function OpenDocument({
 }) {
   const [busy, setBusy] = useState(false);
   const open = async () => {
-    // Open the tab now (a popup opened after an await is blocked), then point it at the file.
-    const tab = window.open('about:blank', '_blank');
     setBusy(true);
     try {
-      const { url } = await superAdminCompanyClaimsService.documentUrl(claimId, documentId);
-      if (tab) {
-        tab.opener = null;
-        tab.location.href = url;
-      } else {
-        window.location.assign(url);
-      }
+      // The API sends the file itself; there is no storage link to hand out
+      await openDocumentInNewTab(() =>
+        superAdminCompanyClaimsService.documentBlob(claimId, documentId),
+      );
       onOpened();
     } catch (e) {
-      tab?.close();
       showToast.error(errMsg(e, "The document couldn't be opened"));
     } finally {
       setBusy(false);
@@ -659,7 +801,7 @@ function OpenDocument({
 
 function useDecide(claimId: string, onDone: () => void, onClose: () => void) {
   const [busy, setBusy] = useState(false);
-  const decide = async (body: ClaimDecision, success: string) => {
+  const decide = async (body: ClaimDecision, success: string, onFail?: (e: unknown) => void) => {
     setBusy(true);
     try {
       await superAdminCompanyClaimsService.decide(claimId, body);
@@ -667,6 +809,7 @@ function useDecide(claimId: string, onDone: () => void, onClose: () => void) {
       onDone();
       onClose();
     } catch (e) {
+      onFail?.(e);
       showToast.error(errMsg(e));
     } finally {
       setBusy(false);
@@ -689,6 +832,10 @@ function ApproveModal({
   const [message, setMessage] = useState('');
   const [note, setNote] = useState('');
   const [removeTeam, setRemoveTeam] = useState(true);
+  // A GST registry red flag: approving takes an explicit override and reason
+  const [serverFlag, setServerFlag] = useState<string | null>(null);
+  const [registry, setRegistry] = useState<RegistryOverride>({ override: false, note: '' });
+  const registryFlag = registryRedFlagOf(data.signals.registry) ?? serverFlag;
   const { busy, decide } = useDecide(claim.id, onDone, onClose);
   return (
     <Modal
@@ -703,6 +850,7 @@ function ApproveModal({
           </Button>
           <Button
             isLoading={busy}
+            disabled={registryOverrideMissing(registryFlag, registry)}
             leftIcon={<CheckCircle2 className="h-4 w-4" />}
             onClick={() =>
               decide(
@@ -711,8 +859,16 @@ function ApproveModal({
                   message: message.trim() || undefined,
                   removeTeamMembers: removeTeam,
                   note: note.trim() || undefined,
+                  ...(registryFlag && registry.override
+                    ? { registryOverride: true, registryOverrideNote: registry.note.trim() }
+                    : {}),
                 },
                 'Approved: the claimant was emailed the set-up link',
+                (e) => {
+                  // The registry answered against it just now: show the override
+                  const code = (e as { code?: string }).code;
+                  if (code && REGISTRY_FLAG_CODES.includes(code)) setServerFlag(errMsg(e));
+                },
               )
             }
           >
@@ -722,6 +878,9 @@ function ApproveModal({
       }
     >
       <div className="space-y-4">
+        {registryFlag && (
+          <RegistryOverrideField flag={registryFlag} value={registry} onChange={setRegistry} />
+        )}
         <Notice tone={takeover ? 'warning' : 'info'}>
           {takeover
             ? `${claim.firstName} ${claim.lastName} gets a link to set up the company's sign-in. When they finish, the company's existing account takes their email, mobile and password, everyone signed in to it is signed out, and the company is verified.`

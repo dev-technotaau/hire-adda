@@ -13,6 +13,7 @@ import { audit } from '../middleware/audit';
 import { cache } from '../middleware/cache';
 import { exportLimiter } from '../middleware/rate-limit';
 import { planGate } from '../middleware/plan-gate';
+import { requireTeamPermission, requireTeamSeat } from '../middleware/team-permission';
 
 const router = Router();
 
@@ -36,33 +37,59 @@ const upload = multer({
 // --- Public routes (no auth required) ---
 router.get('/:id/public', cache({ ttl: 300 }), employerController.getPublicCompany);
 
-// All routes require authentication and EMPLOYER role
+// All routes require authentication and EMPLOYER role. The company is the
+// one the employer works in (theirs, or their team's); team members need
+// the permission each route names (middleware/team-permission.ts).
 router.use(protect);
 router.use(restrictTo(Role.EMPLOYER));
 
-router.get('/dashboard', employerController.getDashboard);
-router.get('/engagement-metrics', employerController.getEngagementMetrics);
-router.get('/analytics', employerController.getAnalytics);
-router.get('/analytics/export', employerController.exportAnalytics);
+router.get('/dashboard', requireTeamSeat, employerController.getDashboard);
+router.get('/engagement-metrics', requireTeamSeat, employerController.getEngagementMetrics);
+router.get('/analytics', requireTeamPermission('analytics.view'), employerController.getAnalytics);
+router.get(
+  '/analytics/export',
+  requireTeamPermission('analytics.view'),
+  employerController.exportAnalytics
+);
 
-router.get('/me/completeness', employerController.getProfileCompleteness);
-router.get('/me', employerController.getMyCompany);
+router.get('/me/completeness', requireTeamSeat, employerController.getProfileCompleteness);
+router.get('/me', requireTeamSeat, employerController.getMyCompany);
 router.put(
   '/me',
+  requireTeamPermission('company.edit'),
   validate(updateCompanyProfileSchema),
   audit('PROFILE_UPDATE', 'CompanyProfile'),
   employerController.updateMyCompany
 );
 
-router.post('/me/logo', upload.single('logo'), employerController.uploadLogo);
-router.delete('/me/logo', employerController.removeLogo);
-router.post('/me/cover-image', upload.single('coverImage'), employerController.uploadCoverImage);
-router.delete('/me/cover-image', employerController.removeCoverImage);
+router.post(
+  '/me/logo',
+  requireTeamPermission('company.edit'),
+  upload.single('logo'),
+  employerController.uploadLogo
+);
+router.delete('/me/logo', requireTeamPermission('company.edit'), employerController.removeLogo);
+router.post(
+  '/me/cover-image',
+  requireTeamPermission('company.edit'),
+  upload.single('coverImage'),
+  employerController.uploadCoverImage
+);
+router.delete(
+  '/me/cover-image',
+  requireTeamPermission('company.edit'),
+  employerController.removeCoverImage
+);
 
-router.get('/me/profile-views', employerController.getProfileViews);
+router.get(
+  '/me/profile-views',
+  requireTeamPermission('analytics.view'),
+  employerController.getProfileViews
+);
 
 router.get(
   '/candidates/search',
+  requireTeamPermission('candidates.search'),
   planGate({
     require: ['feature.cv_db_access'],
     minResource: { unit: 'SEARCH_RESULT', amount: 1 },
@@ -75,6 +102,7 @@ router.get(
 
 router.post(
   '/candidates/bulk-export',
+  requireTeamPermission('candidates.search', 'candidates.unlock'),
   exportLimiter,
   planGate({
     require: ['feature.bulk_download'],
@@ -85,6 +113,7 @@ router.post(
 );
 router.post(
   '/candidates/bulk-export-resumes',
+  requireTeamPermission('candidates.search', 'candidates.unlock'),
   exportLimiter,
   planGate({
     require: ['feature.bulk_download'],
@@ -97,6 +126,7 @@ router.post(
 // Candidate management
 router.get(
   '/applications',
+  requireTeamPermission('applications.view'),
   planGate({
     require: ['feature.job_post'],
     skipForRoles: ['SUPER_ADMIN', 'ADMIN'],
@@ -106,37 +136,51 @@ router.get(
 );
 router.post(
   '/candidates/:candidateId/shortlist',
+  requireTeamPermission('applications.manage'),
   audit('APPLICATION_SHORTLIST', 'JobApplication'),
   jobController.shortlistCandidateForJob
 );
 router.post(
   '/candidates/:candidateId/select',
+  requireTeamPermission('applications.manage'),
   audit('APPLICATION_SELECT', 'JobApplication'),
   jobController.selectCandidateForJob
 );
 router.get(
   '/candidates/:candidateId/match/:jobId',
+  requireTeamPermission('candidates.search'),
   cache({ ttl: 300, perUser: true }),
   employerController.getCandidateMatchScore
 );
 router.get(
   '/candidates/:candidateId/similar',
+  requireTeamPermission('candidates.search'),
   cache({ ttl: 300, perUser: true }),
   employerController.getSimilarCandidates
 );
 
 // Job Templates CRUD
-router.get('/job-templates', jobTemplateController.getTemplates);
+router.get(
+  '/job-templates',
+  requireTeamPermission('jobs.view'),
+  jobTemplateController.getTemplates
+);
 router.post(
   '/job-templates',
+  requireTeamPermission('jobs.manage'),
   validate(createJobTemplateSchema),
   jobTemplateController.createTemplate
 );
 router.put(
   '/job-templates/:id',
+  requireTeamPermission('jobs.manage'),
   validate(updateJobTemplateSchema),
   jobTemplateController.updateTemplate
 );
-router.delete('/job-templates/:id', jobTemplateController.deleteTemplate);
+router.delete(
+  '/job-templates/:id',
+  requireTeamPermission('jobs.manage'),
+  jobTemplateController.deleteTemplate
+);
 
 export default router;

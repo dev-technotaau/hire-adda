@@ -42,6 +42,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import { useClickOutside } from '@/hooks/use-click-outside';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
@@ -136,6 +137,11 @@ export default function EmployerCandidateDetailPage() {
   const [actionedStatus, setActionedStatus] = useState<'shortlisted' | 'selected' | null>(null);
   const { hasFeature } = useEntitlements();
   const [unlockedContact, setUnlockedContact] = useState<UnlockResult | null>(null);
+  // On a team: shortlisting or selecting for a job moves applicants ("Manage
+  // applicants" and seeing jobs), saving is part of the CV database
+  const team = useTeamContext();
+  const canPipeline = team.can('applications.manage') && team.can('jobs.view');
+  const canSave = team.can('candidates.search');
 
   const { data: myJobsData } = useQuery({
     queryKey: [...QUERY_KEYS.JOBS.MY_JOBS, 'picker'],
@@ -254,41 +260,45 @@ export default function EmployerCandidateDetailPage() {
                 {actionedStatus === 'shortlisted' ? 'Shortlisted' : 'Selected'}
               </Badge>
             )}
-            <Button
-              size="sm"
-              variant={actionedStatus === 'shortlisted' ? 'outline' : 'primary'}
-              className={
-                actionedStatus === 'shortlisted'
-                  ? 'border-[var(--success)]/30 text-[var(--success)]'
-                  : ''
-              }
-              onClick={() => {
-                setJobPickerAction('shortlist');
-                setJobPickerOpen(true);
-              }}
-              tooltip="Shortlist for a job"
-            >
-              <Star
-                className={`mr-1.5 h-4 w-4${actionedStatus === 'shortlisted' ? 'fill-current' : ''}`}
-              />{' '}
-              Shortlist
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className={
-                actionedStatus === 'selected'
-                  ? 'border-[var(--success)]/30 text-[var(--success)]'
-                  : ''
-              }
-              onClick={() => {
-                setJobPickerAction('select');
-                setJobPickerOpen(true);
-              }}
-              tooltip="Select for a job"
-            >
-              <UserCheck className="mr-1.5 h-4 w-4" /> Select
-            </Button>
+            {canPipeline && (
+              <>
+                <Button
+                  size="sm"
+                  variant={actionedStatus === 'shortlisted' ? 'outline' : 'primary'}
+                  className={
+                    actionedStatus === 'shortlisted'
+                      ? 'border-[var(--success)]/30 text-[var(--success)]'
+                      : ''
+                  }
+                  onClick={() => {
+                    setJobPickerAction('shortlist');
+                    setJobPickerOpen(true);
+                  }}
+                  tooltip="Shortlist for a job"
+                >
+                  <Star
+                    className={`mr-1.5 h-4 w-4${actionedStatus === 'shortlisted' ? 'fill-current' : ''}`}
+                  />{' '}
+                  Shortlist
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={
+                    actionedStatus === 'selected'
+                      ? 'border-[var(--success)]/30 text-[var(--success)]'
+                      : ''
+                  }
+                  onClick={() => {
+                    setJobPickerAction('select');
+                    setJobPickerOpen(true);
+                  }}
+                  tooltip="Select for a job"
+                >
+                  <UserCheck className="mr-1.5 h-4 w-4" /> Select
+                </Button>
+              </>
+            )}
 
             {/* Direct unlock — contacts + resume sit behind 1 CV unlock,
                 so surface the action right in the toolbar instead of
@@ -376,15 +386,17 @@ export default function EmployerCandidateDetailPage() {
               )}
             </div>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => toggleSaveMutation.mutate()}
-              isLoading={toggleSaveMutation.isPending}
-              tooltip="Save candidate"
-            >
-              <Bookmark className="h-4 w-4" />
-            </Button>
+            {canSave && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => toggleSaveMutation.mutate()}
+                isLoading={toggleSaveMutation.isPending}
+                tooltip="Save candidate"
+              >
+                <Bookmark className="h-4 w-4" />
+              </Button>
+            )}
             {profile?.resume && (
               <Button
                 variant="ghost"

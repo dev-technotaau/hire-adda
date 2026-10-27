@@ -822,6 +822,112 @@ export async function consumeResource(args: ConsumeArgs): Promise<ConsumeResult>
 }
 
 /**
+ * Draw from the entitlement one particular order granted, whatever its
+ * validity: for work that order paid for which can finish after the plan's
+ * window (an Assisted Hiring request delivered after an extension), and so a
+ * company with two such orders is charged on the right one. Returns the
+ * units drawn; 0 when that order has none left or its entitlement was
+ * cancelled by a refund.
+ */
+export async function consumeFromOrderEntitlement(
+  args: ConsumeArgs & { orderId: string }
+): Promise<number> {
+  if (args.amount <= 0) return 0;
+  const drawn = await prisma.$transaction(async (tx) => {
+    const res = await tx.entitlementResource.findFirst({
+      where: {
+        unit: args.unit,
+        entitlement: { sourceOrderId: args.orderId, status: { not: EntitlementStatus.CANCELLED } },
+      },
+      include: { entitlement: { select: { userId: true } } },
+    });
+    if (!res) return null;
+    const take = Math.min(args.amount, res.allocated + res.carriedForward - res.consumed);
+    if (take <= 0) return null;
+    const updated = await tx.entitlementResource.updateMany({
+      where: { id: res.id, consumed: res.consumed },
+      data: { consumed: { increment: take }, lastConsumedAt: new Date() },
+    });
+    if (updated.count === 0) {
+      throw new AppError('Concurrent quota update — please retry', 409, 'QUOTA_RACE');
+    }
+    await tx.resourceLedger.create({
+      data: {
+        entitlementResourceId: res.id,
+        userId: args.userId,
+        delta: -take,
+        reason: ResourceLedgerReason.CONSUME,
+        refType: args.refType,
+        refId: args.refId ?? null,
+        notes: args.notes ?? null,
+        ipAddress: args.ipAddress ?? null,
+        userAgent: args.userAgent ?? null,
+      },
+    });
+    return { take, ownerId: res.entitlement.userId };
+  });
+  if (!drawn) return 0;
+  void emitEntitlementChange(drawn.ownerId, 'consumed');
+  billingEntitlementConsumptionsTotal.inc({ unit: args.unit, plan: 'unknown' }, drawn.take);
+  return drawn.take;
+}
+
+/**
+ * A full refund (refund.service): what the refunded order's entitlement had
+ * used goes back in the quota ledger, one `REFUND_RESTORE` entry per
+ * resource for its whole used amount, linked to the refund, so usage
+ * reconciles with refunds. The entitlement is cancelled first, so nothing
+ * becomes spendable again. Once per refund and resource, even when two
+ * deliveries of the same refund webhook run together. Returns the units
+ * restored.
+ */
+export async function restoreConsumedForRefund(args: {
+  entitlementId: string;
+  userId: string;
+  refundId: string;
+  receiptNumber: string;
+}): Promise<number> {
+  const resources = await prisma.entitlementResource.findMany({
+    where: { entitlementId: args.entitlementId, consumed: { gt: 0 } },
+    select: { id: true },
+  });
+  let restored = 0;
+  for (const { id } of resources) {
+    restored += await prisma.$transaction(async (tx) => {
+      // A second run for the same refund waits here, then finds nothing left
+      const [row] = await tx.$queryRaw<Array<{ consumed: number }>>`
+        SELECT "consumed" FROM "EntitlementResource" WHERE "id" = ${id} FOR UPDATE`;
+      if (!row || row.consumed <= 0) return 0;
+      const done = await tx.resourceLedger.findFirst({
+        where: {
+          entitlementResourceId: id,
+          reason: ResourceLedgerReason.REFUND_RESTORE,
+          refType: 'REFUND',
+          refId: args.refundId,
+        },
+        select: { id: true },
+      });
+      if (done) return 0;
+      await tx.entitlementResource.update({ where: { id }, data: { consumed: 0 } });
+      await tx.resourceLedger.create({
+        data: {
+          entitlementResourceId: id,
+          userId: args.userId,
+          delta: row.consumed,
+          reason: ResourceLedgerReason.REFUND_RESTORE,
+          refType: 'REFUND',
+          refId: args.refundId,
+          notes: `Refund of order ${args.receiptNumber}: ${row.consumed} used, returned`,
+        },
+      });
+      return row.consumed;
+    });
+  }
+  if (restored > 0) void emitEntitlementChange(args.userId, 'restored');
+  return restored;
+}
+
+/**
  * Restore a previously consumed resource (e.g. after refund). Pure inverse
  * of `consumeResource`.
  */

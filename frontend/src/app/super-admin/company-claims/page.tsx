@@ -10,6 +10,7 @@ import {
   Pager,
   SearchBox,
   T,
+  T_DATA_TABLE,
   TableState,
   XjPage,
   fmtAgo,
@@ -17,6 +18,12 @@ import {
   useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
 import ClaimStatusBadge from '@/components/company-claim/ClaimStatusBadge';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { superAdminCompanyClaimsService } from '@/services/company-claim.service';
@@ -49,18 +56,21 @@ export default function CompanyClaimsPage() {
   const [q, setQ] = useState('');
   const [subject, setSubject] = useState('');
   const [sort, setSort] = useState<'oldest' | 'newest'>('oldest');
+  // A column picked in the table header; the sort menu clears it
+  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const search = useDebounced(q);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['company-claims', 'list', { tab, search, subject, sort, page, limit }],
+    queryKey: ['company-claims', 'list', { tab, search, subject, sort, columnSort, page, limit }],
     queryFn: () =>
       superAdminCompanyClaimsService.list({
         status: TAB_STATUSES[tab],
         subject: (subject || undefined) as ClaimSubject | undefined,
         q: search,
         sort,
+        ...sortParams(columnSort),
         page,
         limit,
       }),
@@ -69,6 +79,132 @@ export default function CompanyClaimsPage() {
   const counts = data?.statusCounts ?? {};
   const count = (statuses: ClaimStatus[]) => statuses.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
   const rows = data?.items ?? [];
+
+  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'claim',
+      header: 'Claim',
+      sortKey: 'reference',
+      value: (r) => r.reference,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <Link href={ROUTES.SUPER_ADMIN.COMPANY_CLAIM(r.id)} className={`${T.link} font-mono`}>
+            {r.reference}
+          </Link>
+          <div className="text-xs text-[var(--text-muted)]">{fmtDateTime(r.createdAt)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'company',
+      header: 'Company',
+      sortKey: 'company',
+      value: (r) => r.company.companyName,
+      searchText: (r) => `${r.legalName} ${r.gstNumber ?? ''}`,
+      exportValue: (r) =>
+        `${r.company.companyName} (${r.legalName}${r.gstNumber ? `, ${r.gstNumber}` : ''})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--bg-secondary)]">
+            {r.company.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={r.company.logo} alt="" className="h-full w-full object-contain" />
+            ) : (
+              <Building2 className="h-4 w-4 text-[var(--text-muted)]" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <div className="font-medium text-[var(--text)]">
+              {r.company.companyName}
+              {r.company.isVerified && (
+                <BadgeCheck
+                  className="ml-1 inline h-3.5 w-3.5 text-emerald-600"
+                  aria-label="Verified"
+                />
+              )}
+            </div>
+            <div className="text-xs text-[var(--text-muted)]">
+              {r.legalName}
+              {r.gstNumber ? ` · ${r.gstNumber}` : r.hasGst ? '' : ' · no GST'}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'claimant',
+      header: 'Claimant',
+      sortKey: 'claimant',
+      value: (r) => `${r.firstName} ${r.lastName}`.trim(),
+      exportValue: (r) =>
+        `${r.firstName} ${r.lastName} <${r.email}>, ${r.designation} (${CLAIM_RELATIONSHIP_LABEL[r.relationship]})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => (
+        <>
+          <div className="text-[var(--text)]">
+            {r.firstName} {r.lastName}
+          </div>
+          <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
+            {r.email}
+            {r.emailDomainMatch && (
+              <MailCheck
+                className="h-3.5 w-3.5 text-emerald-600"
+                aria-label="Email on the company's domain"
+              />
+            )}
+          </div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {r.designation} · {CLAIM_RELATIONSHIP_LABEL[r.relationship]}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'subject',
+      value: (r) => CLAIM_SUBJECT_LABEL[r.subject],
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (r) => CLAIM_SUBJECT_LABEL[r.subject],
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (r) => r.status,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) => <ClaimStatusBadge status={r.status} />,
+    },
+    {
+      id: 'documents',
+      header: 'Documents',
+      type: 'number',
+      sortKey: 'documents',
+      value: (r) => r.documents,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs`,
+      cell: (r) => r.documents,
+    },
+    {
+      id: 'updated',
+      header: 'Updated',
+      type: 'date',
+      sortKey: 'updatedAt',
+      value: (r) => r.updatedAt,
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-xs text-[var(--text-muted)]`,
+      cell: (r) => fmtAgo(r.updatedAt),
+    },
+  ];
 
   return (
     <XjPage
@@ -121,7 +257,10 @@ export default function CompanyClaimsPage() {
         />
         <FilterSelect
           value={sort}
-          onChange={(v) => setSort(v === 'newest' ? 'newest' : 'oldest')}
+          onChange={(v) => {
+            setSort(v === 'newest' ? 'newest' : 'oldest');
+            setColumnSort(null);
+          }}
           placeholder="Oldest first"
           options={[
             { value: 'oldest', label: 'Oldest first' },
@@ -131,95 +270,33 @@ export default function CompanyClaimsPage() {
         />
       </div>
 
-      <div className={T.wrap}>
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Claim</th>
-              <th className={T.th}>Company</th>
-              <th className={T.th}>Claimant</th>
-              <th className={T.th}>Type</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Documents</th>
-              <th className={T.th}>Updated</th>
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="sa-company-claims"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        serverSort={{
+          value: columnSort,
+          onChange: (next) => {
+            setColumnSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="company-claims"
+        {...T_DATA_TABLE}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={7}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!isLoading && rows.length === 0}
               emptyText="No claims here."
             />
-            {rows.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <Link
-                    href={ROUTES.SUPER_ADMIN.COMPANY_CLAIM(r.id)}
-                    className={`${T.link} font-mono`}
-                  >
-                    {r.reference}
-                  </Link>
-                  <div className="text-xs text-[var(--text-muted)]">{fmtDateTime(r.createdAt)}</div>
-                </td>
-                <td className={T.td}>
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--bg-secondary)]">
-                      {r.company.logo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={r.company.logo} alt="" className="h-full w-full object-contain" />
-                      ) : (
-                        <Building2 className="h-4 w-4 text-[var(--text-muted)]" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-medium text-[var(--text)]">
-                        {r.company.companyName}
-                        {r.company.isVerified && (
-                          <BadgeCheck
-                            className="ml-1 inline h-3.5 w-3.5 text-emerald-600"
-                            aria-label="Verified"
-                          />
-                        )}
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {r.legalName}
-                        {r.gstNumber ? ` · ${r.gstNumber}` : r.hasGst ? '' : ' · no GST'}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td className={T.td}>
-                  <div className="text-[var(--text)]">
-                    {r.firstName} {r.lastName}
-                  </div>
-                  <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
-                    {r.email}
-                    {r.emailDomainMatch && (
-                      <MailCheck
-                        className="h-3.5 w-3.5 text-emerald-600"
-                        aria-label="Email on the company's domain"
-                      />
-                    )}
-                  </div>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {r.designation} · {CLAIM_RELATIONSHIP_LABEL[r.relationship]}
-                  </div>
-                </td>
-                <td className={`${T.td} text-xs`}>{CLAIM_SUBJECT_LABEL[r.subject]}</td>
-                <td className={T.td}>
-                  <ClaimStatusBadge status={r.status} />
-                </td>
-                <td className={`${T.td} text-xs`}>{r.documents}</td>
-                <td className={`${T.td} text-xs text-[var(--text-muted)]`}>
-                  {fmtAgo(r.updatedAt)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}

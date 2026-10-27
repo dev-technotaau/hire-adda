@@ -35,6 +35,7 @@ import {
 } from './ui';
 import { ConfigEditor, parseConfig } from './SourceConfig';
 import { OperationEditModal, scheduleText } from './OperationEditor';
+import { DataTable } from '@/components/ui/data-table';
 import {
   CATEGORY_LABEL,
   LEGAL_BASIS_LABEL,
@@ -531,77 +532,136 @@ export function OperationsTab({ detail, canEdit }: { detail: SourceDetail; canEd
           someone presses Run.
         </Notice>
       )}
-      <div className="overflow-x-auto">
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Operation</th>
-              <th className={T.th}>Schedule</th>
-              <th className={T.th}>Limits</th>
-              <th className={T.th}>Next run</th>
-              <th className={T.th}>Last run</th>
-              <th className={T.th}>Today</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
-            {detail.operations.map((op) => (
-              <tr key={op.id} className={T.row}>
-                <td className={T.td}>
-                  <div className="font-medium">{OPERATION_LABEL[op.operation]}</div>
-                  <div className="max-w-xs text-xs text-[var(--text-muted)]">
-                    {OPERATION_HINT[op.operation]}
+      <DataTable
+        id="xj-source-operations"
+        data={detail.operations}
+        rowKey={(op) => op.id}
+        exportCsv="source-operations"
+        search={false}
+        tableClassName={T.table}
+        headClassName={T.head}
+        rowClassName={T.row}
+        columns={[
+          {
+            id: 'operation',
+            header: 'Operation',
+            value: (op) => OPERATION_LABEL[op.operation],
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (op) => (
+              <>
+                <div className="font-medium">{OPERATION_LABEL[op.operation]}</div>
+                <div className="max-w-xs text-xs text-[var(--text-muted)]">
+                  {OPERATION_HINT[op.operation]}
+                </div>
+              </>
+            ),
+          },
+          {
+            id: 'schedule',
+            header: 'Schedule',
+            value: (op) => scheduleText(op),
+            exportValue: (op) =>
+              `${scheduleText(op)} (missed runs: ${op.missedRunPolicy === 'COLLAPSE' ? 'collapse' : 'skip'})`,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (op) => (
+              <>
+                {scheduleText(op)}
+                <div className="text-xs text-[var(--text-muted)]">
+                  Missed runs: {op.missedRunPolicy === 'COLLAPSE' ? 'collapse' : 'skip'}
+                </div>
+              </>
+            ),
+          },
+          {
+            id: 'limits',
+            header: 'Limits',
+            value: (op) =>
+              [
+                op.ratePerMinute ? `${op.ratePerMinute}/min` : null,
+                op.boardConcurrency ? `${op.boardConcurrency} boards at once` : null,
+                op.maxItemsPerRun ? `${op.maxItemsPerRun} a run` : null,
+                op.maxItemsPerDay ? `${op.maxItemsPerDay} a day` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Defaults',
+            headerClassName: T.th,
+            cellClassName: `${T.td} text-xs`,
+            cell: (op) =>
+              [
+                op.ratePerMinute ? `${op.ratePerMinute}/min` : null,
+                op.boardConcurrency ? `${op.boardConcurrency} boards at once` : null,
+                op.maxItemsPerRun ? `${fmtNum(op.maxItemsPerRun)} a run` : null,
+                op.maxItemsPerDay ? `${fmtNum(op.maxItemsPerDay)} a day` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || <span className="text-[var(--text-muted)]">Defaults</span>,
+          },
+          {
+            id: 'nextRun',
+            header: 'Next run',
+            type: 'date',
+            sortDescFirst: false,
+            value: (op) => op.nextRunAt,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (op) => (op.nextRunAt ? fmtDateTime(op.nextRunAt) : '—'),
+          },
+          {
+            id: 'lastRun',
+            header: 'Last run',
+            type: 'date',
+            value: (op) => op.lastRunAt,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (op) => (
+              <>
+                {op.lastRunId ? (
+                  <Link href={R.XJ_RUN(op.lastRunId)} className="hover:underline">
+                    {fmtAgo(op.lastRunAt)}
+                  </Link>
+                ) : (
+                  '—'
+                )}
+                {op.lastStatus && (
+                  <div className="mt-0.5">
+                    <StatusBadge value={op.lastStatus} />
                   </div>
-                </td>
-                <td className={T.td}>
-                  {scheduleText(op)}
-                  <div className="text-xs text-[var(--text-muted)]">
-                    Missed runs: {op.missedRunPolicy === 'COLLAPSE' ? 'collapse' : 'skip'}
-                  </div>
-                </td>
-                <td className={`${T.td} text-xs`}>
-                  {[
-                    op.ratePerMinute ? `${op.ratePerMinute}/min` : null,
-                    op.boardConcurrency ? `${op.boardConcurrency} boards at once` : null,
-                    op.maxItemsPerRun ? `${fmtNum(op.maxItemsPerRun)} a run` : null,
-                    op.maxItemsPerDay ? `${fmtNum(op.maxItemsPerDay)} a day` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || <span className="text-[var(--text-muted)]">Defaults</span>}
-                </td>
-                <td className={T.td}>{op.nextRunAt ? fmtDateTime(op.nextRunAt) : '—'}</td>
-                <td className={T.td}>
-                  {op.lastRunId ? (
-                    <Link href={R.XJ_RUN(op.lastRunId)} className="hover:underline">
-                      {fmtAgo(op.lastRunAt)}
-                    </Link>
-                  ) : (
-                    '—'
-                  )}
-                  {op.lastStatus && (
-                    <div className="mt-0.5">
-                      <StatusBadge value={op.lastStatus} />
-                    </div>
-                  )}
-                </td>
-                <td className={T.td}>{fmtNum(op.itemsToday)}</td>
-                <td className={`${T.td} text-right`}>
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                      onClick={() => setEditing(op)}
-                    >
-                      Edit
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                )}
+              </>
+            ),
+          },
+          {
+            id: 'today',
+            header: 'Today',
+            type: 'number',
+            value: (op) => op.itemsToday,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (op) => fmtNum(op.itemsToday),
+          },
+          {
+            id: 'edit',
+            header: '',
+            label: 'Edit',
+            pin: 'end',
+            headerClassName: T.th,
+            cellClassName: `${T.td} text-right`,
+            cell: (op) =>
+              canEdit && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                  onClick={() => setEditing(op)}
+                >
+                  Edit
+                </Button>
+              ),
+          },
+        ]}
+      />
       {editing && (
         <OperationEditModal
           op={editing}
@@ -626,60 +686,104 @@ export function RunsTab({ detail }: { detail: SourceDetail }) {
           Every run of this source
         </Link>
       </div>
-      <div className="overflow-x-auto">
-        <table className={T.table}>
-          <thead className={T.head}>
-            <tr>
-              <th className={T.th}>Started</th>
-              <th className={T.th}>Operation</th>
-              <th className={T.th}>Trigger</th>
-              <th className={T.th}>Status</th>
-              <th className={T.th}>Duration</th>
-              <th className={T.th}>Fetched</th>
-              <th className={T.th}>New</th>
-              <th className={T.th}>Updated</th>
-              <th className={T.th}>Published</th>
-              <th className={T.th}>Closed</th>
-              <th className={T.th}>Errors</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.lastRuns.length === 0 && (
-              <tr>
-                <td colSpan={11} className="px-4 py-8 text-center text-[var(--text-muted)]">
-                  No runs yet. Test the connection, then run a dry run.
-                </td>
-              </tr>
-            )}
-            {detail.lastRuns.map((r) => (
-              <tr key={r.id} className={T.row}>
-                <td className={T.td}>
-                  <Link href={R.XJ_RUN(r.id)} className={T.link}>
-                    {fmtDateTime(r.startedAt)}
-                  </Link>
-                </td>
-                <td className={T.td}>
-                  {OPERATION_LABEL[r.operation]}
-                  {r.dryRun && (
-                    <span className="ml-1 text-xs text-[var(--text-muted)]">(dry run)</span>
-                  )}
-                </td>
-                <td className={T.td}>{TRIGGER_LABEL[r.trigger]}</td>
-                <td className={T.td}>
-                  <StatusBadge value={r.status} />
-                </td>
-                <td className={T.td}>{fmtDuration(r.durationMs)}</td>
-                <td className={T.td}>{fmtNum(r.fetched)}</td>
-                <td className={T.td}>{fmtNum(r.created)}</td>
-                <td className={T.td}>{fmtNum(r.updated)}</td>
-                <td className={T.td}>{fmtNum(r.published)}</td>
-                <td className={T.td}>{fmtNum(r.closed)}</td>
-                <td className={`${T.td} ${r.errors ? 'text-red-600' : ''}`}>{fmtNum(r.errors)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        id="xj-source-runs"
+        data={detail.lastRuns}
+        rowKey={(r) => r.id}
+        exportCsv="source-runs"
+        searchPlaceholder="Search runs…"
+        tableClassName={T.table}
+        headClassName={T.head}
+        rowClassName={T.row}
+        emptyText="No runs yet. Test the connection, then run a dry run."
+        columns={[
+          {
+            id: 'started',
+            header: 'Started',
+            type: 'date',
+            value: (r) => r.startedAt,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r) => (
+              <Link href={R.XJ_RUN(r.id)} className={T.link}>
+                {fmtDateTime(r.startedAt)}
+              </Link>
+            ),
+          },
+          {
+            id: 'operation',
+            header: 'Operation',
+            type: 'enum',
+            filter: true,
+            value: (r) => OPERATION_LABEL[r.operation],
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r) => (
+              <>
+                {OPERATION_LABEL[r.operation]}
+                {r.dryRun && (
+                  <span className="ml-1 text-xs text-[var(--text-muted)]">(dry run)</span>
+                )}
+              </>
+            ),
+          },
+          {
+            id: 'trigger',
+            header: 'Trigger',
+            type: 'enum',
+            filter: true,
+            value: (r) => TRIGGER_LABEL[r.trigger],
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r) => TRIGGER_LABEL[r.trigger],
+          },
+          {
+            id: 'status',
+            header: 'Status',
+            type: 'enum',
+            filter: true,
+            value: (r) => r.status,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r) => <StatusBadge value={r.status} />,
+          },
+          {
+            id: 'duration',
+            header: 'Duration',
+            type: 'number',
+            value: (r) => r.durationMs,
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r) => fmtDuration(r.durationMs),
+          },
+          ...(
+            [
+              ['fetched', 'Fetched'],
+              ['created', 'New'],
+              ['updated', 'Updated'],
+              ['published', 'Published'],
+              ['closed', 'Closed'],
+            ] as const
+          ).map(([key, label]) => ({
+            id: key,
+            header: label,
+            type: 'number' as const,
+            value: (r: (typeof detail.lastRuns)[number]) => r[key],
+            headerClassName: T.th,
+            cellClassName: T.td,
+            cell: (r: (typeof detail.lastRuns)[number]) => fmtNum(r[key]),
+          })),
+          {
+            id: 'errors',
+            header: 'Errors',
+            type: 'number',
+            value: (r) => r.errors,
+            headerClassName: T.th,
+            cellClassName: (r) => `${T.td} ${r.errors ? 'text-red-600' : ''}`,
+            cell: (r) => fmtNum(r.errors),
+          },
+        ]}
+      />
     </div>
   );
 }

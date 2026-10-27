@@ -1,21 +1,16 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
 import Image from 'next/image';
-import { Mail, MapPin, Clock, Phone, Send } from 'lucide-react';
+import Link from 'next/link';
+import { Briefcase, Mail, MapPin, Clock, Phone } from 'lucide-react';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import ContactMethodCard, { type ContactMethod } from '@/components/contact/ContactMethodCard';
 import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
-import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
-import Select from '@/components/ui/Select';
-import Textarea from '@/components/ui/Textarea';
-import { showToast } from '@/components/ui/Toast';
+import SupportRequestForm from '@/components/support/SupportRequestForm';
 import { breadcrumbSchema, contactPageSchema, graph } from '@/lib/json-ld';
-import { ticketService } from '@/services/ticket.service';
-import type { ApiError } from '@/types/api';
-import type { TicketCategory } from '@/types/ticket';
+import { ROUTES } from '@/constants/routes';
+import { useAuthStore } from '@/store/auth.store';
 
 /*
  * Every card that CAN act now has an `href`, so the whole card is a real target
@@ -69,63 +64,9 @@ const contactInfo: ContactMethod[] = [
   },
 ];
 
-const categoryOptions = [
-  { value: 'GENERAL', label: 'General Inquiry' },
-  { value: 'TECHNICAL', label: 'Technical Support' },
-  { value: 'BILLING', label: 'Billing & Payments' },
-  { value: 'BUG_REPORT', label: 'Report a Bug' },
-  { value: 'FEATURE_REQUEST', label: 'Feature Request' },
-  { value: 'ACCOUNT', label: 'Account Issue' },
-  { value: 'OTHER', label: 'Other' },
-];
-
 export default function ContactPage() {
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    subject: '',
-    message: '',
-    category: '' as '' | TicketCategory,
-  });
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [ticketNumber, setTicketNumber] = useState<string | null>(null);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-
-    if (!form.name || !form.email || !form.subject || !form.message) {
-      showToast.error('Please fill in all fields');
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    try {
-      const result = await ticketService.createGuestTicket({
-        name: form.name,
-        email: form.email,
-        subject: form.subject,
-        description: form.message,
-        category: (form.category || 'GENERAL') as TicketCategory,
-      });
-      setTicketNumber(result.data.ticketNumber);
-      showToast.success(
-        `Ticket ${result.data.ticketNumber} created!`,
-        'We will respond within 24 hours.',
-      );
-      setForm({ name: '', email: '', subject: '', message: '', category: '' });
-    } catch (err) {
-      const error = err as unknown as ApiError;
-      showToast.error(error?.message || 'Failed to send message. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
+  // The hiring team card is for employers and visitors, not signed-in candidates
+  const role = useAuthStore((s) => s.user?.role);
   const contactJsonLd = graph(
     contactPageSchema({
       url: '/contact',
@@ -199,80 +140,16 @@ export default function ContactPage() {
                   Fill out the form below and we will get back to you as soon as possible.
                 </p>
 
-                {ticketNumber && (
-                  <div className="mb-6 rounded-lg border border-[var(--success)] bg-[var(--success-light)] p-4">
-                    <p className="font-semibold text-[var(--success)]">
-                      Ticket Created Successfully!
-                    </p>
-                    <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                      Your ticket number is{' '}
-                      <span className="font-mono font-bold text-[var(--text)]">{ticketNumber}</span>
-                      . We will respond within 24 hours. Please save this number for reference.
-                    </p>
-                  </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="mt-8 space-y-6">
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <Input
-                      label="Full Name"
-                      name="name"
-                      placeholder="Your full name"
-                      value={form.name}
-                      onChange={handleChange}
-                      required
-                    />
-                    <Input
-                      label="Email Address"
-                      name="email"
-                      type="email"
-                      placeholder="you@example.com"
-                      value={form.email}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <Input
-                      label="Subject"
-                      name="subject"
-                      placeholder="Brief summary of your issue"
-                      value={form.subject}
-                      onChange={handleChange}
-                      required
-                    />
-                    <Select
-                      label="Category"
-                      options={categoryOptions}
-                      value={form.category}
-                      onChange={(v) =>
-                        setForm((prev) => ({ ...prev, category: v as '' | TicketCategory }))
-                      }
-                      placeholder="Select a category"
-                    />
-                  </div>
-
-                  <Textarea
-                    label="Message"
-                    name="message"
-                    rows={5}
-                    placeholder="Tell us how we can help..."
-                    value={form.message}
-                    onChange={handleChange}
-                    required
-                  />
-
-                  <Button
-                    type="submit"
-                    size="lg"
-                    isLoading={isSubmitting}
-                    leftIcon={<Send className="h-4 w-4" />}
-                    tooltip="Submit your message to our support team"
-                  >
-                    Send Message
-                  </Button>
-                </form>
+                {/* The shared help desk form: signed-in people get the ticket on
+                    their account, guests a link that opens it; employers can
+                    switch to the hiring team's form from the topic list. */}
+                <SupportRequestForm
+                  surface="contact-page"
+                  pageContext="contact"
+                  audience="all"
+                  allowHiringEnquiry
+                  className="mt-8"
+                />
               </div>
             </div>
 
@@ -282,6 +159,26 @@ export default function ContactPage() {
                 {contactInfo.map((info) => (
                   <ContactMethodCard key={info.title} {...info} />
                 ))}
+                {/* Employers hiring: straight to the hiring team */}
+                {role !== 'CANDIDATE' && (
+                  <Link
+                    href={ROUTES.PUBLIC.HIRING_ENQUIRY}
+                    className="hover:border-primary/40 flex items-start gap-4 rounded-xl border border-[var(--border)] bg-white p-5 transition-colors"
+                  >
+                    <div className="bg-primary-light flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
+                      <Briefcase className="text-primary h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-[var(--text)]">Hiring for your company?</p>
+                      <p className="text-primary mt-0.5 text-sm font-medium">
+                        Talk to our hiring team
+                      </p>
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                        Tell us the roles; a hiring specialist calls you back.
+                      </p>
+                    </div>
+                  </Link>
+                )}
               </div>
             </div>
           </div>

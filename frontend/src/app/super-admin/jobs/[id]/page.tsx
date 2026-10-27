@@ -40,7 +40,15 @@ import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { jobService } from '@/services/job.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { ROUTES } from '@/constants/routes';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
 
 import {
   JOB_STATUS_LABELS,
@@ -63,8 +71,8 @@ import {
 import { formatRelativeDate, formatDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError, PaginatedData } from '@/types/api';
-import type { Job, JobApplication } from '@/types/job';
-import type { AuditLog } from '@/types/admin';
+import type { Job } from '@/types/job';
+import type { AdminApplication, AuditLog } from '@/types/admin';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -93,6 +101,13 @@ export default function SuperAdminJobDetailPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [applicationsPage, setApplicationsPage] = useState(1);
   const [applicationsPageSize, setApplicationsPageSize] = useState(20);
+  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
+  const { can } = usePermissions();
+  // Applications are for staff with jobs.applications.view; a link to that
+  // tab opens Overview for everyone else.
+  const canViewApplications = can(PERM.JOBS_APPLICATIONS_VIEW);
+  const shownTab: TabKey =
+    activeTab === 'applications' && !canViewApplications ? 'overview' : activeTab;
   const [activityPage, setActivityPage] = useState(1);
   const [activityPageSize, setActivityPageSize] = useState(20);
 
@@ -110,10 +125,25 @@ export default function SuperAdminJobDetailPage() {
     enabled: !!id,
   });
 
+  // Staff read a job's applications through the admin endpoint; the employer's
+  // /jobs/:id/applications refuses anyone but the job's own company.
   const { data: applicationsData, isLoading: appsLoading } = useQuery({
-    queryKey: ['admin', 'job-applications', id, applicationsPage, applicationsPageSize],
-    queryFn: () => jobService.getJobApplications(id, applicationsPage, applicationsPageSize),
-    enabled: !!id && activeTab === 'applications',
+    queryKey: [
+      'admin',
+      'job-applications',
+      id,
+      applicationsPage,
+      applicationsPageSize,
+      applicationsSort,
+    ],
+    queryFn: () =>
+      adminService.getApplications({
+        jobId: id,
+        page: applicationsPage,
+        limit: applicationsPageSize,
+        ...sortParams(applicationsSort),
+      }),
+    enabled: !!id && shownTab === 'applications',
   });
 
   const { data: activityData, isLoading: activityLoading } = useQuery({
@@ -183,7 +213,15 @@ export default function SuperAdminJobDetailPage() {
   const tabs = [
     { key: 'overview', label: 'Overview' },
     { key: 'requirements', label: 'Requirements' },
-    { key: 'applications', label: `Applications (${applicationsPagination?.total || 0})` },
+    ...(canViewApplications
+      ? [
+          {
+            key: 'applications',
+            // The job's own count until the tab loads
+            label: `Applications (${applicationsPagination?.total ?? job?._applicationCount ?? 0})`,
+          },
+        ]
+      : []),
     { key: 'activity', label: 'Activity' },
   ];
 
@@ -447,7 +485,7 @@ export default function SuperAdminJobDetailPage() {
         {/* Tabs */}
         <Tabs
           tabs={tabs}
-          activeTab={activeTab}
+          activeTab={shownTab}
           onChange={(key) => setActiveTab(key as TabKey)}
           variant="underline"
         />
@@ -455,13 +493,13 @@ export default function SuperAdminJobDetailPage() {
         {/* Tab Content */}
         <div className="space-y-6">
           {/* Overview Tab */}
-          {activeTab === 'overview' && <OverviewTab job={job} />}
+          {shownTab === 'overview' && <OverviewTab job={job} />}
 
           {/* Requirements Tab */}
-          {activeTab === 'requirements' && <RequirementsTab job={job} />}
+          {shownTab === 'requirements' && <RequirementsTab job={job} />}
 
           {/* Applications Tab */}
-          {activeTab === 'applications' && (
+          {shownTab === 'applications' && (
             <ApplicationsTab
               applications={applications}
               isLoading={appsLoading}
@@ -473,11 +511,16 @@ export default function SuperAdminJobDetailPage() {
                 setApplicationsPageSize(s);
                 setApplicationsPage(1);
               }}
+              sort={applicationsSort}
+              onSortChange={(s) => {
+                setApplicationsSort(s);
+                setApplicationsPage(1);
+              }}
             />
           )}
 
           {/* Activity Tab */}
-          {activeTab === 'activity' && (
+          {shownTab === 'activity' && (
             <ActivityTab
               logs={activityLogs}
               isLoading={activityLoading}
@@ -1105,6 +1148,66 @@ function RequirementsTab({ job }: { job: Job }) {
 // Applications Tab Component
 // ============================================================================
 
+const APP_TH = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+
+const JOB_APPLICATION_COLUMNS: DataTableColumn<AdminApplication>[] = [
+  {
+    id: 'candidate',
+    header: 'Candidate',
+    sortKey: 'candidate',
+    value: (app) => app.candidateName,
+    exportValue: (app) => `${app.candidateName} <${app.candidateEmail}>`,
+    headerClassName: APP_TH,
+    cellClassName: 'px-4 py-3',
+    cell: (app) => (
+      <>
+        <p className="font-medium text-[var(--text)]">{app.candidateName}</p>
+        <p className="text-xs text-[var(--text-muted)]">{app.candidateEmail}</p>
+        {app.candidateHeadline && (
+          <p className="text-xs text-[var(--text-muted)]">{app.candidateHeadline}</p>
+        )}
+      </>
+    ),
+  },
+  {
+    id: 'applied',
+    header: 'Applied',
+    type: 'date',
+    sortKey: 'appliedAt',
+    value: (app) => app.appliedAt,
+    headerClassName: APP_TH,
+    cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+    cell: (app) => formatRelativeDate(app.appliedAt),
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    type: 'enum',
+    sortKey: 'status',
+    value: (app) => APPLICATION_STATUS_LABELS[app.status] || app.status,
+    headerClassName: APP_TH,
+    cellClassName: 'px-4 py-3',
+    cell: (app) => (
+      <Badge
+        variant={statusColorMap[APPLICATION_STATUS_COLORS[app.status] || 'neutral'] || 'neutral'}
+        size="sm"
+      >
+        {APPLICATION_STATUS_LABELS[app.status] || app.status}
+      </Badge>
+    ),
+  },
+  {
+    id: 'match',
+    header: 'Match',
+    type: 'number',
+    sortKey: 'matchScore',
+    value: (app) => (typeof app.matchScore === 'number' ? Math.round(app.matchScore) : null),
+    headerClassName: APP_TH,
+    cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+    cell: (app) => (typeof app.matchScore === 'number' ? `${Math.round(app.matchScore)}%` : '—'),
+  },
+];
+
 function ApplicationsTab({
   applications,
   isLoading,
@@ -1113,14 +1216,18 @@ function ApplicationsTab({
   onPageChange,
   pageSize,
   onPageSizeChange,
+  sort,
+  onSortChange,
 }: {
-  applications: JobApplication[];
+  applications: AdminApplication[];
   isLoading: boolean;
-  pagination: PaginatedData<JobApplication> | undefined;
+  pagination: PaginatedData<AdminApplication> | undefined;
   page: number;
   onPageChange: (page: number) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
+  sort: ServerSort | null;
+  onSortChange: (sort: ServerSort | null) => void;
 }) {
   if (isLoading) {
     return (
@@ -1149,60 +1256,19 @@ function ApplicationsTab({
   return (
     <div className="space-y-4">
       <Card padding="sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)]">
-                <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                  Candidate
-                </th>
-                <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                  Applied
-                </th>
-                <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                  Match
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {applications.map((app) => {
-                const candidate = app.candidate;
-                const user = candidate?.user;
-                const name =
-                  [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
-                  user?.email ||
-                  'Unknown';
-                const badgeColor =
-                  statusColorMap[APPLICATION_STATUS_COLORS[app.status] || 'neutral'] || 'neutral';
-
-                return (
-                  <tr key={app.id} className="transition-colors hover:bg-[var(--bg-secondary)]">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-[var(--text)]">{name}</p>
-                      {candidate?.headline && (
-                        <p className="text-xs text-[var(--text-muted)]">{candidate.headline}</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-[var(--text-muted)]">
-                      {formatRelativeDate(app.appliedAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={badgeColor} size="sm">
-                        {APPLICATION_STATUS_LABELS[app.status] || app.status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-[var(--text-muted)]">
-                      {app.matchScore !== null ? `${Math.round(app.matchScore)}%` : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {/* One page of the job's applications: the columns and the export work on it */}
+        <DataTable
+          id="job-applications"
+          mode="server"
+          data={applications}
+          columns={JOB_APPLICATION_COLUMNS}
+          rowKey={(app) => app.id}
+          serverSort={{ value: sort, onChange: onSortChange }}
+          exportCsv="job-applications"
+          headRowClassName="border-b border-[var(--border)]"
+          bodyClassName="divide-y divide-[var(--border)]"
+          rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+        />
       </Card>
 
       {pagination && pagination.totalPages > 0 && (

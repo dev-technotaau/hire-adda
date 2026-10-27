@@ -31,6 +31,7 @@ import {
   GitCompareArrows,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
@@ -58,6 +59,12 @@ import type { CandidateProfile } from '@/types/candidate';
 import type { ApiError } from '@/types/api';
 
 export default function SavedCandidatesPage() {
+  // On a team: shortlisting or selecting for a job moves applicants ("Manage
+  // applicants" and seeing jobs); unlocks and exports spend the company's CV
+  // unlocks ("Unlock contacts")
+  const team = useTeamContext();
+  const canPipeline = team.can('applications.manage') && team.can('jobs.view');
+  const canUnlock = team.can('candidates.unlock');
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGINATION.CANDIDATES_PER_PAGE);
@@ -286,43 +293,49 @@ export default function SavedCandidatesPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <PremiumLockBadge feature="feature.bulk_download" variant="inline">
+                {canUnlock && (
+                  <PremiumLockBadge feature="feature.bulk_download" variant="inline">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => bulkExportMutation.mutate(Array.from(selectedIds))}
+                      disabled={bulkExportMutation.isPending}
+                      isLoading={bulkExportMutation.isPending}
+                      tooltip="Export as XLSX"
+                    >
+                      <Download className="mr-1.5 h-4 w-4" />
+                      Export
+                    </Button>
+                  </PremiumLockBadge>
+                )}
+                {canUnlock && (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => bulkExportMutation.mutate(Array.from(selectedIds))}
-                    disabled={bulkExportMutation.isPending}
-                    isLoading={bulkExportMutation.isPending}
-                    tooltip="Export as XLSX"
+                    onClick={() => void handleBulkUnlock()}
+                    disabled={bulkUnlocking}
+                    isLoading={bulkUnlocking}
+                    tooltip="Unlock contacts & resumes — 1 CV unlock per locked candidate"
                   >
-                    <Download className="mr-1.5 h-4 w-4" />
-                    Export
+                    <Lock className="mr-1.5 h-4 w-4" />
+                    Unlock
                   </Button>
-                </PremiumLockBadge>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleBulkUnlock()}
-                  disabled={bulkUnlocking}
-                  isLoading={bulkUnlocking}
-                  tooltip="Unlock contacts & resumes — 1 CV unlock per locked candidate"
-                >
-                  <Lock className="mr-1.5 h-4 w-4" />
-                  Unlock
-                </Button>
-                <PremiumLockBadge feature="feature.bulk_download" variant="inline">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => bulkExportResumesMutation.mutate(Array.from(selectedIds))}
-                    disabled={bulkExportResumesMutation.isPending}
-                    isLoading={bulkExportResumesMutation.isPending}
-                    tooltip="Export resumes as ZIP"
-                  >
-                    <FileDown className="mr-1.5 h-4 w-4" />
-                    Export Resumes
-                  </Button>
-                </PremiumLockBadge>
+                )}
+                {canUnlock && (
+                  <PremiumLockBadge feature="feature.bulk_download" variant="inline">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => bulkExportResumesMutation.mutate(Array.from(selectedIds))}
+                      disabled={bulkExportResumesMutation.isPending}
+                      isLoading={bulkExportResumesMutation.isPending}
+                      tooltip="Export resumes as ZIP"
+                    >
+                      <FileDown className="mr-1.5 h-4 w-4" />
+                      Export Resumes
+                    </Button>
+                  </PremiumLockBadge>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -357,8 +370,10 @@ export default function SavedCandidatesPage() {
                 isRemoving={
                   toggleSaveMutation.isPending && toggleSaveMutation.variables === candidate.id
                 }
-                onShortlist={() => openJobPicker(candidate.id, 'shortlist')}
-                onSelect={() => openJobPicker(candidate.id, 'select')}
+                onShortlist={
+                  canPipeline ? () => openJobPicker(candidate.id, 'shortlist') : undefined
+                }
+                onSelect={canPipeline ? () => openJobPicker(candidate.id, 'select') : undefined}
                 isComparing={compareIds.includes(candidate.id)}
                 onToggleCompare={() => handleToggleCompare(candidate.id)}
                 actionedStatus={actionedCandidates[candidate.id]}
@@ -514,8 +529,9 @@ function SavedCandidateCard({
   onToggleSelect: () => void;
   onRemove: () => void;
   isRemoving: boolean;
-  onShortlist: () => void;
-  onSelect: () => void;
+  /** Absent: the person's role can't move applicants */
+  onShortlist?: () => void;
+  onSelect?: () => void;
   isComparing: boolean;
   onToggleCompare: () => void;
   actionedStatus?: 'shortlisted' | 'selected';
@@ -692,32 +708,36 @@ function SavedCandidateCard({
             </Badge>
           )}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <Tooltip content="Shortlist for a job">
-              <button
-                type="button"
-                onClick={onShortlist}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  actionedStatus === 'shortlisted'
-                    ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
-                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <Star className="h-3.5 w-3.5" /> Shortlist
-              </button>
-            </Tooltip>
-            <Tooltip content="Select for a job">
-              <button
-                type="button"
-                onClick={onSelect}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  actionedStatus === 'selected'
-                    ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
-                    : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <UserCheck className="h-3.5 w-3.5" /> Select
-              </button>
-            </Tooltip>
+            {onShortlist && onSelect && (
+              <>
+                <Tooltip content="Shortlist for a job">
+                  <button
+                    type="button"
+                    onClick={onShortlist}
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      actionedStatus === 'shortlisted'
+                        ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                        : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Star className="h-3.5 w-3.5" /> Shortlist
+                  </button>
+                </Tooltip>
+                <Tooltip content="Select for a job">
+                  <button
+                    type="button"
+                    onClick={onSelect}
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      actionedStatus === 'selected'
+                        ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                        : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <UserCheck className="h-3.5 w-3.5" /> Select
+                  </button>
+                </Tooltip>
+              </>
+            )}
             <Tooltip content={isComparing ? 'Remove from comparison' : 'Add to comparison'}>
               <button
                 type="button"

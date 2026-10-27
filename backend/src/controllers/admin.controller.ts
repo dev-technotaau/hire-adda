@@ -8,6 +8,7 @@ import { schedulerQueue } from '../jobs/scheduler.queue';
 import prisma from '../config/prisma';
 import { getOnlineCount } from '../utils/online-users';
 import { getTrendingJobs, getTrendingSearches } from '../utils/trending';
+import { readListSort } from '../utils/list-sort';
 
 /**
  * Get Dashboard Stats
@@ -127,7 +128,8 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
       page,
       limit,
       Object.keys(filters).length > 0 ? filters : undefined,
-      allowedRoles
+      allowedRoles,
+      readListSort(req.query)
     );
 
     res.status(200).json({
@@ -294,6 +296,7 @@ export const getAuditLogs = async (req: Request, res: Response, next: NextFuncti
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
       requesterRole: req.user?.role,
+      sort: readListSort(req.query),
     };
 
     // ── Two ways in ──
@@ -467,6 +470,7 @@ export const getApplications = async (req: Request, res: Response, next: NextFun
       dateTo: req.query.dateTo as string | undefined,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     };
     const result = await adminService.getApplications(filters);
     res.status(200).json({ status: 'success', data: result });
@@ -607,7 +611,12 @@ export const getUserApplications = async (
     const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = Math.min(Number(req.query.limit) || 20, 100);
-    const result = await adminService.getUserApplications(userId, page, limit);
+    const result = await adminService.getUserApplications(
+      userId,
+      page,
+      limit,
+      readListSort(req.query)
+    );
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
@@ -626,7 +635,7 @@ export const getUserJobs = async (
     const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = Math.min(Number(req.query.limit) || 20, 100);
-    const result = await adminService.getUserJobs(userId, page, limit);
+    const result = await adminService.getUserJobs(userId, page, limit, readListSort(req.query));
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
@@ -679,8 +688,26 @@ export const updateVerificationStatus = async (
       const action = status === 'REJECTED' ? 'reject' : 'approve';
       await assertPermission(req, `verifications.${subject}.${action}`);
     }
+    if (!['APPROVED', 'REJECTED', 'REQUESTED_CHANGES'].includes(status)) {
+      throw new AppError('Invalid status', 400);
+    }
 
     await adminService.updateVerificationStatus(verificationId, status, req.user.id, reason);
+    const { AuditService } = await import('../services/audit.service');
+    AuditService.log({
+      action:
+        status === 'APPROVED'
+          ? 'VERIFICATION_APPROVE'
+          : status === 'REJECTED'
+            ? 'VERIFICATION_REJECT'
+            : 'VERIFICATION_REQUEST_CHANGES',
+      entity: 'Verification',
+      entityId: verificationId as string,
+      performedBy: req.user.id,
+      details: { method: req.method, url: req.originalUrl, status, comments: reason },
+      ipAddress: req.ip || req.socket.remoteAddress,
+      userAgent: req.get('User-Agent'),
+    }).catch(() => {});
     res.status(200).json({ status: 'success', message: 'Verification updated' });
   } catch (error) {
     next(error);

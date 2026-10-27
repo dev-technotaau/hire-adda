@@ -33,6 +33,7 @@ import {
   RemoveFormatting,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isRichTextEmpty } from '@/lib/rich-text';
 import Tooltip from './Tooltip';
 
 interface RichTextEditorProps {
@@ -52,6 +53,13 @@ interface RichTextEditorProps {
    * editable while all the plain inputs around them were inert.
    */
   disabled?: boolean;
+  /**
+   * The TipTap instance once it exists, for callers that insert at the
+   * cursor (canned replies) rather than replace the whole value.
+   */
+  onEditorReady?: (editor: Editor | null) => void;
+  /** Extra classes for the editable area (e.g. a taller composer). */
+  contentClassName?: string;
 }
 
 function ToolbarButton({
@@ -292,6 +300,8 @@ export default function RichTextEditor({
   required,
   className,
   disabled = false,
+  onEditorReady,
+  contentClassName,
 }: RichTextEditorProps) {
   const editor = useEditor({
     immediatelyRender: false,
@@ -332,6 +342,27 @@ export default function RichTextEditor({
     }
   }, [editor, disabled]);
 
+  /**
+   * Follow `value` when the caller changes it.
+   *
+   * `content` above is read once, so before this a parent clearing the
+   * field after a send (`setValue('')`) left the old text on screen, and a
+   * value loaded after mount never appeared. Typing round-trips through
+   * `onChange` and comes back equal, so this only acts on outside changes.
+   * Empty and "<p></p>" count as the same, so an empty editor isn't reset
+   * under the cursor.
+   */
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (value === editor.getHTML()) return;
+    if (isRichTextEmpty(value) && editor.isEmpty) return;
+    editor.commands.setContent(value || '', { emitUpdate: false });
+  }, [editor, value]);
+
+  useEffect(() => {
+    onEditorReady?.(editor ?? null);
+  }, [editor, onEditorReady]);
+
   return (
     <div className={cn('w-full', className)}>
       {label && (
@@ -351,7 +382,10 @@ export default function RichTextEditor({
         {editor && !disabled && <Toolbar editor={editor} />}
         <EditorContent
           editor={editor}
-          className="prose prose-sm min-h-[120px] max-w-none px-3 py-2 text-sm text-[var(--text)] [&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-[var(--text-muted)] [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_.tiptap]:min-h-[100px] [&_.tiptap]:outline-none"
+          className={cn(
+            'prose prose-sm min-h-[120px] max-w-none px-3 py-2 text-sm text-[var(--text)] [&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-[var(--text-muted)] [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_.tiptap]:min-h-[100px] [&_.tiptap]:outline-none',
+            contentClassName,
+          )}
         />
       </div>
       {error && <p className="text-error mt-1 text-sm">{error}</p>}

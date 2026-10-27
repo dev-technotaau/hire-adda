@@ -25,6 +25,7 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { ROUTES } from '@/constants/routes';
 import {
   REFUND_REQUEST_STATUS_LABEL,
   type AdminRefundRequestRow,
@@ -63,6 +64,41 @@ function fmt(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN');
+}
+
+/**
+ * How far an Assisted Hiring order's work got. The refund policy excludes a
+ * fully delivered shortlist, and a full refund cancels the request.
+ */
+function AssistedWork({
+  request: r,
+}: {
+  request: NonNullable<AdminRefundRequestRow['order']['assistedHiringRequest']>;
+}) {
+  const delivered = r._count.matchedProfiles;
+  return (
+    <p className="text-sm text-[var(--text-secondary)]">
+      Assisted Hiring{' '}
+      <Link
+        href={ROUTES.SUPER_ADMIN.ASSISTED_HIRING_DETAIL(r.id)}
+        className="text-primary font-medium hover:underline"
+      >
+        {r.reference ?? 'request'}
+      </Link>
+      {' · '}
+      {r.status.toLowerCase().replace(/_/g, ' ')}
+      {' · '}
+      {delivered > 0 ? (
+        <span className="font-medium text-amber-700">
+          {delivered} profile{delivered === 1 ? '' : 's'} delivered
+          {r.deliveryCount > 1 ? ` in ${r.deliveryCount} batches` : ''}
+          {r.deliveredAt ? `, last ${fmt(r.deliveredAt)}` : ''}
+        </span>
+      ) : (
+        'nothing delivered yet'
+      )}
+    </p>
+  );
 }
 
 /** Per-row review state, so two rows can be open at once without interfering. */
@@ -256,6 +292,9 @@ export default function SuperAdminRefundRequests() {
                               {row.order.paidAt ? fmt(row.order.paidAt) : '—'}
                             </span>
                           </p>
+                          {row.order.assistedHiringRequest && (
+                            <AssistedWork request={row.order.assistedHiringRequest} />
+                          )}
                           <p className="text-sm text-[var(--text-muted)]">
                             {fullName(row.user)} · {row.user.email} · {row.user.role}
                           </p>

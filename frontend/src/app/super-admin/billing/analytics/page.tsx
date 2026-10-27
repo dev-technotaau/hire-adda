@@ -20,6 +20,72 @@ import RevenueChart from '@/components/super-admin/billing/RevenueChart';
 import Sparkline from '@/components/super-admin/billing/Sparkline';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+
+interface TopPlanRow {
+  planId: string;
+  planCode: string;
+  planName: string;
+  revenuePaise: number;
+  orderCount: number;
+  /** Place by revenue, as the server ranked it. */
+  rank: number;
+}
+
+const TOP_PLAN_COLUMNS: DataTableColumn<TopPlanRow>[] = [
+  {
+    id: 'rank',
+    header: '#',
+    label: 'Rank',
+    type: 'number',
+    sortDescFirst: false,
+    value: (p) => p.rank,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3 text-xs',
+    cell: (p) => p.rank,
+  },
+  {
+    id: 'plan',
+    header: 'Plan',
+    value: (p) => p.planName,
+    searchText: (p) => p.planCode,
+    headerClassName: 'py-2 pr-3',
+    cellClassName: 'py-2 pr-3',
+    cell: (p) => (
+      <>
+        <span className="font-medium">{p.planName}</span>
+        <span className="ml-2 font-mono text-xs text-[var(--text-secondary)]">{p.planCode}</span>
+      </>
+    ),
+  },
+  {
+    id: 'orders',
+    header: 'Orders',
+    type: 'number',
+    value: (p) => p.orderCount,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right font-medium',
+    cell: (p) => p.orderCount.toLocaleString('en-IN'),
+  },
+  {
+    id: 'revenue',
+    header: 'Revenue',
+    type: 'number',
+    value: (p) => p.revenuePaise / 100,
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right font-medium text-emerald-700',
+    cell: (p) => formatPaise(p.revenuePaise),
+  },
+  {
+    id: 'aov',
+    header: 'Avg order value',
+    type: 'number',
+    value: (p) => (p.orderCount > 0 ? Math.round(p.revenuePaise / p.orderCount) / 100 : null),
+    headerClassName: 'py-2 pr-3 text-right',
+    cellClassName: 'py-2 pr-3 text-right text-xs text-[var(--text-secondary)]',
+    cell: (p) => (p.orderCount > 0 ? formatPaise(Math.round(p.revenuePaise / p.orderCount)) : '—'),
+  },
+];
 
 export default function SuperAdminBillingAnalyticsPage() {
   const [data, setData] = useState<Awaited<
@@ -201,41 +267,18 @@ export default function SuperAdminBillingAnalyticsPage() {
           {data.topPlans.length === 0 ? (
             <p className="mt-4 text-sm text-[var(--text-secondary)]">No revenue yet.</p>
           ) : (
-            <table className="mt-4 w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2 pr-3">#</th>
-                  <th className="py-2 pr-3">Plan</th>
-                  <th className="py-2 pr-3 text-right">Orders</th>
-                  <th className="py-2 pr-3 text-right">Revenue</th>
-                  <th className="py-2 pr-3 text-right">Avg order value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.topPlans.map((p, i) => (
-                  <tr key={p.planId} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2 pr-3 text-xs">{i + 1}</td>
-                    <td className="py-2 pr-3">
-                      <span className="font-medium">{p.planName}</span>
-                      <span className="ml-2 font-mono text-xs text-[var(--text-secondary)]">
-                        {p.planCode}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3 text-right font-medium">
-                      {p.orderCount.toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-2 pr-3 text-right font-medium text-emerald-700">
-                      {formatPaise(p.revenuePaise)}
-                    </td>
-                    <td className="py-2 pr-3 text-right text-xs text-[var(--text-secondary)]">
-                      {p.orderCount > 0
-                        ? formatPaise(Math.round(p.revenuePaise / p.orderCount))
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mt-4">
+              <DataTable
+                id="sa-billing-analytics-top-plans"
+                data={data.topPlans.map((p, i) => ({ ...p, rank: i + 1 }))}
+                columns={TOP_PLAN_COLUMNS}
+                rowKey={(p) => p.planId}
+                exportCsv="top-plans-by-revenue"
+                searchPlaceholder="Search plans…"
+                headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+              />
+            </div>
           )}
         </Card>
 

@@ -11,6 +11,16 @@
 
 import OtpInput from '@/components/auth/OtpInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
+import CompanyMatchList from '@/components/company-integrity/CompanyMatchList';
+import Textarea from '@/components/ui/Textarea';
+import { companyIdentityService } from '@/services/company-integrity.service';
+import { teamService } from '@/services/team.service';
+import RoleBadge from '@/components/team/RoleBadge';
+import {
+  identityConflictOf,
+  type IdentityCheckResult,
+  type PublicIdentityMatch,
+} from '@/types/company-integrity';
 import Turnstile from '@/components/auth/Turnstile';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
@@ -34,14 +44,26 @@ import { createRegisterSchema, type RegisterFormData } from '@/validators/auth';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Building2, CheckCircle, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import {
+  ArrowLeft,
+  Building2,
+  CheckCircle,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  User,
+  UserPlus,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
 
-type Step = 'info' | 'password' | 'verify' | 'success';
+/** `company`: the employer's company matches one already on Hire Adda (company integrity). */
+type Step = 'info' | 'company' | 'password' | 'verify' | 'success';
 
 export type RegisterFormRole = 'CANDIDATE' | 'EMPLOYER';
 
@@ -100,6 +122,32 @@ export default function RoleRegisterForm({
   const [resendTimer, setResendTimer] = useState(0);
   const [isResending, setIsResending] = useState(false);
 
+  // Company integrity: is the employer's company already on Hire Adda? The
+  // check runs when they leave the first step; a match is answered here
+  // (join its team, claim its page, or register a different business).
+  const [identity, setIdentity] = useState<IdentityCheckResult | null>(null);
+  const [checkingCompany, setCheckingCompany] = useState(false);
+  const [intent, setIntent] = useState<'NEW' | 'JOIN' | null>(null);
+  const [joinTarget, setJoinTarget] = useState<PublicIdentityMatch | null>(null);
+  const [joinMessage, setJoinMessage] = useState('');
+  const [joinTitle, setJoinTitle] = useState('');
+
+  // Signing up from a team invitation (`?invite=<token>`, employers): the
+  // account is made with the invited email and no company of its own; it
+  // joins the inviting company's team once the email is confirmed.
+  const inviteParam = role === 'EMPLOYER' ? (searchParams.get('invite') ?? '').trim() : '';
+  const inviteToken = /^[a-f0-9]{16,128}$/i.test(inviteParam) ? inviteParam : '';
+  const { data: invitation, isError: invitationBroken } = useQuery({
+    queryKey: ['team-invitation', inviteToken, 'signup'],
+    queryFn: () => teamService.previewInvitation(inviteToken),
+    enabled: Boolean(inviteToken),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const inviteOpen = Boolean(inviteToken) && invitation?.status === 'PENDING';
+  const [differentBusiness, setDifferentBusiness] = useState(false);
+  const [linkUnclaimedIds, setLinkUnclaimedIds] = useState<string[]>([]);
+
   const dynamicSchema = useMemo(() => createRegisterSchema(passwordRules), [passwordRules]);
 
   const {
@@ -127,6 +175,13 @@ export default function RoleRegisterForm({
   useEffect(() => {
     setValue('role', role);
   }, [role, setValue]);
+
+  // An open invitation fixes the email (it was sent there) and the company
+  useEffect(() => {
+    if (!inviteOpen || !invitation) return;
+    setValue('email', invitation.email, { shouldValidate: true });
+    setValue('companyName', invitation.company.name, { shouldValidate: true });
+  }, [inviteOpen, invitation, setValue]);
 
   const password = watch('password');
 
@@ -156,7 +211,15 @@ export default function RoleRegisterForm({
       // (`/team/accept?token=`) auto-resume after signup. Default to the
       // role's dashboard when no redirect is specified.
       // A page on this site only ("//evil.com" also starts with "/").
-      const target = safeRedirectPath(searchParams.get('redirect')) ?? ROLE_DASHBOARDS[userRole];
+      // An employer who asked to join a company waits for its answer there.
+      // Joined by invitation: its page confirms the seat and opens the dashboard.
+      const target =
+        safeRedirectPath(searchParams.get('redirect')) ??
+        (inviteOpen
+          ? `/team/accept?token=${encodeURIComponent(inviteToken)}`
+          : intent === 'JOIN'
+            ? ROUTES.EMPLOYER.JOIN_REQUEST
+            : ROLE_DASHBOARDS[userRole]);
       setTimeout(() => {
         router.push(target);
       }, 1500);
@@ -166,7 +229,7 @@ export default function RoleRegisterForm({
     } finally {
       setIsVerifying(false);
     }
-  }, [otp, otpConfig.LENGTH, storeLogin, router, searchParams]);
+  }, [otp, otpConfig.LENGTH, storeLogin, router, searchParams, intent, inviteOpen, inviteToken]);
 
   const handleResendOtp = async () => {
     const email = watch('email');
@@ -189,8 +252,64 @@ export default function RoleRegisterForm({
     const fields: Array<keyof RegisterFormData> = ['firstName', 'lastName', 'email'];
     if (activeTab === 'EMPLOYER') fields.push('companyName');
     const valid = await trigger(fields);
-    if (valid) setStep('password');
+    if (!valid) return;
+    if (activeTab !== 'EMPLOYER' || inviteOpen) {
+      setStep('password');
+      return;
+    }
+    // Company integrity: is this company already on Hire Adda?
+    setCheckingCompany(true);
+    try {
+      const result = await companyIdentityService.check({
+        companyName: watch('companyName') ?? '',
+        email: watch('email'),
+      });
+      setIdentity(result);
+      setJoinTarget(null);
+      setDifferentBusiness(false);
+      setLinkUnclaimedIds([]);
+      if (result.matches.length === 0 && result.decision === 'ALLOW') {
+        setIntent('NEW');
+        setStep('password');
+      } else {
+        setIntent(null);
+        setStep('company');
+      }
+    } catch {
+      // The check only helps: registering checks again and says so
+      setIdentity(null);
+      setIntent('NEW');
+      setStep('password');
+    } finally {
+      setCheckingCompany(false);
+    }
   };
+
+  /** From the company step: register this as a new company (a different business). */
+  const continueAsNewCompany = () => {
+    setJoinTarget(null);
+    setIntent('NEW');
+    setStep('password');
+  };
+
+  /** From the company step: ask to join the chosen company's team instead. */
+  const continueAsJoin = () => {
+    if (!joinTarget) return;
+    setIntent('JOIN');
+    setStep('password');
+  };
+
+  // A confirmation is given by "different business", or, for unclaimed pages,
+  // by saying each of them is this company ("link it"): both go ahead held
+  const confirmKeys = identity?.decision === 'CONFIRM' ? identity.confirmKeys : [];
+  const linkedAll =
+    confirmKeys.length > 0 && confirmKeys.every((k) => linkUnclaimedIds.includes(k));
+  const confirmCovered = differentBusiness || linkedAll;
+  // Held because of a known employer's unclaimed page (no verified company in it)
+  const unclaimedHold =
+    identity?.decision === 'CONFIRM' &&
+    identity.matches.some((m) => m.decision === 'CONFIRM' && m.status === 'UNCLAIMED') &&
+    !identity.matches.some((m) => m.decision === 'CONFIRM' && m.status !== 'UNCLAIMED');
 
   const handlePasswordNext = async () => {
     const valid = await trigger(['password', 'confirmPassword', 'acceptTerms']);
@@ -201,6 +320,8 @@ export default function RoleRegisterForm({
 
   const onSubmit = async (data: RegisterFormData) => {
     setIsLoading(true);
+    const joining = data.role === 'EMPLOYER' && intent === 'JOIN' && joinTarget;
+    const byInvitation = data.role === 'EMPLOYER' && inviteOpen;
     try {
       await registerUser(
         {
@@ -211,14 +332,58 @@ export default function RoleRegisterForm({
           role: data.role,
           mobileNumber: data.mobileNumber || undefined,
           companyName: data.companyName || undefined,
+          // Company integrity: what the person chose on the company step
+          ...(byInvitation
+            ? { inviteToken }
+            : joining
+              ? {
+                  companyIntent: 'JOIN' as const,
+                  joinCompanyId: joinTarget.id,
+                  joinMessage: joinMessage.trim() || undefined,
+                  joinTitle: joinTitle.trim() || undefined,
+                }
+              : data.role === 'EMPLOYER'
+                ? {
+                    companyIntent: 'NEW' as const,
+                    identityAcknowledged:
+                      confirmCovered && identity?.confirmKeys.length
+                        ? identity.confirmKeys
+                        : undefined,
+                    linkUnclaimedIds: linkUnclaimedIds.length ? linkUnclaimedIds : undefined,
+                  }
+                : {}),
         },
         turnstileToken || undefined,
       );
-      showToast.success('Account created! Please check your email for the verification code.');
+      showToast.success(
+        byInvitation && invitation
+          ? `Account created! Confirm your email and you join ${invitation.company.name}.`
+          : joining
+            ? `Account created! Confirm your email and we'll send your request to ${joinTarget.companyName}.`
+            : 'Account created! Please check your email for the verification code.',
+      );
       setStep('verify');
       setResendTimer(otpConfig.RESEND_COOLDOWN);
     } catch (err) {
       const error = err as ApiError;
+      // The company matched one already on Hire Adda since the first step
+      // (or the first check couldn't run): show the choices again.
+      const conflict = identityConflictOf(err);
+      if (conflict) {
+        setIdentity({
+          decision:
+            conflict.decision === 'BLOCK' || conflict.decision === 'CONFIRM'
+              ? conflict.decision
+              : 'FLAG',
+          field: conflict.field,
+          message: conflict.message,
+          confirmKeys: conflict.confirmKeys,
+          matches: conflict.matches,
+        });
+        setIntent(null);
+        setDifferentBusiness(false);
+        setStep('company');
+      }
       showToast.error(error.message || 'Registration failed');
     } finally {
       setIsLoading(false);
@@ -230,6 +395,7 @@ export default function RoleRegisterForm({
     if (step === 'info') handleInfoNext();
     else if (step === 'password') handlePasswordNext();
     else if (step === 'verify') handleOtpVerify();
+    // The company step's choices are its own buttons
   };
 
   const slideVariants = {
@@ -258,13 +424,15 @@ export default function RoleRegisterForm({
           <div className="mb-6 flex items-center justify-center gap-2">
             {(['info', 'password', 'verify'] as const).map((s, i) => {
               const stepOrder = ['info', 'password', 'verify', 'success'];
-              const currentIdx = stepOrder.indexOf(step);
+              // The company step is part of the first
+              const shown = step === 'company' ? 'info' : step;
+              const currentIdx = stepOrder.indexOf(shown);
               return (
                 <div key={s} className="flex items-center gap-2">
                   <div
                     className={cn(
                       'flex h-7 w-7 items-center justify-center rounded-full text-xs font-medium transition-colors',
-                      step === s
+                      shown === s
                         ? 'bg-primary text-white'
                         : currentIdx > i
                           ? 'bg-success text-white'
@@ -303,7 +471,37 @@ export default function RoleRegisterForm({
                 {/* <SocialButtons mode="register" role={activeTab} /> */}
                 {/* <Divider label="OR" /> */}
 
-                {activeTab === 'EMPLOYER' && (
+                {inviteOpen && invitation && (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                    <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                      <UserPlus className="h-3.5 w-3.5" /> Joining a team
+                    </p>
+                    <p className="mt-1 text-sm text-[var(--text)]">
+                      <span className="font-semibold">{invitation.inviterName}</span> invited you to{' '}
+                      <span className="font-semibold">{invitation.company.name}</span> as
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <RoleBadge role={invitation.role} />
+                      {invitation.title && (
+                        <span className="text-sm text-[var(--text-secondary)]">
+                          {invitation.title}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs text-[var(--text-muted)]">
+                      Your account has no company of its own: you join this team once you confirm
+                      your email.
+                    </p>
+                  </div>
+                )}
+                {inviteToken && (invitationBroken || (invitation && !inviteOpen)) && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                    This invitation is no longer open, so you&apos;re creating an account of your
+                    own. Ask the company to send a new invitation if you meant to join it.
+                  </p>
+                )}
+
+                {activeTab === 'EMPLOYER' && !inviteOpen && (
                   <Input
                     label="Company Name"
                     placeholder="Your company or agency name"
@@ -340,6 +538,8 @@ export default function RoleRegisterForm({
                   leftIcon={<Mail className="h-4 w-4" />}
                   error={errors.email?.message}
                   required
+                  readOnly={inviteOpen}
+                  helperText={inviteOpen ? 'The invitation was sent to this address.' : undefined}
                   {...register('email')}
                 />
 
@@ -352,9 +552,156 @@ export default function RoleRegisterForm({
                   onValueChange={(val) => setValue('mobileNumber', val)}
                 />
 
-                <Button type="submit" fullWidth tooltip="Continue to password step">
+                <Button
+                  type="submit"
+                  fullWidth
+                  isLoading={checkingCompany}
+                  tooltip="Continue to password step"
+                >
                   Continue
                 </Button>
+              </motion.div>
+            )}
+
+            {step === 'company' && identity && (
+              <motion.div
+                key="company"
+                variants={slideVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={{ duration: 0.2 }}
+                className="space-y-4"
+              >
+                <Tooltip content="Go back and change your details">
+                  <button
+                    type="button"
+                    onClick={() => setStep('info')}
+                    className="mb-2 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Back
+                  </button>
+                </Tooltip>
+
+                <div>
+                  <h2 className="text-base font-semibold text-[var(--text)]">
+                    {identity.decision === 'BLOCK'
+                      ? 'Your company is already on Hire Adda'
+                      : 'Is your company already here?'}
+                  </h2>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                    {identity.message ??
+                      'We found companies like yours on Hire Adda. Pick what fits, so your company ends up with one profile.'}
+                  </p>
+                </div>
+
+                <CompanyMatchList
+                  matches={identity.matches}
+                  onJoin={(m) => setJoinTarget((cur) => (cur?.id === m.id ? null : m))}
+                  joinSelectedId={joinTarget?.id ?? null}
+                  showClaim
+                  linkedIds={linkUnclaimedIds}
+                  onToggleLink={(id) =>
+                    setLinkUnclaimedIds((ids) =>
+                      ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
+                    )
+                  }
+                />
+
+                {joinTarget ? (
+                  <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                    <p className="text-sm text-[var(--text-secondary)]">
+                      We&apos;ll create your account without a company and ask{' '}
+                      <span className="font-medium text-[var(--text)]">
+                        {joinTarget.companyName}
+                      </span>{' '}
+                      to add you to its team once you confirm your email.
+                    </p>
+                    <Input
+                      label="Your job title there (optional)"
+                      placeholder="e.g. HR Manager"
+                      value={joinTitle}
+                      maxLength={80}
+                      onChange={(e) => setJoinTitle(e.target.value)}
+                    />
+                    <Textarea
+                      label="Message to the company (optional)"
+                      placeholder="e.g. I'm the new HR lead for the Pune office"
+                      value={joinMessage}
+                      maxLength={500}
+                      showCount
+                      rows={2}
+                      onChange={(e) => setJoinMessage(e.target.value)}
+                    />
+                    <Button type="button" fullWidth onClick={continueAsJoin}>
+                      Continue and ask to join
+                    </Button>
+                  </div>
+                ) : identity.decision === 'BLOCK' ? (
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    One business has one company profile on Hire Adda. Ask to join the team above,
+                    or go back and check your details. If you think someone is using your
+                    company&apos;s details, write to{' '}
+                    <a href="mailto:support@hireadda.in" className="text-primary hover:underline">
+                      support@hireadda.in
+                    </a>
+                    .
+                  </p>
+                ) : linkedAll ||
+                  (linkUnclaimedIds.length > 0 && identity.decision !== 'CONFIRM') ? (
+                  <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                    <p className="text-sm text-[var(--text-secondary)]">
+                      We&apos;ll create your company and our team links the page to it.
+                      {linkedAll && (
+                        <>
+                          {' '}
+                          Until then, or until you verify your company (GST certificate or the
+                          owner&apos;s ID), its jobs don&apos;t go live. Claiming the page instead
+                          makes it yours and verified in one go.
+                        </>
+                      )}
+                    </p>
+                    <Button type="button" fullWidth onClick={continueAsNewCompany}>
+                      Register {watch('companyName') || 'my company'} and link the page
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                    <p className="text-sm font-medium text-[var(--text)]">
+                      None of these is my company
+                    </p>
+                    {unclaimedHold && (
+                      <p className="text-sm text-[var(--text-secondary)]">
+                        If that page is your company, claim it instead: once we approve the claim
+                        it&apos;s yours, verified, with its job listings.
+                      </p>
+                    )}
+                    {identity.decision === 'CONFIRM' && (
+                      <label className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+                        <input
+                          type="checkbox"
+                          className="accent-primary mt-0.5 h-4 w-4"
+                          checked={differentBusiness}
+                          onChange={(e) => setDifferentBusiness(e.target.checked)}
+                        />
+                        <span>
+                          My company is a different business. I understand Hire Adda checks it
+                          before its jobs go live, and that verifying it (GST certificate or the
+                          owner&apos;s ID) is the fastest way through.
+                        </span>
+                      </label>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      fullWidth
+                      disabled={identity.decision === 'CONFIRM' && !confirmCovered}
+                      onClick={continueAsNewCompany}
+                    >
+                      Register {watch('companyName') || 'my company'} as a new company
+                    </Button>
+                  </div>
+                )}
               </motion.div>
             )}
 

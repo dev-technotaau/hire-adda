@@ -47,7 +47,10 @@ export const NEEDS_ATTENTION_QUEUES: Array<{
     label: 'Support tickets to answer',
     permission: 'support.tickets.view',
     // AWAITING_REPLY means support replied and the customer owes the answer.
-    count: () => prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+    count: () =>
+      prisma.supportTicket.count({
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, isSpam: false },
+      }),
   },
   {
     key: 'refundRequests',
@@ -63,9 +66,24 @@ export const NEEDS_ATTENTION_QUEUES: Array<{
   },
   {
     key: 'assistedHiring',
-    label: 'Assisted-hiring requests to start',
+    label: 'Assisted-hiring requests unclaimed or overdue',
     permission: 'assisted_hiring.view',
-    count: () => prisma.assistedHiringRequest.count({ where: { status: 'PENDING' } }),
+    // Nobody has it yet, or its validity ended without a delivery
+    count: () =>
+      prisma.assistedHiringRequest.count({
+        where: {
+          OR: [
+            {
+              assignedAdminId: null,
+              status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS', 'DELIVERED'] },
+            },
+            {
+              status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS'] },
+              expiresAt: { lt: new Date() },
+            },
+          ],
+        },
+      }),
   },
   {
     key: 'reviews',

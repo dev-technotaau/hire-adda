@@ -30,6 +30,10 @@ export const addCandidatesToListSchema = z.object({
   notes: z.string().max(500).optional(),
 });
 
+export const updateMemberNotesSchema = z.object({
+  notes: z.string().max(2000, 'Notes are too long').nullable(),
+});
+
 export type CreateListInput = z.infer<typeof createListSchema>;
 export type UpdateListInput = z.infer<typeof updateListSchema>;
 export type AddCandidatesToListInput = z.infer<typeof addCandidatesToListSchema>;

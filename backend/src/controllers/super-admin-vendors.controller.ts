@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import * as svc from '../services/super-admin-team-vendor.service';
 import { AppError, BadRequestError } from '../exceptions';
 import { hasPermission } from '../middleware/require-permission';
+import { readListSort } from '../utils/list-sort';
 import { Role } from '@prisma/client';
 
 const parseBool = (v: unknown): boolean | undefined => {
@@ -18,6 +19,7 @@ export const list = async (req: Request, res: Response, next: NextFunction): Pro
       isVerified: parseBool(req.query.isVerified),
       isPublic: parseBool(req.query.isPublic),
       hasActiveSub: parseBool(req.query.hasActiveSub),
+      sort: readListSort(req.query),
       page: req.query.page ? Number(req.query.page) : 1,
       limit: req.query.limit ? Number(req.query.limit) : 25,
     });

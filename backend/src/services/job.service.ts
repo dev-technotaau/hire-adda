@@ -54,6 +54,14 @@ import { withLock } from '../utils/distributed-lock';
 import redis from '../config/redis';
 import { trackJobView } from '../utils/trending';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
+import {
+  companyAccessWhere,
+  findAccessibleCompany,
+  getEmployerContext,
+  hasTeamPermission,
+  worksInCompany,
+  canWorkIn,
+} from './employer-context.service';
 
 interface ScreeningQuestionInput {
   question: string;
@@ -315,15 +323,38 @@ function assertNotSynced(job: { origin: JobOrigin }): void {
   }
 }
 
+/**
+ * Who hears about a job's applicants: the company's owner, and the team
+ * member who posted it while they still work in the company.
+ */
+async function jobRecipients(job: {
+  companyId: string;
+  createdById?: string | null;
+  company: { userId: string | null };
+}): Promise<string[]> {
+  const out = new Set<string>();
+  if (job.company.userId) out.add(job.company.userId);
+  if (
+    job.createdById &&
+    !out.has(job.createdById) &&
+    (await worksInCompany(job.createdById, job.companyId))
+  ) {
+    out.add(job.createdById);
+  }
+  return [...out];
+}
+
 export class JobService {
   /**
    * Create a new job post
    */
   async createJob(userId: string, data: CreateJobDto) {
-    // 1. Get Company Profile ID
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true, isVerified: true },
+    // 1. The company the employer works in (theirs, or their team's)
+    const company = await findAccessibleCompany(userId, {
+      id: true,
+      isVerified: true,
+      integrityStatus: true,
+      integrityReason: true,
     });
 
     if (!company) {
@@ -332,6 +363,11 @@ export class JobService {
         404
       );
     }
+
+    // Company integrity: a company held for an identity check, or restricted,
+    // can't put a job live (company-integrity.service).
+    const { assertCanPublishJobs } = await import('./company-integrity.service');
+    assertCanPublishJobs(company);
 
     // Plan-promise enforcement: respect feature.job_locations countable
     // (Free plan = 1 Location). Total locations = primary + additional.
@@ -417,6 +453,7 @@ export class JobService {
       isPremium: planIsPremium || Boolean(data.isPremium),
       actorUserId: userId,
       notifyUserId: userId,
+      createdById: userId,
       consumeQuota: true,
     });
   }
@@ -454,6 +491,7 @@ export class JobService {
       isPremium: Boolean(data.isPremium),
       actorUserId,
       notifyUserId: company.userId, // tell the company owner a job was posted for them
+      createdById: company.userId,
       consumeQuota: false,
     });
   }
@@ -476,6 +514,8 @@ export class JobService {
     notifyUserId: string | null;
     /** When true, consume 1 JOB_POST credit from `notifyUserId`'s pool. */
     consumeQuota: boolean;
+    /** Who posted it for the company: the owner or a team member */
+    createdById: string | null;
   }): Promise<{ job: any; suggestedFilters: any }> {
     const {
       companyId,
@@ -486,6 +526,7 @@ export class JobService {
       actorUserId,
       notifyUserId,
       consumeQuota,
+      createdById,
     } = params;
 
     // Content moderation screening
@@ -537,6 +578,7 @@ export class JobService {
     const job = await prisma.jobPost.create({
       data: {
         companyId,
+        createdById,
         ...jobData,
         ...dateFields,
         ...statusOverride,
@@ -763,7 +805,10 @@ export class JobService {
       !!viewer &&
       (viewer.role === Role.ADMIN ||
         viewer.role === Role.SUPER_ADMIN ||
-        job.company?.userId === viewer.id);
+        job.company?.userId === viewer.id ||
+        // A team member whose seat works and who may see the company's jobs
+        (viewer.role === Role.EMPLOYER &&
+          (await canWorkIn(viewer.id, job.companyId, 'jobs.view'))));
     // A soft-hidden external job keeps its page, with a notice (master §6.4).
     const softHiddenExternal = job.origin === JobOrigin.EXTERNAL && job.status === JobStatus.PAUSED;
     if (!canSeeFullRecord && job.status !== JobStatus.OPEN && !softHiddenExternal) {
@@ -1216,7 +1261,12 @@ export class JobService {
     // Notify employer about the new application
     const jobWithCompany = await prisma.jobPost.findUnique({
       where: { id: jobId },
-      select: { title: true, company: { select: { userId: true, companyName: true } } },
+      select: {
+        title: true,
+        companyId: true,
+        createdById: true,
+        company: { select: { userId: true, companyName: true } },
+      },
     });
     if (jobWithCompany?.company?.userId) {
       const candidateUser = await prisma.user.findUnique({
@@ -1226,15 +1276,17 @@ export class JobService {
       const candidateName =
         [candidateUser?.firstName, candidateUser?.lastName].filter(Boolean).join(' ') ||
         'A candidate';
-      notificationService
-        .notifyNewApplication(
-          jobWithCompany.company.userId,
-          candidateName,
-          jobWithCompany.title,
-          jobId,
-          application.id
-        )
-        .catch(() => {});
+      for (const recipient of await jobRecipients(jobWithCompany)) {
+        notificationService
+          .notifyNewApplication(
+            recipient,
+            candidateName,
+            jobWithCompany.title,
+            jobId,
+            application.id
+          )
+          .catch(() => {});
+      }
 
       // Confirm submission to candidate
       notificationService
@@ -1281,7 +1333,7 @@ export class JobService {
     status?: ApplicationStatus
   ) {
     const job = await prisma.jobPost.findFirst({
-      where: { id: jobId, company: { userId } },
+      where: { id: jobId, company: companyAccessWhere(userId) },
     });
 
     if (!job) {
@@ -1384,7 +1436,14 @@ export class JobService {
     // Authorization
     const isAdmin = userRole === Role.ADMIN || userRole === Role.SUPER_ADMIN;
     const isCandidate = application.candidate.userId === userId;
-    const isEmployer = application.job.company.userId === userId;
+    let isEmployer = application.job.company.userId === userId;
+    if (!isEmployer && userRole === Role.EMPLOYER) {
+      // A team member who may see applicants
+      const ctx = await getEmployerContext(userId);
+      isEmployer =
+        ctx?.companyId === application.job.company.id &&
+        hasTeamPermission(ctx, 'applications.view');
+    }
 
     if (!isAdmin && !isCandidate && !isEmployer) {
       throw new AppError('Not authorized to view this application', 403);
@@ -1437,12 +1496,12 @@ export class JobService {
       select: {
         id: true,
         numberOfOpenings: true,
-        company: { select: { userId: true, companyName: true } },
+        company: { select: { id: true, userId: true, companyName: true } },
         title: true,
       },
     });
     if (!job) throw new AppError('Job not found', 404);
-    if (job.company.userId !== userId) {
+    if (!(await worksInCompany(userId, job.company.id))) {
       throw new AppError('Not authorized to update this job', 403);
     }
     if (offlineHiresCount < 0) {
@@ -1495,7 +1554,7 @@ export class JobService {
         throw new AppError('Application not found', 404);
       }
 
-      if (application.job.company.userId !== userId) {
+      if (!(await worksInCompany(userId, application.job.company.id))) {
         throw new AppError('Not authorized to update this application', 403);
       }
 
@@ -1580,11 +1639,10 @@ export class JobService {
           await closeJobIfFilled(application.job.id).catch((err) =>
             logger.error('Auto-close after hire failed', err)
           );
-          const ownerId: string | null = application.job.company.userId;
-          if (ownerId) {
+          for (const recipient of await jobRecipients(application.job)) {
             notificationService
               .notifyAllOpeningsFilled(
-                ownerId,
+                recipient,
                 application.job.title,
                 application.job.id,
                 filled,
@@ -1791,7 +1849,16 @@ export class JobService {
 
     const application = await prisma.jobApplication.findFirst({
       where: { id: applicationId, candidateId: candidate.id },
-      include: { job: { select: { title: true, company: { select: { userId: true } } } } },
+      include: {
+        job: {
+          select: {
+            title: true,
+            companyId: true,
+            createdById: true,
+            company: { select: { userId: true } },
+          },
+        },
+      },
     });
 
     if (!application) throw new AppError('Application not found', 404);
@@ -1814,10 +1881,9 @@ export class JobService {
       const candidateName =
         [candidateUser?.firstName, candidateUser?.lastName].filter(Boolean).join(' ') ||
         'A candidate';
-      const ownerId = application.job.company.userId;
-      if (ownerId) {
+      for (const recipient of await jobRecipients(application.job)) {
         await notificationService.notifyApplicationWithdrawn(
-          ownerId,
+          recipient,
           candidateName,
           application.job.title,
           application.jobId
@@ -1843,10 +1909,7 @@ export class JobService {
     userId: string,
     filters: { status?: JobStatus; page?: number; limit?: number }
   ) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
@@ -1882,9 +1945,17 @@ export class JobService {
    * Update a job post (employer must own it)
    */
   async updateJob(userId: string, jobId: string, data: any) {
-    const job = await prisma.jobPost.findFirst({ where: { id: jobId, company: { userId } } });
+    const job = await prisma.jobPost.findFirst({
+      where: { id: jobId, company: companyAccessWhere(userId) },
+      include: { company: { select: { integrityStatus: true, integrityReason: true } } },
+    });
     if (!job) throw new AppError('Job not found or access denied', 404);
     assertNotSynced(job);
+    // Publishing (or reopening) goes live: not for a held or restricted company
+    if (data?.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) {
+      const { assertCanPublishJobs } = await import('./company-integrity.service');
+      assertCanPublishJobs(job.company);
+    }
     return this._persistJobUpdate(jobId, data, userId, JobCloseReason.BY_EMPLOYER);
   }
 
@@ -1895,9 +1966,18 @@ export class JobService {
    * Kafka event for audit.
    */
   async updateJobForCompany(jobId: string, data: any, actorUserId: string) {
-    const job = await prisma.jobPost.findFirst({ where: { id: jobId } });
+    const job = await prisma.jobPost.findFirst({
+      where: { id: jobId },
+      include: { company: { select: { companyName: true, integrityStatus: true } } },
+    });
     if (!job) throw new AppError('Job not found', 404);
     assertNotExternal(job);
+    // A held or restricted company's job goes live only with its hold
+    // cleared or restriction lifted (Company Integrity), never one by one
+    if (data?.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) {
+      const { assertAdminCanPublish } = await import('./company-integrity.service');
+      assertAdminCanPublish(job.company);
+    }
     return this._persistJobUpdate(jobId, data, actorUserId, JobCloseReason.BY_ADMIN);
   }
 
@@ -2036,7 +2116,7 @@ export class JobService {
    */
   async deactivateJob(userId: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
-      where: { id: jobId, company: { userId } },
+      where: { id: jobId, company: companyAccessWhere(userId) },
       select: { id: true, title: true, origin: true, company: { select: { companyName: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
@@ -2068,10 +2148,7 @@ export class JobService {
    * Clone/duplicate an existing job as DRAFT
    */
   async cloneJob(userId: string, jobId: string) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     const original = await prisma.jobPost.findFirst({
@@ -2101,6 +2178,7 @@ export class JobService {
     const cloned = await prisma.jobPost.create({
       data: {
         companyId: company.id,
+        createdById: userId,
         status: JobStatus.DRAFT,
         publishedAt: null, // stamped when the employer publishes the copy
         title: `${original.title} (Copy)`,
@@ -2205,7 +2283,7 @@ export class JobService {
     jobId: string
   ) {
     const job = await prisma.jobPost.findFirst({
-      where: { id: jobId, company: { userId: employerUserId } },
+      where: { id: jobId, company: companyAccessWhere(employerUserId) },
       include: { company: { select: { companyName: true, userId: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
@@ -2286,7 +2364,7 @@ export class JobService {
    */
   async selectCandidateForJob(employerUserId: string, candidateProfileId: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
-      where: { id: jobId, company: { userId: employerUserId } },
+      where: { id: jobId, company: companyAccessWhere(employerUserId) },
       include: { company: { select: { companyName: true, userId: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
@@ -2374,10 +2452,7 @@ export class JobService {
       limit?: number;
     }
   ) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId: employerUserId },
-      select: { id: true },
-    });
+    const company = await findAccessibleCompany(employerUserId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     const page = filters.page || PAGINATION.DEFAULT_PAGE;

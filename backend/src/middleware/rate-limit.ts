@@ -184,6 +184,111 @@ export const hrContactRevealLimiter = rateLimit({
 });
 
 /**
+ * Verification submissions and resubmissions (each carries a document
+ * upload): 10 per account per hour is far above any honest use.
+ */
+export const verificationSubmitLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('verification-submit'),
+  message: {
+    status: 'fail',
+    message: 'Too many verification requests. Please try again in an hour.',
+  },
+});
+
+/**
+ * Help desk: new tickets from the public forms (guests). 8 per IP per 15
+ * minutes covers a family on one connection; a script hits it at once.
+ */
+export const supportGuestTicketLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('support-guest-ticket'),
+  message: {
+    status: 'fail',
+    message: 'Too many messages from this connection. Please try again in a few minutes.',
+  },
+});
+
+/**
+ * Help desk: tickets and replies from signed-in people (each can carry
+ * files). 30 per account per 15 minutes.
+ */
+export const supportWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN',
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('support-write'),
+  message: {
+    status: 'fail',
+    message: 'Too many messages in a short time. Please wait a few minutes.',
+  },
+});
+
+/**
+ * Help desk: the emailed ticket link and the survey page (public, token in
+ * the URL). 60 requests per IP per 15 minutes.
+ */
+export const supportPublicLinkLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('support-public-link'),
+  message: { status: 'fail', message: 'Too many requests, please try again later.' },
+});
+
+/** Hiring enquiries from the public forms: 5 per IP (or account) per hour. */
+export const hiringEnquiryLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('hiring-enquiry'),
+  message: {
+    status: 'fail',
+    message: 'Too many enquiries in a short time. Please try again later, or call us.',
+  },
+});
+
+/**
+ * The company card's website read: 120 per agent per 15 minutes (it fetches
+ * third-party sites, though results are cached for a week).
+ */
+export const supportInsightLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('support-insight'),
+  message: { status: 'fail', message: 'Too many lookups. Please wait a moment.' },
+});
+
+/**
+ * The previous employer's confirm/deny link (public): 20 answers per IP
+ * per 15 minutes. The token is 256 bits, so this only blunts noise.
+ */
+export const employmentResponseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('employment-response'),
+  message: { status: 'fail', message: 'Too many requests, please try again later.' },
+});
+
+/**
  * Partner push API (/api/v1/partner): per-IP cap on failed requests, so a
  * guessed or revoked key can't be hammered. Successful calls are limited per
  * partner instead (JobSource.pushRateLimitPerMin).
@@ -201,5 +306,110 @@ export const partnerFailureLimiter = rateLimit({
       code: 'PUSH_RATE_LIMIT',
       message: 'Too many failed requests from this address, try again later.',
     },
+  },
+});
+
+/**
+ * Company integrity: "is this company already on Hire Adda?" while someone
+ * registers or edits a company. 40 per connection per 15 minutes is ample
+ * for typing a name a few times, and too few to walk the company list.
+ */
+export const companyCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('company-check'),
+  message: {
+    status: 'fail',
+    message: 'Too many checks. Please wait a few minutes and try again.',
+  },
+});
+
+/** Reports about a company: 10 per person or connection per hour. */
+export const companyReportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('company-report'),
+  message: {
+    status: 'fail',
+    message: 'Too many reports. Please try again in an hour.',
+  },
+});
+
+/** Requests to join a company's team and their answers: 30 per account per hour. */
+export const joinRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('company-join'),
+  message: {
+    status: 'fail',
+    message: 'Too many requests. Please try again later.',
+  },
+});
+
+/** Team changes (invitations, access, suspensions): 60 per person per 15 minutes. */
+export const teamActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('team-action'),
+  message: {
+    status: 'fail',
+    message: 'Too many team changes at once. Please wait a few minutes and try again.',
+  },
+});
+
+/** Assisted Hiring changes (brief, messages, feedback; the team's actions): 90 per person per 15 minutes. */
+export const assistedHiringActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('assisted-hiring-action'),
+  message: {
+    status: 'fail',
+    message: 'Too many changes at once. Please wait a few minutes and try again.',
+  },
+});
+
+/**
+ * Assisted Hiring CV downloads: 60 per person per 15 minutes. Each one is
+ * read from storage and stamped (Word converted to PDF) on the server.
+ */
+export const assistedHiringCvLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('assisted-hiring-cv'),
+  message: {
+    status: 'fail',
+    message: 'Too many CV downloads at once. Please wait a few minutes and try again.',
+  },
+});
+
+/** Opening or answering an invitation link: 60 per connection per 15 minutes. */
+export const teamInvitationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('team-invitation'),
+  message: {
+    status: 'fail',
+    message: 'Too many attempts. Please wait a few minutes and try again.',
   },
 });

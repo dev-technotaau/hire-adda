@@ -32,14 +32,23 @@ router.get(
       // number understates reality badly. Don't put it back on a marketing
       // surface without a reliable way to capture outcomes.
       // Live jobs: native, and external ones whose source allows landing
-      // counts. Companies: verified registered employers (the homepage says
-      // "Verified companies"), never the unclaimed profiles external jobs
-      // create (external-jobs-free-routes-scope.md §3.18).
+      // counts. Companies: every company the public directory lists —
+      // registered employers and the unclaimed profiles behind external
+      // jobs until they opt out — the same rule as the directory's search
+      // index (IN_DIRECTORY), minus hidden and merged ones. Until Oct 2026
+      // only verified employers counted, under a "Verified companies" label,
+      // and the homepage showed 0.
       const onLandingCounts = await jobSurfaceWhere('landingCounts');
       const [activeJobs, companies, candidates, applications, placements] =
         await prisma.$transaction([
           prisma.jobPost.count({ where: { status: JobStatus.OPEN, AND: [onLandingCounts] } }),
-          prisma.companyProfile.count({ where: { claimStatus: 'OWNED', isVerified: true } }),
+          prisma.companyProfile.count({
+            where: {
+              publicSearchable: true,
+              mergedIntoId: null,
+              OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+            },
+          }),
           prisma.candidateProfile.count(),
           prisma.jobApplication.count(),
           prisma.jobApplication.count({ where: { status: 'HIRED' } }),

@@ -100,6 +100,18 @@ export function getInitials(firstName?: string | null, lastName?: string | null)
   return first + last || '?';
 }
 
+/**
+ * The picture for an account in admin lists and headers: its own avatar,
+ * else a candidate's profile photo, else (an employer) the company logo.
+ */
+export function userPicture(u: {
+  avatar?: string | null;
+  candidateProfile?: { profileImage?: string | null } | null;
+  companyProfile?: { logo?: string | null } | null;
+}): string | null {
+  return u.avatar || u.candidateProfile?.profileImage || u.companyProfile?.logo || null;
+}
+
 export function slugify(str: string): string {
   return str
     .toLowerCase()

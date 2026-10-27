@@ -10,6 +10,12 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 
 const PAGE_SIZE = 50;
@@ -64,9 +70,18 @@ export default function SuperAdminBillingAuditPage() {
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [action, setAction] = useState('');
   const [entity, setEntity] = useState('');
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  // 350ms search debounce
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     let active = true;
@@ -79,6 +94,8 @@ export default function SuperAdminBillingAuditPage() {
         limit: pageSize,
         action: action || undefined,
         entity: entity || undefined,
+        search: debounced.trim() || undefined,
+        ...sortParams(sort),
       })
       .then((res) => {
         if (!active) return;
@@ -94,7 +111,7 @@ export default function SuperAdminBillingAuditPage() {
     return () => {
       active = false;
     };
-  }, [page, pageSize, action, entity]);
+  }, [page, pageSize, action, entity, debounced, sort]);
 
   const entityHref = (e: string, id: string | null) => {
     if (!id) return null;
@@ -112,6 +129,121 @@ export default function SuperAdminBillingAuditPage() {
     };
     return map[e] ?? null;
   };
+
+  const th = 'py-2.5 pr-3';
+  const columns: DataTableColumn<AuditRow>[] = [
+    {
+      id: 'expand',
+      header: '',
+      label: 'Details',
+      pin: 'start',
+      headerClassName: 'w-8 py-2.5 pr-3',
+      cellClassName: 'py-2.5 pr-1',
+      cell: (row) => {
+        const isOpen = expanded === row.id;
+        return (
+          <button
+            type="button"
+            onClick={() => setExpanded(isOpen ? null : row.id)}
+            aria-label={isOpen ? 'Collapse details' : 'Expand details'}
+            className="rounded p-0.5 hover:bg-[var(--bg)]"
+          >
+            <ChevronRight
+              size={14}
+              className={`transition-transform ${isOpen ? 'rotate-90' : ''}`}
+            />
+          </button>
+        );
+      },
+    },
+    {
+      id: 'timestamp',
+      header: 'Timestamp',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (row) => row.createdAt,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (row) => new Date(row.createdAt).toLocaleString('en-IN'),
+    },
+    {
+      id: 'action',
+      header: 'Action',
+      type: 'enum',
+      sortKey: 'action',
+      value: (row) => row.action,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs',
+      cell: (row) => row.action,
+    },
+    {
+      id: 'entity',
+      header: 'Entity',
+      type: 'enum',
+      sortKey: 'entity',
+      value: (row) => row.entity,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs',
+      cell: (row) => row.entity,
+    },
+    {
+      id: 'entityId',
+      header: 'Entity ID',
+      sortKey: 'entityId',
+      value: (row) => row.entityId,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs',
+      cell: (row) => {
+        const href = entityHref(row.entity, row.entityId);
+        return row.entityId ? (
+          href ? (
+            <Link href={href} className="text-blue-600 hover:underline">
+              {row.entityId.slice(-8)}
+            </Link>
+          ) : (
+            row.entityId.slice(-8)
+          )
+        ) : (
+          '—'
+        );
+      },
+    },
+    {
+      id: 'performedBy',
+      header: 'Performed by',
+      sortKey: 'performer',
+      value: (row) => row.user?.email ?? row.performedBy,
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 text-xs',
+      cell: (row) =>
+        row.user?.email ? (
+          <Link
+            href={`/super-admin/billing/users/${row.performedBy}`}
+            className="text-blue-600 hover:underline"
+          >
+            {row.user.email}
+          </Link>
+        ) : row.performedBy === 'system' ? (
+          <span className="text-[var(--text-secondary)]">system</span>
+        ) : (
+          <span className="text-[var(--text-secondary)]">{row.performedBy?.slice(-8) ?? '—'}</span>
+        ),
+    },
+    {
+      id: 'details',
+      header: 'Details',
+      defaultHidden: true,
+      value: (row) => (row.details ? JSON.stringify(row.details) : null),
+      headerClassName: th,
+      cellClassName: 'py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]',
+      cell: (row) =>
+        row.details ? (
+          <span className="block max-w-xs truncate">{JSON.stringify(row.details)}</span>
+        ) : (
+          '—'
+        ),
+    },
+  ];
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.audit">
@@ -132,6 +264,14 @@ export default function SuperAdminBillingAuditPage() {
 
         <Card padding="md">
           <AdminFilterBar
+            search={{
+              value: search,
+              onChange: (v) => {
+                setSearch(v);
+                setPage(1);
+              },
+              placeholder: 'Search entity ID, action or admin email',
+            }}
             filters={[
               {
                 key: 'action',
@@ -156,115 +296,56 @@ export default function SuperAdminBillingAuditPage() {
             ]}
           />
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="w-8 py-2.5 pr-3" />
-                  <th className="py-2.5 pr-3">Timestamp</th>
-                  <th className="py-2.5 pr-3">Action</th>
-                  <th className="py-2.5 pr-3">Entity</th>
-                  <th className="py-2.5 pr-3">Entity ID</th>
-                  <th className="py-2.5 pr-3">Performed by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center">
-                      <Spinner />
+          <div className="mt-4">
+            <DataTable
+              id="sa-billing-audit"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(row) => row.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              exportCsv="billing-audit"
+              tableClassName="w-full min-w-[900px] text-sm"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+              rowClassName="border-b border-[var(--border)] hover:bg-[var(--bg-secondary)]"
+              renderAfterRow={(row, _index, colSpan) =>
+                expanded === row.id && row.details ? (
+                  <tr className="bg-[var(--bg-secondary)]">
+                    <td colSpan={colSpan} className="px-4 py-3">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] uppercase">
+                        <FileText size={12} /> Details
+                      </div>
+                      <pre className="mt-2 overflow-x-auto rounded-md bg-[var(--bg)] p-3 font-mono text-xs">
+                        {JSON.stringify(row.details, null, 2)}
+                      </pre>
                     </td>
                   </tr>
+                ) : null
+              }
+              bodyState={
+                loading ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
                 ) : error ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-sm text-red-600">
-                      {error}
-                    </td>
-                  </tr>
+                  <div className="py-8 text-center text-sm text-red-600">{error}</div>
                 ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-2">
-                      <EmptyState
-                        title="No audit events match your filters"
-                        description="The billing audit log starts populating after the first order, payment, or admin action."
-                        icon={History}
-                      />
-                    </td>
-                  </tr>
-                ) : (
-                  items.flatMap((row) => {
-                    const isOpen = expanded === row.id;
-                    const href = entityHref(row.entity, row.entityId);
-                    return [
-                      <tr
-                        key={row.id}
-                        className="border-b border-[var(--border)] hover:bg-[var(--bg-secondary)]"
-                      >
-                        <td className="py-2.5 pr-1">
-                          <button
-                            type="button"
-                            onClick={() => setExpanded(isOpen ? null : row.id)}
-                            aria-label={isOpen ? 'Collapse details' : 'Expand details'}
-                            className="rounded p-0.5 hover:bg-[var(--bg)]"
-                          >
-                            <ChevronRight
-                              size={14}
-                              className={`transition-transform ${isOpen ? 'rotate-90' : ''}`}
-                            />
-                          </button>
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs text-[var(--text-secondary)]">
-                          {new Date(row.createdAt).toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono text-xs">{row.action}</td>
-                        <td className="py-2.5 pr-3 text-xs">{row.entity}</td>
-                        <td className="py-2.5 pr-3 font-mono text-xs">
-                          {row.entityId ? (
-                            href ? (
-                              <Link href={href} className="text-blue-600 hover:underline">
-                                {row.entityId.slice(-8)}
-                              </Link>
-                            ) : (
-                              row.entityId.slice(-8)
-                            )
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs">
-                          {row.user?.email ? (
-                            <Link
-                              href={`/super-admin/billing/users/${row.performedBy}`}
-                              className="text-blue-600 hover:underline"
-                            >
-                              {row.user.email}
-                            </Link>
-                          ) : row.performedBy === 'system' ? (
-                            <span className="text-[var(--text-secondary)]">system</span>
-                          ) : (
-                            <span className="text-[var(--text-secondary)]">
-                              {row.performedBy?.slice(-8) ?? '—'}
-                            </span>
-                          )}
-                        </td>
-                      </tr>,
-                      isOpen && row.details ? (
-                        <tr key={`${row.id}-details`} className="bg-[var(--bg-secondary)]">
-                          <td colSpan={6} className="px-4 py-3">
-                            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] uppercase">
-                              <FileText size={12} /> Details
-                            </div>
-                            <pre className="mt-2 overflow-x-auto rounded-md bg-[var(--bg)] p-3 font-mono text-xs">
-                              {JSON.stringify(row.details, null, 2)}
-                            </pre>
-                          </td>
-                        </tr>
-                      ) : null,
-                    ];
-                  })
-                )}
-              </tbody>
-            </table>
+                  <div className="py-2">
+                    <EmptyState
+                      title="No audit events match your filters"
+                      description="The billing audit log starts populating after the first order, payment, or admin action."
+                      icon={History}
+                    />
+                  </div>
+                ) : null
+              }
+            />
           </div>
 
           {!loading && !error && items.length > 0 ? (

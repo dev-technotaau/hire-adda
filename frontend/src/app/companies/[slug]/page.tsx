@@ -47,6 +47,7 @@ import { companySocialLinks } from '@/components/common/social-links-helpers';
 import ReviewsByJobProfilesPreview from '@/components/reviews/ReviewsByJobProfilesPreview';
 import WriteReviewBox from '@/components/reviews/WriteReviewBox';
 import ClaimCompanyCta from '@/components/company-claim/ClaimCompanyCta';
+import CompanyPageIntegrityActions from '@/components/company-integrity/CompanyPageIntegrityActions';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import type { PublicCompanyDetailResult } from '@/services/public-companies.service';
 import type { TopJobProfile } from '@/types/review';
@@ -389,6 +390,13 @@ export default async function CompanyDetailPage({
                     <ClaimCompanyCta slug={company.slug} />
                   </div>
                 )}
+                {/* Company integrity: report it; an employer without a
+                    company of their own can ask to join its team */}
+                <CompanyPageIntegrityActions
+                  companyId={company.id}
+                  companyName={company.companyName}
+                  companyOwnerUserId={(company as { userId?: string | null }).userId ?? null}
+                />
               </div>
             </div>
           </Card>

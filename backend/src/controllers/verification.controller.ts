@@ -1,10 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
-import { verificationService } from '../services/verification.service';
+import { verificationService, type ReviewerScope } from '../services/verification.service';
 import { AppError } from '../middleware/error';
 import { assertPermission, hasPermission } from '../middleware/require-permission';
 import prisma from '../config/prisma';
 import { Role, VerificationStatus, VerificationType } from '@prisma/client';
 import { AuditService } from '../services/audit.service';
+import { sendDocument } from '../utils/send-document';
+import { readListSort } from '../utils/list-sort';
 /**
  * Which subjects the caller may review.
  *
@@ -22,39 +24,76 @@ async function reviewableSubjects(req: Request): Promise<Role[] | undefined> {
 }
 
 /**
- * Strip the uploaded evidence from a reviewer payload.
+ * True when the caller may receive the uploaded evidence at all.
  *
  * `verifications.documents.view` is the registry's most sensitive
  * verification key — the documents are passports, PAN cards, GST
- * certificates and payslips — but nothing enforced it: every list and detail
- * response carried `documentUrl`, so a reviewer scoped to "see the queue"
- * received a direct link to the file itself.
- *
- * The URL is replaced with `null` and a `documentRedacted` flag is set, so
- * the UI can say "you do not have access to the document" rather than
- * silently render a request that appears to have no attachment.
+ * certificates and payslips. Without it, payloads carry `documentRedacted`
+ * instead of the file's name, and the document endpoint refuses, so the UI
+ * can say "you do not have access to the document" rather than silently
+ * render a request that appears to have no attachment.
  */
-function redactDocuments<T>(payload: T): T {
-  const scrub = (row: unknown): unknown => {
-    if (!row || typeof row !== 'object') return row;
-    const r = row as Record<string, unknown>;
-    if (!('documentUrl' in r)) return row;
-    return { ...r, documentUrl: null, documentRedacted: r.documentUrl != null };
-  };
-  if (Array.isArray(payload)) return payload.map(scrub) as unknown as T;
-  if (payload && typeof payload === 'object') {
-    const p = payload as Record<string, unknown>;
-    // Paginated shape: `{ items, total, … }`.
-    if (Array.isArray(p.items)) return { ...p, items: p.items.map(scrub) } as unknown as T;
-    return scrub(payload) as T;
-  }
-  return payload;
-}
-
-/** True when the caller may receive document URLs at all. */
 async function canSeeDocuments(req: Request): Promise<boolean> {
   if (req.user?.role === Role.SUPER_ADMIN) return true;
   return hasPermission(req, 'verifications.documents.view');
+}
+
+async function reviewerScope(req: Request): Promise<ReviewerScope> {
+  return { subjects: await reviewableSubjects(req), canSeeDocuments: await canSeeDocuments(req) };
+}
+
+/**
+ * The caller's grant for `action` on the subject of this request (whose
+ * request it is). The routes admit either subject's key; this is what makes
+ * "employer verifications only" mean something for each action.
+ */
+async function assertOnRequest(
+  req: Request,
+  requestId: string,
+  action: 'view' | 'approve' | 'reject' | 'revoke'
+): Promise<Role> {
+  const target = await prisma.verificationRequest.findUnique({
+    where: { id: requestId },
+    select: { user: { select: { role: true } } },
+  });
+  if (!target) throw new AppError('Verification request not found', 404);
+  const subject = target.user.role === Role.EMPLOYER ? 'employer' : 'candidate';
+  await assertPermission(req, `verifications.${subject}.${action}`);
+  return target.user.role;
+}
+
+function auditVerification(
+  req: Request,
+  action: string,
+  entityId: string,
+  details: Record<string, unknown>
+): void {
+  AuditService.log({
+    action,
+    entity: 'Verification',
+    entityId,
+    performedBy: req.user!.id,
+    details: { method: req.method, url: req.originalUrl, ...details },
+    ipAddress: req.ip || req.socket.remoteAddress,
+    userAgent: req.get('User-Agent'),
+  }).catch(() => {});
+}
+
+const paramId = (req: Request): string => {
+  const id = req.params.id;
+  if (typeof id !== 'string') throw new AppError('Invalid request ID', 400);
+  return id;
+};
+
+/**
+ * Whose verification this is: an employer's company verification belongs to
+ * the company's account (its owner), whoever on the team files or follows
+ * it (company.verification, checked by the route); anyone else's is their own.
+ */
+async function requesterId(req: Request): Promise<string> {
+  if (req.user!.role !== Role.EMPLOYER) return req.user!.id;
+  const { companyOwnerIdOf } = await import('../services/employer-context.service');
+  return companyOwnerIdOf(req.employerContext ?? null, req.user!.id);
 }
 
 /**
@@ -73,7 +112,7 @@ export const requestVerification = async (req: Request, res: Response, next: Nex
     }
 
     const request = await verificationService.requestVerification(
-      req.user.id,
+      await requesterId(req),
       type as VerificationType,
       req.file,
       data
@@ -83,6 +122,24 @@ export const requestVerification = async (req: Request, res: Response, next: Nex
       status: 'success',
       data: { request },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Answer "changes requested": new details and/or a new document (the requester)
+ */
+export const resubmitVerification = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const request = await verificationService.resubmitVerification(
+      await requesterId(req),
+      paramId(req),
+      req.file,
+      req.body?.data
+    );
+    res.status(200).json({ status: 'success', data: { request } });
   } catch (error) {
     next(error);
   }
@@ -100,13 +157,15 @@ export const getPendingVerifications = async (req: Request, res: Response, next:
     // either key, so without this a candidate-scoped reviewer was served
     // every company's GST submission — company name, GST number and the
     // uploaded evidence.
-    const subjects = await reviewableSubjects(req);
-    const result = await verificationService.getPendingVerifications(page, limit, subjects);
+    const scope = await reviewerScope(req);
+    const result = await verificationService.getPendingVerifications(
+      page,
+      limit,
+      scope.subjects,
+      scope.canSeeDocuments
+    );
 
-    res.status(200).json({
-      status: 'success',
-      data: (await canSeeDocuments(req)) ? result : redactDocuments(result),
-    });
+    res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
   }
@@ -122,11 +181,7 @@ export const reviewVerification = async (req: Request, res: Response, next: Next
     }
 
     const { status, comments } = req.body;
-    const requestId = req.params.id; // Express params are strings by default, but verify if needed
-    // req.params.id is string, but if strict mode issues arise:
-    if (typeof requestId !== 'string') {
-      throw new AppError('Invalid request ID', 400);
-    }
+    const requestId = paramId(req);
 
     if (
       ![
@@ -147,21 +202,23 @@ export const reviewVerification = async (req: Request, res: Response, next: Next
     //      domain at all.
     //   2. `.approve` covered rejection too, leaving
     //      `verifications.{candidate,employer}.reject` enforcing nothing.
-    const target = await prisma.verificationRequest.findUnique({
-      where: { id: requestId },
-      select: { user: { select: { role: true } } },
-    });
-    if (target) {
-      const subject = target.user.role === Role.EMPLOYER ? 'employer' : 'candidate';
-      const action = status === VerificationStatus.REJECTED ? 'reject' : 'approve';
-      await assertPermission(req, `verifications.${subject}.${action}`);
-    }
+    await assertOnRequest(
+      req,
+      requestId,
+      status === VerificationStatus.REJECTED ? 'reject' : 'approve'
+    );
 
     const updatedRequest = await verificationService.reviewVerification(
       requestId,
       req.user.id,
       status as VerificationStatus,
-      comments
+      comments,
+      {
+        integrityConfirmed: req.body.integrityConfirmed === true,
+        mergeUnclaimedIds: req.body.mergeUnclaimedIds,
+        registryOverride: req.body.registryOverride === true,
+        registryOverrideNote: req.body.registryOverrideNote ?? null,
+      }
     );
 
     // Dynamic audit: log the specific action (approve/reject/request_changes)
@@ -171,16 +228,12 @@ export const reviewVerification = async (req: Request, res: Response, next: Next
         : status === VerificationStatus.REJECTED
           ? 'VERIFICATION_REJECT'
           : 'VERIFICATION_REQUEST_CHANGES';
-
-    AuditService.log({
-      action: auditAction,
-      entity: 'Verification',
-      entityId: requestId,
-      performedBy: req.user.id,
-      details: { method: req.method, url: req.originalUrl, status, comments },
-      ipAddress: req.ip || req.socket.remoteAddress,
-      userAgent: req.get('User-Agent'),
-    }).catch(() => {});
+    auditVerification(req, auditAction, requestId, {
+      status,
+      comments,
+      // Approved over a GST registry red flag (the reason is in the request's history)
+      ...(req.body.registryOverride === true ? { registryOverride: true } : {}),
+    });
 
     res.status(200).json({
       status: 'success',
@@ -192,13 +245,66 @@ export const reviewVerification = async (req: Request, res: Response, next: Next
 };
 
 /**
+ * Withdraw an approval (Admin). An employer's company verification takes the badge with it.
+ */
+export const revokeVerification = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'revoke');
+    const request = await verificationService.revokeVerification(
+      requestId,
+      req.user.id,
+      req.body.reason
+    );
+    auditVerification(req, 'VERIFICATION_REVOKE', requestId, { reason: req.body.reason });
+    res.status(200).json({ status: 'success', data: { request } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Take a company's verified badge off (Admin), however it was granted —
+ * a GST/identity approval or a completed company claim.
+ */
+export const revokeCompanyVerification = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    await assertPermission(req, 'verifications.employer.revoke');
+    const userId = req.params.userId as string;
+    const result = await verificationService.revokeCompanyVerification(
+      userId,
+      req.user.id,
+      req.body.reason
+    );
+    auditVerification(req, 'VERIFICATION_REVOKE', userId, {
+      scope: 'company',
+      reason: req.body.reason,
+      revokedRequestIds: result.revokedRequestIds,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Get user's own verifications
  */
 export const getMyVerifications = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const verifications = await verificationService.getUserVerifications(req.user.id);
-    res.status(200).json({ status: 'success', data: { verifications } });
+    const subjectId = await requesterId(req);
+    const [verifications, summary] = await Promise.all([
+      verificationService.getUserVerifications(subjectId),
+      verificationService.getVerificationSummary(subjectId),
+    ]);
+    res.status(200).json({ status: 'success', data: { verifications, summary } });
   } catch (error) {
     next(error);
   }
@@ -213,17 +319,58 @@ export const getAllVerifications = async (req: Request, res: Response, next: Nex
       type: req.query.type as string | undefined,
       status: req.query.status as string | undefined,
       priority: req.query.priority as string | undefined,
+      subject: req.query.subject as string | undefined,
+      search: req.query.search as string | undefined,
+      overdue: req.query.overdue === 'true',
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      sort: readListSort(req.query),
     };
+    const scope = await reviewerScope(req);
     const result = await verificationService.getAllVerifications(
       filters,
-      await reviewableSubjects(req)
+      scope.subjects,
+      scope.canSeeDocuments
     );
-    res.status(200).json({
-      status: 'success',
-      data: (await canSeeDocuments(req)) ? result : redactDocuments(result),
-    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * One request with its history, the account's other requests and the checks (Admin)
+ */
+export const getVerificationDetail = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'view');
+    const detail = await verificationService.getVerificationDetail(
+      requestId,
+      await reviewerScope(req)
+    );
+    res.status(200).json({ status: 'success', data: detail });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The evidence itself, sent by the API (the requester's own, or a reviewer
+ * with the subject's view grant and `verifications.documents.view`).
+ */
+export const getVerificationDocument = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const requestId = paramId(req);
+    const isAdmin = req.user.role === Role.ADMIN || req.user.role === Role.SUPER_ADMIN;
+    const file = await verificationService.getDocumentFile(
+      requestId,
+      { id: isAdmin ? req.user.id : await requesterId(req), role: req.user.role as Role },
+      isAdmin ? await reviewerScope(req) : null
+    );
+    if (isAdmin) auditVerification(req, 'VERIFICATION_DOCUMENT_VIEW', requestId, {});
+    sendDocument(res, file);
   } catch (error) {
     next(error);
   }
@@ -232,9 +379,9 @@ export const getAllVerifications = async (req: Request, res: Response, next: Nex
 /**
  * Get verification statistics (Admin)
  */
-export const getVerificationStats = async (_req: Request, res: Response, next: NextFunction) => {
+export const getVerificationStats = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const stats = await verificationService.getVerificationStats();
+    const stats = await verificationService.getVerificationStats(await reviewableSubjects(req));
     res.status(200).json({ status: 'success', data: stats });
   } catch (error) {
     next(error);
@@ -247,12 +394,10 @@ export const getVerificationStats = async (_req: Request, res: Response, next: N
 export const escalateVerification = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
     const { reason } = req.body;
-    const result = await verificationService.escalateVerification(
-      req.params.id as string,
-      req.user.id,
-      reason
-    );
+    const result = await verificationService.escalateVerification(requestId, req.user.id, reason);
     res.status(200).json({ status: 'success', data: { request: result } });
   } catch (error) {
     next(error);
@@ -277,8 +422,10 @@ export const sendEmploymentContact = async (req: Request, res: Response, next: N
     ) {
       throw new AppError('All contact fields are required', 400);
     }
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
     const result = await verificationService.sendEmploymentVerificationContact(
-      req.params.id as string,
+      requestId,
       req.user.id,
       { contactName, contactEmail, companyName, candidateName, employmentPeriod, role }
     );
@@ -322,11 +469,10 @@ export const setSlaDeadline = async (req: Request, res: Response, next: NextFunc
     if (!req.user) throw new AppError('Not authorized', 401);
     const { deadline } = req.body;
     if (!deadline) throw new AppError('Deadline is required', 400);
-    const result = await verificationService.setSlaDeadline(
-      req.params.id as string,
-      req.user.id,
-      deadline
-    );
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
+    const result = await verificationService.setSlaDeadline(requestId, req.user.id, deadline);
+    auditVerification(req, 'VERIFICATION_SLA_SET', requestId, { deadline });
     res.status(200).json({ status: 'success', data: { request: result } });
   } catch (error) {
     next(error);
@@ -338,12 +484,54 @@ export const setSlaDeadline = async (req: Request, res: Response, next: NextFunc
  */
 export const setApprovalChain = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!req.user) throw new AppError('Not authorized', 401);
     const { chain } = req.body;
     if (!Array.isArray(chain) || chain.length === 0) {
       throw new AppError('Approval chain is required', 400);
     }
-    const result = await verificationService.setApprovalChain(req.params.id as string, chain);
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
+    const result = await verificationService.setApprovalChain(
+      requestId,
+      chain,
+      req.user.id,
+      req.user.role as Role
+    );
+    auditVerification(req, 'VERIFICATION_CHAIN_SET', requestId, { levels: chain.length });
     res.status(200).json({ status: 'success', data: { request: result } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Remove the approval chain, so the request is decided directly (Admin)
+ */
+export const clearApprovalChain = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
+    const result = await verificationService.clearApprovalChain(requestId, {
+      id: req.user.id,
+      role: req.user.role as Role,
+    });
+    auditVerification(req, 'VERIFICATION_CHAIN_CLEAR', requestId, {});
+    res.status(200).json({ status: 'success', data: { request: result } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Admins who can be put in this request's approval chain (Admin)
+ */
+export const getEligibleApprovers = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'approve');
+    const approvers = await verificationService.eligibleApprovers(requestId);
+    res.status(200).json({ status: 'success', data: { approvers } });
   } catch (error) {
     next(error);
   }
@@ -356,12 +544,32 @@ export const approveAtLevel = async (req: Request, res: Response, next: NextFunc
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { comments } = req.body;
-    const result = await verificationService.approveAtLevel(
-      req.params.id as string,
-      req.user.id,
-      comments
-    );
+    const requestId = paramId(req);
+    // The last level grants the badge: the same grant a direct approval needs
+    await assertOnRequest(req, requestId, 'approve');
+    const result = await verificationService.approveAtLevel(requestId, req.user.id, comments, {
+      integrityConfirmed: req.body.integrityConfirmed === true,
+      mergeUnclaimedIds: req.body.mergeUnclaimedIds,
+      registryOverride: req.body.registryOverride === true,
+      registryOverrideNote: req.body.registryOverrideNote ?? null,
+    });
     res.status(200).json({ status: 'success', data: { request: result } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The GST registry's answer for a request's GSTIN (company integrity): the
+ * stored one, or a fresh lookup with `force`.
+ */
+export const registryLookup = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const requestId = paramId(req);
+    await assertOnRequest(req, requestId, 'view');
+    const result = await verificationService.registryLookup(requestId, req.body?.force === true);
+    res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
   }

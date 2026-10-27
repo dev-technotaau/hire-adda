@@ -4,9 +4,12 @@ import * as BillingAddressController from '../controllers/billing-address.contro
 import { protect } from '../middleware/auth';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
+import { billingAccount } from '../middleware/billing-account';
 
 const router = Router();
 router.use(protect);
+// The company's billing for a team member (billing.view to read, billing.manage to change)
+router.use(billingAccount());
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
 

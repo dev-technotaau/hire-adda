@@ -541,3 +541,9 @@ html.lenis body {
   display: block;
   height: var(--public-header-h);
 }
+
+/* Help desk "Capture screen": the contact pop-up and its backdrop step aside
+   for the one frame the browser grabs (components/support/ContactModal.tsx). */
+body[data-support-capturing] .fixed:has(> .support-capture-hide) {
+  visibility: hidden;
+}

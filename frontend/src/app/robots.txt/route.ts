@@ -23,6 +23,7 @@ const PUBLIC_ALLOW_PATHS = [
   '/',
   '/about',
   '/contact',
+  '/hiring-enquiry',
   '/help',
   '/site-map',
   // Jobs listings — `/jobs/*` (public listing page, future) + individual
@@ -91,6 +92,8 @@ const PRIVATE_DISALLOW_PATHS = [
   '/auth/forgot-password',
   '/auth/callback',
   '/verify-employment/', // signed-token employment verification flow
+  // Help desk ticket links and the survey page: signed-token URLs.
+  '/support/',
   // External jobs' apply redirects: every hit is a logged (often paid) click.
   '/go/',
   // An employer's notice and opt-out confirmation pages: signed-token links.

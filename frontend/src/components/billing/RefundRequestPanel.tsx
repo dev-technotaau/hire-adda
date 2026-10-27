@@ -23,6 +23,7 @@ import Textarea from '@/components/ui/Textarea';
 import Spinner from '@/components/ui/Spinner';
 import { showToast } from '@/components/ui/Toast';
 import { refundRequestService } from '@/services/refund-request.service';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import { formatPaise } from '@/types/billing';
 import { REFUND_REQUEST_STATUS_LABEL, type RefundRequestStatus } from '@/types/refund';
 import type { ApiError } from '@/types/api';
@@ -52,6 +53,8 @@ interface Props {
 }
 
 export default function RefundRequestPanel({ orderId }: Props) {
+  // On a company's team, refunds need "Buy and manage plans"
+  const { canManage } = useBillingAccess();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -165,7 +168,7 @@ export default function RefundRequestPanel({ orderId }: Props) {
                       </p>
                     )}
                   </div>
-                  {r.status === 'PENDING' && (
+                  {r.status === 'PENDING' && canManage && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -184,7 +187,7 @@ export default function RefundRequestPanel({ orderId }: Props) {
       )}
 
       {/* ---- Action / explanation ---- */}
-      {canRequest ? (
+      {canRequest && canManage ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
             Request a refund
@@ -202,7 +205,9 @@ export default function RefundRequestPanel({ orderId }: Props) {
       ) : (
         !latest && (
           <p className="text-xs text-[var(--text-muted)]">
-            {eligibility?.blockedReason ?? 'This order is not eligible for a refund.'}
+            {canRequest && !canManage
+              ? 'Refunds are asked for by people whose role includes "Buy and manage plans".'
+              : (eligibility?.blockedReason ?? 'This order is not eligible for a refund.')}
           </p>
         )
       )}

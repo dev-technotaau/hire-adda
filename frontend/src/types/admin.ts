@@ -1,4 +1,5 @@
 import type { Role } from './auth';
+import type { ListSortParams } from './api';
 import type { CandidateProfile } from './candidate';
 import type { CompanyProfile } from './employer';
 
@@ -66,6 +67,18 @@ export interface UserListItem {
   mfaEnabled: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Last request the account made (the list sends it; older callers may not) */
+  lastActiveAt?: string | null;
+  /** The account's picture (a candidate's photo; employers usually have none) */
+  avatar?: string | null;
+  candidateProfile?: { profileCompleteness?: number; profileImage?: string | null } | null;
+  /** An employer's picture is the company logo */
+  companyProfile?: {
+    id?: string;
+    companyName?: string;
+    logo?: string | null;
+    isVerified?: boolean;
+  } | null;
 }
 
 export interface UserDetail extends UserListItem {
@@ -87,6 +100,16 @@ export interface UserDetail extends UserListItem {
    */
   candidateProfileRedacted?: boolean;
   companyProfileRedacted?: boolean;
+  /** Employer teams: the seats this account holds or held in other companies */
+  teamSeats?: Array<{
+    id: string;
+    role: 'OWNER' | 'ADMIN' | 'RECRUITER' | 'HIRING_MANAGER' | 'BILLING_MANAGER' | 'VIEWER';
+    status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+    title: string | null;
+    joinedAt: string | null;
+    revokedAt: string | null;
+    company: { id: string; companyName: string; slug: string | null };
+  }>;
 }
 
 export interface AuditLog {
@@ -102,7 +125,7 @@ export interface AuditLog {
   user?: { email: string; firstName: string | null; lastName: string | null } | null;
 }
 
-export interface AuditLogFilters {
+export interface AuditLogFilters extends ListSortParams {
   action?: string;
   entity?: string;
   performedBy?: string;
@@ -200,6 +223,9 @@ export interface AdminApplication {
   companyName: string;
   candidateName: string;
   candidateEmail: string;
+  candidateHeadline: string | null;
+  /** Worked out when they applied, as a percentage. */
+  matchScore: number | null;
 }
 
 export interface ApplicationStats {
@@ -277,13 +303,18 @@ export interface VerificationRequest {
   id: string;
   userId: string;
   type: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES';
+  /** Always null: documents open from the verification queue */
   documentUrl: string | null;
+  hasDocument?: boolean;
   data: Record<string, unknown> | null;
   createdAt: string;
   reviewedBy: string | null;
   reviewedAt: string | null;
   adminComments: string | null;
+  /** An approval withdrawn later (the status reads REJECTED) */
+  revokedAt?: string | null;
+  revocationReason?: string | null;
 }
 
 export interface ImageVariants {

@@ -214,8 +214,12 @@ export async function submitReview(
     }
     unclaimedPremoderated = settings.unclaimedReviews === 'premoderated';
   }
-  // Self-review guard — employers cannot review their own company.
-  if (input.userId && input.userId === company.userId) {
+  // Self-review guard — nobody working in a company reviews it (owner or team)
+  if (
+    input.userId &&
+    (input.userId === company.userId ||
+      (await (await import('./employer-context.service')).worksInCompany(input.userId, company.id)))
+  ) {
     throw new ForbiddenError('You cannot review your own company.');
   }
 
@@ -908,10 +912,9 @@ export async function listOwnReviews(userId: string, page = 1, limit = 20) {
 // ─────────────────────────────────────────────────────────────────────
 
 export async function listEmployerReviews(employerUserId: string, filters: ListReviewsFilters) {
-  const company = await prisma.companyProfile.findUnique({
-    where: { userId: employerUserId },
-    select: { id: true },
-  });
+  // The company the employer works in (theirs, or their team's)
+  const { findAccessibleCompany } = await import('./employer-context.service');
+  const company = await findAccessibleCompany(employerUserId, { id: true });
   if (!company) throw new NotFoundError('Company profile not found');
   return listReviews(company.id, { ...filters, status: filters.status ?? 'ALL' });
 }

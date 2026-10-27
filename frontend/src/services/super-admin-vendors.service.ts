@@ -162,6 +162,8 @@ export const superAdminVendorsService = {
       isVerified?: boolean;
       isPublic?: boolean;
       hasActiveSub?: boolean;
+      sortBy?: string;
+      sortOrder?: 'asc' | 'desc';
       page?: number;
       limit?: number;
     } = {},

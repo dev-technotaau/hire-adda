@@ -199,6 +199,13 @@ export function sanitiseCompanyForPublic(company: any): any {
     tanNumber: _tan,
     notificationPreferences: _notif,
     defaultBillingAddressId: _addr,
+    // Company integrity: a hold, its reason and who set it are between the
+    // company and the reviewers
+    integrityStatus: _integrity,
+    integrityReason: _integrityReason,
+    integrityUpdatedAt: _integrityAt,
+    integrityUpdatedBy: _integrityBy,
+    integrityPrevPublic: _integrityPrev,
     ...safe
   } = company;
   return safe;

@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import type { ListSortParams } from '@/types/api';
 import type { AdminPlan, Plan } from '@/types/billing';
 import type { OrderListItem } from '@/types/order';
 import type {
@@ -308,7 +309,7 @@ export const superAdminBillingService = {
       search?: string;
       page?: number;
       limit?: number;
-    } = {},
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{
@@ -359,7 +360,12 @@ export const superAdminBillingService = {
 
   // Coupons
   async listCouponsAdmin(
-    args: { status?: CouponStatus; search?: string; page?: number; limit?: number } = {},
+    args: {
+      status?: CouponStatus;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{ items: AdminCoupon[]; total: number; page: number; limit: number }>
@@ -466,7 +472,12 @@ export const superAdminBillingService = {
     return data.data;
   },
   async listRefundsAdmin(
-    args: { status?: AdminRefundRow['status']; page?: number; limit?: number } = {},
+    args: {
+      status?: AdminRefundRow['status'];
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{ items: AdminRefundRow[]; total: number; page: number; limit: number }>
@@ -508,7 +519,12 @@ export const superAdminBillingService = {
 
   // Settlements
   async listSettlementsAdmin(
-    args: { status?: AdminSettlement['status']; page?: number; limit?: number } = {},
+    args: {
+      status?: AdminSettlement['status'];
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{ items: AdminSettlement[]; total: number; page: number; limit: number }>
@@ -613,7 +629,13 @@ export const superAdminBillingService = {
 
   // Orders / Subscriptions / Payments / Refunds (admin reads)
   async listOrders(
-    args: { status?: string; userId?: string; search?: string; page?: number; limit?: number } = {},
+    args: {
+      status?: string;
+      userId?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{
@@ -632,7 +654,13 @@ export const superAdminBillingService = {
     return data.data;
   },
   async listSubscriptions(
-    args: { status?: string; userId?: string; page?: number; limit?: number } = {},
+    args: {
+      status?: string;
+      userId?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{
@@ -689,7 +717,13 @@ export const superAdminBillingService = {
 
   // Webhooks
   async listWebhookEvents(
-    args: { status?: string; event?: string; page?: number; limit?: number } = {},
+    args: {
+      status?: string;
+      event?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{
@@ -730,9 +764,10 @@ export const superAdminBillingService = {
       action?: string;
       entity?: string;
       performedBy?: string;
+      search?: string;
       page?: number;
       limit?: number;
-    } = {},
+    } & ListSortParams = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{
@@ -753,7 +788,15 @@ export const superAdminBillingService = {
     >('/super-admin/billing/audit', { params: args });
     return data.data;
   },
-  async listLedger(args: { userId?: string; type?: string; page?: number; limit?: number } = {}) {
+  async listLedger(
+    args: {
+      userId?: string;
+      type?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } & ListSortParams = {},
+  ) {
     const { data } = await api.get<
       BackendEnvelope<{
         items: Array<{
@@ -762,8 +805,9 @@ export const superAdminBillingService = {
           type: string;
           amountPaise: number;
           currency: string;
-          refType: string;
-          refId: string;
+          // Both are optional on the ledger row
+          refType: string | null;
+          refId: string | null;
           narration: string | null;
           createdAt: string;
           user?: { email: string };

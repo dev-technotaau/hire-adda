@@ -423,6 +423,14 @@ export const T = {
   link: 'font-medium text-primary hover:underline',
 };
 
+/** The same look for a `DataTable`: spread it into the table's props. */
+export const T_DATA_TABLE = {
+  className: T.wrap,
+  tableClassName: T.table,
+  headClassName: T.head,
+  rowClassName: T.row,
+} as const;
+
 /** The loading, error and empty rows of a table. Returns null when there are rows. */
 export function TableState({
   colSpan,

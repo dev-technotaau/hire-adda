@@ -38,6 +38,7 @@ import {
   SelectionBar,
   StatusBadge,
   T,
+  T_DATA_TABLE,
   TableState,
   XJ,
   CountTabs,
@@ -53,6 +54,12 @@ import {
   useRouteOptions,
   useSourceOptions,
 } from './ui';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import {
   BOARD_STATUS_LABEL,
   LEGAL_BASIS_LABEL,
@@ -115,6 +122,8 @@ export function BoardsPanel({
   const [consent, setConsent] = useState('');
   const [postsForOthers, setPostsForOthers] = useState('');
   const [sort, setSort] = useState<'discovered' | 'name' | 'india' | 'lastRun'>('discovered');
+  // A column picked in the table header; the sort menu clears it
+  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
@@ -137,6 +146,7 @@ export function BoardsPanel({
     postsForOthers: (postsForOthers || undefined) as 'yes' | 'no' | undefined,
     q: query || undefined,
     sort,
+    ...sortParams(columnSort),
   };
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'boards', filter, page, limit],
@@ -145,6 +155,270 @@ export function BoardsPanel({
   const rows = data?.items ?? [];
   const pageIds = rows.map((r) => r.id);
   const counts = data?.statusCounts ?? {};
+
+  const sourceColumn: DataTableColumn<BoardListItem> = {
+    id: 'source',
+    header: 'Source',
+    sortKey: 'source',
+    value: (b) => b.source.displayName,
+    headerClassName: T.th,
+    cellClassName: T.td,
+    cell: (b) => (
+      <Link href={R.XJ_SOURCE(b.source.id)} className="hover:underline">
+        {b.source.displayName}
+      </Link>
+    ),
+  };
+  const columns: DataTableColumn<BoardListItem>[] = [
+    {
+      id: 'select',
+      header: (
+        <Check
+          label="Select page"
+          checked={sel.allOnPage(pageIds)}
+          indeterminate={sel.someOnPage(pageIds)}
+          onChange={(on) => sel.setPage(pageIds, on)}
+        />
+      ),
+      label: 'Select',
+      pin: 'start',
+      headerClassName: 'w-10 px-3 py-2.5',
+      cellClassName: 'px-3 py-2.5 align-top',
+      cell: (b) => (
+        <Check
+          label={`Select ${b.boardKey}`}
+          checked={sel.isSelected(b.id)}
+          onChange={() => sel.toggle(b.id)}
+        />
+      ),
+    },
+    {
+      id: 'board',
+      header: 'Board',
+      sortKey: 'board',
+      value: (b) => b.displayName ?? b.boardKey,
+      searchText: (b) => `${b.boardKey} ${b.primaryDomain ?? ''} ${b.company?.companyName ?? ''}`,
+      exportValue: (b) =>
+        [b.displayName ?? b.boardKey, b.boardKey, b.primaryDomain, b.company?.companyName]
+          .filter(Boolean)
+          .join(' · '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+            {b.displayName ?? b.boardKey}
+            {(b.boardUrl || b.careersUrl) && (
+              <a
+                href={b.boardUrl || b.careersUrl || undefined}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="text-[var(--text-muted)] hover:text-[var(--text)]"
+                title="Open the board"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+          <div className="font-mono text-xs text-[var(--text-muted)]">{b.boardKey}</div>
+          <div className="text-xs text-[var(--text-muted)]">
+            {b.primaryDomain ?? '—'}
+            {b.company && (
+              <>
+                {' · '}
+                <Link href={R.XJ_COMPANY(b.company.id)} className="hover:underline">
+                  {b.company.companyName}
+                </Link>
+              </>
+            )}
+          </div>
+          {b.postsForOthers && (
+            <div className="text-xs text-amber-700">Posts for other employers</div>
+          )}
+        </>
+      ),
+    },
+    ...(fixedSourceId ? [] : [sourceColumn]),
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (b) => BOARD_STATUS_LABEL[b.status],
+      exportValue: (b) =>
+        `${BOARD_STATUS_LABEL[b.status]} (${LEGAL_BASIS_LABEL[b.effectiveLegalBasis]})`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
+          <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {LEGAL_BASIS_LABEL[b.effectiveLegalBasis]}
+          </div>
+          {b.connectedBy && (
+            <div className="text-xs text-emerald-700">Connected by the employer</div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'india',
+      header: 'India jobs',
+      type: 'number',
+      sortKey: 'india',
+      value: (b) => b.lastIndiaCount,
+      exportValue: (b) =>
+        `${b.lastIndiaCount ?? 0} (${b.lastFreshIndiaCount ?? 0} fresh, ${b.lastJobCount ?? 0} total)`,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          {fmtNum(b.lastIndiaCount)}
+          <div className="text-xs text-[var(--text-muted)]">
+            {fmtNum(b.lastFreshIndiaCount)} fresh · {fmtNum(b.lastJobCount)} total
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'live',
+      header: 'Live',
+      type: 'number',
+      value: (b) => b.live,
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => fmtNum(b.live),
+    },
+    {
+      id: 'notice',
+      header: 'Notice',
+      sortKey: 'noticeSentAt',
+      value: (b) => b.noticeContact,
+      exportValue: (b) =>
+        [
+          b.noticeContact ?? 'No contact',
+          b.noticePeriodEndsAt ? `ends ${fmtDate(b.noticePeriodEndsAt)}` : null,
+        ]
+          .filter(Boolean)
+          .join(', '),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          <div className="text-xs">
+            {b.noticeContact ?? <span className="text-[var(--text-muted)]">No contact</span>}
+          </div>
+          {b.noticePeriodEndsAt && (
+            <div className="text-xs text-[var(--text-muted)]">
+              Ends {fmtDate(b.noticePeriodEndsAt)}
+            </div>
+          )}
+          {b.status === 'NOTICE_PERIOD' || b.noticeSentAt ? (
+            <Link
+              href={`${R.XJ_NOTICES}?boardId=${b.id}`}
+              className="text-primary text-xs hover:underline"
+            >
+              Notices
+            </Link>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      id: 'lastFetch',
+      header: 'Last fetch',
+      type: 'date',
+      sortKey: 'lastFetchAt',
+      value: (b) => b.lastFetchAt,
+      exportValue: (b) => (b.lastError ? `${b.lastFetchAt ?? ''} — ${b.lastError}` : b.lastFetchAt),
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (b) => (
+        <>
+          {fmtAgo(b.lastFetchAt)}
+          {b.lastError && (
+            <div
+              className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-600"
+              title={b.lastError}
+            >
+              {b.lastError}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      label: 'Actions',
+      pin: 'end',
+      headerClassName: T.th,
+      cellClassName: `${T.td} text-right whitespace-nowrap`,
+      cell: (b) => (
+        <div className="flex justify-end gap-1">
+          {(b.status === 'CANDIDATE' || b.status === 'REJECTED') &&
+            can(ACTION_PERMISSION.approve) && (
+              <IconButton
+                title="Approve"
+                busy={busy === `approve-${b.id}`}
+                onClick={() => run(b, 'approve')}
+              >
+                <CheckIcon className="h-4 w-4 text-emerald-600" />
+              </IconButton>
+            )}
+          {b.status === 'CANDIDATE' && can(ACTION_PERMISSION.reject) && (
+            <IconButton
+              title="Reject"
+              busy={busy === `reject-${b.id}`}
+              onClick={() => run(b, 'reject')}
+            >
+              <X className="h-4 w-4 text-red-600" />
+            </IconButton>
+          )}
+          {b.status === 'ACTIVE' && can(ACTION_PERMISSION.run) && (
+            <IconButton title="Run now" busy={busy === `run-${b.id}`} onClick={() => run(b, 'run')}>
+              <RefreshCw className="h-4 w-4" />
+            </IconButton>
+          )}
+          {b.status === 'ACTIVE' && can(ACTION_PERMISSION.pause) && (
+            <IconButton
+              title="Pause"
+              busy={busy === `pause-${b.id}`}
+              onClick={() => run(b, 'pause')}
+            >
+              <Pause className="h-4 w-4" />
+            </IconButton>
+          )}
+          {b.status === 'PAUSED' && can(ACTION_PERMISSION.resume) && (
+            <IconButton
+              title="Resume"
+              busy={busy === `resume-${b.id}`}
+              onClick={() => run(b, 'resume')}
+            >
+              <Play className="h-4 w-4" />
+            </IconButton>
+          )}
+          <IconButton title="Details" onClick={() => setViewing(b.id)}>
+            <Info className="h-4 w-4" />
+          </IconButton>
+          {can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
+            <IconButton title="Edit" onClick={() => setEditing(b)}>
+              <Pencil className="h-4 w-4" />
+            </IconButton>
+          )}
+          {can(ACTION_PERMISSION.purge) && b.live > 0 && (
+            <IconButton
+              title="Purge its jobs"
+              busy={busy === `purge-${b.id}`}
+              onClick={() => run(b, 'purge')}
+            >
+              <Trash2 className="h-4 w-4 text-red-600" />
+            </IconButton>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   async function run(board: BoardListItem, action: BoardActionName) {
     let note: string | undefined;
@@ -319,7 +593,10 @@ export function BoardsPanel({
           <Select
             size="sm"
             value={sort}
-            onChange={(v) => setSort(v as typeof sort)}
+            onChange={(v) => {
+              setSort(v as typeof sort);
+              setColumnSort(null);
+            }}
             options={[
               { value: 'discovered', label: 'Newest first' },
               { value: 'india', label: 'Most India jobs' },
@@ -387,202 +664,34 @@ export function BoardsPanel({
         </SelectionBar>
       )}
 
-      <div className={T.wrap}>
-        <table className={`${T.table} min-w-[1100px]`}>
-          <thead className={T.head}>
-            <tr>
-              <th className="w-10 px-3 py-2.5">
-                <Check
-                  label="Select page"
-                  checked={sel.allOnPage(pageIds)}
-                  indeterminate={sel.someOnPage(pageIds)}
-                  onChange={(on) => sel.setPage(pageIds, on)}
-                />
-              </th>
-              <th className={T.th}>Board</th>
-              {!fixedSourceId && <th className={T.th}>Source</th>}
-              <th className={T.th}>Status</th>
-              <th className={T.th}>India jobs</th>
-              <th className={T.th}>Live</th>
-              <th className={T.th}>Notice</th>
-              <th className={T.th}>Last fetch</th>
-              <th className={T.th} />
-            </tr>
-          </thead>
-          <tbody>
+      <DataTable
+        id="xj-boards"
+        mode="server"
+        data={rows}
+        columns={columns}
+        rowKey={(b) => b.id}
+        serverSort={{
+          value: columnSort,
+          onChange: (next) => {
+            setColumnSort(next);
+            setPage(1);
+          },
+        }}
+        exportCsv="ingest-boards"
+        {...T_DATA_TABLE}
+        tableClassName={`${T.table} min-w-[1100px]`}
+        renderBodyState={(colSpan) =>
+          (isLoading || error || rows.length === 0) && (
             <TableState
-              colSpan={9}
+              colSpan={colSpan}
               loading={isLoading}
               error={error}
               empty={!rows.length}
               emptyText="No boards here."
             />
-            {rows.map((b) => (
-              <tr key={b.id} className={T.row}>
-                <td className="px-3 py-2.5 align-top">
-                  <Check
-                    label={`Select ${b.boardKey}`}
-                    checked={sel.isSelected(b.id)}
-                    onChange={() => sel.toggle(b.id)}
-                  />
-                </td>
-                <td className={T.td}>
-                  <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
-                    {b.displayName ?? b.boardKey}
-                    {(b.boardUrl || b.careersUrl) && (
-                      <a
-                        href={b.boardUrl || b.careersUrl || undefined}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow"
-                        className="text-[var(--text-muted)] hover:text-[var(--text)]"
-                        title="Open the board"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </div>
-                  <div className="font-mono text-xs text-[var(--text-muted)]">{b.boardKey}</div>
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {b.primaryDomain ?? '—'}
-                    {b.company && (
-                      <>
-                        {' · '}
-                        <Link href={R.XJ_COMPANY(b.company.id)} className="hover:underline">
-                          {b.company.companyName}
-                        </Link>
-                      </>
-                    )}
-                  </div>
-                  {b.postsForOthers && (
-                    <div className="text-xs text-amber-700">Posts for other employers</div>
-                  )}
-                </td>
-                {!fixedSourceId && (
-                  <td className={T.td}>
-                    <Link href={R.XJ_SOURCE(b.source.id)} className="hover:underline">
-                      {b.source.displayName}
-                    </Link>
-                  </td>
-                )}
-                <td className={T.td}>
-                  <StatusBadge value={b.status} label={BOARD_STATUS_LABEL[b.status]} />
-                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-                    {LEGAL_BASIS_LABEL[b.effectiveLegalBasis]}
-                  </div>
-                  {b.connectedBy && (
-                    <div className="text-xs text-emerald-700">Connected by the employer</div>
-                  )}
-                </td>
-                <td className={T.td}>
-                  {fmtNum(b.lastIndiaCount)}
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {fmtNum(b.lastFreshIndiaCount)} fresh · {fmtNum(b.lastJobCount)} total
-                  </div>
-                </td>
-                <td className={T.td}>{fmtNum(b.live)}</td>
-                <td className={T.td}>
-                  <div className="text-xs">
-                    {b.noticeContact ?? (
-                      <span className="text-[var(--text-muted)]">No contact</span>
-                    )}
-                  </div>
-                  {b.noticePeriodEndsAt && (
-                    <div className="text-xs text-[var(--text-muted)]">
-                      Ends {fmtDate(b.noticePeriodEndsAt)}
-                    </div>
-                  )}
-                  {b.status === 'NOTICE_PERIOD' || b.noticeSentAt ? (
-                    <Link
-                      href={`${R.XJ_NOTICES}?boardId=${b.id}`}
-                      className="text-primary text-xs hover:underline"
-                    >
-                      Notices
-                    </Link>
-                  ) : null}
-                </td>
-                <td className={T.td}>
-                  {fmtAgo(b.lastFetchAt)}
-                  {b.lastError && (
-                    <div
-                      className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-600"
-                      title={b.lastError}
-                    >
-                      {b.lastError}
-                    </div>
-                  )}
-                </td>
-                <td className={`${T.td} text-right whitespace-nowrap`}>
-                  <div className="flex justify-end gap-1">
-                    {(b.status === 'CANDIDATE' || b.status === 'REJECTED') &&
-                      can(ACTION_PERMISSION.approve) && (
-                        <IconButton
-                          title="Approve"
-                          busy={busy === `approve-${b.id}`}
-                          onClick={() => run(b, 'approve')}
-                        >
-                          <CheckIcon className="h-4 w-4 text-emerald-600" />
-                        </IconButton>
-                      )}
-                    {b.status === 'CANDIDATE' && can(ACTION_PERMISSION.reject) && (
-                      <IconButton
-                        title="Reject"
-                        busy={busy === `reject-${b.id}`}
-                        onClick={() => run(b, 'reject')}
-                      >
-                        <X className="h-4 w-4 text-red-600" />
-                      </IconButton>
-                    )}
-                    {b.status === 'ACTIVE' && can(ACTION_PERMISSION.run) && (
-                      <IconButton
-                        title="Run now"
-                        busy={busy === `run-${b.id}`}
-                        onClick={() => run(b, 'run')}
-                      >
-                        <RefreshCw className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    {b.status === 'ACTIVE' && can(ACTION_PERMISSION.pause) && (
-                      <IconButton
-                        title="Pause"
-                        busy={busy === `pause-${b.id}`}
-                        onClick={() => run(b, 'pause')}
-                      >
-                        <Pause className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    {b.status === 'PAUSED' && can(ACTION_PERMISSION.resume) && (
-                      <IconButton
-                        title="Resume"
-                        busy={busy === `resume-${b.id}`}
-                        onClick={() => run(b, 'resume')}
-                      >
-                        <Play className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    <IconButton title="Details" onClick={() => setViewing(b.id)}>
-                      <Info className="h-4 w-4" />
-                    </IconButton>
-                    {can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
-                      <IconButton title="Edit" onClick={() => setEditing(b)}>
-                        <Pencil className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    {can(ACTION_PERMISSION.purge) && b.live > 0 && (
-                      <IconButton
-                        title="Purge its jobs"
-                        busy={busy === `purge-${b.id}`}
-                        onClick={() => run(b, 'purge')}
-                      >
-                        <Trash2 className="h-4 w-4 text-red-600" />
-                      </IconButton>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          )
+        }
+      />
       {data && (
         <Pager
           page={data.page}
@@ -715,38 +824,72 @@ function BoardDetailModal({ boardId, onClose }: { boardId: string; onClose: () =
             {d.runs.length === 0 ? (
               <p className="text-[var(--text-muted)]">No runs yet.</p>
             ) : (
-              <div className={T.wrap}>
-                <table className={T.table}>
-                  <thead className={T.head}>
-                    <tr>
-                      <th className={T.th}>Started</th>
-                      <th className={T.th}>Operation</th>
-                      <th className={T.th}>Status</th>
-                      <th className={T.th}>Fetched</th>
-                      <th className={T.th}>New / updated / closed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.runs.map((r) => (
-                      <tr key={r.id} className={T.row}>
-                        <td className={T.td}>
-                          <Link href={R.XJ_RUN(r.id)} className={T.link}>
-                            {fmtDateTime(r.startedAt)}
-                          </Link>
-                        </td>
-                        <td className={T.td}>{OPERATION_LABEL[r.operation]}</td>
-                        <td className={T.td}>
-                          <StatusBadge value={r.status} label={RUN_STATUS_LABEL[r.status]} />
-                        </td>
-                        <td className={T.td}>{fmtNum(r.fetched)}</td>
-                        <td className={T.td}>
-                          {fmtNum(r.created)} / {fmtNum(r.updated)} / {fmtNum(r.closed)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="xj-board-runs"
+                data={d.runs}
+                rowKey={(r) => r.id}
+                exportCsv="board-runs"
+                search={false}
+                {...T_DATA_TABLE}
+                columns={[
+                  {
+                    id: 'started',
+                    header: 'Started',
+                    type: 'date',
+                    value: (r) => r.startedAt,
+                    headerClassName: T.th,
+                    cellClassName: T.td,
+                    cell: (r) => (
+                      <Link href={R.XJ_RUN(r.id)} className={T.link}>
+                        {fmtDateTime(r.startedAt)}
+                      </Link>
+                    ),
+                  },
+                  {
+                    id: 'operation',
+                    header: 'Operation',
+                    type: 'enum',
+                    value: (r) => OPERATION_LABEL[r.operation],
+                    headerClassName: T.th,
+                    cellClassName: T.td,
+                    cell: (r) => OPERATION_LABEL[r.operation],
+                  },
+                  {
+                    id: 'status',
+                    header: 'Status',
+                    type: 'enum',
+                    value: (r) => RUN_STATUS_LABEL[r.status],
+                    headerClassName: T.th,
+                    cellClassName: T.td,
+                    cell: (r) => (
+                      <StatusBadge value={r.status} label={RUN_STATUS_LABEL[r.status]} />
+                    ),
+                  },
+                  {
+                    id: 'fetched',
+                    header: 'Fetched',
+                    type: 'number',
+                    value: (r) => r.fetched,
+                    headerClassName: T.th,
+                    cellClassName: T.td,
+                    cell: (r) => fmtNum(r.fetched),
+                  },
+                  {
+                    id: 'changes',
+                    header: 'New / updated / closed',
+                    type: 'number',
+                    value: (r) => r.created,
+                    exportValue: (r) => `${r.created} / ${r.updated} / ${r.closed}`,
+                    headerClassName: T.th,
+                    cellClassName: T.td,
+                    cell: (r) => (
+                      <>
+                        {fmtNum(r.created)} / {fmtNum(r.updated)} / {fmtNum(r.closed)}
+                      </>
+                    ),
+                  },
+                ]}
+              />
             )}
           </div>
 

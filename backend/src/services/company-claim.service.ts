@@ -44,6 +44,11 @@ import {
   tellReviewers,
 } from './company-claim-notify';
 import { employerDomainOf } from '../ingest/notices/optout-requests';
+import { gstinProblem } from '../utils/gstin';
+import { inspectDocument } from '../utils/document-forensics';
+import { emailDomainOf, isDisposableDomain } from '../utils/email-domain';
+import { isIdentityBlocked } from './company-identity.service';
+import { getIntegritySettings } from './company-integrity-settings.service';
 
 /**
  * Company claims: the claimant's side
@@ -61,9 +66,11 @@ import { employerDomainOf } from '../ingest/notices/optout-requests';
  * unclaimed profile the external jobs engine created, or a registered company
  * whose account was never verified; a verified company never.
  *
- * Documents go to R2 under private keys and reach reviewers only through
- * short-lived signed URLs. The claimant's links (information round, account
- * set-up) carry a random token; only its SHA-256 is stored.
+ * Documents go to R2 under private keys and reach reviewers only through the
+ * API, which sends the file itself (never a link: the bucket is also served
+ * publicly, and a signed URL carries the key). The claimant's links
+ * (information round, account set-up) carry a random token; only its
+ * SHA-256 is stored.
  */
 
 export const CLAIM_LIMITS = {
@@ -113,7 +120,13 @@ export const OPEN_STATUSES: CompanyClaimRequestStatus[] = [
 export const INFO_LINK_DAYS = 14;
 export const ONBOARD_LINK_DAYS = 7;
 const MAX_OPEN_CLAIMS_PER_EMAIL = 3;
-const DOCUMENT_FOLDER = 'company-claim-docs';
+/**
+ * Where claim documents are stored. The API sends them to reviewers itself;
+ * their keys never leave the server. Until Oct 2026 they were stored one
+ * level up and opened through signed links, which carry the key — such a
+ * file moves here the first time it is opened (company-claim-admin.service).
+ */
+export const DOCUMENT_FOLDER = 'company-claim-docs/private';
 const SALT_ROUNDS = 12;
 
 // ── Errors ──────────────────────────────────────────────────────────────
@@ -142,6 +155,8 @@ export const CLAIM_TARGET_SELECT = {
   isVerified: true,
   mergedIntoId: true,
   publicSearchable: true,
+  integrityStatus: true,
+  integrityPrevPublic: true,
   gstNumber: true,
   cinNumber: true,
   user: {
@@ -184,7 +199,11 @@ export function claimabilityOf(company: ClaimTarget | null): Claimability {
       message: "This company's page moved. Claim the company it now points to.",
     };
   }
-  if (!company.publicSearchable) {
+  // Hidden only while an identity hold checks it: a claim is the strongest
+  // check there is, so it can still be claimed (a restriction can't)
+  const hiddenByHold =
+    company.integrityStatus === 'UNDER_REVIEW' && company.integrityPrevPublic === true;
+  if (!company.publicSearchable && !hiddenByHold) {
     return {
       claimable: false,
       code: 'CLAIM_NOT_AVAILABLE',
@@ -216,6 +235,33 @@ export function claimabilityOf(company: ClaimTarget | null): Claimability {
     };
   }
   return { claimable: true, subject: CompanyClaimSubject.REGISTERED_ACCOUNT };
+}
+
+/**
+ * A verified company (other than the one claimed) whose PAN, or GSTIN, is
+ * this PAN: the same legal entity already verified (company integrity: one
+ * entity, one profile). Null when the setting is off.
+ */
+export async function verifiedPanHolder(
+  pan: string | null | undefined,
+  exceptCompanyId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<{ id: string; companyName: string } | null> {
+  const value = pan?.trim().toUpperCase();
+  if (!value) return null;
+  if (!(await getIntegritySettings()).enforcement.blockVerifiedPanReuse) return null;
+  return client.companyProfile.findFirst({
+    where: {
+      id: { not: exceptCompanyId },
+      isVerified: true,
+      integrityStatus: { not: 'RESTRICTED' },
+      OR: [
+        { panNumber: { equals: value, mode: 'insensitive' } },
+        { gstNumber: { contains: value, mode: 'insensitive' } },
+      ],
+    },
+    select: { id: true, companyName: true },
+  });
 }
 
 /** An approved claim waits for its account set-up: no new claims until it is done or closed. */
@@ -319,7 +365,16 @@ interface StoredFile {
   mimeType: string;
   sizeBytes: number;
   sha256: string;
+  /** What the file says about itself (utils/document-forensics.ts) */
+  forensics: Prisma.InputJsonValue;
 }
+
+/** Documents a government body issues: judged more strictly by the forensics. */
+const OFFICIAL_KINDS: CompanyClaimDocumentKind[] = [
+  CompanyClaimDocumentKind.GST_CERTIFICATE,
+  CompanyClaimDocumentKind.COMPANY_PAN,
+  CompanyClaimDocumentKind.INCORPORATION_CERTIFICATE,
+];
 
 /** A display-safe file name (the original, without paths or control characters). */
 function cleanFileName(name: string): string {
@@ -346,6 +401,9 @@ async function storeFiles(
   const stored: StoredFile[] = [];
   try {
     for (const { file, kind, requestItemId, label } of files) {
+      const forensics = await inspectDocument(file.buffer, file.mimetype, {
+        official: OFFICIAL_KINDS.includes(kind),
+      });
       const { key } = await uploadFileToR2(
         file.buffer,
         file.originalname,
@@ -361,6 +419,7 @@ async function storeFiles(
         mimeType: file.mimetype,
         sizeBytes: file.size,
         sha256: crypto.createHash('sha256').update(file.buffer).digest('hex'),
+        forensics: forensics as unknown as Prisma.InputJsonValue,
       });
     }
     return stored;
@@ -485,6 +544,43 @@ export async function submitClaim(args: {
     );
   }
 
+  // ── Company integrity, before any file is stored ──
+  if (input.gstNumber) {
+    const problem = gstinProblem(input.gstNumber);
+    if (problem) throw fieldError('gstNumber', problem);
+  }
+  const settings = await getIntegritySettings();
+  const emailDomain = emailDomainOf(input.email);
+  if (settings.claims.blockDisposableEmail && isDisposableDomain(emailDomain)) {
+    throw fieldError(
+      'email',
+      "Use a permanent email address: a throwaway inbox can't be used to claim a company."
+    );
+  }
+  if (
+    await isIdentityBlocked([
+      { type: 'GSTIN', value: input.gstNumber },
+      { type: 'PAN', value: input.panNumber },
+      { type: 'CIN', value: input.cinNumber },
+      { type: 'LLPIN', value: input.llpinNumber },
+      { type: 'EMAIL', value: input.email },
+      { type: 'DOMAIN', value: emailDomain },
+    ])
+  ) {
+    throw new AppError(
+      `We can't accept a claim with these details. If you think that's wrong, write to ${SUPPORT}.`,
+      403,
+      'CLAIM_BLOCKED'
+    );
+  }
+  const panHolder = await verifiedPanHolder(input.panNumber, company.id);
+  if (panHolder) {
+    throw fieldError(
+      'panNumber',
+      `This PAN belongs to ${panHolder.companyName}, which is already verified on Hire Adda (the same legal entity). Ask its admin to add you to their team, or write to ${SUPPORT} to link this page to it.`
+    );
+  }
+
   // The documents each case needs.
   const first = (name: string) => args.files[name]?.[0];
   if (!first('companyPan')) throw fieldError('companyPan', "Upload the company's PAN card");
@@ -583,6 +679,12 @@ export async function submitClaim(args: {
     input.email,
     claimReceivedEmail({ name, companyName: company.companyName, reference: created.reference })
   );
+  // The GST registry's own answer, ready when a reviewer opens the claim
+  if (input.gstNumber) {
+    void import('./legal-registry.service')
+      .then(({ autoLookupGstin }) => autoLookupGstin(input.gstNumber, input.legalName))
+      .catch(() => {});
+  }
   void notifyReviewers({
     claimId: created.id,
     reference: created.reference,
@@ -1000,6 +1102,7 @@ export async function completeOnboarding(args: {
     claim.subject === CompanyClaimSubject.REGISTERED_ACCOUNT &&
     (claim.approvalOptions as { removeTeamMembers?: boolean } | null)?.removeTeamMembers !== false;
 
+  const { releaseHoldEffects } = await import('./company-integrity.service');
   let done: Completion;
   try {
     done = await prisma.$transaction(
@@ -1046,6 +1149,13 @@ export async function completeOnboarding(args: {
         if ((claim.gstNumber || claim.cinNumber) && legalClash) {
           throw new AppError(
             `The company's GSTIN or CIN is on another company on Hire Adda. Write to support@hireadda.in quoting ${claim.reference}.`,
+            409,
+            'CLAIM_LEGAL_ID_TAKEN'
+          );
+        }
+        if (await verifiedPanHolder(claim.panNumber, company.id, tx)) {
+          throw new AppError(
+            `A company with the same PAN was verified on Hire Adda meanwhile. Write to support@hireadda.in quoting ${claim.reference}.`,
             409,
             'CLAIM_LEGAL_ID_TAKEN'
           );
@@ -1172,9 +1282,13 @@ export async function completeOnboarding(args: {
               },
             });
           }
-          // Requests the previous holder left open are moot now.
+          // Requests the previous holder left open (waiting for review or for
+          // their changes) are moot now.
           await tx.verificationRequest.updateMany({
-            where: { userId, status: VerificationStatus.PENDING },
+            where: {
+              userId,
+              status: { in: [VerificationStatus.PENDING, VerificationStatus.REQUESTED_CHANGES] },
+            },
             data: {
               status: VerificationStatus.REJECTED,
               reviewedAt: now,
@@ -1199,6 +1313,11 @@ export async function completeOnboarding(args: {
               ? { userId, claimStatus: CompanyClaimStatus.OWNED, seoIndexable: true }
               : {}),
             isVerified: true,
+            // Proven by the claim: any identity hold ends with it
+            integrityStatus: 'CLEAR',
+            integrityReason: null,
+            integrityUpdatedAt: now,
+            integrityUpdatedBy: claim.reviewedBy,
             gstNumber: claim.gstNumber ?? undefined,
             panNumber: claim.panNumber,
             cinNumber: claim.cinNumber ?? undefined,
@@ -1221,6 +1340,15 @@ export async function completeOnboarding(args: {
             `This company was claimed or changed a moment ago. Write to support@hireadda.in quoting ${claim.reference}.`,
             409,
             'CLAIM_TARGET_CHANGED'
+          );
+        }
+        // What an identity hold took down comes back with it: the jobs it
+        // paused and the company's visibility
+        if (company.integrityStatus === 'UNDER_REVIEW') {
+          await releaseHoldEffects(
+            tx,
+            { id: company.id, integrityPrevPublic: company.integrityPrevPublic },
+            now
           );
         }
         await tx.verificationRequest.create({
@@ -1407,6 +1535,23 @@ async function afterCompletion(
       );
     }
     if (done.created) await grantFreePlan(user.id);
+    // Duplicate and impersonation cases about the company close: its
+    // representative proved it (company integrity)
+    try {
+      const { clearReviewHold } = await import('./company-integrity.service');
+      await clearReviewHold({
+        companyId: done.company.id,
+        actorId: null,
+        note: `Claimed by its representative (${reference})`,
+        resolution: 'CLAIMED',
+        viaVerification: true,
+      });
+    } catch (err) {
+      logger.warn('Integrity cases not closed after a claim', {
+        claimId,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
 
     const { publishEvent } = await import('../kafka/producer');
     const { KafkaTopics } = await import('../kafka/topics');

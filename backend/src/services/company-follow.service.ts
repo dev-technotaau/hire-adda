@@ -361,10 +361,9 @@ export async function listFollowers(input: ListFollowersInput) {
   const limit = Math.min(input.limit ?? 20, 50);
   const page = Math.max(input.page ?? 1, 1);
 
-  const company = await prisma.companyProfile.findUnique({
-    where: { userId: input.employerUserId },
-    select: { id: true },
-  });
+  // The company the employer works in (theirs, or their team's)
+  const { findAccessibleCompany } = await import('./employer-context.service');
+  const company = await findAccessibleCompany(input.employerUserId, { id: true });
   if (!company) throw new NotFoundError('Company profile not found');
 
   const q = input.q?.trim();

@@ -202,15 +202,27 @@ export default function SuperAdminJobsPage() {
 
   const bulkApproveMutation = useMutation({
     mutationFn: async (jobIds: string[]) => {
-      // Approve jobs sequentially to ensure proper tracking
+      // Approve jobs sequentially to ensure proper tracking. One refused (a
+      // held or restricted company's, say) doesn't stop the rest.
+      const refused: string[] = [];
       for (const jobId of jobIds) {
-        await adminService.moderateJob(jobId, { status: 'OPEN' });
+        try {
+          await adminService.moderateJob(jobId, { status: 'OPEN' });
+        } catch (err) {
+          refused.push((err as unknown as ApiError).message || 'Refused');
+        }
       }
+      return { approved: jobIds.length - refused.length, refused };
     },
-    onSuccess: () => {
-      showToast.success(
-        `Successfully approved ${selectedJobs.size} job${selectedJobs.size !== 1 ? 's' : ''}`,
-      );
+    onSuccess: ({ approved, refused }) => {
+      if (approved > 0) {
+        showToast.success(`Approved ${approved} job${approved !== 1 ? 's' : ''}`);
+      }
+      if (refused.length > 0) {
+        showToast.error(
+          `${refused.length} job${refused.length !== 1 ? 's' : ''} not approved: ${refused[0]}`,
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] as const });
       setShowBulkApproveModal(false);
       setSelectedJobs(new Set());

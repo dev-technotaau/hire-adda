@@ -79,6 +79,11 @@ import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
+import { DataTable, sortParams, type ServerSort } from '@/components/ui/data-table';
+import { verificationService } from '@/services/verification.service';
+import { usePermissions } from '@/hooks/use-permissions';
+import { STATUS_META, VERIFICATION_TYPE_LABELS, displayStatus } from '@/lib/verification';
+import type { VerificationType } from '@/types/verification';
 import {
   ManagedEmailSection,
   ManagedMobileSection,
@@ -89,12 +94,14 @@ import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, jobPostedAt } from '@/lib/utils';
+import { formatDate, jobPostedAt, userPicture } from '@/lib/utils';
+import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
 import type { CompanyProfile } from '@/types/employer';
+import RoleBadge from '@/components/team/RoleBadge';
 import type { AuditLog, JobApplication, JobPost, VerificationRequest } from '@/types/admin';
 import {
   UserFollowingPanel,
@@ -277,6 +284,7 @@ export default function SuperAdminUserDetailPage() {
   const params = useParams();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
   const searchParams = useSearchParams();
   const otpConfig = useOtpConfig();
   const passwordRules = usePasswordRules();
@@ -338,6 +346,7 @@ export default function SuperAdminUserDetailPage() {
   const [resetSuperAdminPassword, setResetSuperAdminPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
   const [resetErrors, setResetErrors] = useState<Record<string, string>>({});
+  const [isSendingResetLink, setIsSendingResetLink] = useState(false);
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -413,6 +422,21 @@ export default function SuperAdminUserDetailPage() {
     }
   };
 
+  // The account chooses its own new password from a one-hour emailed link
+  const handleSendResetLink = async () => {
+    setIsSendingResetLink(true);
+    try {
+      const res = await adminService.sendPasswordResetLink(userId);
+      showToast.success(res.message || 'Password reset link sent');
+      closeResetPwModal();
+    } catch (err) {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || "The reset link couldn't be sent");
+    } finally {
+      setIsSendingResetLink(false);
+    }
+  };
+
   const handleResendResetOtp = async () => {
     setIsResending(true);
     try {
@@ -443,20 +467,23 @@ export default function SuperAdminUserDetailPage() {
   // Pagination state for new tabs
   const [applicationsPage, setApplicationsPage] = useState(1);
   const [jobsPage, setJobsPage] = useState(1);
+  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
+  const [jobsSort, setJobsSort] = useState<ServerSort | null>(null);
   const [activityPage, setActivityPage] = useState(1);
   const [verificationsPage, setVerificationsPage] = useState(1);
 
   // Applications query
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
-    queryKey: ['admin', 'user-applications', userId, applicationsPage],
-    queryFn: () => adminService.getUserApplications(userId, applicationsPage, 20),
+    queryKey: ['admin', 'user-applications', userId, applicationsPage, applicationsSort],
+    queryFn: () =>
+      adminService.getUserApplications(userId, applicationsPage, 20, sortParams(applicationsSort)),
     enabled: !!userId && activeTab === 'applications',
   });
 
   // Jobs query
   const { data: jobsData, isLoading: jobsLoading } = useQuery({
-    queryKey: ['admin', 'user-jobs', userId, jobsPage],
-    queryFn: () => adminService.getUserJobs(userId, jobsPage, 20),
+    queryKey: ['admin', 'user-jobs', userId, jobsPage, jobsSort],
+    queryFn: () => adminService.getUserJobs(userId, jobsPage, 20, sortParams(jobsSort)),
     enabled: !!userId && activeTab === 'jobs',
   });
 
@@ -642,18 +669,37 @@ export default function SuperAdminUserDetailPage() {
       reason,
     }: {
       verificationId: string;
-      status: 'APPROVED' | 'REJECTED';
+      status: 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES';
       reason?: string;
     }) => adminService.updateVerificationStatus(verificationId, status, reason),
     onSuccess: () => {
       showToast.success('Verification status updated');
       queryClient.invalidateQueries({ queryKey: ['admin', 'user-verifications', userId] });
+      // An employer's approval turns the company badge on
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId) });
+      queryClient.invalidateQueries({ queryKey: ['verifications'] });
     },
     onError: (err) => {
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to update verification');
     },
   });
+
+  // Take the company's Verified badge off, however it was granted
+  const revokeCompanyMutation = useMutation({
+    mutationFn: (reason: string) => verificationService.revokeCompanyVerification(userId, reason),
+    onSuccess: () => {
+      showToast.success('Verified badge removed');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'user-verifications', userId] });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId) });
+      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+    },
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || 'Failed to remove the verified badge');
+    },
+  });
+  const canRevokeCompany = can(PERM.VERIFICATIONS_EMPLOYER_REVOKE);
 
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
 
@@ -1292,48 +1338,64 @@ export default function SuperAdminUserDetailPage() {
                 <FileCode className="h-5 w-5" />
                 IT Skills
               </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)]">
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Technology
-                      </th>
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Version
-                      </th>
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Proficiency
-                      </th>
-                      <th className="pb-2 text-right font-medium text-[var(--text-muted)]">
-                        Years
-                      </th>
-                      <th className="pb-2 text-right font-medium text-[var(--text-muted)]">
-                        Last Used
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {profile.itSkills!.map((skill, i) => (
-                      <tr key={i} className="border-b border-[var(--border)] last:border-0">
-                        <td className="py-2 text-[var(--text)]">{skill.technology}</td>
-                        <td className="py-2 text-[var(--text-muted)]">{skill.version || '—'}</td>
-                        <td className="py-2">
-                          <Badge variant="info" size="sm">
-                            {skill.proficiency}
-                          </Badge>
-                        </td>
-                        <td className="py-2 text-right text-[var(--text)]">
-                          {skill.experienceYears || '—'}
-                        </td>
-                        <td className="py-2 text-right text-[var(--text-muted)]">
-                          {skill.lastUsed || '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="sa-user-it-skills"
+                data={profile.itSkills!}
+                rowKey={(_skill, i) => String(i)}
+                exportCsv="it-skills"
+                searchPlaceholder="Search skills…"
+                headRowClassName="border-b border-[var(--border)]"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+                columns={[
+                  {
+                    id: 'technology',
+                    header: 'Technology',
+                    value: (skill) => skill.technology,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-[var(--text)]',
+                    cell: (skill) => skill.technology,
+                  },
+                  {
+                    id: 'version',
+                    header: 'Version',
+                    value: (skill) => skill.version,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-[var(--text-muted)]',
+                    cell: (skill) => skill.version || '—',
+                  },
+                  {
+                    id: 'proficiency',
+                    header: 'Proficiency',
+                    type: 'enum',
+                    filter: true,
+                    value: (skill) => skill.proficiency,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2',
+                    cell: (skill) => (
+                      <Badge variant="info" size="sm">
+                        {skill.proficiency}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    id: 'years',
+                    header: 'Years',
+                    type: 'number',
+                    value: (skill) => skill.experienceYears,
+                    headerClassName: 'pb-2 text-right font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-right text-[var(--text)]',
+                    cell: (skill) => skill.experienceYears || '—',
+                  },
+                  {
+                    id: 'lastUsed',
+                    header: 'Last Used',
+                    value: (skill) => skill.lastUsed,
+                    headerClassName: 'pb-2 text-right font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-right text-[var(--text-muted)]',
+                    cell: (skill) => skill.lastUsed || '—',
+                  },
+                ]}
+              />
             </Card>
           )}
 
@@ -1344,43 +1406,57 @@ export default function SuperAdminUserDetailPage() {
                 <Star className="h-5 w-5" />
                 Skills with Proficiency
               </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)]">
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">Skill</th>
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Proficiency
-                      </th>
-                      <th className="pb-2 text-right font-medium text-[var(--text-muted)]">
-                        Years
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {profile.skillsWithProficiency!.map((skill, i) => (
-                      <tr key={i} className="border-b border-[var(--border)] last:border-0">
-                        <td className="py-2 text-[var(--text)]">{skill.skill}</td>
-                        <td className="py-2">
-                          <Badge
-                            variant={
-                              skill.proficiency === 'EXPERT'
-                                ? 'success'
-                                : skill.proficiency === 'ADVANCED'
-                                  ? 'info'
-                                  : 'neutral'
-                            }
-                            size="sm"
-                          >
-                            {skill.proficiency}
-                          </Badge>
-                        </td>
-                        <td className="py-2 text-right text-[var(--text)]">{skill.years || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="sa-user-skills"
+                data={profile.skillsWithProficiency!}
+                rowKey={(_skill, i) => String(i)}
+                exportCsv="skills"
+                searchPlaceholder="Search skills…"
+                headRowClassName="border-b border-[var(--border)]"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+                columns={[
+                  {
+                    id: 'skill',
+                    header: 'Skill',
+                    value: (skill) => skill.skill,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-[var(--text)]',
+                    cell: (skill) => skill.skill,
+                  },
+                  {
+                    id: 'proficiency',
+                    header: 'Proficiency',
+                    type: 'enum',
+                    filter: true,
+                    value: (skill) => skill.proficiency,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2',
+                    cell: (skill) => (
+                      <Badge
+                        variant={
+                          skill.proficiency === 'EXPERT'
+                            ? 'success'
+                            : skill.proficiency === 'ADVANCED'
+                              ? 'info'
+                              : 'neutral'
+                        }
+                        size="sm"
+                      >
+                        {skill.proficiency}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    id: 'years',
+                    header: 'Years',
+                    type: 'number',
+                    value: (skill) => skill.years,
+                    headerClassName: 'pb-2 text-right font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-right text-[var(--text)]',
+                    cell: (skill) => skill.years || '—',
+                  },
+                ]}
+              />
             </Card>
           )}
 
@@ -1408,44 +1484,49 @@ export default function SuperAdminUserDetailPage() {
                 <Languages className="h-5 w-5" />
                 Language Proficiency
               </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)]">
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Language
-                      </th>
-                      <th className="pb-2 text-left font-medium text-[var(--text-muted)]">
-                        Proficiency
-                      </th>
-                      <th className="pb-2 text-center font-medium text-[var(--text-muted)]">
-                        Read
-                      </th>
-                      <th className="pb-2 text-center font-medium text-[var(--text-muted)]">
-                        Write
-                      </th>
-                      <th className="pb-2 text-center font-medium text-[var(--text-muted)]">
-                        Speak
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {profile.languageProficiency!.map((lang, i) => (
-                      <tr key={i} className="border-b border-[var(--border)] last:border-0">
-                        <td className="py-2 text-[var(--text)]">{lang.language}</td>
-                        <td className="py-2">
-                          <Badge variant="info" size="sm">
-                            {lang.proficiency}
-                          </Badge>
-                        </td>
-                        <td className="py-2 text-center">{lang.read ? '✓' : '—'}</td>
-                        <td className="py-2 text-center">{lang.write ? '✓' : '—'}</td>
-                        <td className="py-2 text-center">{lang.speak ? '✓' : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="sa-user-languages"
+                data={profile.languageProficiency!}
+                rowKey={(_lang, i) => String(i)}
+                exportCsv="languages"
+                search={false}
+                headRowClassName="border-b border-[var(--border)]"
+                rowClassName="border-b border-[var(--border)] last:border-0"
+                columns={[
+                  {
+                    id: 'language',
+                    header: 'Language',
+                    value: (lang) => lang.language,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-[var(--text)]',
+                    cell: (lang) => lang.language,
+                  },
+                  {
+                    id: 'proficiency',
+                    header: 'Proficiency',
+                    type: 'enum',
+                    value: (lang) => lang.proficiency,
+                    headerClassName: 'pb-2 text-left font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2',
+                    cell: (lang) => (
+                      <Badge variant="info" size="sm">
+                        {lang.proficiency}
+                      </Badge>
+                    ),
+                  },
+                  ...(['read', 'write', 'speak'] as const).map((skill) => ({
+                    id: skill,
+                    header: skill[0].toUpperCase() + skill.slice(1),
+                    type: 'boolean' as const,
+                    value: (lang: NonNullable<typeof profile.languageProficiency>[number]) =>
+                      Boolean(lang[skill]),
+                    headerClassName: 'pb-2 text-center font-medium text-[var(--text-muted)]',
+                    cellClassName: 'py-2 text-center',
+                    cell: (lang: NonNullable<typeof profile.languageProficiency>[number]) =>
+                      lang[skill] ? '✓' : '—',
+                  })),
+                ]}
+              />
             </Card>
           )}
 
@@ -1884,6 +1965,17 @@ export default function SuperAdminUserDetailPage() {
       : (profile.additionalLocations ?? []);
     const verificationStatus =
       profile.verificationStatus ?? (profile.isVerified ? 'VERIFIED' : null);
+    const policies = workplacePolicyList(profile.workplacePolicies);
+    // The columns are awardsRecognitions / imageUrl / name…; the old names
+    // are kept only as fallbacks (they were never returned, so these
+    // sections always looked empty or nameless).
+    const awards: Array<{
+      title: string;
+      year?: number;
+      issuer?: string;
+      issuingOrg?: string;
+      description?: string;
+    }> = profile.awardsRecognitions ?? profile.awards ?? [];
     return (
       <div className="space-y-6">
         {/* Company Overview */}
@@ -2173,10 +2265,10 @@ export default function SuperAdminUserDetailPage() {
             <div className="grid gap-4 sm:grid-cols-3">
               {profile.leadershipTeam!.map((leader, i) => (
                 <div key={i} className="text-center">
-                  {leader.photo && (
+                  {(leader.imageUrl || leader.photo) && (
                     <div className="mx-auto mb-3 h-20 w-20 overflow-hidden rounded-full">
                       <img
-                        src={leader.photo}
+                        src={leader.imageUrl || leader.photo}
                         alt={leader.name}
                         className="h-full w-full object-cover"
                       />
@@ -2222,11 +2314,11 @@ export default function SuperAdminUserDetailPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               {profile.employeeTestimonials!.map((testimonial, i) => (
                 <div key={i} className="rounded-lg border border-[var(--border)] p-4">
-                  {testimonial.photo && (
+                  {(testimonial.imageUrl || testimonial.photo) && (
                     <div className="mb-3 h-15 w-15 overflow-hidden rounded-full">
                       <img
-                        src={testimonial.photo}
-                        alt={testimonial.authorName}
+                        src={testimonial.imageUrl || testimonial.photo}
+                        alt={testimonial.name || testimonial.authorName}
                         className="h-full w-full object-cover"
                       />
                     </div>
@@ -2234,16 +2326,16 @@ export default function SuperAdminUserDetailPage() {
                   <p className="text-[var(--text-muted)] italic">&quot;{testimonial.quote}&quot;</p>
                   <div className="mt-2">
                     <p className="text-sm font-medium text-[var(--text)]">
-                      {testimonial.authorName}
+                      {testimonial.name || testimonial.authorName}
                     </p>
-                    {testimonial.authorDesignation && (
+                    {(testimonial.designation || testimonial.authorDesignation) && (
                       <p className="text-xs text-[var(--text-muted)]">
-                        {testimonial.authorDesignation}
+                        {testimonial.designation || testimonial.authorDesignation}
                       </p>
                     )}
-                    {testimonial.authorDepartment && (
+                    {(testimonial.department || testimonial.authorDepartment) && (
                       <p className="text-xs text-[var(--text-muted)]">
-                        {testimonial.authorDepartment}
+                        {testimonial.department || testimonial.authorDepartment}
                       </p>
                     )}
                   </div>
@@ -2254,22 +2346,22 @@ export default function SuperAdminUserDetailPage() {
         )}
 
         {/* Awards & Recognitions */}
-        {(profile.awards?.length ?? 0) > 0 && (
+        {awards.length > 0 && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
               <Award className="h-5 w-5" />
               Awards & Recognitions
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              {profile.awards!.map((award, i) => (
+              {awards.map((award, i) => (
                 <div key={i} className="rounded-lg border border-[var(--border)] p-3">
                   <p className="font-medium text-[var(--text)]">{award.title}</p>
                   {award.year && (
                     <p className="text-sm text-[var(--text-muted)]">Year: {award.year}</p>
                   )}
-                  {award.issuingOrg && (
+                  {(award.issuingOrg || award.issuer) && (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Issuing Org: {award.issuingOrg}
+                      Issuing Org: {award.issuingOrg || award.issuer}
                     </p>
                   )}
                   {award.description && (
@@ -2281,18 +2373,22 @@ export default function SuperAdminUserDetailPage() {
           </Card>
         )}
 
-        {/* Workplace Policies */}
-        {profile.workplacePolicies && Object.keys(profile.workplacePolicies).length > 0 && (
+        {/* Workplace Policies — saved as a list of { title, description }.
+            Walking it as an object rendered each item as a React child and
+            crashed the Profile tab (React error #31). */}
+        {policies.length > 0 && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
               <Shield className="h-5 w-5" />
               Workplace Policies
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              {Object.entries(profile.workplacePolicies).map(([key, value], i) => (
+              {policies.map((policy, i) => (
                 <div key={i}>
-                  <p className="font-medium text-[var(--text)]">{key}</p>
-                  <p className="text-sm text-[var(--text-muted)]">{value}</p>
+                  <p className="font-medium text-[var(--text)]">{policyTitle(policy.title)}</p>
+                  <p className="text-sm whitespace-pre-line text-[var(--text-muted)]">
+                    {policy.description}
+                  </p>
                 </div>
               ))}
             </div>
@@ -2602,12 +2698,18 @@ export default function SuperAdminUserDetailPage() {
                 <div className="flex items-start gap-4">
                   {/* Avatar with upload */}
                   <div className="group relative">
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[var(--bg-tertiary)] text-2xl font-bold text-[var(--text-muted)]">
-                      {user.avatar ? (
+                    {/* The account's own picture, else a candidate's profile
+                        photo or an employer's company logo */}
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-tertiary)] text-2xl font-bold text-[var(--text-muted)]">
+                      {userPicture(user) ? (
                         <img
-                          src={user.avatar}
+                          src={userPicture(user)!}
                           alt={user.firstName ? `${user.firstName}'s avatar` : 'User avatar'}
-                          className="h-20 w-20 rounded-full object-cover"
+                          className={
+                            user.avatar
+                              ? 'h-20 w-20 rounded-full object-cover'
+                              : 'h-20 w-20 rounded-full bg-white object-contain p-1'
+                          }
                         />
                       ) : (
                         (user.firstName?.[0] || user.email[0]).toUpperCase()
@@ -2676,6 +2778,16 @@ export default function SuperAdminUserDetailPage() {
                       {user.isWhatsappVerified && (
                         <Badge variant="info" size="sm">
                           WhatsApp Verified
+                        </Badge>
+                      )}
+                      {user.role === 'EMPLOYER' && user.companyProfile && (
+                        <Badge
+                          variant={user.companyProfile.isVerified ? 'success' : 'neutral'}
+                          size="sm"
+                        >
+                          {user.companyProfile.isVerified
+                            ? 'Verified company'
+                            : 'Company not verified'}
                         </Badge>
                       )}
                     </div>
@@ -3143,6 +3255,62 @@ export default function SuperAdminUserDetailPage() {
                   {user.role === 'EMPLOYER' && user.companyProfile && (
                     <EmployerProfileViewer profile={user.companyProfile} />
                   )}
+                  {/* Employer teams: owner of a company, or a seat on others' teams */}
+                  {user.role === 'EMPLOYER' &&
+                    (user.companyProfile?.id || (user.teamSeats?.length ?? 0) > 0) && (
+                      <Card>
+                        <h3 className="text-base font-semibold text-[var(--text)]">Team</h3>
+                        <ul className="mt-3 space-y-2 text-sm">
+                          {user.companyProfile?.id && (
+                            <li className="flex flex-wrap items-center gap-2">
+                              <RoleBadge role="OWNER" size="xs" />
+                              <span className="text-[var(--text)]">
+                                Owns {user.companyProfile.companyName}
+                              </span>
+                              <Link
+                                href={`/super-admin/teams/${user.companyProfile.id}`}
+                                className="text-primary hover:underline"
+                              >
+                                See the team
+                              </Link>
+                            </li>
+                          )}
+                          {(user.teamSeats ?? []).map((seat) => (
+                            <li key={seat.id} className="flex flex-wrap items-center gap-2">
+                              <RoleBadge
+                                role={seat.role === 'OWNER' ? 'ADMIN' : seat.role}
+                                size="xs"
+                              />
+                              <span className="text-[var(--text)]">
+                                {seat.status === 'REVOKED' ? 'Was on' : 'On'}{' '}
+                                {seat.company.companyName}&apos;s team
+                                {seat.title ? ` as ${seat.title}` : ''}
+                              </span>
+                              {seat.status === 'SUSPENDED' && (
+                                <Badge variant="warning" size="sm">
+                                  Suspended
+                                </Badge>
+                              )}
+                              <span className="text-xs text-[var(--text-muted)]">
+                                {seat.status === 'REVOKED'
+                                  ? seat.revokedAt
+                                    ? `left ${formatDate(seat.revokedAt)}`
+                                    : ''
+                                  : seat.joinedAt
+                                    ? `since ${formatDate(seat.joinedAt)}`
+                                    : ''}
+                              </span>
+                              <Link
+                                href={`/super-admin/teams/${seat.company.id}`}
+                                className="text-primary hover:underline"
+                              >
+                                See the team
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </Card>
+                    )}
                   {(user.candidateProfileRedacted || user.companyProfileRedacted) && (
                     <Card>
                       <div className="py-12 text-center">
@@ -3200,64 +3368,91 @@ export default function SuperAdminUserDetailPage() {
                           Applications ({applicationsData.data.total})
                         </h3>
                       </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Applied
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Job Title
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Company
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Status
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Match
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {applicationsData.data.items.map((app) => (
-                              <tr
-                                key={app.id}
-                                className="border-b border-[var(--border)] last:border-0"
+                      <DataTable
+                        id="sa-user-applications"
+                        mode="server"
+                        data={applicationsData.data.items}
+                        rowKey={(app) => app.id}
+                        serverSort={{
+                          value: applicationsSort,
+                          onChange: (next) => {
+                            setApplicationsSort(next);
+                            setApplicationsPage(1);
+                          },
+                        }}
+                        exportCsv="user-applications"
+                        tableClassName="w-full"
+                        headRowClassName="border-b border-[var(--border)]"
+                        rowClassName="border-b border-[var(--border)] last:border-0"
+                        columns={[
+                          {
+                            id: 'applied',
+                            header: 'Applied',
+                            type: 'date',
+                            sortKey: 'appliedAt',
+                            value: (app) => app.appliedAt,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm text-[var(--text)]',
+                            cell: (app) => formatDate(app.appliedAt),
+                          },
+                          {
+                            id: 'jobTitle',
+                            header: 'Job Title',
+                            sortKey: 'jobTitle',
+                            value: (app) => app.job.title,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm font-medium text-[var(--text)]',
+                            cell: (app) => app.job.title,
+                          },
+                          {
+                            id: 'company',
+                            header: 'Company',
+                            sortKey: 'company',
+                            value: (app) => app.job.company.companyName,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm text-[var(--text)]',
+                            cell: (app) => app.job.company.companyName,
+                          },
+                          {
+                            id: 'status',
+                            header: 'Status',
+                            type: 'enum',
+                            sortKey: 'status',
+                            value: (app) => app.status,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3',
+                            cell: (app) => (
+                              <Badge
+                                variant={
+                                  app.status === 'SHORTLISTED'
+                                    ? 'success'
+                                    : app.status === 'REJECTED'
+                                      ? 'error'
+                                      : 'info'
+                                }
+                                size="sm"
                               >
-                                <td className="py-3 text-sm text-[var(--text)]">
-                                  {formatDate(app.appliedAt)}
-                                </td>
-                                <td className="py-3 text-sm font-medium text-[var(--text)]">
-                                  {app.job.title}
-                                </td>
-                                <td className="py-3 text-sm text-[var(--text)]">
-                                  {app.job.company.companyName}
-                                </td>
-                                <td className="py-3">
-                                  <Badge
-                                    variant={
-                                      app.status === 'SHORTLISTED'
-                                        ? 'success'
-                                        : app.status === 'REJECTED'
-                                          ? 'error'
-                                          : 'info'
-                                    }
-                                    size="sm"
-                                  >
-                                    {app.status}
-                                  </Badge>
-                                </td>
-                                <td className="py-3 text-sm text-[var(--text)]">
-                                  {app.matchScore ? `${app.matchScore}%` : '—'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                                {app.status}
+                              </Badge>
+                            ),
+                          },
+                          {
+                            id: 'match',
+                            header: 'Match',
+                            type: 'number',
+                            sortKey: 'matchScore',
+                            value: (app) => app.matchScore,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm text-[var(--text)]',
+                            cell: (app) => (app.matchScore ? `${app.matchScore}%` : '—'),
+                          },
+                        ]}
+                      />
                       <Pagination
                         className="mt-4"
                         currentPage={applicationsPage}
@@ -3298,64 +3493,92 @@ export default function SuperAdminUserDetailPage() {
                           Job Posts ({jobsData.data.total})
                         </h3>
                       </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Posted
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Job Title
-                              </th>
-                              <th className="pb-3 text-left text-sm font-medium text-[var(--text-muted)]">
-                                Status
-                              </th>
-                              <th className="pb-3 text-right text-sm font-medium text-[var(--text-muted)]">
-                                Applications
-                              </th>
-                              <th className="pb-3 text-right text-sm font-medium text-[var(--text-muted)]">
-                                Saved
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {jobsData.data.items.map((job) => (
-                              <tr
-                                key={job.id}
-                                className="border-b border-[var(--border)] last:border-0"
+                      <DataTable
+                        id="sa-user-jobs"
+                        mode="server"
+                        data={jobsData.data.items}
+                        rowKey={(job) => job.id}
+                        serverSort={{
+                          value: jobsSort,
+                          onChange: (next) => {
+                            setJobsSort(next);
+                            setJobsPage(1);
+                          },
+                        }}
+                        exportCsv="user-jobs"
+                        tableClassName="w-full"
+                        headRowClassName="border-b border-[var(--border)]"
+                        rowClassName="border-b border-[var(--border)] last:border-0"
+                        columns={[
+                          {
+                            id: 'posted',
+                            header: 'Posted',
+                            type: 'date',
+                            sortKey: 'createdAt',
+                            value: (job) => jobPostedAt(job),
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm text-[var(--text)]',
+                            cell: (job) => formatDate(jobPostedAt(job)),
+                          },
+                          {
+                            id: 'title',
+                            header: 'Job Title',
+                            sortKey: 'title',
+                            value: (job) => job.title,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-sm font-medium text-[var(--text)]',
+                            cell: (job) => job.title,
+                          },
+                          {
+                            id: 'status',
+                            header: 'Status',
+                            type: 'enum',
+                            sortKey: 'status',
+                            value: (job) => job.status,
+                            headerClassName:
+                              'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3',
+                            cell: (job) => (
+                              <Badge
+                                variant={
+                                  job.status === 'ACTIVE'
+                                    ? 'success'
+                                    : job.status === 'CLOSED'
+                                      ? 'error'
+                                      : 'neutral'
+                                }
+                                size="sm"
                               >
-                                <td className="py-3 text-sm text-[var(--text)]">
-                                  {formatDate(jobPostedAt(job))}
-                                </td>
-                                <td className="py-3 text-sm font-medium text-[var(--text)]">
-                                  {job.title}
-                                </td>
-                                <td className="py-3">
-                                  <Badge
-                                    variant={
-                                      job.status === 'ACTIVE'
-                                        ? 'success'
-                                        : job.status === 'CLOSED'
-                                          ? 'error'
-                                          : 'neutral'
-                                    }
-                                    size="sm"
-                                  >
-                                    {job.status}
-                                  </Badge>
-                                </td>
-                                <td className="py-3 text-right text-sm text-[var(--text)]">
-                                  {job._applicationCount}
-                                </td>
-                                <td className="py-3 text-right text-sm text-[var(--text)]">
-                                  {job._savedCount}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                                {job.status}
+                              </Badge>
+                            ),
+                          },
+                          {
+                            id: 'applications',
+                            header: 'Applications',
+                            type: 'number',
+                            sortKey: 'applications',
+                            value: (job) => job._applicationCount,
+                            headerClassName:
+                              'pb-3 text-right text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-right text-sm text-[var(--text)]',
+                            cell: (job) => job._applicationCount,
+                          },
+                          {
+                            id: 'saved',
+                            header: 'Saved',
+                            type: 'number',
+                            sortKey: 'saved',
+                            value: (job) => job._savedCount,
+                            headerClassName:
+                              'pb-3 text-right text-sm font-medium text-[var(--text-muted)]',
+                            cellClassName: 'py-3 text-right text-sm text-[var(--text)]',
+                            cell: (job) => job._savedCount,
+                          },
+                        ]}
+                      />
                       <Pagination
                         className="mt-4"
                         currentPage={jobsPage}
@@ -3457,6 +3680,64 @@ export default function SuperAdminUserDetailPage() {
               {/* Verification Tab */}
               {activeTab === 'verification' && (
                 <>
+                  {/* The company badge itself: it can come from a request or
+                      a company claim, and is removed here either way */}
+                  {user.role === 'EMPLOYER' && user.companyProfile && (
+                    <Card>
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                          <ShieldCheck
+                            className={`mt-0.5 h-5 w-5 ${
+                              user.companyProfile.isVerified
+                                ? 'text-[var(--success)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          />
+                          <div>
+                            <p className="font-semibold text-[var(--text)]">
+                              {user.companyProfile.isVerified
+                                ? 'The company is verified'
+                                : 'The company is not verified'}
+                            </p>
+                            <p className="text-sm text-[var(--text-muted)]">
+                              {user.companyProfile.isVerified
+                                ? 'Its page and jobs show the Verified badge. Removing it revokes every approval that granted it; the employer is told why.'
+                                : 'An approved GST or identity verification (or a completed company claim) gives it the Verified badge.'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Link href="/admin/verifications">
+                            <Button size="sm" variant="outline" tooltip="Open the review queue">
+                              Verification queue
+                            </Button>
+                          </Link>
+                          {user.companyProfile.isVerified && canRevokeCompany && (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              isLoading={revokeCompanyMutation.isPending}
+                              tooltip="Take the Verified badge off this company"
+                              onClick={async () => {
+                                const reason = await promptDialog({
+                                  title: 'Remove the verified badge',
+                                  label: 'Reason (sent to the employer):',
+                                  required: true,
+                                });
+                                if (reason && reason.trim().length >= 5) {
+                                  revokeCompanyMutation.mutate(reason.trim());
+                                } else if (reason) {
+                                  showToast.error('Give a reason of at least 5 characters');
+                                }
+                              }}
+                            >
+                              Remove verified badge
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </Card>
+                  )}
                   {verificationsLoading ? (
                     <Card>
                       <div className="space-y-3">
@@ -3473,88 +3754,130 @@ export default function SuperAdminUserDetailPage() {
                         </h3>
                       </div>
                       <div className="space-y-4">
-                        {verificationsData.data.items.map((verification) => (
-                          <div
-                            key={verification.id}
-                            className="rounded-lg border border-[var(--border)] p-4"
-                          >
-                            <div className="flex items-start justify-between">
-                              <div className="flex-1">
-                                <div className="flex items-center gap-2">
-                                  <ShieldCheck className="h-4 w-4 text-[var(--text-muted)]" />
-                                  <p className="font-medium text-[var(--text)]">
-                                    {verification.type}
+                        {verificationsData.data.items.map((verification) => {
+                          const status = displayStatus(verification);
+                          const open =
+                            verification.status === 'PENDING' ||
+                            verification.status === 'REQUESTED_CHANGES';
+                          return (
+                            <div
+                              key={verification.id}
+                              className="rounded-lg border border-[var(--border)] p-4"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <ShieldCheck className="h-4 w-4 text-[var(--text-muted)]" />
+                                    <p className="font-medium text-[var(--text)]">
+                                      {VERIFICATION_TYPE_LABELS[
+                                        verification.type as VerificationType
+                                      ] ?? verification.type}
+                                    </p>
+                                    <Badge variant={STATUS_META[status].variant} size="sm">
+                                      {STATUS_META[status].label}
+                                    </Badge>
+                                  </div>
+                                  {typeof verification.data?.gstNumber === 'string' && (
+                                    <p className="mt-1 text-sm text-[var(--text-muted)]">
+                                      GSTIN: {verification.data.gstNumber}
+                                    </p>
+                                  )}
+                                  <p className="mt-1 text-sm text-[var(--text-muted)]">
+                                    Submitted: {formatDate(verification.createdAt)}
                                   </p>
-                                  <Badge
-                                    variant={
-                                      verification.status === 'APPROVED'
-                                        ? 'success'
-                                        : verification.status === 'REJECTED'
-                                          ? 'error'
-                                          : 'warning'
-                                    }
-                                    size="sm"
-                                  >
-                                    {verification.status}
-                                  </Badge>
+                                  {verification.reviewedAt && (
+                                    <p className="text-sm text-[var(--text-muted)]">
+                                      Reviewed: {formatDate(verification.reviewedAt)}
+                                    </p>
+                                  )}
+                                  {verification.adminComments && (
+                                    <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                                      Admin Comments: {verification.adminComments}
+                                    </p>
+                                  )}
+                                  {verification.revocationReason && (
+                                    <p className="mt-2 text-sm text-[var(--error)]">
+                                      Revoked: {verification.revocationReason}
+                                    </p>
+                                  )}
                                 </div>
-                                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                                  Submitted: {formatDate(verification.createdAt)}
-                                </p>
-                                {verification.reviewedAt && (
-                                  <p className="text-sm text-[var(--text-muted)]">
-                                    Reviewed: {formatDate(verification.reviewedAt)}
-                                  </p>
-                                )}
-                                {verification.adminComments && (
-                                  <p className="mt-2 text-sm text-[var(--error)]">
-                                    Admin Comments: {verification.adminComments}
-                                  </p>
-                                )}
+                                <div className="flex flex-wrap gap-2">
+                                  <Link href={`/admin/verifications?request=${verification.id}`}>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      tooltip="Checks, documents and history in the review queue"
+                                    >
+                                      Details
+                                    </Button>
+                                  </Link>
+                                  {open && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          updateVerificationMutation.mutate({
+                                            verificationId: verification.id,
+                                            status: 'APPROVED',
+                                          });
+                                        }}
+                                        isLoading={updateVerificationMutation.isPending}
+                                        tooltip="Approve this verification request"
+                                      >
+                                        Approve
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={async () => {
+                                          const reason = await promptDialog({
+                                            title: 'Request changes',
+                                            label: 'What should the user change or send?',
+                                            required: true,
+                                          });
+                                          if (reason) {
+                                            updateVerificationMutation.mutate({
+                                              verificationId: verification.id,
+                                              status: 'REQUESTED_CHANGES',
+                                              reason,
+                                            });
+                                          }
+                                        }}
+                                        isLoading={updateVerificationMutation.isPending}
+                                        tooltip="Ask the user to fix something and resubmit"
+                                      >
+                                        Request changes
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="destructive"
+                                        onClick={async () => {
+                                          const reason = await promptDialog({
+                                            title: 'Reject verification',
+                                            label: 'Reason for rejection:',
+                                            required: true,
+                                          });
+                                          if (reason) {
+                                            updateVerificationMutation.mutate({
+                                              verificationId: verification.id,
+                                              status: 'REJECTED',
+                                              reason,
+                                            });
+                                          }
+                                        }}
+                                        isLoading={updateVerificationMutation.isPending}
+                                        tooltip="Reject this verification request"
+                                      >
+                                        Reject
+                                      </Button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
-                              {verification.status === 'PENDING' && (
-                                <div className="flex gap-2">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                      updateVerificationMutation.mutate({
-                                        verificationId: verification.id,
-                                        status: 'APPROVED',
-                                      });
-                                    }}
-                                    isLoading={updateVerificationMutation.isPending}
-                                    tooltip="Approve this verification request"
-                                  >
-                                    Approve
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    onClick={async () => {
-                                      const reason = await promptDialog({
-                                        title: 'Reject verification',
-                                        label: 'Reason for rejection:',
-                                        required: true,
-                                      });
-                                      if (reason) {
-                                        updateVerificationMutation.mutate({
-                                          verificationId: verification.id,
-                                          status: 'REJECTED',
-                                          reason,
-                                        });
-                                      }
-                                    }}
-                                    isLoading={updateVerificationMutation.isPending}
-                                    tooltip="Reject this verification request"
-                                  >
-                                    Reject
-                                  </Button>
-                                </div>
-                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       <Pagination
                         className="mt-4"
@@ -3821,12 +4144,34 @@ export default function SuperAdminUserDetailPage() {
                 />
               </div>
             ) : (
-              <div className="flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
-                <p className="text-sm text-[var(--text-secondary)]">
-                  A 6-digit verification code will be sent to this user&apos;s email to confirm the
-                  password reset. This will revoke all their active sessions.
-                </p>
+              <div className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    A 6-digit verification code will be sent to this user&apos;s email to confirm
+                    the password reset. This will revoke all their active sessions.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--border)] px-4 py-3">
+                  <p className="text-sm font-medium text-[var(--text)]">
+                    Or let them choose it themselves
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    Email {user?.email ?? 'them'} a link, valid for one hour, to set a new password.
+                    Nobody at Hire Adda sees it, and it signs them out everywhere once used.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    leftIcon={<Mail className="h-4 w-4" />}
+                    onClick={handleSendResetLink}
+                    isLoading={isSendingResetLink}
+                    tooltip="Email a one-hour password reset link"
+                  >
+                    Email a Reset Link
+                  </Button>
+                </div>
               </div>
             )
           ) : (

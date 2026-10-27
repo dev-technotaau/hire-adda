@@ -1,4 +1,5 @@
 import type { Job } from 'bullmq';
+import { Role } from '@prisma/client';
 import logger from '../config/logger';
 
 export async function handleSlaCheck(job: Job) {
@@ -10,7 +11,8 @@ export async function handleSlaCheck(job: Job) {
     logger.info(`Processing SLA breach check ${job.id}`);
 
     const processSlaCheck = async () => {
-      const { verificationService } = await import('../services/verification.service');
+      const { verificationService, verificationReviewers } =
+        await import('../services/verification.service');
       const result = await verificationService.checkSlaBreaches();
 
       if (result.escalated > 0) {
@@ -18,11 +20,13 @@ export async function handleSlaCheck(job: Job) {
 
         try {
           const { notificationService } = await import('../services/notification.service');
-          const { prisma } = await import('../config/prisma');
-          const admins = await prisma.user.findMany({
-            where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
-            select: { id: true },
-          });
+          const { verificationSlaBreachedEmailTemplate } =
+            await import('../templates/email/admin-verification');
+          // The admins who can open the verification queue, not every admin
+          const admins = await verificationReviewers([Role.CANDIDATE, Role.EMPLOYER]);
+          // The email channel needs the email itself; listed without one, it
+          // never sent anything
+          const email = verificationSlaBreachedEmailTemplate(result.escalated);
           for (const admin of admins) {
             await notificationService
               .send({
@@ -31,8 +35,11 @@ export async function handleSlaCheck(job: Job) {
                 message: `${result.escalated} verification request(s) have breached their SLA deadline and been auto-escalated to URGENT.`,
                 type: 'WARNING',
                 category: 'admin',
-                link: '/admin/verifications',
+                link: '/admin/verifications?overdue=true',
                 channels: ['in_app', 'email', 'fcm', 'web_push'],
+                emailOptions: admin.isEmailVerified
+                  ? { to: admin.email, subject: email.subject, html: email.html, text: email.text }
+                  : undefined,
               })
               .catch(() => {});
           }

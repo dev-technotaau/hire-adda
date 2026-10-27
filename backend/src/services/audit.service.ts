@@ -6,7 +6,8 @@ interface AuditLogData {
   action: string;
   entity: string;
   entityId?: string;
-  performedBy: string;
+  /** The user who acted; null for the system (e.g. a change made on deploy) */
+  performedBy: string | null;
   details?: Record<string, unknown>;
   ipAddress?: string;
   userAgent?: string;
@@ -40,7 +41,8 @@ export class AuditService {
         data.action,
         data.entity,
         data.entityId,
-        data.performedBy,
+        // Same as verifyIntegrity reads a system entry back
+        data.performedBy ?? '',
         data.details || {},
         now.toISOString()
       );

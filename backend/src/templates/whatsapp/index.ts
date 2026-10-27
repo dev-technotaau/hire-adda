@@ -26,7 +26,9 @@ function urlPath(url: string): string {
     const u = new URL(url);
     return `${u.pathname.replace(/^\//, '')}${u.search}${u.hash}`;
   } catch {
-    return url.replace(/^https?:\/\/[^/]+\//, '');
+    // A relative path ("/settings"): never keep the leading slash, or the
+    // button opens https://hireadda.in//settings
+    return url.replace(/^https?:\/\/[^/]+\//, '').replace(/^\/+/, '');
   }
 }
 
@@ -108,19 +110,25 @@ export const jobAlertWhatsapp = (
   text: `New job match: ${jobTitle} at ${company}. Apply now: ${link}`,
 });
 
+/**
+ * The employer moved the application to "interview". No interview date is
+ * stored, so the message names the job and company. Sent as
+ * `interview_invitation`: the old `interview_invite` was deleted in Meta on
+ * 26 Oct 2026, and Meta won't reuse a deleted template's name.
+ */
 export const interviewWhatsapp = (
   jobTitle: string,
-  date: string,
+  company: string,
   link: string
 ): WhatsappTemplate => ({
-  templateName: 'interview_invite',
+  templateName: 'interview_invitation',
   languageCode: 'en',
   components: [
     {
       type: 'body',
       parameters: [
-        { type: 'text', text: jobTitle },
-        { type: 'text', text: date },
+        { type: 'text', text: oneLine(jobTitle) },
+        { type: 'text', text: oneLine(company) },
       ],
     },
     {
@@ -130,7 +138,7 @@ export const interviewWhatsapp = (
       parameters: [{ type: 'text', text: urlPath(link) }],
     },
   ],
-  text: `Interview scheduled for ${jobTitle} on ${date}. Join here: ${link}`,
+  text: `Update on your application for ${jobTitle} at ${company}: the hiring team would like to interview you. Details: ${link}`,
 });
 
 export const applicationStatusWhatsapp = (
@@ -243,6 +251,36 @@ export const jobMatchDigestWhatsapp = (
   };
 };
 
+/**
+ * Employer: candidates matched one of their open jobs. Worded as a factual
+ * update on their own posting (no "Good news!", no "we found for you"), which
+ * is what keeps Meta from filing it as MARKETING.
+ */
+export const candidatesMatchedWhatsapp = (
+  matchCount: number,
+  jobTitle: string,
+  link: string
+): WhatsappTemplate => ({
+  templateName: 'candidates_matched',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(jobTitle) },
+        { type: 'text', text: String(matchCount) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(link) }],
+    },
+  ],
+  text: `Update on your job posting "${jobTitle}": ${matchCount} candidate profile(s) now match the requirements you set. View them: ${link}`,
+});
+
 // ===============================
 // Support
 // ===============================
@@ -260,6 +298,86 @@ export const ticketReplyWhatsapp = (ticketNumber: string, subject: string): What
     },
   ],
   text: `You have a new reply on your support ticket #${ticketNumber}: ${subject}. Open Hire Adda to view.`,
+});
+
+/** The team is waiting on the requester; the ticket closes if they stay silent. */
+export const ticketAwaitingReplyWhatsapp = (
+  ticketNumber: string,
+  subject: string,
+  closeInDays: number,
+  link: string
+): WhatsappTemplate => ({
+  templateName: 'ticket_awaiting_reply',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: ticketNumber },
+        { type: 'text', text: oneLine(subject) },
+        { type: 'text', text: String(closeInDays) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(link) }],
+    },
+  ],
+  text: `We're waiting for your reply on support ticket ${ticketNumber} (${subject}). If we don't hear back within ${closeInDays} day(s), we'll close it. Reply here: ${link}`,
+});
+
+/** The resolution survey: the button opens the rating page (nothing is recorded until Submit). */
+export const ticketFeedbackRequestWhatsapp = (
+  ticketNumber: string,
+  subject: string,
+  link: string
+): WhatsappTemplate => ({
+  templateName: 'ticket_feedback_request',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: ticketNumber },
+        { type: 'text', text: oneLine(subject) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(link) }],
+    },
+  ],
+  text: `Your support ticket ${ticketNumber} (${subject}) has been resolved. How did we do? Rate it here: ${link}`,
+});
+
+/** A signed-in employer's hiring enquiry was received (the hiring team's own pipeline). */
+export const hiringEnquiryReceivedWhatsapp = (
+  name: string,
+  enquiryNumber: string,
+  link: string
+): WhatsappTemplate => ({
+  templateName: 'hiring_enquiry_received',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(name) },
+        { type: 'text', text: enquiryNumber },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(link) }],
+    },
+  ],
+  text: `Hi ${name}, thanks for your hiring enquiry ${enquiryNumber}. A hiring specialist will contact you shortly. Track it: ${link}`,
 });
 
 // ===============================
@@ -561,6 +679,58 @@ export const refundProcessedWhatsapp = (
   text: `Refund of ${inrWa(amountPaise)} processed (ID: ${refundId}). Allow 5-7 business days.`,
 });
 
+/** The customer asked for a refund: received, under review. */
+export const refundRequestedWhatsapp = (
+  planName: string,
+  amountPaise: number,
+  orderUrl: string
+): WhatsappTemplate => ({
+  templateName: 'billing_refund_requested',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(planName) },
+        { type: 'text', text: inrWa(amountPaise) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(orderUrl) }],
+    },
+  ],
+  text: `We've received your refund request for ${planName} (${inrWa(amountPaise)}). We'll review it and let you know the outcome. Your order: ${orderUrl}`,
+});
+
+/** The refund request was declined; the button shows the reason. */
+export const refundRejectedWhatsapp = (
+  planName: string,
+  amountPaise: number,
+  detailsUrl: string
+): WhatsappTemplate => ({
+  templateName: 'billing_refund_rejected',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(planName) },
+        { type: 'text', text: inrWa(amountPaise) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(detailsUrl) }],
+    },
+  ],
+  text: `Your refund request for ${planName} (${inrWa(amountPaise)}) was not approved. See the reason and next steps: ${detailsUrl}`,
+});
+
 export const customQuoteReadyWhatsapp = (
   companyName: string,
   totalPaise: number,
@@ -829,6 +999,34 @@ export const vendorNewLeadWhatsapp = (
   text: `New hiring lead from ${company} for ${jobTitle}. Open your lead inbox: ${inboxUrl}`,
 });
 
+/** Employer: a vendor accepted, declined or answered their hiring requirement. */
+export const vendorLeadResponseWhatsapp = (
+  roleTitle: string,
+  vendorName: string,
+  verb: string,
+  requestsUrl: string
+): WhatsappTemplate => ({
+  templateName: 'vendor_lead_response',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(roleTitle) },
+        { type: 'text', text: oneLine(vendorName) },
+        { type: 'text', text: verb },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestsUrl) }],
+    },
+  ],
+  text: `Update on your hiring requirement for ${roleTitle}: ${vendorName} has ${verb} it. See their response: ${requestsUrl}`,
+});
+
 export const assistedHiringDeliveredWhatsapp = (
   count: string,
   roleTitle: string,
@@ -854,6 +1052,58 @@ export const assistedHiringDeliveredWhatsapp = (
   text: `${count} matched candidate(s) delivered for your ${roleTitle} role. Review: ${reviewUrl}`,
 });
 
+/** The Assisted Hiring requirement call was booked (or moved). */
+export const assistedHiringCallScheduledWhatsapp = (
+  roleTitle: string,
+  when: string,
+  requestUrl: string
+): WhatsappTemplate => ({
+  templateName: 'assisted_hiring_call_scheduled',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(roleTitle) },
+        { type: 'text', text: oneLine(when) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestUrl) }],
+    },
+  ],
+  text: `Your requirement call for the ${roleTitle} role is booked for ${when}. Details: ${requestUrl}`,
+});
+
+/** A reminder shortly before the Assisted Hiring requirement call. */
+export const assistedHiringCallReminderWhatsapp = (
+  roleTitle: string,
+  when: string,
+  requestUrl: string
+): WhatsappTemplate => ({
+  templateName: 'assisted_hiring_call_reminder',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(roleTitle) },
+        { type: 'text', text: oneLine(when) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestUrl) }],
+    },
+  ],
+  text: `Reminder: your requirement call for the ${roleTitle} role is at ${when}. Details: ${requestUrl}`,
+});
+
 export const dataExportReadyWhatsapp = (
   exportType: string,
   downloadUrl: string
@@ -869,7 +1119,8 @@ export const dataExportReadyWhatsapp = (
       parameters: [{ type: 'text', text: urlPath(downloadUrl) }],
     },
   ],
-  text: `Your ${exportType} export is ready to download. Get it here: ${downloadUrl}`,
+  // Every export is delivered by email, so the message says so; the button opens the app
+  text: `Your ${exportType} export is ready and has been sent to your email. Open Hire Adda: ${downloadUrl}`,
 });
 
 // ===============================

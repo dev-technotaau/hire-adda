@@ -458,6 +458,12 @@ export const PERMISSION_TREE: PermissionNode[] = [
           view('candidate verification requests'),
           { segment: 'approve', label: 'Approve', description: 'Mark a request verified.' },
           { segment: 'reject', label: 'Reject', description: 'Reject with a reason.' },
+          {
+            segment: 'revoke',
+            label: 'Revoke',
+            description: 'Withdraw an approval later, with a reason.',
+            sensitive: true,
+          },
         ],
       },
       {
@@ -467,6 +473,12 @@ export const PERMISSION_TREE: PermissionNode[] = [
           view('employer/company verification requests'),
           { segment: 'approve', label: 'Approve', description: 'Mark a request verified.' },
           { segment: 'reject', label: 'Reject', description: 'Reject with a reason.' },
+          {
+            segment: 'revoke',
+            label: 'Revoke',
+            description: "Withdraw an approval and take the company's verified badge off.",
+            sensitive: true,
+          },
         ],
       },
       {
@@ -474,10 +486,10 @@ export const PERMISSION_TREE: PermissionNode[] = [
         label: 'Documents',
         description: 'The uploaded evidence itself.',
         sensitive: true,
-        // No separate `download` node: a document IS its storage URL, so
-        // handing over the URL and permitting the download are the same act.
-        // Splitting them would have promised a distinction the API cannot
-        // make. `view` is what the payload redaction checks.
+        // No separate `download` node: opening a document sends the file
+        // (GET /verifications/:id/document), so viewing and downloading are
+        // the same act. Splitting them would have promised a distinction the
+        // API cannot make. `view` is what the payload redaction checks.
         children: [
           {
             segment: 'view',
@@ -568,9 +580,26 @@ export const PERMISSION_TREE: PermissionNode[] = [
             label: 'Change status',
             description: 'Move a ticket through its lifecycle.',
           },
-          // No `priority` node, for the same reason as `delete` below: the
-          // ticket API exposes assign, status, reply and close — priority is
-          // set at creation and never changed through an endpoint.
+          {
+            segment: 'triage',
+            label: 'Triage',
+            description: "Change a ticket's priority, category, tags and subject.",
+          },
+          {
+            segment: 'merge',
+            label: 'Merge duplicates',
+            description: 'Fold a duplicate ticket into another one.',
+          },
+          {
+            segment: 'spam',
+            label: 'Mark as spam',
+            description: 'Close a ticket quietly as spam, or restore it.',
+          },
+          {
+            segment: 'create',
+            label: 'Open for someone',
+            description: 'Open a ticket on behalf of a caller or an emailer.',
+          },
           { segment: 'close', label: 'Close / reopen', description: 'Close or reopen a ticket.' },
           // NOTE: there is deliberately no `delete` here. A ticket-deletion
           // node existed but no `deleteTicket` endpoint has ever been
@@ -586,6 +615,52 @@ export const PERMISSION_TREE: PermissionNode[] = [
         // Replies to a contact message are sent from the mailbox, not
         // through an API route, so there is no `respond` node to enforce.
         children: [view('inbound contact-form messages'), remove('a contact message')],
+      },
+      {
+        segment: 'macros',
+        label: 'Canned replies',
+        description: 'The reply library agents insert from the composer.',
+        // Using a canned reply is part of replying (`tickets.reply`).
+        children: [
+          view('the canned reply library'),
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description: 'Create, edit and delete canned replies.',
+          },
+        ],
+      },
+      {
+        segment: 'automation',
+        label: 'Auto-reply rules',
+        description: 'Automatic replies and actions on new tickets and replies.',
+        children: [
+          view('auto-reply rules'),
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description: 'Create, edit, switch off and delete rules.',
+          },
+        ],
+      },
+      {
+        segment: 'settings',
+        label: 'Help desk settings',
+        description: 'Business hours, service levels, surveys, auto-close and assignment.',
+        children: [view('help desk settings'), edit('help desk settings')],
+      },
+      {
+        segment: 'enquiries',
+        label: 'Hiring enquiries',
+        description: 'Employers asking Hire Adda to help them hire.',
+        children: [
+          view('hiring enquiries, their details and history'),
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description: 'Work enquiries: status, owner, follow-ups, notes, calls and emails.',
+          },
+        ],
       },
       {
         segment: 'analytics',
@@ -1245,6 +1320,16 @@ export const PERMISSION_TREE: PermissionNode[] = [
       view('the assisted-hiring request queue'),
       { segment: 'claim', label: 'Claim', description: 'Take ownership of a request.' },
       {
+        segment: 'assign',
+        label: 'Assign',
+        description: 'Give a request to a specialist, or take it off them.',
+      },
+      {
+        segment: 'edit',
+        label: 'Edit brief',
+        description: "Write or correct a request's requirement brief.",
+      },
+      {
         segment: 'workflow',
         label: 'Workflow',
         description: 'Move a request through its stages.',
@@ -1252,7 +1337,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
           {
             segment: 'schedule_call',
             label: 'Schedule call',
-            description: 'Book the intake call.',
+            description: 'Book or move the requirement call, and record how it went.',
           },
           { segment: 'start', label: 'Start sourcing', description: 'Begin the sourcing stage.' },
           {
@@ -1262,6 +1347,11 @@ export const PERMISSION_TREE: PermissionNode[] = [
           },
           { segment: 'complete', label: 'Complete', description: 'Close a fulfilled request.' },
           { segment: 'cancel', label: 'Cancel', description: 'Cancel a request.' },
+          {
+            segment: 'extend',
+            label: 'Extend validity',
+            description: 'Give a request more days, with a reason the employer sees.',
+          },
         ],
       },
       {
@@ -1270,11 +1360,42 @@ export const PERMISSION_TREE: PermissionNode[] = [
         children: [
           { segment: 'add', label: 'Add profile', description: 'Attach a candidate to a request.' },
           {
+            segment: 'edit',
+            label: 'Edit profile',
+            description: "Change, reorder or upload the CV of a profile before it's delivered.",
+          },
+          {
             segment: 'remove',
             label: 'Remove profile',
             description: 'Detach a candidate from a request.',
           },
         ],
+      },
+      {
+        segment: 'notes',
+        label: 'Internal notes',
+        description: "Write notes on a request (the employer doesn't see them).",
+      },
+      {
+        segment: 'messages',
+        label: 'Message the employer',
+        description: "Send a message on a request to the employer's team.",
+      },
+      {
+        segment: 'job_post',
+        label: 'Job post',
+        description:
+          'Link the job post set up for a request (posting one also needs Jobs → Authoring → Create).',
+      },
+      {
+        segment: 'create',
+        label: 'Open requests',
+        description: 'Open a request for a company without an order (complimentary, enterprise).',
+      },
+      {
+        segment: 'settings',
+        label: 'Settings',
+        description: 'Change the service-level targets, reminders and delivery options.',
       },
     ],
   },
@@ -1371,13 +1492,28 @@ export const PERMISSION_TREE: PermissionNode[] = [
   {
     segment: 'teams',
     label: 'Employer teams',
-    description: 'Multi-seat employer team membership.',
+    description:
+      "Companies' teams: members, roles and permissions, invitations, requests to join and their history.",
     children: [
-      view('employer teams and their members'),
+      view('employer teams, their members, invitations, requests to join and history'),
+      {
+        segment: 'manage',
+        label: 'Manage members',
+        description:
+          "Change a member's role, permissions or title, suspend and reactivate members, withdraw invitations and lift blocks on people asking to join. The member and the company's owner are told.",
+        sensitive: true,
+      },
       {
         segment: 'revoke',
         label: 'Revoke member',
         description: 'Force-remove a seat from a team.',
+        sensitive: true,
+      },
+      {
+        segment: 'transfer',
+        label: 'Change owner',
+        description:
+          "Move a company, with its plan, credits and billing history, to another active member when its owner has left or can't be reached.",
         sensitive: true,
       },
     ],
@@ -1403,6 +1539,44 @@ export const PERMISSION_TREE: PermissionNode[] = [
         label: 'Decide claims',
         description:
           'Approve, reject or ask for more information. An approved claim hands the company, verified, to the claimant.',
+        sensitive: true,
+      },
+    ],
+  },
+
+  // ── Company integrity ────────────────────────────────────────────────
+  {
+    segment: 'company_integrity',
+    label: 'Company integrity',
+    description:
+      'Duplicate and impersonating companies: the cases the checks, the nightly sweep and reports open, and what is done about them.',
+    children: [
+      view('integrity cases, the companies in them and the evidence'),
+      {
+        segment: 'decide',
+        label: 'Decide cases',
+        description:
+          'Dismiss or resolve cases, add notes, change severity, merge unclaimed pages, open cases and ask the GST registry.',
+        sensitive: true,
+      },
+      {
+        segment: 'restrict',
+        label: 'Hold and restrict companies',
+        description:
+          "Hold a company for review, or restrict it: its jobs pause, it leaves search and nothing new goes live. Suspending the owner's account also needs the employer-suspend grant.",
+        sensitive: true,
+      },
+      {
+        segment: 'blocklist',
+        label: 'Manage the blocklist',
+        description:
+          'Block GSTINs, PANs, CINs, LLPINs, domains, emails and names from new companies, or protect brand names.',
+        sensitive: true,
+      },
+      {
+        segment: 'settings',
+        label: 'Integrity settings',
+        description: 'How strict the registration checks are, who is alerted, the nightly sweep.',
         sensitive: true,
       },
     ],

@@ -26,6 +26,7 @@ import { Prisma } from '@prisma/client';
 import {
   EmailEventType,
   EmailSubscribeStatus,
+  HiringEnquiryStatus,
   LedgerEntryType,
   OrderStatus,
   QuoteRequestStatus,
@@ -809,6 +810,7 @@ const verificationsDataset: ReportDatasetDef = {
     { key: 'reviewedAt', label: 'Reviewed' },
     { key: 'slaDeadline', label: 'SLA deadline' },
     { key: 'escalatedAt', label: 'Escalated' },
+    { key: 'revokedAt', label: 'Revoked' },
   ],
   filters: [
     { key: 'type', label: 'Type', kind: 'enum', options: enumOptions(VerificationType) },
@@ -828,6 +830,10 @@ const verificationsDataset: ReportDatasetDef = {
     { key: 'slaDeadline', label: 'SLA deadline', default: true },
     { key: 'reviewedAt', label: 'Reviewed', default: true },
     { key: 'createdAt', label: 'Raised', default: true },
+    // An approval withdrawn later reads REJECTED; these say it was a revocation
+    { key: 'revokedAt', label: 'Revoked' },
+    { key: 'revocationReason', label: 'Revocation reason' },
+    { key: 'resubmissionCount', label: 'Resubmissions' },
   ],
   count: ({ where }) =>
     prisma.verificationRequest.count({ where: where as Prisma.VerificationRequestWhereInput }),
@@ -848,6 +854,9 @@ const verificationsDataset: ReportDatasetDef = {
         slaDeadline: true,
         reviewedAt: true,
         createdAt: true,
+        revokedAt: true,
+        revocationReason: true,
+        resubmissionCount: true,
       },
       orderBy: { createdAt: 'desc' },
       skip,
@@ -866,6 +875,9 @@ const verificationsDataset: ReportDatasetDef = {
       slaDeadline: dt(v.slaDeadline),
       reviewedAt: dt(v.reviewedAt),
       createdAt: dt(v.createdAt),
+      revokedAt: dt(v.revokedAt),
+      revocationReason: v.revocationReason,
+      resubmissionCount: v.resubmissionCount,
     }));
   },
 };
@@ -976,6 +988,92 @@ const webhookDeliveriesDataset: ReportDatasetDef = {
       attempt: d.attempt,
       error: d.error,
       createdAt: dt(d.createdAt),
+    }));
+  },
+};
+
+const hiringEnquiriesDataset: ReportDatasetDef = {
+  key: 'hiring_enquiries',
+  label: 'Hiring enquiries',
+  group: 'Operations',
+  description: 'Employers asking Hire Adda to help them hire: the pipeline, owners and outcomes.',
+  dateFields: [
+    { key: 'createdAt', label: 'Received' },
+    { key: 'firstContactedAt', label: 'First contacted' },
+    { key: 'closedAt', label: 'Closed' },
+  ],
+  filters: [
+    { key: 'status', label: 'Stage', kind: 'enum', options: enumOptions(HiringEnquiryStatus) },
+    {
+      key: 'timeline',
+      label: 'Hiring timeline',
+      kind: 'enum',
+      options: ['IMMEDIATE', 'WITHIN_MONTH', 'WITHIN_QUARTER', 'EXPLORING'],
+    },
+  ],
+  columns: [
+    { key: 'enquiryNumber', label: 'Enquiry no.', default: true },
+    { key: 'status', label: 'Stage', default: true },
+    { key: 'companyName', label: 'Company', default: true },
+    { key: 'contactName', label: 'Contact', pii: true },
+    { key: 'email', label: 'Email', pii: true },
+    { key: 'phone', label: 'Phone', pii: true },
+    { key: 'emailDomain', label: 'Email domain' },
+    { key: 'hiringFor', label: 'Hiring for', default: true },
+    { key: 'positions', label: 'Openings', default: true },
+    { key: 'locations', label: 'Locations' },
+    { key: 'timeline', label: 'Timeline' },
+    { key: 'services', label: 'Services' },
+    { key: 'leadScore', label: 'Lead score', default: true },
+    { key: 'estimatedValue', label: 'Expected value (₹)' },
+    { key: 'assignedToId', label: 'Owner' },
+    { key: 'userId', label: 'Employer account' },
+    { key: 'sourceSurface', label: 'Sent from' },
+    { key: 'lostReason', label: 'Lost reason' },
+    { key: 'createdAt', label: 'Received', default: true },
+    { key: 'firstContactedAt', label: 'First contacted', default: true },
+    { key: 'closedAt', label: 'Closed' },
+  ],
+  count: ({ where }) =>
+    prisma.hiringEnquiry.count({ where: where as Prisma.HiringEnquiryWhereInput }),
+  page: async ({ where, skip, take }) => {
+    const rows = await prisma.hiringEnquiry.findMany({
+      where: where as Prisma.HiringEnquiryWhereInput,
+      // The free-text message is withheld; the structured fields answer the pipeline question.
+      select: {
+        enquiryNumber: true,
+        status: true,
+        companyName: true,
+        contactName: true,
+        email: true,
+        phone: true,
+        emailDomain: true,
+        hiringFor: true,
+        positions: true,
+        locations: true,
+        timeline: true,
+        services: true,
+        leadScore: true,
+        estimatedValue: true,
+        assignedToId: true,
+        userId: true,
+        sourceSurface: true,
+        lostReason: true,
+        createdAt: true,
+        firstContactedAt: true,
+        closedAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take,
+    });
+    return rows.map((e) => ({
+      ...e,
+      locations: e.locations.join(', '),
+      services: e.services.join(', '),
+      createdAt: dt(e.createdAt),
+      firstContactedAt: dt(e.firstContactedAt),
+      closedAt: dt(e.closedAt),
     }));
   },
 };
@@ -1365,6 +1463,7 @@ export const EXTRA_REPORT_DATASETS: ReportDatasetDef[] = [
   vendorLeadsDataset,
   webhookDeliveriesDataset,
   contactMessagesDataset,
+  hiringEnquiriesDataset,
   // Metrics
   dailySignupsDataset,
   jobMetricsDataset,

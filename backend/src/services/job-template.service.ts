@@ -1,12 +1,11 @@
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
+import { findAccessibleCompany } from './employer-context.service';
 
 class JobTemplateService {
   async getTemplates(userId: string) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the employer works in (theirs, or their team's)
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     return prisma.jobTemplate.findMany({
@@ -19,10 +18,8 @@ class JobTemplateService {
     userId: string,
     data: { name: string; description?: string; templateData: any }
   ) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the employer works in (theirs, or their team's)
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     return prisma.jobTemplate.create({
@@ -40,10 +37,8 @@ class JobTemplateService {
     templateId: string,
     data: { name?: string; description?: string; templateData?: any }
   ) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the employer works in (theirs, or their team's)
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     const template = await prisma.jobTemplate.findFirst({
@@ -58,10 +53,8 @@ class JobTemplateService {
   }
 
   async deleteTemplate(userId: string, templateId: string) {
-    const company = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the employer works in (theirs, or their team's)
+    const company = await findAccessibleCompany(userId, { id: true });
     if (!company) throw new AppError('Company profile not found', 404);
 
     const template = await prisma.jobTemplate.findFirst({

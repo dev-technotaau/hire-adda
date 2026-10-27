@@ -191,15 +191,21 @@ export const connectSchema = z.object({
   confirm: z.literal(true),
 });
 
-/** The company a registered employer owns; team members ask the owner. */
+/**
+ * The company the employer works in (theirs, or their team's; a team member
+ * needs integrations.manage, checked by the route).
+ */
 async function ownedCompany(userId: string) {
-  const company = await prisma.companyProfile.findUnique({
-    where: { userId },
-    select: { id: true, companyName: true, slug: true, primaryDomain: true },
+  const { findAccessibleCompany } = await import('../services/employer-context.service');
+  const company = await findAccessibleCompany(userId, {
+    id: true,
+    companyName: true,
+    slug: true,
+    primaryDomain: true,
   });
   if (!company) {
     throw new AppError(
-      'Only the company account owner can connect an ATS',
+      'Only an employer with a registered company can connect an ATS',
       403,
       'ATS_CONNECT_OWNER_ONLY'
     );

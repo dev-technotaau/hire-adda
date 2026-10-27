@@ -44,6 +44,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { employerService } from '@/services/employer.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { FUNDING_STAGE_LABELS } from '@/constants/enums';
+import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import type { CompanyProfile } from '@/types/employer';
 
 function PublicPageShell({ children }: { children: React.ReactNode }) {
@@ -703,8 +704,9 @@ export default function PublicCompanyProfilePage() {
             </Card>
           )}
 
-        {/* Workplace Policies */}
-        {company.workplacePolicies && Object.keys(company.workplacePolicies).length > 0 && (
+        {/* Workplace Policies — saved as a list of { title, description };
+            walking it as an object rendered each item as a React child */}
+        {workplacePolicyList(company.workplacePolicies).length > 0 && (
           <Card
             header={
               <div className="flex items-center gap-2">
@@ -714,15 +716,12 @@ export default function PublicCompanyProfilePage() {
             }
           >
             <div className="grid gap-3 sm:grid-cols-2">
-              {Object.entries(company.workplacePolicies).map(([key, value]) => (
-                <div key={key} className="rounded-lg border border-[var(--border)] px-3 py-2">
+              {workplacePolicyList(company.workplacePolicies).map((policy, i) => (
+                <div key={i} className="rounded-lg border border-[var(--border)] px-3 py-2">
                   <span className="text-sm font-medium text-[var(--text)]">
-                    {key
-                      .replace(/([A-Z])/g, ' $1')
-                      .replace(/^./, (s) => s.toUpperCase())
-                      .trim()}
+                    {policyTitle(policy.title)}
                   </span>
-                  <p className="text-sm text-[var(--text-secondary)]">{value}</p>
+                  <p className="text-sm text-[var(--text-secondary)]">{policy.description}</p>
                 </div>
               ))}
             </div>

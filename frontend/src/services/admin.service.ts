@@ -1,7 +1,7 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { buildQueryString } from '@/lib/utils';
-import type { ApiResponse, PaginatedResponse } from '@/types/api';
+import type { ApiResponse, ListSortParams, PaginatedResponse } from '@/types/api';
 import type {
   AdminStats,
   RecentActivity,
@@ -256,6 +256,12 @@ export const adminService = {
 
   async sendPasswordResetOtp(id: string): Promise<ApiResponse<null>> {
     const res = await api.post(API.SUPER_ADMIN.SEND_PASSWORD_RESET_OTP(id));
+    return res.data;
+  },
+
+  /** Email the account a one-hour link to set its own new password. */
+  async sendPasswordResetLink(id: string): Promise<ApiResponse<{ email: string }>> {
+    const res = await api.post(API.SUPER_ADMIN.SEND_PASSWORD_RESET_LINK(id));
     return res.data;
   },
 
@@ -637,8 +643,9 @@ export const adminService = {
     userId: string,
     page?: number,
     limit?: number,
+    sort?: ListSortParams,
   ): Promise<PaginatedResponse<JobApplication>> {
-    const qs = buildQueryString({ page, limit });
+    const qs = buildQueryString({ page, limit, ...sort });
     const res = await api.get(`/super-admin/users/${userId}/applications${qs}`);
     return res.data;
   },
@@ -647,8 +654,9 @@ export const adminService = {
     userId: string,
     page?: number,
     limit?: number,
+    sort?: ListSortParams,
   ): Promise<PaginatedResponse<JobPost>> {
-    const qs = buildQueryString({ page, limit });
+    const qs = buildQueryString({ page, limit, ...sort });
     const res = await api.get(`/super-admin/users/${userId}/jobs${qs}`);
     return res.data;
   },
@@ -665,7 +673,7 @@ export const adminService = {
 
   async updateVerificationStatus(
     verificationId: string,
-    status: 'APPROVED' | 'REJECTED',
+    status: 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES',
     reason?: string,
   ): Promise<ApiResponse<null>> {
     const res = await api.patch(`/super-admin/verifications/${verificationId}/status`, {

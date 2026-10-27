@@ -11,6 +11,12 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 
@@ -34,8 +40,8 @@ interface LedgerRow {
   type: string;
   amountPaise: number;
   currency: string;
-  refType: string;
-  refId: string;
+  refType: string | null;
+  refId: string | null;
   narration: string | null;
   createdAt: string;
   user?: { email: string };
@@ -52,6 +58,7 @@ export default function SuperAdminLedgerPage() {
   const [userId, setUserId] = useState('');
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,13 +73,17 @@ export default function SuperAdminLedgerPage() {
     setLoading(true);
     setError(null);
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    setUserId(uuidRe.test(debounced.trim()) ? debounced.trim() : '');
+    const q = debounced.trim();
+    setUserId(uuidRe.test(q) ? q : '');
     superAdminBillingService
       .listLedger({
         page,
         limit: pageSize,
         type: type || undefined,
-        userId: uuidRe.test(debounced.trim()) ? debounced.trim() : undefined,
+        userId: uuidRe.test(q) ? q : undefined,
+        // Anything else searches emails, references and narrations
+        search: q && !uuidRe.test(q) ? q : undefined,
+        ...sortParams(sort),
       })
       .then((res) => {
         if (!active) return;
@@ -88,7 +99,7 @@ export default function SuperAdminLedgerPage() {
     return () => {
       active = false;
     };
-  }, [page, pageSize, type, debounced]);
+  }, [page, pageSize, type, debounced, sort]);
 
   const totals = useMemo(() => {
     let inflow = 0;
@@ -109,7 +120,7 @@ export default function SuperAdminLedgerPage() {
         l.type,
         (((NEGATIVE_TYPES.has(l.type) ? -1 : 1) * l.amountPaise) / 100).toFixed(2),
         l.currency,
-        `${l.refType}/${l.refId}`,
+        l.refType || l.refId ? `${l.refType ?? ''}/${l.refId ?? ''}` : '',
         l.narration ?? '',
       ]),
     ];
@@ -124,6 +135,98 @@ export default function SuperAdminLedgerPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const th = 'py-2.5 pr-3';
+  const columns: DataTableColumn<LedgerRow>[] = [
+    {
+      id: 'date',
+      header: 'Date',
+      type: 'date',
+      sortKey: 'createdAt',
+      value: (l) => l.createdAt,
+      headerClassName: th,
+      cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (l) => new Date(l.createdAt).toLocaleString('en-IN'),
+    },
+    {
+      id: 'user',
+      header: 'User',
+      sortKey: 'userEmail',
+      value: (l) => l.user?.email ?? l.userId,
+      headerClassName: th,
+      cellClassName: 'py-2 pr-3 text-xs',
+      cell: (l) => (
+        <Link
+          href={`/super-admin/billing/users/${l.userId}`}
+          className="text-blue-600 hover:underline"
+        >
+          {l.user?.email ?? l.userId.slice(-8)}
+        </Link>
+      ),
+    },
+    {
+      id: 'type',
+      header: 'Type',
+      type: 'enum',
+      sortKey: 'type',
+      value: (l) => l.type.replace(/_/g, ' '),
+      headerClassName: th,
+      cellClassName: 'py-2 pr-3 text-xs',
+      cell: (l) => (
+        <span className="inline-flex items-center gap-1">
+          {NEGATIVE_TYPES.has(l.type) ? (
+            <Minus size={10} className="text-red-600" />
+          ) : (
+            <Plus size={10} className="text-emerald-600" />
+          )}
+          {l.type.replace(/_/g, ' ')}
+        </span>
+      ),
+    },
+    {
+      id: 'reference',
+      header: 'Reference',
+      sortKey: 'reference',
+      value: (l) => (l.refType || l.refId ? `${l.refType ?? ''}/${l.refId ?? ''}` : null),
+      headerClassName: th,
+      cellClassName: 'py-2 pr-3 font-mono text-xs',
+      cell: (l) =>
+        l.refType || l.refId ? (
+          <>
+            {l.refType ?? '—'}/{l.refId ? l.refId.slice(-8) : '—'}
+          </>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      id: 'narration',
+      header: 'Narration',
+      sortKey: 'narration',
+      value: (l) => l.narration,
+      headerClassName: th,
+      cellClassName: 'py-2 pr-3 text-xs text-[var(--text-secondary)]',
+      cell: (l) => l.narration ?? '—',
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      sortKey: 'amountPaise',
+      value: (l) => (NEGATIVE_TYPES.has(l.type) ? -1 : 1) * l.amountPaise,
+      headerClassName: 'py-2.5 pr-3 text-right',
+      cellClassName: (l) =>
+        `py-2 pr-3 text-right text-sm font-medium ${
+          NEGATIVE_TYPES.has(l.type) ? 'text-red-700' : 'text-emerald-700'
+        }`,
+      cell: (l) => (
+        <>
+          {NEGATIVE_TYPES.has(l.type) ? '−' : '+'}
+          {formatPaise(l.amountPaise, l.currency)}
+        </>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout
@@ -179,7 +282,7 @@ export default function SuperAdminLedgerPage() {
                 setSearch(v);
                 setPage(1);
               },
-              placeholder: 'Filter by user UUID',
+              placeholder: 'Filter by user UUID, or search email, reference or narration',
             }}
             filters={[
               {
@@ -195,86 +298,39 @@ export default function SuperAdminLedgerPage() {
             ]}
           />
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase">
-                  <th className="py-2.5 pr-3">Date</th>
-                  <th className="py-2.5 pr-3">User</th>
-                  <th className="py-2.5 pr-3">Type</th>
-                  <th className="py-2.5 pr-3">Reference</th>
-                  <th className="py-2.5 pr-3">Narration</th>
-                  <th className="py-2.5 pr-3 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center">
-                      <Spinner />
-                    </td>
-                  </tr>
+          <div className="mt-4">
+            <DataTable
+              id="sa-billing-ledger"
+              mode="server"
+              data={items}
+              columns={columns}
+              rowKey={(l) => l.id}
+              serverSort={{
+                value: sort,
+                onChange: (next) => {
+                  setSort(next);
+                  setPage(1);
+                },
+              }}
+              // The page's own "Export page" button stays the export here
+              exportCsv={false}
+              tableClassName="w-full min-w-[900px] text-sm"
+              headRowClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-secondary)] uppercase"
+              rowClassName="border-b border-[var(--border)] hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
                 ) : error ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-sm text-red-600">
-                      {error}
-                    </td>
-                  </tr>
+                  <div className="py-8 text-center text-sm text-red-600">{error}</div>
                 ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-2">
-                      <EmptyState title="No ledger entries match your filters" icon={Banknote} />
-                    </td>
-                  </tr>
-                ) : (
-                  items.map((l) => {
-                    const isNegative = NEGATIVE_TYPES.has(l.type);
-                    return (
-                      <tr
-                        key={l.id}
-                        className="border-b border-[var(--border)] hover:bg-[var(--bg-secondary)]"
-                      >
-                        <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                          {new Date(l.createdAt).toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2 pr-3 text-xs">
-                          <Link
-                            href={`/super-admin/billing/users/${l.userId}`}
-                            className="text-blue-600 hover:underline"
-                          >
-                            {l.user?.email ?? l.userId.slice(-8)}
-                          </Link>
-                        </td>
-                        <td className="py-2 pr-3 text-xs">
-                          <span className="inline-flex items-center gap-1">
-                            {isNegative ? (
-                              <Minus size={10} className="text-red-600" />
-                            ) : (
-                              <Plus size={10} className="text-emerald-600" />
-                            )}
-                            {l.type.replace(/_/g, ' ')}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-xs">
-                          {l.refType}/{l.refId.slice(-8)}
-                        </td>
-                        <td className="py-2 pr-3 text-xs text-[var(--text-secondary)]">
-                          {l.narration ?? '—'}
-                        </td>
-                        <td
-                          className={`py-2 pr-3 text-right text-sm font-medium ${
-                            isNegative ? 'text-red-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          {isNegative ? '−' : '+'}
-                          {formatPaise(l.amountPaise, l.currency)}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                  <div className="py-2">
+                    <EmptyState title="No ledger entries match your filters" icon={Banknote} />
+                  </div>
+                ) : null
+              }
+            />
           </div>
 
           {!loading && !error && items.length > 0 ? (

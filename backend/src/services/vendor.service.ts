@@ -423,6 +423,19 @@ async function notifyEmployerOfLeadResponse(
       text: tmpl.text,
     },
   });
+  const { vendorLeadResponseWhatsapp } = await import('../templates/whatsapp');
+  await notificationService
+    .sendWhatsappTemplate(
+      lead.employer.id,
+      vendorLeadResponseWhatsapp(
+        lead.jobPost?.title ?? 'your role',
+        vendorBusinessName,
+        verb,
+        inboxUrl
+      ),
+      { category: 'vendor_lead_response', method: 'notifyEmployerOfLeadResponse' }
+    )
+    .catch(() => {});
 }
 
 /**
@@ -594,25 +607,15 @@ async function notifyVendorOfNewLead(vendorProfileId: string, leadId: string): P
   });
 
   // Best-effort WhatsApp notify via the Meta-approved `vendor_new_lead`
-  // template. Fire-and-forget — never let it break the lead flow.
+  // template, through the notification service (verified number, the
+  // vendor's WhatsApp setting, inbox opt-outs). Never breaks the lead flow.
   try {
-    const target = vendor.user.isWhatsappVerified
-      ? vendor.user.whatsappNumber || vendor.user.mobileNumber
-      : null;
-    if (target) {
-      const { vendorNewLeadWhatsapp } = await import('../templates/whatsapp');
-      const { whatsappQueue } = await import('../jobs/whatsapp.queue');
-      const waTmpl = vendorNewLeadWhatsapp(
-        employerName ?? 'A company',
-        lead.jobPost?.title ?? 'a role',
-        inboxUrl
-      );
-      await whatsappQueue.add('send-whatsapp', {
-        to: target,
-        templateName: waTmpl.templateName,
-        components: waTmpl.components,
-      });
-    }
+    const { vendorNewLeadWhatsapp } = await import('../templates/whatsapp');
+    await notificationService.sendWhatsappTemplate(
+      vendor.user.id,
+      vendorNewLeadWhatsapp(employerName ?? 'A company', lead.jobPost?.title ?? 'a role', inboxUrl),
+      { category: 'vendor_lead', method: 'notifyVendorOfNewLead' }
+    );
   } catch (waErr) {
     logger.error('Failed to enqueue WhatsApp vendor_new_lead', waErr);
   }

@@ -4,7 +4,13 @@ import type { ApiResponse } from '@/types/api';
 
 export interface CandidateList {
   id: string;
+  /** Who made the list */
   employerId: string;
+  /** The company whose team shares it (null outside a company) */
+  companyId?: string | null;
+  employer?: { id: string; firstName: string | null; lastName: string | null } | null;
+  /** The viewer may rename, recolour or delete it */
+  canChange?: boolean;
   name: string;
   description?: string | null;
   color?: string | null;
@@ -24,11 +30,14 @@ export interface CandidateListMember {
   addedAt: string;
   notes?: string | null;
   addedByUserId: string;
+  /** The company unlocked this candidate's contact (or they applied to its jobs) */
+  contactUnlocked?: boolean;
   candidate?: {
     id: string;
     firstName: string;
     lastName: string;
-    email: string;
+    /** Null until the company unlocks the candidate's contact */
+    email: string | null;
     avatar?: string | null;
     candidateProfile?: {
       headline?: string | null;

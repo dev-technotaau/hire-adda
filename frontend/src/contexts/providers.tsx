@@ -22,6 +22,7 @@ import { QUERY_KEYS } from '@/constants/config';
 import { onFCMMessage, signOutFirebase } from '@/lib/firebase';
 import { showToast } from '@/components/ui/Toast';
 import MaintenancePage from '@/components/common/MaintenancePage';
+import RouteHistoryTracker from '@/components/support/RouteHistoryTracker';
 
 function FeatureFlagPrefetcher({ children }: { children: ReactNode }) {
   // Pre-fetch feature flags on app init (cached for 5 min by React Query)
@@ -296,6 +297,7 @@ export default function Providers({ children }: { children: ReactNode }) {
         </ServiceWorkerRegistrar>
         <Toaster />
         <DialogHost />
+        <RouteHistoryTracker />
       </QueryClientProvider>
     </ErrorBoundary>
   );

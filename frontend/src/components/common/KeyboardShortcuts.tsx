@@ -11,8 +11,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Search, CornerDownLeft } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
-import { useEntitlements } from '@/hooks/use-entitlements';
+import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useTeamContext } from '@/hooks/use-team-context';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
 import {
   getNavStructure,
@@ -66,8 +67,9 @@ export default function KeyboardShortcuts() {
   const router = useRouter();
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
-  const { hasFeature, isLoading: entLoading } = useEntitlements();
+  const { hasFeature, isLoading: entLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
+  const team = useTeamContext();
   const { pins } = useSidebarPrefs(user?.role);
 
   /**
@@ -93,6 +95,8 @@ export default function KeyboardShortcuts() {
         canAny,
         isSuperAdmin,
         permissionsLoading,
+        teamCan: team.can,
+        inCompany: team.isLoading ? null : team.inCompany,
       }),
     );
     const items: PaletteItem[] = [];
@@ -105,7 +109,18 @@ export default function KeyboardShortcuts() {
       ),
     );
     return items;
-  }, [user?.role, hasFeature, entLoading, can, canAny, isSuperAdmin, permissionsLoading]);
+  }, [
+    user?.role,
+    hasFeature,
+    entLoading,
+    can,
+    canAny,
+    isSuperAdmin,
+    permissionsLoading,
+    team.can,
+    team.isLoading,
+    team.inCompany,
+  ]);
 
   const byHref = useMemo(() => new Map(allItems.map((i) => [i.href, i])), [allItems]);
 

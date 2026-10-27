@@ -2,15 +2,21 @@
  * CV unlock — employer reveals contact details for a single candidate.
  *
  * One unlock = 1 CV_UNLOCK quota consumed (atomic via entitlement service).
- * Idempotent on `(employerUserId, candidateId)` — a re-unlock returns the
- * cached contact details without burning another quota unit.
+ * Idempotent per COMPANY: once anyone working in the company (its owner or a
+ * team member) unlocked a candidate, everyone there sees the contacts and
+ * no further unit is spent. The ledger row keeps who unlocked it.
  *
  * Backed by `ResourceLedger.refType='CV_UNLOCK', refId=candidateId` so we
  * can detect prior unlocks and short-circuit.
  */
 import { prisma } from '../config/prisma';
-import { ResourceLedgerReason } from '@prisma/client';
-import { consumeResource, getActiveEntitlementsForUser } from './entitlement.service';
+import { ResourceLedgerReason, type Prisma } from '@prisma/client';
+import {
+  consumeResource,
+  getActiveEntitlementsForUser,
+  resolveBillingUserId,
+} from './entitlement.service';
+import { companyAccessWhere } from './employer-context.service';
 import { NotFoundError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
 
@@ -19,6 +25,25 @@ export interface UnlockContactArgs {
   candidateId: string; // CandidateProfile.userId (the candidate's User.id)
   ipAddress?: string;
   userAgent?: string;
+}
+
+/**
+ * CV unlocks the company already paid for: spent by this person, or by
+ * anyone from the company's credit pool (the owner's entitlements: team
+ * members draw on them, and they move with the company on a handover).
+ */
+async function companyUnlockWhere(
+  employerUserId: string
+): Promise<Prisma.ResourceLedgerWhereInput> {
+  const billingUserId = await resolveBillingUserId(employerUserId);
+  return {
+    refType: 'CV_UNLOCK',
+    reason: ResourceLedgerReason.CONSUME,
+    OR: [
+      { userId: employerUserId },
+      { entitlementResource: { entitlement: { userId: billingUserId } } },
+    ],
+  };
 }
 
 export interface UnlockResult {
@@ -58,14 +83,9 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     throw new BadRequestError('Cannot unlock your own contact');
   }
 
-  // Idempotency: has this employer already unlocked this candidate?
+  // Idempotency: has this company already unlocked this candidate?
   const prior = await prisma.resourceLedger.findFirst({
-    where: {
-      userId: args.employerUserId,
-      refType: 'CV_UNLOCK',
-      refId: candidateUserId,
-      reason: ResourceLedgerReason.CONSUME,
-    },
+    where: { ...(await companyUnlockWhere(args.employerUserId)), refId: candidateUserId },
   });
   if (prior) {
     logger.info('CV unlock cache hit — no quota consumed', {
@@ -86,7 +106,7 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
   const appliedToEmployer = await prisma.jobApplication.findFirst({
     where: {
       candidate: { userId: candidateUserId },
-      job: { company: { userId: args.employerUserId } },
+      job: { company: companyAccessWhere(args.employerUserId) },
     },
     select: { id: true },
   });
@@ -149,9 +169,11 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
  * details (email/phone) for. Contact visibility is the product CV-unlock
  * paywall — a candidate's contacts are visible iff one of:
  *   1. the employer holds `feature.cv_unlock_unlimited` (CV Enterprise),
- *   2. the employer already spent a CV_UNLOCK on them (ledger row), or
+ *   2. the employer already spent a CV_UNLOCK on them (ledger row),
  *   3. the candidate applied to one of the employer's jobs (applicants
- *      hand over their contacts by applying — no unlock needed).
+ *      hand over their contacts by applying — no unlock needed), or
+ *   4. Hire Adda's Assisted Hiring team delivered them to the employer's
+ *      company (the Assisted Hiring order paid for the shortlist).
  *
  * Returns `{ all: true }` for case 1 so bulk callers can skip per-id
  * checks. Failures degrade CLOSED (nothing visible) — leaking contacts
@@ -174,27 +196,39 @@ export async function getContactVisibilitySet(
   if (candidateUserIds.length === 0) return { all: false, visible };
 
   try {
-    const [unlocked, applicants] = await Promise.all([
+    const unlockWhere = await companyUnlockWhere(employerUserId);
+    const [unlocked, applicants, delivered] = await Promise.all([
       prisma.resourceLedger.findMany({
-        where: {
-          userId: employerUserId,
-          refType: 'CV_UNLOCK',
-          refId: { in: candidateUserIds },
-          reason: ResourceLedgerReason.CONSUME,
-        },
+        where: { ...unlockWhere, refId: { in: candidateUserIds } },
         select: { refId: true },
       }),
       prisma.jobApplication.findMany({
         where: {
           candidate: { userId: { in: candidateUserIds } },
-          job: { company: { userId: employerUserId } },
+          job: { company: companyAccessWhere(employerUserId) },
         },
         select: { candidate: { select: { userId: true } } },
         distinct: ['candidateId'],
       }),
+      // 4. Assisted Hiring delivered them to the company (the order paid for it)
+      prisma.assistedHiringMatchedProfile.findMany({
+        where: {
+          candidateUserId: { in: candidateUserIds },
+          deliveredAt: { not: null },
+          request: {
+            OR: [
+              { company: companyAccessWhere(employerUserId) },
+              { companyId: null, employerId: employerUserId },
+            ],
+          },
+        },
+        select: { candidateUserId: true },
+        distinct: ['candidateUserId'],
+      }),
     ]);
     for (const r of unlocked) if (r.refId) visible.add(r.refId);
     for (const a of applicants) visible.add(a.candidate.userId);
+    for (const d of delivered) if (d.candidateUserId) visible.add(d.candidateUserId);
   } catch (err) {
     logger.warn('Contact visibility lookup failed — defaulting to locked', {
       employerUserId,
@@ -214,8 +248,8 @@ export async function canViewContact(
 }
 
 /**
- * List candidates this employer has previously unlocked. Used for the
- * "Unlocked candidates" admin view.
+ * List candidates the employer's company has unlocked (anyone on its team).
+ * Used for the "Unlocked candidates" view.
  */
 export async function listUnlockedCandidatesForEmployer(
   employerUserId: string,
@@ -223,25 +257,16 @@ export async function listUnlockedCandidatesForEmployer(
 ): Promise<{ items: { candidateId: string; unlockedAt: Date }[]; total: number }> {
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
+  const unlockWhere = await companyUnlockWhere(employerUserId);
   const [rows, total] = await prisma.$transaction([
     prisma.resourceLedger.findMany({
-      where: {
-        userId: employerUserId,
-        refType: 'CV_UNLOCK',
-        reason: ResourceLedgerReason.CONSUME,
-      },
+      where: unlockWhere,
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip: (page - 1) * limit,
       select: { refId: true, createdAt: true },
     }),
-    prisma.resourceLedger.count({
-      where: {
-        userId: employerUserId,
-        refType: 'CV_UNLOCK',
-        reason: ResourceLedgerReason.CONSUME,
-      },
-    }),
+    prisma.resourceLedger.count({ where: unlockWhere }),
   ]);
   return {
     items: rows.map((r) => ({ candidateId: r.refId ?? '', unlockedAt: r.createdAt })),

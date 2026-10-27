@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { findAccessibleCompany } from './employer-context.service';
 
 interface AnalyticsFilters {
   startDate?: string;
@@ -102,13 +103,13 @@ export const employerAnalyticsService = {
   async getAnalytics(userId: string, filters: AnalyticsFilters = {}): Promise<EmployerAnalytics> {
     const { startDate, endDate, groupBy = 'week' } = filters;
 
-    const companyProfile = await prisma.companyProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
+    // The company the employer works in (theirs, or their team's)
+    const companyProfile = await findAccessibleCompany(userId, { id: true, userId: true });
 
     if (!companyProfile) return emptyAnalytics();
     const companyId = companyProfile.id;
+    // The company page's views are recorded under its owner's account
+    const pageOwnerId = companyProfile.userId ?? userId;
 
     const dateFilter: { gte?: Date; lte?: Date } = {};
     if (startDate) dateFilter.gte = new Date(startDate);
@@ -156,7 +157,7 @@ export const employerAnalyticsService = {
       }),
       prisma.profileView.count({
         where: {
-          profileUserId: userId,
+          profileUserId: pageOwnerId,
           ...(Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {}),
         },
       }),
@@ -216,7 +217,7 @@ export const employerAnalyticsService = {
 
       // Previous period: profile views count
       prisma.profileView.count({
-        where: { profileUserId: userId, createdAt: prevDateFilter },
+        where: { profileUserId: pageOwnerId, createdAt: prevDateFilter },
       }),
 
       // Previous period: jobs posted count
@@ -463,7 +464,7 @@ export const employerAnalyticsService = {
       },
       previousPeriodSummary,
       funnel,
-      trends: await buildTrends(companyId, userId, groupBy, dateFilter),
+      trends: await buildTrends(companyId, pageOwnerId, groupBy, dateFilter),
       statusDistribution,
       sourceDistribution,
       topSkillsInDemand,

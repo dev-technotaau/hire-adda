@@ -19,7 +19,9 @@ import {
   jobOfferWhatsapp,
   jobMatchWhatsapp,
   jobMatchDigestWhatsapp,
+  candidatesMatchedWhatsapp,
 } from '../templates/whatsapp';
+import type { WhatsappTemplate } from '../types/notification-templates';
 import { fcmQueue } from '../jobs/fcm.queue';
 import { webPushQueue } from '../jobs/web-push.queue';
 // In-app notifications are emitted directly via Socket.IO in dispatchInApp()
@@ -34,17 +36,25 @@ import {
   jobMatchFound as jobMatchEmailTemplate,
   jobMatchDigest as jobMatchDigestEmailTemplate,
   matchingCandidatesFound as matchingCandidatesFoundEmailTemplate,
+  interviewScheduled as interviewEmailTemplate,
+  jobOfferReceived as offerEmailTemplate,
+  jobRejection as rejectionEmailTemplate,
 } from '../templates/email/job';
 import {
   accountSuspended as suspendedEmailTemplate,
   accountReactivated as reactivatedEmailTemplate,
+  accountDeactivated as deactivatedEmailTemplate,
   accountDeletionRequested as deletionRequestedEmailTemplate,
+  loginAlert as loginAlertEmailTemplate,
 } from '../templates/email/auth';
-import { passwordChanged as passwordChangedEmailTemplate } from '../templates/email/security';
 import {
-  documentVerificationStatus as verificationStatusEmailTemplate,
-  verificationSubmitted as verificationSubmittedEmailTemplate,
-} from '../templates/email/onboarding';
+  passwordChanged as passwordChangedEmailTemplate,
+  accountLockedOut as lockedOutEmailTemplate,
+} from '../templates/email/security';
+import {
+  verificationDecisionEmail,
+  verificationSubmittedEmail,
+} from '../templates/email/verification';
 import { applicationWithdrawn as appWithdrawnEmailTemplate } from '../templates/email/job';
 import {
   notificationCategoryLabel,
@@ -52,6 +62,38 @@ import {
 } from '../utils/notification-metrics';
 
 const tracer = trace.getTracer('notification-service');
+
+/**
+ * What a candidate reads for an application status in the generic WhatsApp
+ * update ("…has been updated to: Shortlisted"), instead of the raw value.
+ */
+const APPLICATION_STATUS_LABEL: Record<string, string> = {
+  APPLIED: 'Applied',
+  VIEWED: 'Viewed by the employer',
+  SHORTLISTED: 'Shortlisted',
+  SELECTED: 'Selected for the next round',
+  INTERVIEW_SCHEDULED: 'Interview scheduled',
+  REJECTED: 'Not selected',
+  OFFERED: 'Offer extended',
+  HIRED: 'Hired',
+  WITHDRAWN: 'Withdrawn',
+  closed: 'Job closed',
+};
+
+/** The requester's own verification page. */
+function verificationPageFor(role: string): string {
+  return role === 'EMPLOYER' ? '/employer/verification' : '/candidate/verification';
+}
+
+const VERIFICATION_LABELS: Record<string, string> = {
+  GST: 'GST',
+  IDENTITY: 'identity',
+  EMPLOYMENT: 'employment',
+  COMPANY: 'company',
+};
+const verificationLabel = (type: string) => VERIFICATION_LABELS[type] ?? type.toLowerCase();
+
+const frontendBase = () => (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/$/, '');
 
 /** Map user role to their dashboard settings path */
 function settingsLinkForRole(role: string): string {
@@ -545,14 +587,22 @@ class NotificationService {
     let emailOptions;
     let whatsappOptions;
 
+    const frontend = process.env.FRONTEND_URL || 'https://hireadda.in';
+    const applicationsLink = `${frontend}/candidate/applications`;
+
     if (user.isEmailVerified) {
       channels.push('email');
-      const tmpl = appStatusEmailTemplate(
-        user.firstName || 'Candidate',
-        jobTitle,
-        companyName,
-        newStatus.toLowerCase()
-      );
+      const name = user.firstName || 'Candidate';
+      // Interviews, offers and rejections have their own emails; every other
+      // status uses the general update
+      const tmpl =
+        newStatus === 'INTERVIEW_SCHEDULED'
+          ? interviewEmailTemplate(name, jobTitle, companyName, applicationsLink)
+          : newStatus === 'OFFERED'
+            ? offerEmailTemplate(name, jobTitle, companyName, applicationsLink)
+            : newStatus === 'REJECTED'
+              ? rejectionEmailTemplate(name, jobTitle, companyName)
+              : appStatusEmailTemplate(name, jobTitle, companyName, newStatus.toLowerCase());
       emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
 
@@ -563,10 +613,10 @@ class NotificationService {
     );
     if (statusWhatsappTarget) {
       channels.push('whatsapp');
-      const jobLink = `${process.env.FRONTEND_URL}/candidate/jobs/${jobId}`;
+      const jobLink = `${frontend}/candidate/jobs/${jobId}`;
       // Use specific templates for interview/offer, generic for other statuses
       if (newStatus === 'INTERVIEW_SCHEDULED') {
-        const tmpl = interviewWhatsapp(jobTitle, 'Check app for details', jobLink);
+        const tmpl = interviewWhatsapp(jobTitle, companyName, jobLink);
         whatsappOptions = {
           to: statusWhatsappTarget,
           templateName: tmpl.templateName,
@@ -580,7 +630,11 @@ class NotificationService {
           components: tmpl.components,
         };
       } else {
-        const tmpl = applicationStatusWhatsapp(newStatus, companyName, jobTitle);
+        const tmpl = applicationStatusWhatsapp(
+          APPLICATION_STATUS_LABEL[newStatus] ?? newStatus.toLowerCase().replace(/_/g, ' '),
+          companyName,
+          jobTitle
+        );
         whatsappOptions = {
           to: statusWhatsappTarget,
           templateName: tmpl.templateName,
@@ -824,9 +878,10 @@ class NotificationService {
   }
 
   /**
-   * Notify user that their verification request was submitted
+   * Notify user that a super-admin deactivated their account. They can no
+   * longer sign in, so it goes by email and WhatsApp only.
    */
-  async notifyVerificationSubmitted(userId: string, verificationType: string): Promise<void> {
+  async notifyUserDeactivated(userId: string): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -838,14 +893,252 @@ class NotificationService {
         isWhatsappVerified: true,
       },
     });
+    if (!user) return;
 
+    const channels: NotificationChannel[] = [];
+    let emailOptions;
+    let whatsappOptions;
+
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const tmpl = deactivatedEmailTemplate(user.firstName || 'User');
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+
+    const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyUserDeactivated');
+    if (whatsappTarget) {
+      channels.push('whatsapp');
+      const tmpl = accountStatusChangedWhatsapp('Your account has been deactivated');
+      whatsappOptions = {
+        to: whatsappTarget,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      };
+    }
+    if (!channels.length) return;
+
+    await this.send({
+      userId,
+      title: 'Account Deactivated',
+      message: 'Your account has been deactivated.',
+      type: NotificationType.ERROR,
+      category: 'account',
+      channels,
+      emailOptions,
+      whatsappOptions,
+      isEssential: true, // Account status - always send
+    });
+  }
+
+  /**
+   * Too many failed sign-in attempts locked the account until `lockUntil`.
+   * Called once per lock (sign-in refuses a locked account before it counts).
+   */
+  async notifyAccountLocked(userId: string, lockUntil: Date): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        email: true,
+        firstName: true,
+        role: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isEmailVerified: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const unlockTime = lockUntil.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     let whatsappOptions;
 
-    if (user?.isEmailVerified) {
+    if (user.isEmailVerified) {
       channels.push('email');
-      const verifyEmail = verificationSubmittedEmailTemplate(user.firstName, verificationType);
+      const tmpl = lockedOutEmailTemplate(user.firstName || 'there', `${unlockTime} IST`);
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+
+    const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyAccountLocked');
+    if (whatsappTarget) {
+      channels.push('whatsapp');
+      const tmpl = securityAlertWhatsapp(
+        'Several failed sign-in attempts (your account is locked for now)'
+      );
+      whatsappOptions = {
+        to: whatsappTarget,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      };
+    }
+
+    await this.send({
+      userId,
+      title: 'Account Temporarily Locked',
+      message: `Too many failed sign-in attempts. Your account is locked until ${unlockTime} IST.`,
+      type: NotificationType.WARNING,
+      category: 'security',
+      link: securitySettingsLinkForRole(user.role),
+      channels,
+      emailOptions,
+      whatsappOptions,
+      isEssential: true, // Security alert - always send
+    });
+  }
+
+  /**
+   * A sign-in from somewhere the account couldn't have travelled to since the
+   * last one (utils/impossible-travel).
+   */
+  async notifySuspiciousSignIn(
+    userId: string,
+    details: { ipAddress: string; userAgent?: string | null }
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        email: true,
+        role: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isEmailVerified: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const time = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    let whatsappOptions;
+
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const tmpl = loginAlertEmailTemplate(time, details.ipAddress, details.userAgent ?? undefined);
+      emailOptions = {
+        to: user.email,
+        subject: '⚠️ Suspicious Login Detected — Hire Adda',
+        html: tmpl.html,
+        text: tmpl.text,
+      };
+    }
+
+    const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifySuspiciousSignIn');
+    if (whatsappTarget) {
+      channels.push('whatsapp');
+      const tmpl = securityAlertWhatsapp(
+        `A sign-in from an unusual location (IP ${details.ipAddress})`
+      );
+      whatsappOptions = {
+        to: whatsappTarget,
+        templateName: tmpl.templateName,
+        components: tmpl.components,
+      };
+    }
+
+    await this.send({
+      userId,
+      title: 'Suspicious Sign-in',
+      message: `Someone signed in to your account from an unusual location (IP ${details.ipAddress}). If this wasn't you, change your password now.`,
+      type: NotificationType.WARNING,
+      category: 'security',
+      link: securitySettingsLinkForRole(user.role),
+      channels,
+      emailOptions,
+      whatsappOptions,
+      isEssential: true, // Security alert - always send
+    });
+  }
+
+  /**
+   * WhatsApp on its own, for senders that build their own email and in-app
+   * messages. It goes the way every other WhatsApp notification does: to a
+   * verified number, honouring the person's WhatsApp setting (unless the
+   * message is essential) and the inbox's opt-out and block list.
+   */
+  async sendWhatsappTemplate(
+    userId: string,
+    tmpl: WhatsappTemplate,
+    opts: { category?: string; isEssential?: boolean; method?: string } = {}
+  ): Promise<boolean> {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { whatsappNumber: true, mobileNumber: true, isWhatsappVerified: true },
+      });
+      if (!user) return false;
+      const to = this.getWhatsappTarget(user, userId, opts.method ?? 'sendWhatsappTemplate');
+      if (!to) return false;
+      const allowed = await this.filterByPreferences(
+        userId,
+        ['whatsapp'],
+        opts.isEssential,
+        opts.category
+      );
+      if (!allowed.includes('whatsapp')) return false;
+      notificationsDispatchedTotal.inc({
+        channel: 'whatsapp',
+        category: notificationCategoryLabel(opts.category),
+      });
+      await this.dispatchWhatsApp(
+        {
+          to,
+          templateName: tmpl.templateName,
+          languageCode: tmpl.languageCode,
+          components: tmpl.components,
+        },
+        opts.isEssential ? 1 : undefined
+      );
+      return true;
+    } catch (error) {
+      logger.error(`WhatsApp ${tmpl.templateName} for user ${userId} failed:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Notify user that their verification request was submitted
+   */
+  async notifyVerificationSubmitted(
+    userId: string,
+    verificationType: string,
+    opts: { reviewHours?: number } = {}
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        email: true,
+        firstName: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isEmailVerified: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    // Each role has its own verification page; employers were sent to the
+    // candidate one, which they cannot open.
+    const link = verificationPageFor(user.role);
+    const label = verificationLabel(verificationType);
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    let whatsappOptions;
+
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const verifyEmail = verificationSubmittedEmail({
+        name: user.firstName,
+        typeLabel: label,
+        link: `${frontendBase()}${link}`,
+        reviewHours: opts.reviewHours ?? 48,
+      });
       emailOptions = {
         to: user.email,
         subject: verifyEmail.subject,
@@ -854,15 +1147,12 @@ class NotificationService {
       };
     }
 
-    const whatsappTarget = user
-      ? this.getWhatsappTarget(user, userId, 'notifyVerificationSubmitted')
-      : null;
+    const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyVerificationSubmitted');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const waTmpl = documentRequestWhatsapp(
-        `${verificationType} verification submitted`,
-        `${process.env.FRONTEND_URL}/candidate/verification`
-      );
+      // "Your {type} verification has been {submitted for review}." The
+      // document_request template asked them to upload what they just had.
+      const waTmpl = verificationResultWhatsapp(label, 'submitted for review');
       whatsappOptions = {
         to: whatsappTarget,
         templateName: waTmpl.templateName,
@@ -873,10 +1163,10 @@ class NotificationService {
     await this.send({
       userId,
       title: 'Verification Request Submitted',
-      message: `Your ${verificationType.toLowerCase()} verification request has been submitted and is under review.`,
+      message: `Your ${label} verification request has been submitted and is under review.`,
       type: NotificationType.INFO,
       category: 'verification',
-      link: '/candidate/verification',
+      link,
       channels,
       emailOptions,
       whatsappOptions,
@@ -885,17 +1175,22 @@ class NotificationService {
 
   /**
    * Notify user about verification review result (with proper email)
+   *
+   * `verificationType` COMPANY is a company's verified badge as a whole (a
+   * revocation can cover several requests).
    */
   async notifyVerificationReviewed(
     userId: string,
     verificationType: string,
-    status: 'approved' | 'rejected',
+    status: 'approved' | 'rejected' | 'changes_requested' | 'revoked',
     comments?: string
   ): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
+        role: true,
         email: true,
+        firstName: true,
         mobileNumber: true,
         whatsappNumber: true,
         isEmailVerified: true,
@@ -904,21 +1199,34 @@ class NotificationService {
     });
     if (!user) return;
 
-    const isApproved = status === 'approved';
+    const link = verificationPageFor(user.role);
+    const label = verificationLabel(verificationType);
+    const companyBadge =
+      user.role === 'EMPLOYER' && ['GST', 'IDENTITY', 'COMPANY'].includes(verificationType);
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     let whatsappOptions;
 
     if (user.isEmailVerified) {
       channels.push('email');
-      const tmpl = verificationStatusEmailTemplate(verificationType, status, comments);
+      const tmpl = verificationDecisionEmail({
+        name: user.firstName,
+        typeLabel: label,
+        outcome: status,
+        comments,
+        link: `${frontendBase()}${link}`,
+        companyBadge,
+      });
       emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
 
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifyVerificationReviewed');
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const tmpl = verificationResultWhatsapp(verificationType, status);
+      const tmpl =
+        status === 'changes_requested'
+          ? documentRequestWhatsapp(`${label} verification document`, `${frontendBase()}${link}`)
+          : verificationResultWhatsapp(label, status);
       whatsappOptions = {
         to: whatsappTarget,
         templateName: tmpl.templateName,
@@ -926,13 +1234,37 @@ class NotificationService {
       };
     }
 
+    const note = comments ? ` Note: ${comments}` : '';
+    const copy = {
+      approved: {
+        title: 'Verification Approved',
+        message: `Your ${label} verification has been approved.${companyBadge ? ' Your company now shows the Verified badge.' : ''}${note}`,
+        type: NotificationType.SUCCESS,
+      },
+      rejected: {
+        title: 'Verification Not Approved',
+        message: `Your ${label} verification could not be approved.${note}`,
+        type: NotificationType.ERROR,
+      },
+      changes_requested: {
+        title: 'Changes Requested on Your Verification',
+        message: `Our team asked for changes to your ${label} verification. Update the request to send it back for review.${note}`,
+        type: NotificationType.WARNING,
+      },
+      revoked: {
+        title: 'Verification Revoked',
+        message: `Your ${label} verification was revoked.${companyBadge ? ' Your company no longer shows the Verified badge.' : ''}${note}`,
+        type: NotificationType.ERROR,
+      },
+    }[status];
+
     await this.send({
       userId,
-      title: `Verification ${isApproved ? 'Approved' : 'Rejected'}`,
-      message: `Your ${verificationType} verification has been ${status}.${comments ? ` Note: ${comments}` : ''}`,
-      type: isApproved ? NotificationType.SUCCESS : NotificationType.ERROR,
+      title: copy.title,
+      message: copy.message,
+      type: copy.type,
       category: 'verification',
-      link: '/candidate/verification',
+      link,
       channels,
       emailOptions,
       whatsappOptions,
@@ -940,12 +1272,17 @@ class NotificationService {
   }
 
   /**
-   * Notify all admins about new verification request (multi-channel)
+   * Notify the admins who review this kind of request (multi-channel)
+   *
+   * Only super-admins and admins granted the subject's view key: every
+   * active admin was told about every request, whether or not they could
+   * open it.
    */
   async notifyAdminsNewVerification(
     userId: string,
     verificationType: string,
-    requestId: string
+    requestId: string,
+    opts: { resubmitted?: boolean; reviewHours?: number } = {}
   ): Promise<void> {
     // Get user details
     const user = await prisma.user.findUnique({
@@ -966,22 +1303,10 @@ class NotificationService {
       ? ` from ${user.companyProfile.companyName}`
       : '';
     const userRole = user.role === 'EMPLOYER' ? 'Employer' : 'Candidate';
+    const link = `/admin/verifications?request=${requestId}`;
 
-    // Get all admin and super admin users
-    const admins = await prisma.user.findMany({
-      where: {
-        role: { in: ['ADMIN', 'SUPER_ADMIN'] },
-        isActive: true,
-      },
-      select: {
-        id: true,
-        email: true,
-        mobileNumber: true,
-        whatsappNumber: true,
-        isEmailVerified: true,
-        isWhatsappVerified: true,
-      },
-    });
+    const { verificationReviewers } = await import('./verification.service');
+    const admins = await verificationReviewers([user.role]);
 
     // Import admin email template
     const { verificationRequestReceivedEmailTemplate } =
@@ -1000,7 +1325,8 @@ class NotificationService {
           verificationType,
           userName,
           userRole,
-          companyInfo
+          companyInfo,
+          { requestId, resubmitted: opts.resubmitted, reviewHours: opts.reviewHours }
         );
         emailOptions = {
           to: admin.email,
@@ -1015,7 +1341,7 @@ class NotificationService {
       if (whatsappTarget) {
         channels.push('whatsapp');
         const tmpl = adminAlertWhatsapp(
-          `${verificationType} verification request from ${userName}`
+          `${verificationType} verification request ${opts.resubmitted ? 'updated by' : 'from'} ${userName}`
         );
         whatsappOptions = {
           to: whatsappTarget,
@@ -1026,11 +1352,13 @@ class NotificationService {
 
       await this.send({
         userId: admin.id,
-        title: 'New Verification Request',
-        message: `${userRole} ${userName}${companyInfo} submitted ${verificationType} verification request.`,
+        title: opts.resubmitted ? 'Verification Request Updated' : 'New Verification Request',
+        message: opts.resubmitted
+          ? `${userRole} ${userName}${companyInfo} made the changes you asked for on their ${verificationType} verification request.`
+          : `${userRole} ${userName}${companyInfo} submitted ${verificationType} verification request.`,
         type: NotificationType.INFO,
         category: 'admin',
-        link: '/admin/verifications',
+        link,
         metadata: { requestId, verificationType, submitterId: userId },
         channels,
         emailOptions,
@@ -1191,7 +1519,11 @@ class NotificationService {
       const whatsappTarget = this.getWhatsappTarget(user, applicantUserId, 'notifyJobClosed');
       if (whatsappTarget) {
         channels.push('whatsapp');
-        const waTmpl = applicationStatusWhatsapp('closed', companyName, jobTitle);
+        const waTmpl = applicationStatusWhatsapp(
+          APPLICATION_STATUS_LABEL.closed,
+          companyName,
+          jobTitle
+        );
         whatsappOptions = {
           to: whatsappTarget,
           templateName: waTmpl.templateName,
@@ -1281,8 +1613,11 @@ class NotificationService {
     );
     if (whatsappTarget) {
       channels.push('whatsapp');
-      const waTmpl = adminAlertWhatsapp(
-        `${matchCount} matching candidate${matchCount === 1 ? '' : 's'} found for "${jobTitle}"`
+      // The employer's own template (admin_alert told them to open "the admin dashboard")
+      const waTmpl = candidatesMatchedWhatsapp(
+        matchCount,
+        jobTitle,
+        `${process.env.FRONTEND_URL || 'https://hireadda.in'}/employer/jobs/${jobId}/applications`
       );
       whatsappOptions = {
         to: whatsappTarget,
@@ -1523,11 +1858,9 @@ class NotificationService {
         });
         prefs = profile?.notificationPreferences as Record<string, boolean> | null;
       } else if (user.role === 'EMPLOYER') {
-        const profile = await prisma.companyProfile.findUnique({
-          where: { userId },
-          select: { notificationPreferences: true },
-        });
-        prefs = profile?.notificationPreferences as Record<string, boolean> | null;
+        // The owner's are the company's; a team member has their own
+        const { employerNotificationPreferences } = await import('./employer-context.service');
+        prefs = (await employerNotificationPreferences(userId)) as Record<string, boolean> | null;
       }
 
       // No preferences saved → all channels allowed (default on)

@@ -21,10 +21,11 @@ import * as controller from '../controllers/super-admin-company-claims.controlle
  *
  *   GET  /                              the queue (status, subject, search)
  *   GET  /:id                           a claim with its company, documents and timeline
- *   GET  /:id/documents/:documentId     a 5-minute signed link to one document (logged)
+ *   GET  /:id/documents/:documentId     one document, sent by the API (logged)
  *   POST /:id/decision                  approve, reject, or ask for more information
  *   POST /:id/notes                     an internal note on the timeline
  *   POST /:id/resend-link               the claimant's current link again (a fresh token)
+ *   POST /:id/registry                  the GST registry's answer for the claim's GSTIN
  */
 
 const router = Router();
@@ -65,6 +66,12 @@ router.post(
   validate({ params: claimIdParamsSchema, body: claimNoteBodySchema }),
   audit('COMPANY_CLAIM_NOTE', 'CompanyClaim'),
   controller.note
+);
+router.post(
+  '/:id/registry',
+  requirePermission('company_claims.view'),
+  validate({ params: claimIdParamsSchema }),
+  controller.registry
 );
 router.post(
   '/:id/resend-link',

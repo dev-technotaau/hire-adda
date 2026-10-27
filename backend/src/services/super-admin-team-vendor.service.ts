@@ -1,9 +1,10 @@
 /**
- * Super-admin oversight for the Team (multi-seat) and Vendor surfaces.
+ * Super-admin oversight for the Vendor surfaces (employer teams moved to
+ * super-admin-teams.service.ts).
  *
  * Read-side: list + drill-in views for monitoring across the platform.
- * Write-side: force-revoke a team member, toggle vendor verified flag,
- * override vendor public visibility, moderate (delete) vendor reviews.
+ * Write-side: toggle vendor verified flag, override vendor public
+ * visibility, moderate (delete) vendor reviews.
  *
  * All mutations write AuditLog entries (entity = the object being
  * mutated, performedBy = req.user.id from the controller).
@@ -14,9 +15,10 @@
  */
 import { prisma } from '../config/prisma';
 import type { VendorLeadStatus } from '@prisma/client';
-import { TeamMemberStatus, TeamRole, type Prisma } from '@prisma/client';
-import { AppError, NotFoundError } from '../exceptions';
+import { TeamMemberStatus, type Prisma } from '@prisma/client';
+import { NotFoundError } from '../exceptions';
 import logger from '../config/logger';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 
 // =====================================================================
 // Audit helper — keeps AuditLog writes consistent + non-fatal.
@@ -46,258 +48,6 @@ async function writeAudit(args: {
 }
 
 // =====================================================================
-// TEAMS
-// =====================================================================
-
-export interface ListTeamsArgs {
-  query?: string; // company name fuzzy match
-  page?: number;
-  limit?: number;
-}
-
-/**
- * Page of all employer teams (one row per CompanyProfile that has at
- * least one EmployerTeamMember row OR exists at all). Returns aggregate
- * counts so the table can show "5 active / 7 invited" inline.
- */
-export async function listTeams(args: ListTeamsArgs = {}) {
-  const page = Math.max(1, Math.floor(args.page ?? 1));
-  const limit = Math.min(100, Math.max(1, Math.floor(args.limit ?? 25)));
-  const skip = (page - 1) * limit;
-  // Teams belong to companies with an owner; an unclaimed company (external
-  // jobs) has none.
-  const where: Prisma.CompanyProfileWhereInput = { userId: { not: null } };
-  if (args.query?.trim()) {
-    where.companyName = { contains: args.query.trim(), mode: 'insensitive' };
-  }
-
-  const [companies, total] = await prisma.$transaction([
-    prisma.companyProfile.findMany({
-      where,
-      orderBy: { updatedAt: 'desc' },
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        userId: true,
-        companyName: true,
-        logo: true,
-        isVerified: true,
-        createdAt: true,
-        user: { select: { email: true, firstName: true, lastName: true } },
-        teamMembers: {
-          select: { id: true, status: true, role: true },
-        },
-      },
-    }),
-    prisma.companyProfile.count({ where }),
-  ]);
-
-  // Per-company entitlement check — does the owner have an active
-  // VENDOR_CONNECT or any plan? We just surface "hasActivePlan" so the
-  // table can flag teams whose seat features are about to lapse.
-  const userIds = companies.flatMap((c) => (c.userId ? [c.userId] : []));
-  const activeOwnerEnts = await prisma.entitlement.findMany({
-    where: {
-      userId: { in: userIds },
-      status: 'ACTIVE',
-      validUntil: { gt: new Date() },
-    },
-    select: { userId: true },
-    distinct: ['userId'],
-  });
-  const activeSet = new Set(activeOwnerEnts.map((r) => r.userId));
-
-  const items = companies.flatMap((c) => {
-    const owner = c.user;
-    if (!c.userId || !owner) return [];
-    const active = c.teamMembers.filter((m) => m.status === TeamMemberStatus.ACTIVE).length;
-    const pending = c.teamMembers.filter((m) => m.status === TeamMemberStatus.PENDING).length;
-    return [
-      {
-        companyId: c.id,
-        companyName: c.companyName,
-        logo: c.logo,
-        ownerUserId: c.userId,
-        ownerEmail: owner.email,
-        ownerName:
-          [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() || owner.email,
-        isVerifiedCompany: c.isVerified,
-        activeMembers: active,
-        pendingInvites: pending,
-        totalSeats: 1 + active, // owner + active seats
-        ownerHasActivePlan: activeSet.has(c.userId),
-        createdAt: c.createdAt,
-      },
-    ];
-  });
-
-  return {
-    items,
-    pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
-  };
-}
-
-/**
- * Drill-in view for one company. Returns members (owner synthesised + all
- * non-revoked seats), recent audit log entries scoped to this company's
- * EmployerTeamMember IDs, and a 30-day per-member usage breakdown.
- */
-export async function getTeamDetail(companyId: string) {
-  const company = await prisma.companyProfile.findUnique({
-    where: { id: companyId },
-    select: {
-      id: true,
-      userId: true,
-      companyName: true,
-      logo: true,
-      isVerified: true,
-      createdAt: true,
-      user: { select: { id: true, email: true, firstName: true, lastName: true, avatar: true } },
-    },
-  });
-  if (!company) throw new NotFoundError('Company not found');
-  const owner = company.user;
-  const ownerId = company.userId;
-  if (!owner || !ownerId) {
-    throw new NotFoundError('This company has no owner, so no team (an unclaimed company)');
-  }
-
-  const seats = await prisma.employerTeamMember.findMany({
-    where: { companyId },
-    orderBy: [{ status: 'asc' }, { invitedAt: 'desc' }],
-    include: {
-      user: {
-        select: { id: true, email: true, firstName: true, lastName: true, avatar: true },
-      },
-    },
-  });
-
-  // Audit history scoped to this company's seat IDs (EmployerTeamMember
-  // entityId) plus the company id (for ownership transfers).
-  const seatIds = seats.map((s) => s.id);
-  const audit = await prisma.auditLog.findMany({
-    where: {
-      OR: [
-        { entity: 'EmployerTeamMember', entityId: { in: seatIds } },
-        { entity: 'CompanyProfile', entityId: company.id, action: 'TEAM_OWNERSHIP_TRANSFERRED' },
-      ],
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
-
-  // 30-day per-member consumption — same query shape as
-  // team.service.getTeamUsage but scoped here directly.
-  const since = new Date(Date.now() - 30 * 86_400_000);
-  const ledger = await prisma.resourceLedger.findMany({
-    where: {
-      reason: 'CONSUME',
-      delta: { lt: 0 },
-      createdAt: { gte: since },
-      entitlementResource: { entitlement: { userId: ownerId } },
-    },
-    select: {
-      userId: true,
-      delta: true,
-      entitlementResource: { select: { unit: true } },
-    },
-  });
-
-  const byUser = new Map<string, { perUnit: Record<string, number>; total: number }>();
-  for (const e of ledger) {
-    const row = byUser.get(e.userId) ?? { perUnit: {}, total: 0 };
-    const consumed = Math.abs(e.delta);
-    row.perUnit[e.entitlementResource.unit] =
-      (row.perUnit[e.entitlementResource.unit] ?? 0) + consumed;
-    row.total += consumed;
-    byUser.set(e.userId, row);
-  }
-
-  return {
-    company,
-    members: [
-      {
-        id: `owner:${owner.id}`,
-        userId: owner.id,
-        email: owner.email,
-        name: [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() || owner.email,
-        avatar: owner.avatar ?? null,
-        role: TeamRole.OWNER,
-        status: TeamMemberStatus.ACTIVE,
-        invitedAt: null,
-        joinedAt: null,
-        revokedAt: null,
-        isOwner: true,
-        usage30d: byUser.get(owner.id) ?? { perUnit: {}, total: 0 },
-      },
-      ...seats.map((s) => ({
-        id: s.id,
-        userId: s.userId,
-        email: s.user?.email ?? s.invitedEmail,
-        name: s.user
-          ? [s.user.firstName, s.user.lastName].filter(Boolean).join(' ').trim() || s.user.email
-          : s.invitedEmail,
-        avatar: s.user?.avatar ?? null,
-        role: s.role,
-        status: s.status,
-        invitedAt: s.invitedAt,
-        joinedAt: s.joinedAt,
-        revokedAt: s.revokedAt,
-        isOwner: false,
-        usage30d: s.userId
-          ? (byUser.get(s.userId) ?? { perUnit: {}, total: 0 })
-          : { perUnit: {}, total: 0 },
-      })),
-    ],
-    audit,
-  };
-}
-
-/**
- * Force-revoke a team member as super-admin (compliance / abuse).
- * Owner-side mutations would normally be blocked by RBAC; this bypasses
- * since super-admin oversight requires unconditional authority.
- */
-export async function forceRevokeMember(args: {
-  superAdminUserId: string;
-  memberId: string;
-  reason?: string;
-}): Promise<void> {
-  const row = await prisma.employerTeamMember.findUnique({
-    where: { id: args.memberId },
-  });
-  if (!row) throw new NotFoundError('Team member not found');
-  if (row.role === TeamRole.OWNER) {
-    throw new AppError(
-      'Cannot revoke the company owner — use ownership transfer first.',
-      400,
-      'CANNOT_REVOKE_OWNER'
-    );
-  }
-  await prisma.employerTeamMember.update({
-    where: { id: row.id },
-    data: {
-      status: TeamMemberStatus.REVOKED,
-      revokedAt: new Date(),
-      inviteToken: null,
-    },
-  });
-  void writeAudit({
-    action: 'SUPER_ADMIN_TEAM_FORCE_REVOKE',
-    entity: 'EmployerTeamMember',
-    entityId: row.id,
-    performedBy: args.superAdminUserId,
-    details: {
-      companyId: row.companyId,
-      memberEmail: row.invitedEmail,
-      memberRole: row.role,
-      reason: args.reason ?? null,
-    },
-  });
-}
-
-// =====================================================================
 // VENDORS
 // =====================================================================
 
@@ -306,6 +56,8 @@ export interface ListVendorsArgs {
   isVerified?: boolean;
   isPublic?: boolean;
   hasActiveSub?: boolean;
+  /** A column picked in the table header */
+  sort?: ListSort;
   page?: number;
   limit?: number;
 }
@@ -348,7 +100,19 @@ export async function listVendors(args: ListVendorsArgs = {}) {
   const [items, total] = await prisma.$transaction([
     prisma.vendorProfile.findMany({
       where,
-      orderBy: [{ isVerified: 'desc' }, { updatedAt: 'desc' }],
+      orderBy: listOrderBy<Prisma.VendorProfileOrderByWithRelationInput>(
+        args.sort,
+        {
+          vendor: (o) => ({ businessName: o }),
+          email: (o) => ({ contactEmail: o }),
+          verified: (o) => ({ isVerified: o }),
+          leads: (o) => ({ leads: { _count: o } }),
+          reviews: (o) => ({ reviews: { _count: o } }),
+          createdAt: (o) => ({ createdAt: o }),
+        },
+        [{ isVerified: 'desc' }, { updatedAt: 'desc' }],
+        (o) => ({ id: o })
+      ),
       skip,
       take: limit,
       select: {
@@ -618,7 +382,9 @@ export async function getAnalytics() {
       where: { teamMembers: { some: { status: TeamMemberStatus.ACTIVE } } },
     }),
     prisma.employerTeamMember.count({ where: { status: TeamMemberStatus.ACTIVE } }),
-    prisma.employerTeamMember.count({ where: { status: TeamMemberStatus.PENDING } }),
+    prisma.employerTeamMember.count({
+      where: { status: TeamMemberStatus.PENDING, inviteExpiresAt: { gt: now } },
+    }),
     prisma.vendorProfile.count(),
     prisma.vendorProfile.count({ where: { isVerified: true } }),
     prisma.vendorProfile.count({ where: { isPublic: true } }),

@@ -1,8 +1,10 @@
 import axios from 'axios';
 import api from '@/lib/api';
+import { blobFromResponse } from '@/lib/open-document';
 import { API } from '@/constants/api';
 import { toBffError } from '@/services/auth.service';
 import type { User } from '@/types/auth';
+import type { RegistryRecord } from '@/types/company-integrity';
 import type {
   ClaimContext,
   ClaimDecision,
@@ -124,6 +126,9 @@ export const superAdminCompanyClaimsService = {
     subject?: ClaimSubject;
     q?: string;
     sort?: 'oldest' | 'newest';
+    /** A column sorted from the table header; wins over `sort` */
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
     page?: number;
     limit?: number;
   }): Promise<ClaimList> {
@@ -144,14 +149,17 @@ export const superAdminCompanyClaimsService = {
     return data.data;
   },
 
-  async documentUrl(
-    id: string,
-    documentId: string,
-  ): Promise<{ url: string; fileName: string; mimeType: string; expiresInSeconds: number }> {
-    const { data } = await api.get<
-      Envelope<{ url: string; fileName: string; mimeType: string; expiresInSeconds: number }>
-    >(API.SUPER_ADMIN_COMPANY_CLAIMS.DOCUMENT(id, documentId));
-    return data.data;
+  /**
+   * One claim document, sent by the API itself. It used to be a 5-minute
+   * signed storage link, which carries the file's key — and the bucket is
+   * also served publicly, so that key was a permanent address.
+   */
+  async documentBlob(id: string, documentId: string): Promise<Blob> {
+    const res = await api.get(API.SUPER_ADMIN_COMPANY_CLAIMS.DOCUMENT(id, documentId), {
+      responseType: 'blob',
+      validateStatus: () => true,
+    });
+    return blobFromResponse(res);
   },
 
   async decide(id: string, body: ClaimDecision): Promise<{ status: ClaimStatus }> {
@@ -166,6 +174,15 @@ export const superAdminCompanyClaimsService = {
     const { data } = await api.post<Envelope<{ ok: boolean }>>(
       API.SUPER_ADMIN_COMPANY_CLAIMS.NOTES(id),
       { note },
+    );
+    return data.data;
+  },
+
+  /** The GST registry's answer for the claim's GSTIN (`force`: ask again). */
+  async registry(id: string, force = false): Promise<RegistryRecord> {
+    const { data } = await api.post<Envelope<RegistryRecord>>(
+      API.SUPER_ADMIN_COMPANY_CLAIMS.REGISTRY(id),
+      { force },
     );
     return data.data;
   },

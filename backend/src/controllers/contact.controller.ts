@@ -3,12 +3,24 @@ import { contactService } from '../services/contact.service';
 
 export const submitContactMessage = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // A filled honeypot: answer like a success and keep nothing
+    if (typeof req.body?.website === 'string' && req.body.website.trim()) {
+      res.status(201).json({
+        status: 'success',
+        message: 'Your message has been sent. We will get back to you within 24 hours.',
+        data: { id: null, ticketNumber: null },
+      });
+      return;
+    }
     const { name, email, subject, message } = req.body;
-    const contact = await contactService.submitMessage({ name, email, subject, message });
+    const contact = await contactService.submitMessage(
+      { name, email, subject, message },
+      { ip: req.ip, userAgent: req.get('user-agent') }
+    );
     res.status(201).json({
       status: 'success',
       message: 'Your message has been sent. We will get back to you within 24 hours.',
-      data: { id: contact.id },
+      data: { id: contact.id, ticketNumber: contact.ticketNumber },
     });
   } catch (error) {
     next(error);
@@ -21,7 +33,8 @@ export const listContactMessages = async (req: Request, res: Response, next: Nex
     const limit = parseInt(req.query.limit as string) || 20;
     const isRead =
       req.query.isRead === 'true' ? true : req.query.isRead === 'false' ? false : undefined;
-    const result = await contactService.listMessages(page, limit, isRead);
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const result = await contactService.listMessages(page, Math.min(limit, 100), isRead, search);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);

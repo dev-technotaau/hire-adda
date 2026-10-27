@@ -18,6 +18,7 @@ import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.servi
 import { superAdminEmailService } from '@/services/super-admin-email.service';
 import {
   BadgeCheck,
+  Fingerprint,
   LayoutDashboard,
   User,
   Briefcase,
@@ -85,6 +86,7 @@ import {
   Landmark,
   Flag,
   PlugZap,
+  UserPlus,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -92,8 +94,10 @@ import { useUIStore } from '@/store/ui.store';
 import { ROUTES } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import BrandIcon from '@/components/common/BrandIcon';
-import { useEntitlements } from '@/hooks/use-entitlements';
+import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useTeamContext } from '@/hooks/use-team-context';
+import type { TeamPermission } from '@/constants/team-permissions';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
 import { PERM } from '@/constants/permissions';
 import { getRolePricingHref } from '@/lib/pricing-href';
@@ -150,6 +154,19 @@ export interface NavItem {
    * renders a small badge next to the label (SUPER_ADMIN only).
    */
   emailUnread?: boolean;
+  /**
+   * Employer team permission this item needs (config/team-permissions on
+   * the backend). The company's owner holds every one; a team member sees
+   * the item when their seat works and holds it. Like `requiresFeature`,
+   * hiding is a convenience: the page and the API check again.
+   */
+  requiresTeamPermission?: TeamPermission;
+  /** Visible with ANY ONE of these team permissions. */
+  requiresAnyTeamPermission?: TeamPermission[];
+  /** Only for an employer who isn't in a company yet (no company, no seat). */
+  onlyWithoutCompany?: boolean;
+  /** Shows the count of requests to join waiting for an answer. */
+  teamRequestsBadge?: boolean;
 }
 
 /** A collapsible accordion section of the sidebar. */
@@ -313,7 +330,18 @@ function candidateStructure(): NavStructure {
   };
 }
 
+/**
+ * The employer nav. Items a team member's role doesn't include are hidden
+ * (`requiresTeamPermission`); the company's owner sees everything, as
+ * before. Billing is the company's: members see it with "See billing".
+ */
 function employerStructure(): NavStructure {
+  const billing: NavItem[] = buildBillingNav('EMPLOYER').map((item) =>
+    // Saved cards and autopay are personal (every account has its own)
+    item.href === ROUTES.BILLING.PAYMENT_METHODS
+      ? item
+      : { ...item, requiresTeamPermission: 'billing.view' as TeamPermission },
+  );
   return {
     top: [
       { label: 'Dashboard', href: ROUTES.EMPLOYER.DASHBOARD, icon: LayoutDashboard },
@@ -329,38 +357,49 @@ function employerStructure(): NavStructure {
             href: ROUTES.EMPLOYER.POST_JOB,
             icon: PlusCircle,
             requiresFeature: 'feature.job_post',
+            requiresTeamPermission: 'jobs.manage',
           },
           {
             label: 'My Jobs',
             href: ROUTES.EMPLOYER.MY_JOBS,
             icon: Briefcase,
             requiresFeature: 'feature.job_post',
+            requiresTeamPermission: 'jobs.view',
           },
           {
             label: 'Applications',
             href: ROUTES.EMPLOYER.APPLICATIONS,
             icon: ClipboardList,
             requiresFeature: 'feature.job_post',
+            requiresTeamPermission: 'applications.view',
           },
           // Jobs synced from the employer's own ATS: no job-post plan needed.
-          { label: 'Connect your ATS', href: ROUTES.EMPLOYER.ATS_CONNECTIONS, icon: PlugZap },
+          {
+            label: 'Connect your ATS',
+            href: ROUTES.EMPLOYER.ATS_CONNECTIONS,
+            icon: PlugZap,
+            requiresTeamPermission: 'integrations.manage',
+          },
           {
             label: 'Find Candidates',
             href: ROUTES.EMPLOYER.CANDIDATES,
             icon: Users,
             requiresFeature: 'feature.cv_db_access',
+            requiresTeamPermission: 'candidates.search',
           },
           {
             label: 'Saved Candidates',
             href: ROUTES.EMPLOYER.SAVED_CANDIDATES,
             icon: Bookmark,
             requiresFeature: 'feature.cv_db_access',
+            requiresTeamPermission: 'candidates.search',
           },
           {
             label: 'Assisted Hiring',
             href: ROUTES.EMPLOYER.ASSISTED_HIRING,
             icon: Headphones,
             requiresFeature: 'feature.assisted_hiring',
+            requiresTeamPermission: 'services.manage',
           },
         ],
       },
@@ -373,14 +412,21 @@ function employerStructure(): NavStructure {
             href: '/employer/followers',
             icon: Heart,
             notificationCategory: 'company_follower',
+            requiresTeamPermission: 'analytics.view',
           },
           {
             label: 'Reviews',
             href: '/employer/reviews',
             icon: Star,
             notificationCategory: 'company_new_review',
+            requiresTeamPermission: 'analytics.view',
           },
-          { label: 'Analytics', href: ROUTES.EMPLOYER.ANALYTICS, icon: BarChart3 },
+          {
+            label: 'Analytics',
+            href: ROUTES.EMPLOYER.ANALYTICS,
+            icon: BarChart3,
+            requiresTeamPermission: 'analytics.view',
+          },
         ],
       },
       {
@@ -388,36 +434,92 @@ function employerStructure(): NavStructure {
         label: 'Vendor Connect',
         icon: Handshake,
         items: [
-          { label: 'Vendor Connect', href: ROUTES.EMPLOYER.VENDOR_HUB, icon: Handshake },
-          { label: 'My Vendor Requests', href: ROUTES.EMPLOYER.VENDOR_REQUESTS, icon: Send },
+          {
+            label: 'Vendor Connect',
+            href: ROUTES.EMPLOYER.VENDOR_HUB,
+            icon: Handshake,
+            requiresTeamPermission: 'vendors.manage',
+          },
+          {
+            label: 'My Vendor Requests',
+            href: ROUTES.EMPLOYER.VENDOR_REQUESTS,
+            icon: Send,
+            requiresTeamPermission: 'vendors.manage',
+          },
           {
             label: 'Hiring Job Board',
             href: ROUTES.EMPLOYER.VENDOR_JOBS,
             icon: Briefcase,
             requiresFeature: 'feature.vendor_leads',
+            requiresTeamPermission: 'vendors.manage',
           },
           {
             label: 'Lead Inbox',
             href: ROUTES.EMPLOYER.VENDOR_LEADS,
             icon: Mail,
             requiresFeature: 'feature.vendor_leads',
+            requiresTeamPermission: 'vendors.manage',
           },
           {
             label: 'Vendor Profile',
             href: ROUTES.EMPLOYER.VENDOR_PROFILE,
             icon: Building2,
             requiresFeature: 'feature.vendor_leads',
+            requiresTeamPermission: 'vendors.manage',
           },
           { label: 'Recruitment Partners', href: ROUTES.VENDORS_PUBLIC.LIST, icon: Network },
         ],
       },
-      { label: 'Billing', icon: Coins, items: buildBillingNav('EMPLOYER') },
+      {
+        // The company's team: who works in it and what each person can do
+        label: 'Team',
+        icon: Users,
+        items: [
+          {
+            label: 'Members',
+            href: ROUTES.EMPLOYER.TEAM,
+            icon: Users,
+            requiresTeamPermission: 'team.view',
+          },
+          {
+            label: 'Requests',
+            href: ROUTES.EMPLOYER.TEAM_REQUESTS,
+            icon: UserPlus,
+            requiresTeamPermission: 'team.invite',
+            teamRequestsBadge: true,
+          },
+          { label: 'Roles & Permissions', href: ROUTES.EMPLOYER.TEAM_ROLES, icon: KeyRound },
+          {
+            label: 'Activity',
+            href: ROUTES.EMPLOYER.TEAM_ACTIVITY,
+            icon: History,
+            requiresTeamPermission: 'team.view',
+          },
+          {
+            label: 'Usage',
+            href: ROUTES.EMPLOYER.TEAM_USAGE,
+            icon: BarChart3,
+            requiresAnyTeamPermission: ['team.manage', 'billing.view'],
+          },
+          {
+            label: 'Join a Company',
+            href: ROUTES.EMPLOYER.JOIN_REQUEST,
+            icon: UserPlus,
+            onlyWithoutCompany: true,
+          },
+        ],
+      },
+      { label: 'Billing', icon: Coins, items: billing },
       {
         label: 'Account',
         icon: Settings,
         items: [
-          { label: 'Team', href: ROUTES.EMPLOYER.TEAM, icon: Users },
-          { label: 'Verification', href: ROUTES.EMPLOYER.VERIFICATION, icon: ShieldCheck },
+          {
+            label: 'Verification',
+            href: ROUTES.EMPLOYER.VERIFICATION,
+            icon: ShieldCheck,
+            requiresTeamPermission: 'company.verification',
+          },
           { label: 'Settings', href: ROUTES.EMPLOYER.SETTINGS, icon: Settings },
           { label: 'Help & Support', href: ROUTES.EMPLOYER.HELP, icon: HelpCircle },
         ],
@@ -541,6 +643,14 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             requiresPermission: PERM.COMPANY_CLAIMS_VIEW,
           },
           {
+            // Duplicate and impersonating companies (cases, holds, blocklist)
+            label: 'Company Integrity',
+            href: ROUTES.SUPER_ADMIN.COMPANY_INTEGRITY,
+            icon: Fingerprint,
+            notificationCategory: 'company_integrity',
+            requiresPermission: PERM.COMPANY_INTEGRITY_VIEW,
+          },
+          {
             label: 'Moderation',
             href: ROUTES.ADMIN.MODERATION,
             icon: Shield,
@@ -614,6 +724,38 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             // makes the page useful, so gating on `.view` alone hid it from
             // agents granted only the broader key.
             requiresAnyPermission: [PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL],
+          },
+          {
+            // Employers asking us to help them hire: a pipeline of its own,
+            // kept apart from the support queue
+            label: 'Hiring Enquiries',
+            href: ROUTES.SUPER_ADMIN.HIRING_ENQUIRIES,
+            icon: Briefcase,
+            requiresPermission: PERM.SUPPORT_ENQUIRIES_VIEW,
+          },
+          {
+            label: 'Canned Replies',
+            href: ROUTES.SUPER_ADMIN.SUPPORT_CANNED_REPLIES,
+            icon: Bookmark,
+            requiresAnyPermission: [PERM.SUPPORT_MACROS_VIEW, PERM.SUPPORT_MACROS_MANAGE],
+          },
+          {
+            label: 'Auto-replies',
+            href: ROUTES.SUPER_ADMIN.SUPPORT_AUTO_REPLIES,
+            icon: Sparkles,
+            requiresAnyPermission: [PERM.SUPPORT_AUTOMATION_VIEW, PERM.SUPPORT_AUTOMATION_MANAGE],
+          },
+          {
+            label: 'Contact Messages',
+            href: ROUTES.SUPER_ADMIN.SUPPORT_CONTACT_MESSAGES,
+            icon: Inbox,
+            requiresPermission: PERM.SUPPORT_CONTACT_VIEW,
+          },
+          {
+            label: 'Help Desk Settings',
+            href: ROUTES.SUPER_ADMIN.SUPPORT_SETTINGS,
+            icon: SlidersHorizontal,
+            requiresPermission: PERM.SUPPORT_SETTINGS_VIEW,
           },
           {
             label: 'Ticket Analytics',
@@ -942,6 +1084,8 @@ export function buildNavFilter({
   canAny,
   isSuperAdmin,
   permissionsLoading,
+  teamCan,
+  inCompany,
 }: {
   hasFeature: (key: string) => boolean;
   entitlementsLoading: boolean;
@@ -949,9 +1093,25 @@ export function buildNavFilter({
   canAny: (...keys: string[]) => boolean;
   isSuperAdmin: boolean;
   permissionsLoading: boolean;
+  /**
+   * Employer team permissions (useTeamContext().can): true for the owner,
+   * for an employer in no company and while loading (optimistic, like
+   * entitlements); a member's working seat decides otherwise.
+   */
+  teamCan?: (key: TeamPermission) => boolean;
+  /** Whether the employer is in a company (null while loading) */
+  inCompany?: boolean | null;
 }) {
   return (it: NavItem): boolean => {
     if (it.superAdminOnly && !isSuperAdmin) return false;
+
+    if (teamCan) {
+      if (it.requiresTeamPermission && !teamCan(it.requiresTeamPermission)) return false;
+      if (it.requiresAnyTeamPermission?.length && !it.requiresAnyTeamPermission.some(teamCan)) {
+        return false;
+      }
+    }
+    if (it.onlyWithoutCompany && inCompany !== false) return false;
 
     if (it.requiresFeature && !entitlementsLoading && !hasFeature(it.requiresFeature)) {
       return false;
@@ -1221,6 +1381,7 @@ function PinnedZone({
                 {item.notificationCategory && (
                   <NavItemUnreadBadge category={item.notificationCategory} />
                 )}
+                {item.teamRequestsBadge && <TeamRequestsBadge />}
                 {item.whatsappUnread && <WhatsappUnreadBadge />}
                 {item.emailUnread && <EmailUnreadBadge />}
               </Link>
@@ -1298,7 +1459,7 @@ function AccordionGroup({
 }) {
   const panelId = `navgrp-${group.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
   const badgedItems = group.items.filter(
-    (i) => i.notificationCategory || i.whatsappUnread || i.emailUnread,
+    (i) => i.notificationCategory || i.whatsappUnread || i.emailUnread || i.teamRequestsBadge,
   );
   return (
     <div>
@@ -1328,6 +1489,8 @@ function AccordionGroup({
                 <WhatsappUnreadBadge key={i.href} compact />
               ) : i.emailUnread ? (
                 <EmailUnreadBadge key={i.href} compact />
+              ) : i.teamRequestsBadge ? (
+                <TeamRequestsBadge key={i.href} compact />
               ) : (
                 <HeaderUnreadBadge key={i.href} category={i.notificationCategory as string} />
               ),
@@ -1404,6 +1567,7 @@ function NavItemsList({
               {item.notificationCategory && (
                 <NavItemUnreadBadge category={item.notificationCategory} />
               )}
+              {item.teamRequestsBadge && <TeamRequestsBadge />}
               {item.whatsappUnread && <WhatsappUnreadBadge />}
               {item.emailUnread && <EmailUnreadBadge />}
             </Link>
@@ -1617,6 +1781,7 @@ function RailSection({
                   {item.notificationCategory && (
                     <NavItemUnreadBadge category={item.notificationCategory} />
                   )}
+                  {item.teamRequestsBadge && <TeamRequestsBadge />}
                   {item.whatsappUnread && <WhatsappUnreadBadge />}
                   {item.emailUnread && <EmailUnreadBadge />}
                 </Link>
@@ -1636,8 +1801,10 @@ export default function Sidebar() {
   const pathname = usePathname();
   const { user } = useAuthStore();
   const { sidebarCollapsed, toggleSidebarCollapsed } = useUIStore();
-  const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
+  // The plan's features, plus Assisted Hiring for a company with a request
+  const { hasFeature, isLoading: entitlementsLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
+  const team = useTeamContext();
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -1663,6 +1830,8 @@ export default function Sidebar() {
       canAny,
       isSuperAdmin,
       permissionsLoading,
+      teamCan: team.can,
+      inCompany: team.isLoading ? null : team.inCompany,
     }),
   );
 
@@ -1841,6 +2010,29 @@ function EmailUnreadBadge({ compact = false }: { compact?: boolean }) {
     <span
       className="bg-primary ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
       aria-label={`${count} unread email replies`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+/**
+ * Requests to join the company waiting for an answer (employers who may
+ * answer them). From the team context, refreshed by team notifications.
+ */
+function TeamRequestsBadge({ compact = false }: { compact?: boolean }) {
+  const { pending, can } = useTeamContext();
+  const count = can('team.invite') ? pending.joinRequests : 0;
+  if (count <= 0) return null;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center justify-center rounded-full bg-amber-500 font-bold text-white',
+        compact
+          ? 'h-4 min-w-[16px] px-1 text-[9px]'
+          : 'ml-2 min-w-[20px] px-1.5 py-0.5 text-[10px]',
+      )}
+      aria-label={`${count} waiting`}
     >
       {count > 99 ? '99+' : count}
     </span>

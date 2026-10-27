@@ -8,6 +8,7 @@ import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable } from '@/components/ui/data-table';
 import {
   ErrorBox,
   HealthDot,
@@ -407,30 +408,54 @@ export default function ExternalJobsOverviewPage() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             <Section title="Queues" bodyClassName="p-0" className="lg:col-span-1">
-              <table className={T.table}>
-                <thead className={T.head}>
-                  <tr>
-                    <th className={T.th}>Queue</th>
-                    <th className={T.th}>Waiting</th>
-                    <th className={T.th}>Active</th>
-                    <th className={T.th}>Delayed</th>
-                    <th className={T.th}>Failed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.queues.map((q) => (
-                    <tr key={q.name} className={T.row}>
-                      <td className={`${T.td} font-mono text-xs`}>{q.name}</td>
-                      <td className={T.td}>{fmtNum(q.waiting)}</td>
-                      <td className={T.td}>{fmtNum(q.active)}</td>
-                      <td className={T.td}>{fmtNum(q.delayed)}</td>
-                      <td className={`${T.td} ${q.failed ? 'font-semibold text-red-600' : ''}`}>
-                        {fmtNum(q.failed)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="p-3">
+                <DataTable
+                  id="xj-overview-queues"
+                  data={d.queues}
+                  rowKey={(q) => q.name}
+                  exportCsv="ingest-queues"
+                  search={false}
+                  className={T.wrap}
+                  tableClassName={T.table}
+                  headClassName={T.head}
+                  rowClassName={T.row}
+                  columns={[
+                    {
+                      id: 'queue',
+                      header: 'Queue',
+                      value: (q) => q.name,
+                      headerClassName: T.th,
+                      cellClassName: `${T.td} font-mono text-xs`,
+                      cell: (q) => q.name,
+                    },
+                    ...(
+                      [
+                        ['waiting', 'Waiting'],
+                        ['active', 'Active'],
+                        ['delayed', 'Delayed'],
+                      ] as const
+                    ).map(([key, label]) => ({
+                      id: key,
+                      header: label,
+                      type: 'number' as const,
+                      value: (q: (typeof d.queues)[number]) => q[key],
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (q: (typeof d.queues)[number]) => fmtNum(q[key]),
+                    })),
+                    {
+                      id: 'failed',
+                      header: 'Failed',
+                      type: 'number',
+                      value: (q) => q.failed,
+                      headerClassName: T.th,
+                      cellClassName: (q) =>
+                        `${T.td} ${q.failed ? 'font-semibold text-red-600' : ''}`,
+                      cell: (q) => fmtNum(q.failed),
+                    },
+                  ]}
+                />
+              </div>
             </Section>
 
             <Section
@@ -443,36 +468,42 @@ export default function ExternalJobsOverviewPage() {
               bodyClassName="p-0"
               className="lg:col-span-2"
             >
-              <div className="overflow-x-auto">
-                <table className={T.table}>
-                  <thead className={T.head}>
-                    <tr>
-                      <th className={T.th}>Started</th>
-                      <th className={T.th}>Source / board</th>
-                      <th className={T.th}>Operation</th>
-                      <th className={T.th}>Status</th>
-                      <th className={T.th}>Fetched</th>
-                      <th className={T.th}>New</th>
-                      <th className={T.th}>Published</th>
-                      <th className={T.th}>Closed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.recentRuns.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="px-4 py-8 text-center text-[var(--text-muted)]">
-                          No runs today.
-                        </td>
-                      </tr>
-                    )}
-                    {d.recentRuns.map((r) => (
-                      <tr key={r.id} className={T.row}>
-                        <td className={T.td}>
-                          <Link href={R.XJ_RUN(r.id)} className={T.link}>
-                            {fmtAgo(r.startedAt)}
-                          </Link>
-                        </td>
-                        <td className={T.td}>
+              <div className="p-3">
+                <DataTable
+                  id="xj-overview-runs"
+                  data={d.recentRuns}
+                  rowKey={(r) => r.id}
+                  exportCsv="todays-runs"
+                  searchPlaceholder="Search runs…"
+                  pageSize={25}
+                  className={T.wrap}
+                  tableClassName={T.table}
+                  headClassName={T.head}
+                  rowClassName={T.row}
+                  emptyText="No runs today."
+                  columns={[
+                    {
+                      id: 'started',
+                      header: 'Started',
+                      type: 'date',
+                      value: (r) => r.startedAt,
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (r) => (
+                        <Link href={R.XJ_RUN(r.id)} className={T.link}>
+                          {fmtAgo(r.startedAt)}
+                        </Link>
+                      ),
+                    },
+                    {
+                      id: 'source',
+                      header: 'Source / board',
+                      value: (r) => r.source.displayName,
+                      searchText: (r) => r.board?.displayName ?? r.board?.boardKey,
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (r) => (
+                        <>
                           {r.source.displayName}
                           {r.board && (
                             <span className="text-xs text-[var(--text-muted)]">
@@ -480,24 +511,54 @@ export default function ExternalJobsOverviewPage() {
                               / {r.board.displayName ?? r.board.boardKey}
                             </span>
                           )}
-                        </td>
-                        <td className={T.td}>
+                        </>
+                      ),
+                    },
+                    {
+                      id: 'operation',
+                      header: 'Operation',
+                      type: 'enum',
+                      filter: true,
+                      value: (r) => humanise(r.operation),
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (r) => (
+                        <>
                           {humanise(r.operation)}
                           {r.dryRun && (
                             <span className="ml-1 text-xs text-[var(--text-muted)]">(dry run)</span>
                           )}
-                        </td>
-                        <td className={T.td}>
-                          <StatusBadge value={r.status} />
-                        </td>
-                        <td className={T.td}>{fmtNum(r.fetched)}</td>
-                        <td className={T.td}>{fmtNum(r.created)}</td>
-                        <td className={T.td}>{fmtNum(r.published)}</td>
-                        <td className={T.td}>{fmtNum(r.closed)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </>
+                      ),
+                    },
+                    {
+                      id: 'status',
+                      header: 'Status',
+                      type: 'enum',
+                      filter: true,
+                      value: (r) => r.status,
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (r) => <StatusBadge value={r.status} />,
+                    },
+                    ...(
+                      [
+                        ['fetched', 'Fetched'],
+                        ['created', 'New'],
+                        ['published', 'Published'],
+                        ['closed', 'Closed'],
+                      ] as const
+                    ).map(([key, label]) => ({
+                      id: key,
+                      header: label,
+                      type: 'number' as const,
+                      value: (r: (typeof d.recentRuns)[number]) => r[key],
+                      headerClassName: T.th,
+                      cellClassName: T.td,
+                      cell: (r: (typeof d.recentRuns)[number]) => fmtNum(r[key]),
+                    })),
+                  ]}
+                />
               </div>
             </Section>
           </div>

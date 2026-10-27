@@ -9,8 +9,10 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import RefundRequestPanel from '@/components/billing/RefundRequestPanel';
+import { useBillingAccess } from '@/hooks/use-billing-access';
 import { orderService } from '@/services/order.service';
 import { formatPaise } from '@/types/billing';
+import { ROUTES } from '@/constants/routes';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 
 const STATUS_TONE: Record<
@@ -39,6 +41,8 @@ const REFUNDABLE_ORDER_STATUSES = new Set<OrderStatus>([
 ]);
 
 export default function OrderDetailPage() {
+  // On a company's team: paying, cancelling and buying need "Buy and manage plans"
+  const billing = useBillingAccess();
   const params = useParams();
   const search = useSearchParams();
   const router = useRouter();
@@ -111,6 +115,10 @@ export default function OrderDetailPage() {
   }
 
   const tone = STATUS_TONE[order.status];
+  // The request the order opened (it appears moments after payment; the list until then)
+  const assistedHref = order.assistedHiringRequest
+    ? ROUTES.EMPLOYER.ASSISTED_HIRING_DETAIL(order.assistedHiringRequest.id)
+    : ROUTES.EMPLOYER.ASSISTED_HIRING;
 
   return (
     <DashboardLayout>
@@ -124,14 +132,24 @@ export default function OrderDetailPage() {
 
         {fromCheckout && order.status === 'PAID' && (
           <Card padding="lg" className="border-green-300 bg-green-50">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-6 w-6 text-green-700" />
-              <div>
-                <p className="font-semibold text-green-900">Payment successful</p>
-                <p className="text-sm text-green-800">
-                  Your plan is active. We&apos;ve sent a tax invoice to your email.
-                </p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <CheckCircle2 className="h-6 w-6 shrink-0 text-green-700" />
+                <div>
+                  <p className="font-semibold text-green-900">Payment successful</p>
+                  <p className="text-sm text-green-800">
+                    {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING'
+                      ? 'Your Assisted Hiring request is open. Tell us about the role and pick times for your call; a specialist takes it from there.'
+                      : 'Your plan is active.'}{' '}
+                    We&apos;ve sent a tax invoice to your email.
+                  </p>
+                </div>
               </div>
+              {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING' && (
+                <Link href={assistedHref} className="shrink-0">
+                  <Button size="sm">Tell us about the role</Button>
+                </Link>
+              )}
             </div>
           </Card>
         )}
@@ -239,25 +257,33 @@ export default function OrderDetailPage() {
             </p>
 
             <div className="mt-4 space-y-2">
-              {(order.status === 'CREATED' || order.status === 'ATTEMPTED') && (
-                <>
-                  <Link href={`/billing/checkout/order/${order.id}`} className="block">
-                    <Button variant="primary" className="w-full">
-                      Resume payment
+              {(order.status === 'CREATED' || order.status === 'ATTEMPTED') &&
+                billing.canManage && (
+                  <>
+                    <Link href={`/billing/checkout/order/${order.id}`} className="block">
+                      <Button variant="primary" className="w-full">
+                        Resume payment
+                      </Button>
+                    </Link>
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => void cancel()}
+                      isLoading={cancelling}
+                    >
+                      Cancel order
                     </Button>
-                  </Link>
-                  <Button
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => void cancel()}
-                    isLoading={cancelling}
-                  >
-                    Cancel order
-                  </Button>
-                </>
-              )}
+                  </>
+                )}
               {order.status === 'PAID' && (
                 <>
+                  {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING' && (
+                    <Link href={assistedHref} className="block">
+                      <Button variant="primary" className="w-full">
+                        Your Assisted Hiring request
+                      </Button>
+                    </Link>
+                  )}
                   <Link href="/billing/invoices" className="block">
                     <Button variant="outline" className="w-full">
                       <Receipt className="mr-2 h-4 w-4" /> View invoice
@@ -271,7 +297,8 @@ export default function OrderDetailPage() {
               {(order.status === 'FAILED' ||
                 order.status === 'EXPIRED' ||
                 order.status === 'CANCELLED') &&
-                order.plan?.code && (
+                order.plan?.code &&
+                billing.canManage && (
                   <Link href={`/billing/checkout/${order.plan.code}`} className="block">
                     <Button variant="primary" className="w-full">
                       Buy this plan again

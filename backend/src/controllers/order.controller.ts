@@ -4,6 +4,7 @@ import { success, created } from '../utils/response';
 import { commitIdempotency } from '../middleware/idempotency-key';
 import type { CreateOrderBody, VerifyOrderBody } from '../validators/order.validator';
 import type { OrderStatus } from '@prisma/client';
+import { billingUserIdOf } from '../middleware/billing-account';
 
 interface ListQuery {
   page?: number;
@@ -20,7 +21,7 @@ export const createOrder = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const idempotencyKey =
       (req as Request & { __idemKey?: string }).__idemKey ?? `manual:${userId}:${Date.now()}`;
 
@@ -37,7 +38,11 @@ export const createOrder = async (
       buyerGstin: req.body.buyerGstin,
       buyerLegalName: req.body.buyerLegalName,
       idempotencyKey,
-      notes: req.body.notes,
+      // Bought on the company's account by a team member: who placed it
+      notes:
+        userId !== req.user!.id
+          ? { ...(req.body.notes ?? {}), placedByUserId: req.user!.id }
+          : req.body.notes,
       ipAddress: req.ip,
       userAgent: req.get('user-agent') ?? undefined,
       deviceFingerprint: req.get('x-device-fingerprint') ?? undefined,
@@ -95,7 +100,7 @@ export const verifyOrder = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const { order } = await OrderService.verifyPayment({
       orderId: req.params.id,
       razorpayOrderId: req.body.razorpay_order_id,
@@ -126,7 +131,7 @@ export const listOrders = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const result = await OrderService.listOrdersForUser(userId, {
       page: req.query.page,
       limit: req.query.limit,
@@ -158,7 +163,7 @@ export const getOrder = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const order = await OrderService.getOrderForUser(req.params.id, userId);
     success(res, order, 'Order fetched');
   } catch (err) {
@@ -175,7 +180,7 @@ export const cancelOrder = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const order = await OrderService.cancelPendingOrder(req.params.id, userId);
     success(res, { id: order.id, status: order.status }, 'Order cancelled');
   } catch (err) {
@@ -194,7 +199,7 @@ export const retryOrder = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = billingUserIdOf(req);
     const result = await OrderService.retryOrder({
       orderId: req.params.id,
       userId,

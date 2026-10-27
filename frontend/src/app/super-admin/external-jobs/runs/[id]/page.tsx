@@ -10,6 +10,7 @@ import Modal from '@/components/ui/Modal';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { DataTable, sortParams, type ServerSort } from '@/components/ui/data-table';
 import type { RunDetail } from '@/types/external-jobs';
 import {
   ErrorBox,
@@ -65,17 +66,19 @@ export default function RunDetailPage() {
   const [code, setCode] = useState('');
   const [severity, setSeverity] = useState('');
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<ServerSort | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const { act, busy } = useAct();
   const { can } = useCan();
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: [XJ, 'run', id, code, severity, page],
+    queryKey: [XJ, 'run', id, code, severity, page, sort],
     queryFn: () =>
       xjService.run(id, {
         code: code || undefined,
         severity: (severity || undefined) as 'INFO' | 'WARN' | 'ERROR' | undefined,
         page,
         limit: 50,
+        ...sortParams(sort),
       }),
     refetchInterval: (q) => {
       const st = (q.state.data as RunDetail | undefined)?.run.status;
@@ -308,41 +311,72 @@ export default function RunDetailPage() {
           description={`What a real run would have done. It would have closed ${fmtNum(preview.wouldClose ?? 0)} live job(s).`}
           bodyClassName="p-0"
         >
-          <div className="max-h-[480px] overflow-auto">
-            <table className={T.table}>
-              <thead className={`${T.head} sticky top-0`}>
-                <tr>
-                  <th className={T.th}>Id</th>
-                  <th className={T.th}>Title</th>
-                  <th className={T.th}>Company</th>
-                  <th className={T.th}>Location</th>
-                  <th className={T.th}>Would</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(preview.sample ?? []).map((p, i) => (
-                  <tr key={`${p.externalId}-${i}`} className={T.row}>
-                    <td className={`${T.td} font-mono text-xs`}>{p.externalId}</td>
-                    <td className={T.td}>{p.title}</td>
-                    <td className={T.td}>{p.company}</td>
-                    <td className={T.td}>{p.location}</td>
-                    <td className={T.td}>
+          <div className="p-3">
+            <DataTable
+              id="xj-run-preview"
+              data={preview.sample ?? []}
+              rowKey={(p, i) => `${p.externalId}-${i}`}
+              exportCsv={`run-${id}-preview`}
+              searchPlaceholder="Search the sample…"
+              className="max-h-[480px] overflow-auto"
+              tableClassName={T.table}
+              headClassName={`${T.head} sticky top-0`}
+              rowClassName={T.row}
+              emptyText="No items read."
+              columns={[
+                {
+                  id: 'externalId',
+                  header: 'Id',
+                  value: (p) => p.externalId,
+                  headerClassName: T.th,
+                  cellClassName: `${T.td} font-mono text-xs`,
+                  cell: (p) => p.externalId,
+                },
+                {
+                  id: 'title',
+                  header: 'Title',
+                  value: (p) => p.title,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (p) => p.title,
+                },
+                {
+                  id: 'company',
+                  header: 'Company',
+                  value: (p) => p.company,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (p) => p.company,
+                },
+                {
+                  id: 'location',
+                  header: 'Location',
+                  value: (p) => p.location,
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (p) => p.location,
+                },
+                {
+                  id: 'outcome',
+                  header: 'Would',
+                  type: 'enum',
+                  filter: true,
+                  value: (p) => p.outcome,
+                  searchText: (p) => p.reason,
+                  exportValue: (p) => (p.reason ? `${p.outcome} (${p.reason})` : p.outcome),
+                  headerClassName: T.th,
+                  cellClassName: T.td,
+                  cell: (p) => (
+                    <>
                       <span className="font-medium">{p.outcome}</span>
                       {p.reason && (
                         <div className="text-xs text-[var(--text-muted)]">{p.reason}</div>
                       )}
-                    </td>
-                  </tr>
-                ))}
-                {(preview.sample ?? []).length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                      No items read.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    </>
+                  ),
+                },
+              ]}
+            />
           </div>
           {preview.unmapped && (
             <div className="border-t border-[var(--border)] p-4">
@@ -379,69 +413,122 @@ export default function RunDetailPage() {
             ))}
           </div>
         )}
-        <div className="flex items-center gap-2 px-4 pt-3">
-          <FilterSelect
-            value={severity}
-            onChange={(v) => {
-              setSeverity(v);
-              setPage(1);
+        <div className="p-4 pt-3">
+          <DataTable
+            id="xj-run-issues"
+            mode="server"
+            data={data.issues.items}
+            rowKey={(i) => i.id}
+            serverSort={{
+              value: sort,
+              onChange: (next) => {
+                setSort(next);
+                setPage(1);
+              },
             }}
-            options={[
-              { value: 'ERROR', label: 'Errors' },
-              { value: 'WARN', label: 'Warnings' },
-              { value: 'INFO', label: 'Info' },
-            ]}
-            placeholder="Any severity"
-            className="w-40"
-          />
-        </div>
-        <div className="overflow-x-auto p-4 pt-3">
-          <table className={T.table}>
-            <thead className={T.head}>
-              <tr>
-                <th className={T.th}>Item</th>
-                <th className={T.th}>Stage</th>
-                <th className={T.th}>Code</th>
-                <th className={T.th}>Message</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.issues.items.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                    No issues.
-                  </td>
-                </tr>
-              )}
-              {data.issues.items.map((i) => (
-                <tr key={i.id} className={T.row}>
-                  <td className={`${T.td} font-mono text-xs`}>{i.externalId ?? '—'}</td>
-                  <td className={T.td}>{i.stage}</td>
-                  <td className={T.td}>
-                    <span
-                      className={
-                        i.severity === 'ERROR'
-                          ? 'text-red-700'
-                          : i.severity === 'WARN'
-                            ? 'text-amber-800'
-                            : ''
-                      }
-                    >
-                      {i.code}
-                    </span>
-                  </td>
-                  <td className={T.td}>
+            exportCsv={`run-${id}-issues`}
+            toolbarStart={
+              <FilterSelect
+                value={severity}
+                onChange={(v) => {
+                  setSeverity(v);
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'ERROR', label: 'Errors' },
+                  { value: 'WARN', label: 'Warnings' },
+                  { value: 'INFO', label: 'Info' },
+                ]}
+                placeholder="Any severity"
+                className="w-40"
+              />
+            }
+            tableClassName={T.table}
+            headClassName={T.head}
+            rowClassName={T.row}
+            emptyText="No issues."
+            columns={[
+              {
+                id: 'item',
+                sortKey: 'item',
+                header: 'Item',
+                value: (i) => i.externalId,
+                headerClassName: T.th,
+                cellClassName: `${T.td} font-mono text-xs`,
+                cell: (i) => i.externalId ?? '—',
+              },
+              {
+                id: 'stage',
+                sortKey: 'stage',
+                header: 'Stage',
+                value: (i) => i.stage,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (i) => i.stage,
+              },
+              {
+                id: 'code',
+                sortKey: 'code',
+                header: 'Code',
+                value: (i) => i.code,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (i) => (
+                  <span
+                    className={
+                      i.severity === 'ERROR'
+                        ? 'text-red-700'
+                        : i.severity === 'WARN'
+                          ? 'text-amber-800'
+                          : ''
+                    }
+                  >
+                    {i.code}
+                  </span>
+                ),
+              },
+              {
+                id: 'severity',
+                sortKey: 'severity',
+                header: 'Severity',
+                defaultHidden: true,
+                value: (i) => i.severity,
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (i) => i.severity.toLowerCase(),
+              },
+              {
+                id: 'message',
+                sortKey: 'message',
+                header: 'Message',
+                value: (i) => i.message,
+                exportValue: (i) => (i.excerpt ? `${i.message}\n${i.excerpt}` : i.message),
+                headerClassName: T.th,
+                cellClassName: T.td,
+                cell: (i) => (
+                  <>
                     {i.message}
                     {i.excerpt && (
                       <pre className="mt-1 max-w-2xl overflow-x-auto rounded bg-[var(--bg-secondary)] p-2 text-xs">
                         {i.excerpt}
                       </pre>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </>
+                ),
+              },
+              {
+                id: 'createdAt',
+                sortKey: 'createdAt',
+                header: 'Logged',
+                type: 'date',
+                defaultHidden: true,
+                value: (i) => i.createdAt,
+                headerClassName: T.th,
+                cellClassName: `${T.td} whitespace-nowrap`,
+                cell: (i) => fmtDateTime(i.createdAt),
+              },
+            ]}
+          />
           <Pager
             page={data.issues.page}
             pages={data.issues.pages}

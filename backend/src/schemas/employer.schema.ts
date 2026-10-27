@@ -26,8 +26,14 @@ export const updateCompanyProfileSchema = z.object({
     parentCompany: z.string().max(200).optional(),
     stockTicker: z.string().max(20).optional(),
 
-    // Registration Numbers (India)
-    gstNumber: z.string().optional(),
+    // Company integrity: the companies (and protected names) the owner
+    // confirmed are a different business, answering a 409
+    // COMPANY_IDENTITY_CONFLICT (services/company-identity.service.ts)
+    identityAcknowledged: z.array(z.string().max(80)).max(20).optional(),
+
+    // Registration Numbers (India). The GSTIN's shape and check character
+    // are checked by the service, which also normalises it.
+    gstNumber: z.string().max(30).optional(),
     cinNumber: z
       .string()
       .regex(/^[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/, 'Invalid CIN format')

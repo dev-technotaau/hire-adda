@@ -516,7 +516,12 @@ export async function listOrdersForUser(
 export async function getOrderForUser(
   orderId: string,
   userId: string
-): Promise<Order & { plan: Pick<Plan, 'code' | 'name' | 'slug' | 'category'> }> {
+): Promise<
+  Order & {
+    plan: Pick<Plan, 'code' | 'name' | 'slug' | 'category'>;
+    assistedHiringRequest: { id: string; reference: string | null } | null;
+  }
+> {
   const order = await prisma.order.findFirst({
     where: { id: orderId, userId },
     include: {
@@ -524,10 +529,12 @@ export async function getOrderForUser(
       payments: { orderBy: { createdAt: 'desc' } },
       refunds: { orderBy: { createdAt: 'desc' } },
       invoices: { orderBy: { createdAt: 'desc' } },
+      // The Assisted Hiring request the order opened (the receipt links to it)
+      assistedHiringRequest: { select: { id: true, reference: true } },
     },
   });
   if (!order) throw new NotFoundError('Order not found');
-  return order as Order & { plan: Pick<Plan, 'code' | 'name' | 'slug' | 'category'> };
+  return order;
 }
 
 export async function cancelPendingOrder(orderId: string, userId: string): Promise<Order> {

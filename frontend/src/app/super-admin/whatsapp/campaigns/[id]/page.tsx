@@ -51,6 +51,7 @@ import type {
   WaCampaignVariant,
 } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
+import { DataTable } from '@/components/ui/data-table';
 
 const CONDITION_OPTIONS = [
   { value: 'any', label: 'Always send' },
@@ -895,49 +896,58 @@ export default function CampaignDetailPage() {
             ) : variants.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">No variants configured.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] text-left text-[11px] font-semibold text-[var(--text-muted)]">
-                      <th className="px-2 py-2">Variant</th>
-                      <th className="px-2 py-2">Template</th>
-                      <th className="px-2 py-2 text-right">Weight</th>
-                      <th className="px-2 py-2 text-right">Sent</th>
-                      <th className="px-2 py-2 text-right">Delivered</th>
-                      <th className="px-2 py-2 text-right">Read</th>
-                      <th className="px-2 py-2 text-right">Replied</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {variants.map((v, i) => (
-                      <tr
-                        key={v.id ?? i}
-                        className="border-b border-[var(--border)] last:border-b-0"
-                      >
-                        <td className="px-2 py-2 font-medium text-[var(--text)]">{v.label}</td>
-                        <td className="px-2 py-2 text-[var(--text-secondary)]">
-                          {varTemplateName(v.templateId) ?? v.templateId}
-                        </td>
-                        <td className="px-2 py-2 text-right text-[var(--text-secondary)]">
-                          {v.weight}
-                        </td>
-                        <td className="px-2 py-2 text-right text-[var(--text)]">
-                          {(v.sentCount ?? 0).toLocaleString('en-IN')}
-                        </td>
-                        <td className="px-2 py-2 text-right text-[var(--text)]">
-                          {(v.deliveredCount ?? 0).toLocaleString('en-IN')}
-                        </td>
-                        <td className="px-2 py-2 text-right text-[var(--text)]">
-                          {(v.readCount ?? 0).toLocaleString('en-IN')}
-                        </td>
-                        <td className="px-2 py-2 text-right text-[var(--text)]">
-                          {(v.repliedCount ?? 0).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="sa-wa-campaign-variants"
+                data={variants}
+                rowKey={(v, i) => v.id ?? String(i)}
+                exportCsv="campaign-variants"
+                search={false}
+                headRowClassName="border-b border-[var(--border)] text-left text-[11px] font-semibold text-[var(--text-muted)]"
+                rowClassName="border-b border-[var(--border)] last:border-b-0"
+                columns={[
+                  {
+                    id: 'variant',
+                    header: 'Variant',
+                    value: (v) => v.label,
+                    headerClassName: 'px-2 py-2',
+                    cellClassName: 'px-2 py-2 font-medium text-[var(--text)]',
+                    cell: (v) => v.label,
+                  },
+                  {
+                    id: 'template',
+                    header: 'Template',
+                    value: (v) => varTemplateName(v.templateId) ?? v.templateId,
+                    headerClassName: 'px-2 py-2',
+                    cellClassName: 'px-2 py-2 text-[var(--text-secondary)]',
+                    cell: (v) => varTemplateName(v.templateId) ?? v.templateId,
+                  },
+                  {
+                    id: 'weight',
+                    header: 'Weight',
+                    type: 'number',
+                    value: (v) => v.weight,
+                    headerClassName: 'px-2 py-2 text-right',
+                    cellClassName: 'px-2 py-2 text-right text-[var(--text-secondary)]',
+                    cell: (v) => v.weight,
+                  },
+                  ...(
+                    [
+                      ['sentCount', 'Sent'],
+                      ['deliveredCount', 'Delivered'],
+                      ['readCount', 'Read'],
+                      ['repliedCount', 'Replied'],
+                    ] as const
+                  ).map(([key, label]) => ({
+                    id: key,
+                    header: label,
+                    type: 'number' as const,
+                    value: (v: (typeof variants)[number]) => v[key] ?? 0,
+                    headerClassName: 'px-2 py-2 text-right',
+                    cellClassName: 'px-2 py-2 text-right text-[var(--text)]',
+                    cell: (v: (typeof variants)[number]) => (v[key] ?? 0).toLocaleString('en-IN'),
+                  })),
+                ]}
+              />
             )}
           </div>
         )}

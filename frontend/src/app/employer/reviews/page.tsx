@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Star, Flag, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import { useTeamContext } from '@/hooks/use-team-context';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -36,6 +37,8 @@ export default function EmployerReviewsPage() {
   const [chip, setChip] = useState<ReviewChip | undefined>(undefined);
   const [sort, setSort] = useState<ReviewSort>('latest');
   const [reportTarget, setReportTarget] = useState<string | null>(null);
+  // On a team, reporting a review is part of "Edit the company page"
+  const canReport = useTeamContext().can('company.edit');
 
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ['employer', 'reviews', 'stats'],
@@ -178,14 +181,16 @@ export default function EmployerReviewsPage() {
                 review={review}
                 shareUrl={`${appOrigin}/companies/?focus=${review.id}`}
                 extra={
-                  <button
-                    type="button"
-                    onClick={() => setReportTarget(review.id)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:bg-amber-50 hover:text-amber-700"
-                  >
-                    <Flag className="h-3.5 w-3.5" />
-                    Report
-                  </button>
+                  canReport && (
+                    <button
+                      type="button"
+                      onClick={() => setReportTarget(review.id)}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:bg-amber-50 hover:text-amber-700"
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      Report
+                    </button>
+                  )
                 }
               />
             ))}

@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { formatCsv } from '../../utils/email-csv';
+import { readListSort, type ListSort } from '../../utils/list-sort';
 
 /** Shared helpers for the console's services. */
 
@@ -25,6 +26,14 @@ export const pageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 export type PageQuery = z.infer<typeof pageSchema>;
+
+/**
+ * The column a console table was sorted by. The router's schemas keep
+ * `sortBy`/`sortOrder` in the query, so a list reads them off its filter.
+ */
+export function tableSort(f: object): ListSort | undefined {
+  return readListSort(f as Record<string, unknown>);
+}
 
 export function pageArgs(p: { page?: number; limit?: number }): {
   skip: number;

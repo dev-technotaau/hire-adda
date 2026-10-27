@@ -1,44 +1,30 @@
 'use client';
 
 /**
- * ContactModal — modal mirror of the /contact page form.
+ * ContactModal — the help desk form in a pop-up, opened from the auth
+ * headers and banners, the support strip under auth, pricing and
+ * onboarding forms, and the employer support card.
  *
- * Uses the same `ticketService.createGuestTicket()` API as /contact, the
- * same field set (name, email, subject, category, message), and the same
- * category options. Authenticated users get name + email pre-filled from
- * the auth store. Optional `defaultCategory` lets context-aware triggers
- * pre-select a category (e.g. the billing-page trigger pre-fills BILLING).
+ * The form itself is the shared SupportRequestForm (the /contact page and
+ * the help centres use it too): signed-in people get a ticket on their
+ * account, guests a guest ticket with its own link; every submission
+ * records which page and which pop-up it came from (`pageContext`).
  *
- * The full /contact page is still the canonical surface — this modal is
- * the inline shortcut so users do not have to leave their current flow.
- * A "Open full Contact page" link is always present.
+ * `audience` decides the topics on offer. Employer and role-neutral pages
+ * also offer the hiring enquiry form, which `mode="hiring"` opens straight
+ * away (the employer "Request callback" banner); candidate pages never do.
+ * The full /contact page stays one click away.
  */
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Mail, Phone, Send } from 'lucide-react';
+import { Mail, Phone } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
-import Select from '@/components/ui/Select';
-import Textarea from '@/components/ui/Textarea';
-import { showToast } from '@/components/ui/Toast';
-import { ticketService } from '@/services/ticket.service';
-import { useAuthStore } from '@/store/auth.store';
 import { SUPPORT_EMAIL, resolveEmployerHelpline } from '@/constants/support';
 import TollFreeBadge from '@/components/support/TollFreeBadge';
-import type { ApiError } from '@/types/api';
+import SupportRequestForm from './SupportRequestForm';
+import HiringEnquiryForm from './HiringEnquiryForm';
 import type { TicketCategory } from '@/types/ticket';
-
-const CATEGORY_OPTIONS: { value: TicketCategory; label: string }[] = [
-  { value: 'GENERAL', label: 'General Inquiry' },
-  { value: 'TECHNICAL', label: 'Technical Support' },
-  { value: 'BILLING', label: 'Billing & Payments' },
-  { value: 'BUG_REPORT', label: 'Report a Bug' },
-  { value: 'FEATURE_REQUEST', label: 'Feature Request' },
-  { value: 'ACCOUNT', label: 'Account Issue' },
-  { value: 'OTHER', label: 'Other' },
-];
 
 interface ContactModalProps {
   isOpen: boolean;
@@ -49,6 +35,16 @@ interface ContactModalProps {
   title?: string;
   /** When true, surfaces the employer helpline alongside the form. */
   showEmployerHelpline?: boolean;
+  /**
+   * Who the page is for. Candidate pages get candidate topics and never the
+   * hiring enquiry; employer pages get employer topics; "all" (default)
+   * is a role-neutral page.
+   */
+  audience?: 'candidate' | 'employer' | 'all';
+  /** The page this opens from (FAQ page context), recorded on the ticket. */
+  pageContext?: string;
+  /** "callback": phone first; "hiring": open on the hiring enquiry form. */
+  mode?: 'contact' | 'callback' | 'hiring';
 }
 
 export default function ContactModal({
@@ -57,72 +53,56 @@ export default function ContactModal({
   defaultCategory = 'GENERAL',
   title = 'Contact Support',
   showEmployerHelpline = false,
+  audience = 'all',
+  pageContext,
+  mode = 'contact',
 }: ContactModalProps) {
-  const user = useAuthStore((s) => s.user);
   // Dedicated employer helpline only on signed-in employer surfaces; every
   // other caller gets the shared toll-free number.
   const contactPhone = resolveEmployerHelpline(showEmployerHelpline);
+  const hiringAllowed = audience !== 'candidate';
+  const [view, setView] = useState<'support' | 'hiring'>(
+    mode === 'hiring' && hiringAllowed ? 'hiring' : 'support',
+  );
+  // A fresh form each time it opens
+  const [openCount, setOpenCount] = useState(0);
 
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    subject: '',
-    message: '',
-    category: defaultCategory as TicketCategory,
-  });
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [ticketNumber, setTicketNumber] = useState<string | null>(null);
-
-  // Hydrate from auth store + reset state whenever the modal opens.
   useEffect(() => {
     if (!isOpen) return;
-    setForm({
-      name: user ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() : '',
-      email: user?.email ?? '',
-      subject: '',
-      message: '',
-      category: defaultCategory,
-    });
-    setTicketNumber(null);
-  }, [isOpen, user, defaultCategory]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setView(mode === 'hiring' && hiringAllowed ? 'hiring' : 'support');
+    setOpenCount((n) => n + 1);
+  }, [isOpen, mode, hiringAllowed]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  };
+  // Screen capture: hide the pop-up (and its backdrop) for the one frame
+  const hideForCapture = useCallback(() => {
+    document.body.setAttribute('data-support-capturing', '');
+  }, []);
+  const showAfterCapture = useCallback(() => {
+    document.body.removeAttribute('data-support-capturing');
+  }, []);
+  useEffect(() => showAfterCapture, [showAfterCapture]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-
-    if (!form.name || !form.email || !form.subject || !form.message) {
-      showToast.error('Please fill in all fields');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const result = await ticketService.createGuestTicket({
-        name: form.name,
-        email: form.email,
-        subject: form.subject,
-        description: form.message,
-        category: form.category,
-      });
-      setTicketNumber(result.data.ticketNumber);
-      showToast.success(
-        `Ticket ${result.data.ticketNumber} created!`,
-        'We will respond within 24 hours.',
-      );
-    } catch (err) {
-      const error = err as unknown as ApiError;
-      showToast.error(error?.message || 'Failed to send message. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const heading =
+    view === 'hiring'
+      ? mode === 'hiring' && title !== 'Contact Support'
+        ? title
+        : 'Talk to our hiring team'
+      : mode === 'callback'
+        ? title === 'Contact Support'
+          ? 'Request a callback'
+          : title
+        : title;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="lg">
-      {/* Quick-contact strip — same channels as /contact contactInfo */}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={heading}
+      size="lg"
+      className="support-capture-hide"
+    >
+      {/* Quick-contact strip — same channels as /contact */}
       <div className="-mt-2 mb-4 grid gap-2 sm:grid-cols-2">
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
@@ -155,104 +135,40 @@ export default function ContactModal({
         </a>
       </div>
 
-      {ticketNumber ? (
-        // Success state — mirrors the success card on /contact.
-        <div className="rounded-lg border border-[var(--success)] bg-[var(--success-light)] p-4">
-          <p className="font-semibold text-[var(--success)]">Ticket Created Successfully!</p>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Your ticket number is{' '}
-            <span className="font-mono font-bold text-[var(--text)]">{ticketNumber}</span>. We will
-            respond within 24 hours. Please save this number for reference.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setTicketNumber(null);
-                setForm((p) => ({ ...p, subject: '', message: '' }));
-              }}
-              className="text-primary underline underline-offset-2"
-            >
-              Send another message
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-[var(--text-muted)] hover:text-[var(--text)]"
-            >
-              Close
-            </button>
-          </div>
-        </div>
+      {view === 'hiring' ? (
+        <HiringEnquiryForm
+          key={`hiring-${openCount}`}
+          surface="hiring-enquiry-modal"
+          pageContext={pageContext}
+          callbackFocus={mode === 'hiring'}
+          onBack={mode === 'hiring' ? undefined : () => setView('support')}
+          onClose={onClose}
+        />
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              label="Full Name"
-              name="name"
-              placeholder="Your full name"
-              value={form.name}
-              onChange={handleChange}
-              required
-            />
-            <Input
-              label="Email Address"
-              name="email"
-              type="email"
-              placeholder="you@example.com"
-              value={form.email}
-              onChange={handleChange}
-              required
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              label="Subject"
-              name="subject"
-              placeholder="Brief summary of your issue"
-              value={form.subject}
-              onChange={handleChange}
-              required
-            />
-            <Select
-              label="Category"
-              options={CATEGORY_OPTIONS}
-              value={form.category}
-              onChange={(v) => setForm((prev) => ({ ...prev, category: v as TicketCategory }))}
-              placeholder="Select a category"
-            />
-          </div>
-
-          <Textarea
-            label="Message"
-            name="message"
-            rows={4}
-            placeholder="Tell us how we can help..."
-            value={form.message}
-            onChange={handleChange}
-            required
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-            <Link
-              href="/contact"
-              onClick={onClose}
-              className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
-            >
-              Open full Contact page →
-            </Link>
-            <Button
-              type="submit"
-              isLoading={isSubmitting}
-              leftIcon={<Send className="h-4 w-4" />}
-              tooltip="Submit your message to our support team"
-            >
-              Send Message
-            </Button>
-          </div>
-        </form>
+        <SupportRequestForm
+          key={`support-${openCount}`}
+          surface="contact-modal"
+          pageContext={pageContext}
+          audience={audience}
+          mode={mode === 'callback' ? 'callback' : 'contact'}
+          defaultCategory={defaultCategory}
+          allowHiringEnquiry={hiringAllowed}
+          onChooseHiringEnquiry={() => setView('hiring')}
+          onCaptureStart={hideForCapture}
+          onCaptureEnd={showAfterCapture}
+          onClose={onClose}
+        />
       )}
+
+      <div className="mt-4 border-t border-[var(--border)] pt-3 text-right">
+        <Link
+          href="/contact"
+          onClick={onClose}
+          className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
+        >
+          Open full Contact page →
+        </Link>
+      </div>
     </Modal>
   );
 }

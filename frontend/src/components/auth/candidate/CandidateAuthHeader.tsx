@@ -386,7 +386,12 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
         </div>
       )}
 
-      <ContactModal isOpen={contactOpen} onClose={() => setContactOpen(false)} />
+      <ContactModal
+        isOpen={contactOpen}
+        onClose={() => setContactOpen(false)}
+        audience="candidate"
+        pageContext="auth-header-candidate"
+      />
     </header>
   );
 }

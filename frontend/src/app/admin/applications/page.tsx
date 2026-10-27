@@ -25,6 +25,12 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import { adminService } from '@/services/admin.service';
+import {
+  DataTable,
+  sortParams,
+  type DataTableColumn,
+  type ServerSort,
+} from '@/components/ui/data-table';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { formatDate } from '@/lib/utils';
 
@@ -86,6 +92,7 @@ export default function ApplicationMonitoringPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [sort, setSort] = useState<ServerSort | null>(null);
 
   const filters: Record<string, string | number | undefined> = {
     keyword: keyword || undefined,
@@ -94,6 +101,7 @@ export default function ApplicationMonitoringPage() {
     dateTo: dateTo || undefined,
     page,
     limit: pageSize,
+    ...sortParams(sort),
   };
 
   const { data, isLoading } = useQuery({
@@ -109,6 +117,73 @@ export default function ApplicationMonitoringPage() {
   const applications = data?.data?.items || [];
   const pagination = data?.data;
   const stats = statsData?.data;
+
+  type ApplicationRow = (typeof applications)[number];
+  const columns: DataTableColumn<ApplicationRow>[] = [
+    {
+      id: 'candidate',
+      header: 'Candidate',
+      sortKey: 'candidate',
+      value: (app) => app.candidateName,
+      searchText: (app) => app.candidateEmail,
+      exportValue: (app) => `${app.candidateName} <${app.candidateEmail}>`,
+      headerClassName: 'px-4 py-3',
+      cellClassName: 'px-4 py-3',
+      cell: (app) => (
+        <div>
+          <p className="font-medium text-[var(--text)]">{app.candidateName}</p>
+          <p className="text-xs text-[var(--text-muted)]">{app.candidateEmail}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'jobTitle',
+      header: 'Job Title',
+      sortKey: 'jobTitle',
+      value: (app) => app.jobTitle,
+      headerClassName: 'px-4 py-3',
+      cellClassName: 'px-4 py-3 text-[var(--text)]',
+      cell: (app) => app.jobTitle,
+    },
+    {
+      id: 'company',
+      header: 'Company',
+      sortKey: 'company',
+      value: (app) => app.companyName,
+      headerClassName: 'px-4 py-3',
+      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
+      cell: (app) => app.companyName,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      sortKey: 'status',
+      value: (app) => STATUS_LABELS[app.status] || app.status,
+      headerClassName: 'px-4 py-3',
+      cellClassName: 'px-4 py-3',
+      cell: (app) => (
+        <Badge variant={getStatusVariant(app.status)}>
+          {STATUS_LABELS[app.status] || app.status}
+        </Badge>
+      ),
+    },
+    {
+      id: 'applied',
+      header: 'Applied',
+      type: 'date',
+      sortKey: 'appliedAt',
+      value: (app) => app.appliedAt,
+      headerClassName: 'px-4 py-3',
+      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
+      cell: (app) => (
+        <span className="flex items-center gap-1">
+          <Calendar className="h-3 w-3" />
+          {formatDate(app.appliedAt)}
+        </span>
+      ),
+    },
+  ];
 
   const pieData = stats?.byStatus
     ? Object.entries(stats.byStatus).map(([name, value]) => ({
@@ -298,69 +373,46 @@ export default function ApplicationMonitoringPage() {
 
         {/* Table */}
         <Card>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs font-medium text-[var(--text-muted)] uppercase">
-                  <th className="px-4 py-3">Candidate</th>
-                  <th className="px-4 py-3">Job Title</th>
-                  <th className="px-4 py-3">Company</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Applied</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
+          <DataTable
+            id="admin-applications"
+            mode="server"
+            data={applications}
+            columns={columns}
+            rowKey={(app) => app.id}
+            serverSort={{
+              value: sort,
+              onChange: (next) => {
+                setSort(next);
+                setPage(1);
+              },
+            }}
+            exportCsv="applications"
+            headRowClassName="border-b border-[var(--border)] text-left text-xs font-medium text-[var(--text-muted)] uppercase"
+            rowClassName="border-b border-[var(--border)] transition-colors hover:bg-[var(--bg-secondary)]"
+            renderBodyState={(colSpan) =>
+              isLoading
+                ? Array.from({ length: 5 }).map((_, i) => (
                     <tr key={i} className="border-b border-[var(--border)]">
-                      {Array.from({ length: 5 }).map((_, j) => (
+                      {Array.from({ length: colSpan }).map((_, j) => (
                         <td key={j} className="px-4 py-3">
                           <Skeleton className="h-4 w-24" />
                         </td>
                       ))}
                     </tr>
                   ))
-                ) : applications.length > 0 ? (
-                  applications.map((app) => (
-                    <tr
-                      key={app.id}
-                      className="border-b border-[var(--border)] transition-colors hover:bg-[var(--bg-secondary)]"
-                    >
-                      <td className="px-4 py-3">
-                        <div>
-                          <p className="font-medium text-[var(--text)]">{app.candidateName}</p>
-                          <p className="text-xs text-[var(--text-muted)]">{app.candidateEmail}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text)]">{app.jobTitle}</td>
-                      <td className="px-4 py-3 text-[var(--text-secondary)]">{app.companyName}</td>
-                      <td className="px-4 py-3">
-                        <Badge variant={getStatusVariant(app.status)}>
-                          {STATUS_LABELS[app.status] || app.status}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-muted)]">
-                        <span className="flex items-center gap-1">
-                          <Calendar className="h-3 w-3" />
-                          {formatDate(app.appliedAt)}
-                        </span>
+                : applications.length === 0 && (
+                    <tr>
+                      <td colSpan={colSpan} className="px-4 py-12 text-center">
+                        <EmptyState
+                          icon={FileText}
+                          title="No applications found"
+                          description="There are no applications matching your filters."
+                        />
                       </td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center">
-                      <EmptyState
-                        icon={FileText}
-                        title="No applications found"
-                        description="There are no applications matching your filters."
-                      />
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                  )
+            }
+          />
         </Card>
 
         {/* Pagination */}

@@ -6,7 +6,9 @@ import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { sessionService } from './session.service';
+import logger from '../config/logger';
 import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
+import { listOrderBy, type ListSort } from '../utils/list-sort';
 
 /**
  * Take a job out of Cloud Talent (a no-op when Talent is off), in the
@@ -29,7 +31,11 @@ const VALID_AUDIT_ACTIONS = new Set([
   'CREATE_USER',
   'UPDATE_USER_PROFILE',
   'SEND_PASSWORD_RESET_OTP',
+  'SEND_PASSWORD_RESET_LINK',
   'ADMIN_RESET_PASSWORD',
+  // Admin roles: created or changed in Admin Control Centre, or by a deploy
+  'ADMIN_ROLE_CREATE',
+  'ADMIN_ROLE_UPDATE',
   'DEACTIVATE_USER',
   'UPLOAD_USER_AVATAR',
   'REMOVE_USER_AVATAR',
@@ -49,12 +55,115 @@ const VALID_AUDIT_ACTIONS = new Set([
   'VERIFICATION_REQUEST_CHANGES',
   'VERIFICATION_ESCALATE',
   'VERIFICATION_LEVEL_APPROVE',
+  'VERIFICATION_REVOKE',
+  'VERIFICATION_SLA_SET',
+  'VERIFICATION_CHAIN_SET',
+  'VERIFICATION_CHAIN_CLEAR',
+  'VERIFICATION_DOCUMENT_VIEW',
   'EMPLOYMENT_VERIFICATION_CONTACT',
   'TICKET_ASSIGN',
   'TICKET_STATUS_CHANGE',
+  // Help desk (25 Oct 2026)
+  'TICKET_TRIAGE',
+  'TICKET_MERGE',
+  'TICKET_SPAM',
+  'TICKET_CONVERT_ENQUIRY',
+  'TICKET_BULK_UPDATE',
+  'TICKET_CREATE_FOR_REQUESTER',
+  'SUPPORT_MACRO_CREATE',
+  'SUPPORT_MACRO_UPDATE',
+  'SUPPORT_MACRO_DELETE',
+  'SUPPORT_RULE_CREATE',
+  'SUPPORT_RULE_UPDATE',
+  'SUPPORT_RULE_DELETE',
+  'SUPPORT_SETTINGS_UPDATE',
+  'CONTACT_MESSAGE_DELETE',
+  'HIRING_ENQUIRY_STATUS',
+  'HIRING_ENQUIRY_ASSIGN',
+  'HIRING_ENQUIRY_FOLLOW_UP',
+  'HIRING_ENQUIRY_NOTE',
+  'HIRING_ENQUIRY_EMAIL',
+  'HIRING_ENQUIRY_UPDATE',
+  'HIRING_ENQUIRY_LINK',
   'UPDATE_COMPANY_PROFILE',
   // A candidate revealed a job's HR number (Call HR / WhatsApp HR).
   'JOB_HR_CONTACT_REVEALED',
+  // Company claims
+  'COMPANY_CLAIM_DECISION',
+  'COMPANY_CLAIM_NOTE',
+  'COMPANY_CLAIM_LINK_RESENT',
+  'COMPANY_CLAIM_COMPLETED',
+  'COMPANY_CLAIM_ACCOUNT_TAKEN_OVER',
+  'COMPANY_REGISTRATION_MATCH_DECISION',
+  // Company integrity (26 Oct 2026)
+  'COMPANY_INTEGRITY_CASE_CREATE',
+  'COMPANY_INTEGRITY_CASE_DECISION',
+  'COMPANY_INTEGRITY_NOTE',
+  'COMPANY_INTEGRITY_SEVERITY',
+  'COMPANY_INTEGRITY_HOLD',
+  'COMPANY_INTEGRITY_HOLD_CLEARED',
+  'COMPANY_INTEGRITY_RESTRICT',
+  'COMPANY_INTEGRITY_LIFT',
+  'COMPANY_INTEGRITY_SUSPEND_OWNER',
+  'COMPANY_INTEGRITY_MERGE',
+  'COMPANY_INTEGRITY_SETTINGS_UPDATE',
+  'COMPANY_INTEGRITY_SWEEP_RUN',
+  'COMPANY_IDENTITY_BLOCK_ADD',
+  'COMPANY_IDENTITY_BLOCK_REMOVE',
+  'COMPANY_IDENTITY_ALERT_RESPONSE',
+  'COMPANY_REPORT_SUBMITTED',
+  'COMPANY_JOIN_REQUEST_APPROVED',
+  'COMPANY_JOIN_REQUEST_DECLINED',
+  // Employer teams (27 Oct 2026): the company's people, then Hire Adda's support team
+  'TEAM_INVITE_SENT',
+  'TEAM_INVITE_RESENT',
+  'TEAM_INVITE_UPDATED',
+  'TEAM_INVITE_REVOKED',
+  'TEAM_INVITE_ACCEPTED',
+  'TEAM_INVITE_DECLINED',
+  'TEAM_REQUESTER_BLOCKED',
+  'TEAM_REQUESTER_UNBLOCKED',
+  'TEAM_ROLE_CHANGED',
+  'TEAM_MEMBER_SUSPENDED',
+  'TEAM_MEMBER_REACTIVATED',
+  'TEAM_MEMBER_REMOVED',
+  'TEAM_MEMBER_LEFT',
+  'TEAM_OWNERSHIP_TRANSFERRED',
+  'SUPER_ADMIN_TEAM_ROLE_CHANGED',
+  'SUPER_ADMIN_TEAM_INVITE_UPDATED',
+  'SUPER_ADMIN_TEAM_INVITE_REVOKED',
+  'SUPER_ADMIN_TEAM_MEMBER_SUSPENDED',
+  'SUPER_ADMIN_TEAM_MEMBER_REACTIVATED',
+  'SUPER_ADMIN_TEAM_FORCE_REVOKE',
+  'SUPER_ADMIN_TEAM_OWNERSHIP_TRANSFERRED',
+  'SUPER_ADMIN_TEAM_REQUESTER_UNBLOCKED',
+  'SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED',
+  'TEAM_MEMBER_FORCE_REVOKE',
+  // Assisted hiring (27 Oct 2026): Hire Adda's team working a request
+  'ASSISTED_HIRING_CREATED',
+  'ASSISTED_HIRING_CLAIMED',
+  'ASSISTED_HIRING_ASSIGNED',
+  'ASSISTED_HIRING_UNASSIGNED',
+  'ASSISTED_HIRING_BRIEF_UPDATED',
+  'ASSISTED_HIRING_CALL_SCHEDULED',
+  'ASSISTED_HIRING_CALL_RESCHEDULED',
+  'ASSISTED_HIRING_CALL_HELD',
+  'ASSISTED_HIRING_CALL_NO_SHOW',
+  'ASSISTED_HIRING_SOURCING_STARTED',
+  'ASSISTED_HIRING_PROFILE_ADDED',
+  'ASSISTED_HIRING_PROFILE_UPDATED',
+  'ASSISTED_HIRING_PROFILES_REORDERED',
+  'ASSISTED_HIRING_CV_UPLOADED',
+  'ASSISTED_HIRING_PROFILE_REMOVED',
+  'ASSISTED_HIRING_DELIVERED',
+  'ASSISTED_HIRING_COMPLETED',
+  'ASSISTED_HIRING_CANCELLED',
+  'ASSISTED_HIRING_EXTENDED',
+  'ASSISTED_HIRING_NOTE',
+  'ASSISTED_HIRING_MESSAGE',
+  'ASSISTED_HIRING_JOB_LINKED',
+  'ASSISTED_HIRING_JOB_UNLINKED',
+  'ASSISTED_HIRING_SETTINGS_UPDATED',
 ]);
 
 /**
@@ -83,12 +192,25 @@ const SOCIAL_LINK_ALIASES: Record<string, string> = {
 
 const VALID_AUDIT_ENTITIES = new Set([
   'User',
+  'AdminRole',
   'CandidateProfile',
   'CompanyProfile',
   'JobPost',
   'JobApplication',
   'Verification',
   'SupportTicket',
+  'TicketMacro',
+  'TicketAutomationRule',
+  'HiringEnquiry',
+  'ContactMessage',
+  'SystemConfig',
+  'CompanyClaim',
+  'CompanyRegistrationMatch',
+  'CompanyIdentityCase',
+  'CompanyIdentityBlock',
+  'CompanyJoinRequest',
+  'EmployerTeamMember',
+  'AssistedHiringRequest',
 ]);
 
 export class AdminService {
@@ -204,7 +326,8 @@ export class AdminService {
      *
      * Omitted for super-admins, who see both.
      */
-    allowedRoles?: Role[]
+    allowedRoles?: Role[],
+    sort?: ListSort
   ) {
     const skip = (page - 1) * limit;
 
@@ -302,6 +425,8 @@ export class AdminService {
           role: true,
           firstName: true,
           lastName: true,
+          // The list showed initials only: the picture was never selected
+          avatar: true,
           isActive: true,
           isSuspended: true,
           mfaEnabled: true,
@@ -312,15 +437,38 @@ export class AdminService {
           lastActiveAt: true,
           createdAt: true,
           candidateProfile: {
-            select: { profileCompleteness: true },
+            select: { profileCompleteness: true, profileImage: true },
           },
           companyProfile: {
-            select: { id: true, accountType: true, hiringType: true },
+            // An employer's picture is the company logo
+            select: {
+              id: true,
+              accountType: true,
+              hiringType: true,
+              companyName: true,
+              logo: true,
+              isVerified: true,
+            },
           },
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: listOrderBy<Prisma.UserOrderByWithRelationInput>(
+          sort,
+          {
+            name: (o) => [{ firstName: o }, { lastName: o }],
+            email: (o) => ({ email: o }),
+            role: (o) => ({ role: o }),
+            // Active, then inactive, then suspended (and back)
+            status: (o) => [{ isSuspended: o }, { isActive: o === 'asc' ? 'desc' : 'asc' }],
+            verified: (o) => ({ isEmailVerified: o }),
+            lastLoginAt: (o) => ({ lastLoginAt: { sort: o, nulls: 'last' } }),
+            lastActiveAt: (o) => ({ lastActiveAt: { sort: o, nulls: 'last' } }),
+            createdAt: (o) => ({ createdAt: o }),
+          },
+          { createdAt: 'desc' },
+          (o) => ({ id: o })
+        ),
       }),
       prisma.user.count({ where }),
     ]);
@@ -341,9 +489,27 @@ export class AdminService {
     if (user.role === Role.SUPER_ADMIN) {
       throw new AppError('Cannot delete a super admin', 403);
     }
+    // An employer's team seats end first; an owner with a team is refused
+    // (move the company to a member: Super Admin → Teams). The company's
+    // Assisted Hiring requests they bought stay with the company.
+    let afterDelete: (() => Promise<void>) | null = null;
+    if (user.role === Role.EMPLOYER) {
+      const { releaseSeatsForDeletedAccount } = await import('./team.service');
+      await releaseSeatsForDeletedAccount(userId);
+      const { prepareAccountDeletion } = await import('./assisted-hiring.service');
+      afterDelete = await prepareAccountDeletion(userId);
+    }
     // Signed out everywhere first, so open tabs are told before the account goes.
     await sessionService.endAllForAccount(userId, 'account_deleted');
     await prisma.user.delete({ where: { id: userId } });
+    if (afterDelete) {
+      await afterDelete().catch((err: unknown) =>
+        logger.warn('Assisted hiring CV cleanup after account deletion failed', {
+          userId,
+          err: err instanceof Error ? err.message : err,
+        })
+      );
+    }
   }
 
   /**
@@ -354,11 +520,31 @@ export class AdminService {
     // event, and a later sync never undoes the decision).
     const origin = await prisma.jobPost.findUnique({
       where: { id: jobId },
-      select: { origin: true },
+      select: {
+        origin: true,
+        status: true,
+        company: { select: { companyName: true, integrityStatus: true } },
+      },
     });
     if (origin?.origin === JobOrigin.EXTERNAL) {
       const { moderateExternalJob } = await import('../ingest/admin/moderation');
       return moderateExternalJob(jobId, status, adminId);
+    }
+    if (origin) {
+      // Company integrity: a native job is paused only by a hold or a
+      // restriction (clearing it reopens exactly those), and a held or
+      // restricted company's job doesn't go live one by one
+      if (status === JobStatus.PAUSED) {
+        throw new AppError(
+          "Native jobs can't be paused from moderation: they pause only while their company is held or restricted (Company Integrity). Close the job instead.",
+          400,
+          'PAUSE_NOT_ALLOWED'
+        );
+      }
+      if (status === JobStatus.OPEN && origin.status !== JobStatus.OPEN) {
+        const { assertAdminCanPublish } = await import('./company-integrity.service');
+        assertAdminCanPublish(origin.company);
+      }
     }
     // Approving a never-published job makes it live now; closing records when
     // and why, reopening clears it (utils/job-publish.ts).
@@ -411,10 +597,10 @@ export class AdminService {
     // Signed out everywhere at once, not on each device's next request.
     await sessionService.endAllForAccount(userId, 'account_suspended');
 
-    // Notify the suspended user
+    // Notify the suspended user (the reason was being dropped here)
     void import('./notification.service')
       .then(({ notificationService }) => {
-        return notificationService.notifyUserSuspended(userId);
+        return notificationService.notifyUserSuspended(userId, reason);
       })
       .catch(() => {});
 
@@ -540,7 +726,35 @@ export class AdminService {
       },
     });
     if (!user) throw new AppError('User not found', 404);
-    if (!scope) return user;
+
+    // Employer teams: the seats this account holds or held (the company it
+    // works in when it owns none), newest first
+    const teamSeats =
+      user.role === Role.EMPLOYER
+        ? (
+            await prisma.employerTeamMember.findMany({
+              where: { userId, status: { in: ['ACTIVE', 'SUSPENDED', 'REVOKED'] } },
+              orderBy: [{ status: 'asc' }, { joinedAt: 'desc' }],
+              take: 10,
+              select: {
+                id: true,
+                role: true,
+                status: true,
+                title: true,
+                joinedAt: true,
+                revokedAt: true,
+                company: { select: { id: true, companyName: true, slug: true, userId: true } },
+              },
+            })
+          )
+            // The owner's own historical seat (after a handover) isn't a membership
+            .filter((seat) => seat.company.userId !== userId)
+            .map(({ company, ...seat }) => ({
+              ...seat,
+              company: { id: company.id, companyName: company.companyName, slug: company.slug },
+            }))
+        : [];
+    if (!scope) return { ...user, teamSeats };
 
     // Drop rather than blank the whole profile so the client can tell
     // "no profile on this account" (null) from "you may not read it"
@@ -548,6 +762,7 @@ export class AdminService {
     const { candidateProfile, companyProfile, ...rest } = user;
     return {
       ...rest,
+      teamSeats,
       candidateProfile: scope.candidateProfile ? candidateProfile : undefined,
       candidateProfileRedacted: !scope.candidateProfile && candidateProfile != null,
       companyProfile: scope.companyProfile
@@ -652,6 +867,7 @@ export class AdminService {
     startDate?: string;
     endDate?: string;
     requesterRole?: Role;
+    sort?: ListSort;
   }) {
     const page = filters.page || 1;
     const cappedLimit = Math.min(filters.limit || 20, 100);
@@ -689,7 +905,19 @@ export class AdminService {
       prisma.auditLog.findMany({
         where,
         include: { user: { select: { email: true, firstName: true, lastName: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: listOrderBy<Prisma.AuditLogOrderByWithRelationInput>(
+          filters.sort,
+          {
+            createdAt: (o) => ({ createdAt: o }),
+            action: (o) => ({ action: o }),
+            entity: (o) => ({ entity: o }),
+            entityId: (o) => ({ entityId: { sort: o, nulls: 'last' } }),
+            user: (o) => ({ user: { email: o } }),
+            ipAddress: (o) => ({ ipAddress: { sort: o, nulls: 'last' } }),
+          },
+          { createdAt: 'desc' },
+          (o) => ({ id: o })
+        ),
         skip,
         take: cappedLimit,
       }),
@@ -1030,6 +1258,7 @@ export class AdminService {
     dateTo?: string;
     page?: number;
     limit?: number;
+    sort?: ListSort;
   }) {
     const page = filters.page || 1;
     const limit = filters.limit || 10;
@@ -1058,11 +1287,27 @@ export class AdminService {
           job: { select: { id: true, title: true, company: { select: { companyName: true } } } },
           candidate: {
             select: {
+              headline: true,
               user: { select: { id: true, email: true, firstName: true, lastName: true } },
             },
           },
         },
-        orderBy: { appliedAt: 'desc' },
+        orderBy: listOrderBy<Prisma.JobApplicationOrderByWithRelationInput>(
+          filters.sort,
+          {
+            candidate: (o) => [
+              { candidate: { user: { firstName: o } } },
+              { candidate: { user: { lastName: o } } },
+            ],
+            jobTitle: (o) => ({ job: { title: o } }),
+            company: (o) => ({ job: { company: { companyName: o } } }),
+            status: (o) => ({ status: o }),
+            appliedAt: (o) => ({ appliedAt: o }),
+            matchScore: (o) => ({ matchScore: { sort: o, nulls: 'last' } }),
+          },
+          { appliedAt: 'desc' },
+          (o) => ({ id: o })
+        ),
         skip,
         take: limit,
       }),
@@ -1080,6 +1325,9 @@ export class AdminService {
           [a.candidate.user.firstName, a.candidate.user.lastName].filter(Boolean).join(' ') ||
           'Unknown',
         candidateEmail: a.candidate.user.email,
+        // The job page's Applications tab shows these beside the name
+        candidateHeadline: a.candidate.headline,
+        matchScore: a.matchScore,
       })),
       total,
       page,
@@ -1126,7 +1374,7 @@ export class AdminService {
   /**
    * Get candidate's job applications with pagination
    */
-  async getUserApplications(userId: string, page = 1, limit = 20) {
+  async getUserApplications(userId: string, page = 1, limit = 20, sort?: ListSort) {
     const skip = (page - 1) * limit;
 
     // Verify user exists and is a candidate
@@ -1162,7 +1410,18 @@ export class AdminService {
             },
           },
         },
-        orderBy: { appliedAt: 'desc' },
+        orderBy: listOrderBy<Prisma.JobApplicationOrderByWithRelationInput>(
+          sort,
+          {
+            appliedAt: (o) => ({ appliedAt: o }),
+            jobTitle: (o) => ({ job: { title: o } }),
+            company: (o) => ({ job: { company: { companyName: o } } }),
+            status: (o) => ({ status: o }),
+            matchScore: (o) => ({ matchScore: { sort: o, nulls: 'last' } }),
+          },
+          { appliedAt: 'desc' },
+          (o) => ({ id: o })
+        ),
         skip,
         take: limit,
       }),
@@ -1183,7 +1442,7 @@ export class AdminService {
   /**
    * Get employer's job posts with pagination
    */
-  async getUserJobs(userId: string, page = 1, limit = 20) {
+  async getUserJobs(userId: string, page = 1, limit = 20, sort?: ListSort) {
     const skip = (page - 1) * limit;
 
     // Verify user exists and is an employer
@@ -1216,7 +1475,18 @@ export class AdminService {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: listOrderBy<Prisma.JobPostOrderByWithRelationInput>(
+          sort,
+          {
+            createdAt: (o) => ({ createdAt: o }),
+            title: (o) => ({ title: o }),
+            status: (o) => ({ status: o }),
+            applications: (o) => ({ applications: { _count: o } }),
+            saved: (o) => ({ savedBy: { _count: o } }),
+          },
+          { createdAt: 'desc' },
+          (o) => ({ id: o })
+        ),
         skip,
         take: limit,
       }),
@@ -1241,6 +1511,10 @@ export class AdminService {
 
   /**
    * Get user's verification requests
+   *
+   * Without the evidence: this tab is gated on the account's activity grant,
+   * not on `verifications.documents.view`, and it handed out each request's
+   * document URL. Documents open from the verification queue instead.
    */
   async getUserVerifications(userId: string, page = 1, limit = 20) {
     const skip = (page - 1) * limit;
@@ -1251,65 +1525,48 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
+        include: {
+          reviewer: { select: { id: true, firstName: true, lastName: true, email: true } },
+        },
       }),
       prisma.verificationRequest.count({ where: { userId } }),
     ]);
 
+    const { requestData } = await import('./verification.service');
+    const items = verifications.map(
+      ({ documentUrl, documentKey, documentSha256: _sha, data, ...rest }) => ({
+        ...rest,
+        data: requestData(data),
+        documentUrl: null,
+        hasDocument: Boolean(documentKey || documentUrl),
+      })
+    );
+
     const totalPages = Math.ceil(total / limit) || 1;
-    return { items: verifications, total, page, limit, totalPages, hasMore: page < totalPages };
+    return { items, total, page, limit, totalPages, hasMore: page < totalPages };
   }
 
   /**
    * Approve/reject verification request
+   *
+   * The user-detail page's Verification tab. It used to write the status
+   * itself: an approval there never granted the company badge, and it could
+   * overwrite a request someone had already decided. It now decides through
+   * the verification service, exactly like the verification queue.
    */
   async updateVerificationStatus(
     verificationId: string,
-    status: 'APPROVED' | 'REJECTED',
+    status: 'APPROVED' | 'REJECTED' | 'REQUESTED_CHANGES',
     adminId: string,
     reason?: string
   ) {
-    const verification = await prisma.verificationRequest.findUnique({
-      where: { id: verificationId },
-    });
-    if (!verification) throw new AppError('Verification request not found', 404);
-
-    await prisma.$transaction([
-      prisma.verificationRequest.update({
-        where: { id: verificationId },
-        data: {
-          status,
-          reviewedBy: adminId,
-          reviewedAt: new Date(),
-          adminComments: reason || null,
-        },
-      }),
-      prisma.auditLog.create({
-        data: {
-          action: `VERIFICATION_${status}`,
-          entity: 'VerificationRequest',
-          entityId: verificationId,
-          performedBy: adminId,
-          details: { userId: verification.userId, type: verification.type, reason },
-        },
-      }),
-    ]);
-
-    // Fire-and-forget notification
-    void import('./notification.service')
-      .then(({ notificationService }) =>
-        notificationService.send({
-          userId: verification.userId,
-          title: `Verification ${status === 'APPROVED' ? 'Approved' : 'Rejected'}`,
-          message:
-            status === 'APPROVED'
-              ? 'Your verification request has been approved.'
-              : `Your verification request was rejected. ${reason || ''}`,
-          type: status === 'APPROVED' ? ('SUCCESS' as any) : ('WARNING' as any),
-          category: 'verification',
-          channels: ['in_app', 'email'],
-        })
-      )
-      .catch(() => {});
+    const { verificationService } = await import('./verification.service');
+    return verificationService.reviewVerification(
+      verificationId,
+      adminId,
+      status as VerificationStatus,
+      reason
+    );
   }
 
   /**

@@ -244,7 +244,8 @@ disaster recovery.
 
 - [5.1 The company profile](#51-the-company-profile)
 - [5.2 Company verification](#52-company-verification)
-- [5.3 Multi-seat teams](#53-multi-seat-teams)
+- [5.2a Company integrity: duplicates and impersonation](#52a-company-integrity-duplicates-and-impersonation)
+- [5.3 Employer teams (multi-seat)](#53-employer-teams-multi-seat)
 - [5.4 The CV database (Talent Vault)](#54-the-cv-database-talent-vault)
 - [5.5 Unlock economics](#55-unlock-economics)
 - [5.6 Saved candidates and candidate lists](#56-saved-candidates-and-candidate-lists)
@@ -540,7 +541,7 @@ disaster recovery.
 - [17.44 Super-admin user and platform management — `routes/super-admin.routes.ts` → `super-admin.controller.ts`, `admin.controller.ts`, `super-admin-jobs.controller.ts`](#1744-super-admin-user-and-platform-management-routessuper-adminroutests-super-admincontrollerts-admincontrollerts-super-admin-jobscontrollerts)
 - [17.45 Super-admin: employer teams — `routes/super-admin-teams.routes.ts` → `super-admin-teams.controller.ts`](#1745-super-admin-employer-teams-routessuper-admin-teamsroutests-super-admin-teamscontrollerts)
 - [17.46 Super-admin: vendor directory — `routes/super-admin-vendors.routes.ts` → `super-admin-vendors.controller.ts`](#1746-super-admin-vendor-directory-routessuper-admin-vendorsroutests-super-admin-vendorscontrollerts)
-- [17.47 Super-admin: assisted hiring desk — `routes/super-admin-assisted-hiring.routes.ts` → `assisted-hiring.controller.ts`](#1747-super-admin-assisted-hiring-desk-routessuper-admin-assisted-hiringroutests-assisted-hiringcontrollerts)
+- [17.47 Super-admin: assisted hiring desk — `routes/super-admin-assisted-hiring.routes.ts` → `super-admin-assisted-hiring.controller.ts`](#1747-super-admin-assisted-hiring-desk-routessuper-admin-assisted-hiringroutests-super-admin-assisted-hiringcontrollerts)
 - [17.48 Super-admin: curated listings CMS — `routes/super-admin-curated.routes.ts` → `super-admin-curated.controller.ts`](#1748-super-admin-curated-listings-cms-routessuper-admin-curatedroutests-super-admin-curatedcontrollerts)
 - [17.49 Super-admin: follow graph — `routes/super-admin-follows.routes.ts` → `super-admin-follows.controller.ts`](#1749-super-admin-follow-graph-routessuper-admin-followsroutests-super-admin-followscontrollerts)
 - [17.50 Super-admin: resume watermark toolkit — `routes/super-admin-resume-watermark.routes.ts` → `super-admin-resume-watermark.controller.ts`](#1750-super-admin-resume-watermark-toolkit-routessuper-admin-resume-watermarkroutests-super-admin-resume-watermarkcontrollerts)
@@ -834,6 +835,7 @@ disaster recovery.
 - [30.10 Audit logs — `/admin/audit-logs`](#3010-audit-logs-adminaudit-logs)
 - [30.11 Verification review — `/admin/verifications`](#3011-verification-review-adminverifications)
 - [30.12 Support tickets — `/admin/tickets`](#3012-support-tickets-admintickets)
+- [30.13 Admin data tables](#3013-admin-data-tables)
 
 **[31. Design System, Component Library and Accessibility](#31-design-system-component-library-and-accessibility)**
 
@@ -1254,7 +1256,7 @@ PostgreSQL 16 via Prisma 7.3 with the `@prisma/adapter-pg` driver adapter. The s
 | Identity & security      | `User`, `RefreshToken`, `Session`, `AuditLog`, `WebAuthnCredential`, `KnownDevice`, `LoginLocation`, `MfaTrustedDevice`, `UserConsent`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Candidate                | `CandidateProfile`, `SavedJob`, `SavedSearch`, `JobAlert`, `DismissedRecommendation`, `ProfileView`, `SearchHistory`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Employer & company       | `CompanyProfile`, `EmployerTeamMember`, `CompanyFollow`, `CompanyReview`, `CompanyReviewVote`, `CompanyReviewReport`, `CompanyReviewAggregate`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Jobs & hiring            | `JobPost`, `JobApplication`, `ScreeningQuestion`, `ScreeningAnswer`, `JobTemplate`, `JobCandidateMatch`, `CuratedListing`, `SavedCandidate`, `CandidateList`, `CandidateListMember`, `AssistedHiringRequest`, `AssistedHiringMatchedProfile`                                                                                                                                                                                                                                                                                                                                   |
+| Jobs & hiring            | `JobPost`, `JobApplication`, `ScreeningQuestion`, `ScreeningAnswer`, `JobTemplate`, `JobCandidateMatch`, `CuratedListing`, `SavedCandidate`, `CandidateList`, `CandidateListMember`, `AssistedHiringRequest`, `AssistedHiringMatchedProfile`, `AssistedHiringEvent`                                                                                                                                                                                                                                                                                                            |
 | Vendor                   | `VendorProfile`, `VendorReview`, `VendorLead`, `SavedVendorJob`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Verification & support   | `VerificationRequest`, `SupportTicket`, `TicketMessage`, `ContactMessage`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Notifications & delivery | `Notification`, `PushSubscription`, `DeviceToken`, `WebhookEndpoint`, `WebhookDelivery`, `SmsMessage`, `SmsOptOut`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -1313,65 +1315,70 @@ Global BullMQ defaults come from env: `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS` (3),
 
 All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. Each `*.queue.ts` declares its jobs with `scheduleRecurring(name, pattern, opts)`; `initializeWorkers()` then calls `syncRecurringJobs()`, which upserts one BullMQ job scheduler per job (the name is its id, so a re-timed job updates in place) and deletes those listed as retired (`RETIRED_RECURRING_JOBS`). A scheduler the running version doesn't know is left alone: mid-deploy it is usually a job a newer version just added.
 
-| Job name                           | Cron           | What it does                                                        |
-| :--------------------------------- | :------------- | :------------------------------------------------------------------ |
-| `wa-run-scheduled-campaigns`       | `* * * * *`    | Launch WhatsApp campaigns whose `scheduledAt` has arrived           |
-| `wa-scheduled-tick`                | `* * * * *`    | Dispatch due scheduled WhatsApp messages                            |
-| `email-run-scheduled-campaigns`    | `* * * * *`    | Launch due email campaigns                                          |
-| `email-scheduled-tick`             | `* * * * *`    | Dispatch due send-later inbox replies                               |
-| `payment-status-sweep`             | `*/5 * * * *`  | Poll Razorpay for unresolved payments                               |
-| `check-scheduled-jobs`             | `*/5 * * * *`  | Publish jobs whose scheduled publish time arrived                   |
-| `flush-view-counters`              | `*/5 * * * *`  | Flush Redis view counters into Postgres                             |
-| `webhook-retry-sweep`              | `*/5 * * * *`  | Re-enqueue failed webhook deliveries                                |
-| `wa-event-recovery`                | `*/5 * * * *`  | Heal missed WhatsApp webhook events                                 |
-| `wa-drip-tick`                     | `*/5 * * * *`  | Advance WhatsApp drip sequences                                     |
-| `email-drip-tick`                  | `*/5 * * * *`  | Advance email SEQUENCE recipients                                   |
-| `process-payment-retries`          | `*/10 * * * *` | Run the `PaymentRetrySchedule` ladder                               |
-| `pbac-sweep-locks`                 | `*/10 * * * *` | Expire stale `ResourceLock` rows                                    |
-| `wa-campaign-recovery`             | `*/10 * * * *` | Complete or re-batch stuck RUNNING WhatsApp campaigns               |
-| `email-campaign-recovery`          | `*/10 * * * *` | Same for email campaigns                                            |
-| `email-bulk-cleanup`               | `*/10 * * * *` | Sweep expired `EmailBulkUndo` snapshots and old `EmailBulkJob` rows |
-| `check-sla-breaches`               | `*/15 * * * *` | Support-ticket SLA monitor                                          |
-| `wa-sync-channel-health`           | `*/15 * * * *` | Refresh `WaChannelHealthSnapshot`                                   |
-| `search-history-sweep`             | `*/30 * * * *` | Prune and roll up `SearchHistory`                                   |
-| `subscription-renewal-precheck`    | `*/30 * * * *` | Pre-flight subscription renewals                                    |
-| `process-alerts`                   | `0 * * * *`    | Fire matching `JobAlert` rows                                       |
-| `sweep-expired-entitlements`       | `15 * * * *`   | Expire lapsed `Entitlement` rows                                    |
-| `expire-pending-orders`            | `15 * * * *`   | Close orders past `BILLING_ORDER_EXPIRY_MINUTES`                    |
-| `search-integrity-check`           | `17 * * * *`   | Compare each search index with the database; queue repairs          |
-| `pbac-sweep-grants`                | `25 * * * *`   | Expire timed `AdminPermissionGrant` rows                            |
-| `vendor-lead-expiry-sweep`         | `0 * * * *`    | Expire unclaimed `VendorLead` rows                                  |
-| `wa-recurring-tick`                | `0 * * * *`    | Re-run recurring WhatsApp campaigns                                 |
-| `email-recurring-tick`             | `0 * * * *`    | Re-run recurring email campaigns                                    |
-| `check-expired-jobs`               | `0 */6 * * *`  | Auto-expire `JobPost` rows past validity                            |
-| `wa-sync-templates`                | `0 */6 * * *`  | Pull template approval status from Meta                             |
-| `refresh-industry-averages`        | `0 */6 * * *`  | Recompute mean review rating per industry                           |
-| `sweep-review-aggregates`          | `0 */12 * * *` | Re-enqueue `CompanyReviewAggregate` rows older than 24 h            |
-| `auto-renew-one-time-plans`        | `30 0 * * *`   | Auto-renew one-time plan purchases                                  |
-| `db-backup`                        | `0 2 * * *`    | `pg_dump` → Cloudflare R2                                           |
-| `cleanup-tokens`                   | `0 3 * * *`    | Delete expired refresh/verification tokens                          |
-| `send-billing-reminders`           | `30 3 * * *`   | Upcoming-charge and dunning notices                                 |
-| `wa-prune-retention`               | `30 3 * * *`   | Prune WhatsApp events past retention                                |
-| `email-prune-retention`            | `45 3 * * *`   | Prune email events, logs and inbound past retention                 |
-| `email-deliverability-verify`      | `15 4 * * *`   | Verify default sender SPF/DKIM/DMARC                                |
-| `backup-cleanup`                   | `0 4 * * 0`    | Weekly (Sunday) deletion of old R2 backups                          |
-| `export-cleanup`                   | `0 5 * * *`    | Delete expired CSV/XLSX/ZIP exports from R2                         |
-| `send-job-recommendations`         | `30 8 * * *`   | Daily candidate job-recommendation digest                           |
-| `digest-saved-jobs-closing`        | `45 8 * * *`   | Saved jobs about to close                                           |
-| `send-expiration-warnings`         | `0 9 * * *`    | Plan/job expiry warnings                                            |
-| `send-weekly-digest`               | `0 9 * * 1`    | Monday weekly digest                                                |
-| `digest-applications-awaiting`     | `15 9 * * *`   | Applications awaiting employer review                               |
-| `send-engagement-nudges`           | `30 9 * * *`   | Job engagement nudges                                               |
-| `digest-followed-companies`        | `45 9 * * *`   | Followed companies hiring                                           |
-| `send-review-reminders`            | `0 10 * * *`   | Ask for a company review                                            |
-| `send-profile-reminders`           | `0 10 * * 1`   | Monday profile-completion nudges                                    |
-| `check-stale-profiles`             | `0 10 * * 1`   | Monday stale-profile sweep                                          |
-| `digest-candidate-recommendations` | `15 10 * * *`  | Employer candidate recommendations                                  |
-| `digest-cv-search-alerts`          | `45 10 * * *`  | CV saved-search alerts                                              |
-| `digest-profile-views`             | `15 11 * * *`  | Profile-view digest                                                 |
-| `sync-settlements`                 | `30 20 * * *`  | Pull Razorpay settlements                                           |
-| `sync-disputes`                    | `30 21 * * *`  | Pull Razorpay disputes                                              |
-| `search-suggestions-rebuild`       | `30 21 * * *`  | Rebuild autocomplete terms and counts with no downtime              |
+| Job name                           | Cron              | What it does                                                         |
+| :--------------------------------- | :---------------- | :------------------------------------------------------------------- |
+| `wa-run-scheduled-campaigns`       | `* * * * *`       | Launch WhatsApp campaigns whose `scheduledAt` has arrived            |
+| `wa-scheduled-tick`                | `* * * * *`       | Dispatch due scheduled WhatsApp messages                             |
+| `email-run-scheduled-campaigns`    | `* * * * *`       | Launch due email campaigns                                           |
+| `email-scheduled-tick`             | `* * * * *`       | Dispatch due send-later inbox replies                                |
+| `payment-status-sweep`             | `*/5 * * * *`     | Poll Razorpay for unresolved payments                                |
+| `check-scheduled-jobs`             | `*/5 * * * *`     | Publish jobs whose scheduled publish time arrived                    |
+| `flush-view-counters`              | `*/5 * * * *`     | Flush Redis view counters into Postgres                              |
+| `webhook-retry-sweep`              | `*/5 * * * *`     | Re-enqueue failed webhook deliveries                                 |
+| `wa-event-recovery`                | `*/5 * * * *`     | Heal missed WhatsApp webhook events                                  |
+| `wa-drip-tick`                     | `*/5 * * * *`     | Advance WhatsApp drip sequences                                      |
+| `email-drip-tick`                  | `*/5 * * * *`     | Advance email SEQUENCE recipients                                    |
+| `process-payment-retries`          | `*/10 * * * *`    | Run the `PaymentRetrySchedule` ladder                                |
+| `pbac-sweep-locks`                 | `*/10 * * * *`    | Expire stale `ResourceLock` rows                                     |
+| `wa-campaign-recovery`             | `*/10 * * * *`    | Complete or re-batch stuck RUNNING WhatsApp campaigns                |
+| `email-campaign-recovery`          | `*/10 * * * *`    | Same for email campaigns                                             |
+| `email-bulk-cleanup`               | `*/10 * * * *`    | Sweep expired `EmailBulkUndo` snapshots and old `EmailBulkJob` rows  |
+| `check-sla-breaches`               | `*/15 * * * *`    | Verification SLA monitor (escalates overdue verifications)           |
+| `support-sla-sweep`                | `*/10 * * * *`    | Help desk: mark missed first-reply and resolution targets            |
+| `support-survey-dispatch`          | `5-55/10 * * * *` | Help desk: send due resolution surveys                               |
+| `hiring-enquiry-followups`         | `*/15 * * * *`    | Hiring enquiries: due follow-ups and late first contacts             |
+| `support-auto-close`               | `35 * * * *`      | Help desk: close resolved tickets, remind then close waiting ones    |
+| `wa-sync-channel-health`           | `*/15 * * * *`    | Refresh `WaChannelHealthSnapshot`                                    |
+| `search-history-sweep`             | `*/30 * * * *`    | Prune and roll up `SearchHistory`                                    |
+| `subscription-renewal-precheck`    | `*/30 * * * *`    | Pre-flight subscription renewals                                     |
+| `process-alerts`                   | `0 * * * *`       | Fire matching `JobAlert` rows                                        |
+| `sweep-expired-entitlements`       | `15 * * * *`      | Expire lapsed `Entitlement` rows                                     |
+| `expire-pending-orders`            | `15 * * * *`      | Close orders past `BILLING_ORDER_EXPIRY_MINUTES`                     |
+| `search-integrity-check`           | `17 * * * *`      | Compare each search index with the database; queue repairs           |
+| `pbac-sweep-grants`                | `25 * * * *`      | Expire timed `AdminPermissionGrant` rows                             |
+| `vendor-lead-expiry-sweep`         | `0 * * * *`       | Expire unclaimed `VendorLead` rows                                   |
+| `wa-recurring-tick`                | `0 * * * *`       | Re-run recurring WhatsApp campaigns                                  |
+| `email-recurring-tick`             | `0 * * * *`       | Re-run recurring email campaigns                                     |
+| `check-expired-jobs`               | `0 */6 * * *`     | Auto-expire `JobPost` rows past validity                             |
+| `wa-sync-templates`                | `0 */6 * * *`     | Pull template approval status from Meta                              |
+| `refresh-industry-averages`        | `0 */6 * * *`     | Recompute mean review rating per industry                            |
+| `sweep-review-aggregates`          | `0 */12 * * *`    | Re-enqueue `CompanyReviewAggregate` rows older than 24 h             |
+| `auto-renew-one-time-plans`        | `30 0 * * *`      | Auto-renew one-time plan purchases                                   |
+| `db-backup`                        | `0 2 * * *`       | `pg_dump` → Cloudflare R2                                            |
+| `cleanup-tokens`                   | `0 3 * * *`       | Delete expired refresh/verification tokens                           |
+| `send-billing-reminders`           | `30 3 * * *`      | Upcoming-charge and dunning notices                                  |
+| `wa-prune-retention`               | `30 3 * * *`      | Prune WhatsApp events past retention                                 |
+| `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; lapse join requests |
+| `email-prune-retention`            | `45 3 * * *`      | Prune email events, logs and inbound past retention                  |
+| `email-deliverability-verify`      | `15 4 * * *`      | Verify default sender SPF/DKIM/DMARC                                 |
+| `backup-cleanup`                   | `0 4 * * 0`       | Weekly (Sunday) deletion of old R2 backups                           |
+| `export-cleanup`                   | `0 5 * * *`       | Delete expired CSV/XLSX/ZIP exports from R2                          |
+| `send-job-recommendations`         | `30 8 * * *`      | Daily candidate job-recommendation digest                            |
+| `digest-saved-jobs-closing`        | `45 8 * * *`      | Saved jobs about to close                                            |
+| `send-expiration-warnings`         | `0 9 * * *`       | Plan/job expiry warnings                                             |
+| `send-weekly-digest`               | `0 9 * * 1`       | Monday weekly digest                                                 |
+| `digest-applications-awaiting`     | `15 9 * * *`      | Applications awaiting employer review                                |
+| `send-engagement-nudges`           | `30 9 * * *`      | Job engagement nudges                                                |
+| `digest-followed-companies`        | `45 9 * * *`      | Followed companies hiring                                            |
+| `send-review-reminders`            | `0 10 * * *`      | Ask for a company review                                             |
+| `send-profile-reminders`           | `0 10 * * 1`      | Monday profile-completion nudges                                     |
+| `check-stale-profiles`             | `0 10 * * 1`      | Monday stale-profile sweep                                           |
+| `digest-candidate-recommendations` | `15 10 * * *`     | Employer candidate recommendations                                   |
+| `digest-cv-search-alerts`          | `45 10 * * *`     | CV saved-search alerts                                               |
+| `digest-profile-views`             | `15 11 * * *`     | Profile-view digest                                                  |
+| `sync-settlements`                 | `30 20 * * *`     | Pull Razorpay settlements                                            |
+| `sync-disputes`                    | `30 21 * * *`     | Pull Razorpay disputes                                               |
+| `search-suggestions-rebuild`       | `30 21 * * *`     | Rebuild autocomplete terms and counts with no downtime               |
 
 The six `digest-*` jobs tick daily but the per-user cadence (weekly by default) is decided by `digestPolicy.canSend`, so a daily tick is not a daily send.
 
@@ -2898,16 +2905,16 @@ The split between `accountGroup` and `credentialsGroup` is the interesting one: 
 | `verifications`    | Verifications                           | `candidate`, `employer`, `documents`                                                                                                                                                                       |
 | `moderation`       | Moderation                              | `keywords` — content policy enforcement                                                                                                                                                                    |
 | `reviews`          | Company reviews                         | Review moderation plus `reports` (abuse reports)                                                                                                                                                           |
-| `support`          | Help desk                               | `tickets`, `contact` messages, `analytics`                                                                                                                                                                 |
+| `support`          | Help desk                               | `tickets` (incl. triage, merge, spam, open for someone), `contact` messages, `macros` (canned replies), `automation` (auto-reply rules), `settings`, `enquiries` (hiring enquiries), `analytics`           |
 | `whatsapp`         | WhatsApp                                | `inbox`, `contacts`, `templates`, `campaigns`, `automation`, `segments`, `suppression`, `analytics`, `channels`, `settings`                                                                                |
 | `email`            | Email                                   | `inbox`, `mailbox` (webmail), `contacts`, `sets`, `segments`, `templates`, `campaigns`, `senders`, `suppression`, `unsubscribes`, `automation`, `analytics`, `bulk_jobs`, `settings`                       |
 | `billing`          | Billing centre                          | `dashboard`, `orders`, `transactions`, `subscriptions`, `invoices`, `refunds`, `settlements`, `disputes`, `plans`, `coupons`, `quotes`, `fraud`, `entitlements`, `ledger`, `webhooks`, `audit`, `settings` |
 | `vendors`          | Vendors                                 | `verify`, `visibility`, `reviews`, `leads`, `analytics`                                                                                                                                                    |
-| `assisted_hiring`  | Assisted hiring                         | `workflow`, `profiles` — the done-for-you sourcing queue                                                                                                                                                   |
+| `assisted_hiring`  | Assisted hiring                         | `claim`, `assign`, `edit`, `workflow`, `profiles`, `notes`, `messages`, `job_post`, `create`, `settings` — the done-for-you sourcing queue                                                                 |
 | `curated_listings` | Curated listings                        | Hand-picked job collections on the public site                                                                                                                                                             |
 | `resume_watermark` | Resume watermark                        | `config`, `on_platform`, `off_platform`                                                                                                                                                                    |
 | `follows`          | Follow graph                            | `stats` — who follows which company                                                                                                                                                                        |
-| `teams`            | Employer teams                          | `revoke` — multi-seat employer membership                                                                                                                                                                  |
+| `teams`            | Employer teams                          | `manage` (access, suspensions, invitations, blocks), `revoke` (remove a member), `transfer` (change the owner) — all sensitive                                                                             |
 | `analytics`        | Analytics                               | `overview`, `users`, `applications`, `live`, `trending`                                                                                                                                                    |
 | `reports`          | Reports & exports                       | `preview`, `generate`, `exports`, `jobs_monitor`                                                                                                                                                           |
 | `platform`         | Platform (`sensitive`)                  | `audit_logs`, `feature_flags`, `system_config`, `email_templates`, plus superAdminOnly `queues` and `kafka`                                                                                                |
@@ -2945,17 +2952,7 @@ Exported surface:
 
 #### Baseline roles seeded at boot
 
-`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. It is idempotent — each role is looked up by **slug** and created only when absent, and an existing row is never updated, so operator edits always win. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged, so a refactor cannot block a whole role from being created.
-
-The five shipped system roles:
-
-| Role               | Slug                 | Colour  | Shape of access                                                                                                                                                                                                            |
-| ------------------ | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Support Agent      | `support-agent`      | blue    | Read users, work tickets and contact messages; no destructive or credential powers. 14 keys including `support.tickets.{view,view_all,reply,notes,assign,status,close}` and `analytics.overview`                           |
-| Content Moderator  | `content-moderator`  | amber   | `jobs.moderation`, `moderation`, `reviews`, `verifications.candidate`, `verifications.employer`, `curated_listings` — can approve, reject, flag and delete reviews, but not accounts                                       |
-| Growth / Marketing | `growth-marketing`   | violet  | The whole WhatsApp and Email campaign systems including sending (`whatsapp.*` and `email.*` branch grants), but not `*.settings` or `email.senders`                                                                        |
-| Billing Operations | `billing-operations` | emerald | `billing.{dashboard,orders,transactions,invoices,refunds,settlements,disputes,quotes,ledger.view,audit}` plus read-only `plans.view`, `coupons.view`, `subscriptions.view` — cannot edit the catalogue or billing settings |
-| Read Only Auditor  | `read-only-auditor`  | slate   | 24 view-shaped keys across users, jobs, verifications, moderation, reviews, support, WhatsApp, email, billing, vendors, teams, follows, `analytics` and `platform.audit_logs.view` — sees everything, changes nothing      |
+`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. Thirteen system roles ship: Support Agent, Content Moderator, Growth / Marketing, Billing Operations, Read Only Auditor, Assisted Hiring Specialist, Assisted Hiring Manager, Company Trust & Safety, Hiring Enquiries, External Jobs Operator, Resume Watermark Operator, Employer Teams Support and Reports & Analytics. Each is looked up by **slug**; a missing one is created, and an existing one only ever gains the definition keys it was never given (recorded in SystemConfig `pbac.system_roles.applied`), so operator edits always win and nothing is removed. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged. The roles, their keys and the update rules are in §12.3.6.
 
 ### 2.17 Route→permission maps — `permission-maps.ts`
 
@@ -3421,7 +3418,9 @@ Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-
 4. `lockUntil > now` → `423` with the remaining minutes.
 5. `bcrypt.compare`. On mismatch `loginAttempts` is incremented; once it reaches
    `MAX_LOGIN_ATTEMPTS` (default 5) the account is locked for `ACCOUNT_LOCK_DURATION_MINUTES`
-   (default 15) and a `423` is returned. Otherwise `401`.
+   (default 15) and a `423` is returned. Otherwise `401`. A new lock tells the account
+   (`notifyAccountLocked`: the `accountLockedOut` email with the unlock time, `security_alert` on
+   WhatsApp, in-app; essential), at most once a day so a stream of guesses can't flood the inbox.
 6. **Only after** the password check is `isEmailVerified` tested — an unverified account returns
    `403` with code `EMAIL_NOT_VERIFIED`, so an attacker cannot use the verification state to probe
    which emails exist.
@@ -3432,16 +3431,17 @@ Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-
      token strings. The controller answers `200 { data: { requireMfa: true } }` and the form advances
      to its `mfa` step.
    - With a code, `verifyMfaToken()` runs (TOTP first, then backup codes). A failure increments
-     `loginAttempts` — and locks the account at the same threshold as a bad password — then returns
-     `401 Invalid MFA code`.
+     `loginAttempts` — and locks the account at the same threshold as a bad password (with the
+     same once-a-day notice) — then returns `401 Invalid MFA code`.
    - If the user ticked "trust this device", `createTrustedDevice()` mints a 32-byte token, stores
      only its SHA-256 hash with a 30-day expiry, and returns the plaintext once. The browser stores
      it in a `ha_mfa_trust` cookie set `SameSite=Strict; Secure` with a 30-day expiry
      (`RoleLoginForm.tsx`).
 8. `loginAttempts` reset to 0, `lockUntil` nulled, `lastLoginAt` and `lastLoginIp` stamped.
 9. **Impossible travel** (non-blocking): if both a current IP and a previous `lastLoginIp` exist,
-   `checkImpossibleTravel()` runs detached — see §3.17.3. A positive result enqueues a
-   "⚠️ Suspicious Login Detected — Hire Adda" email built from the `loginAlert` template.
+   `checkImpossibleTravel()` runs detached — see §3.17.3. A positive result calls
+   `notifySuspiciousSignIn`: the "⚠️ Suspicious Login Detected — Hire Adda" email built from the
+   `loginAlert` template, `security_alert` on WhatsApp and an in-app alert (essential).
 10. `sessionService.createSession(userId, userAgent, ipAddress)` creates the `Session` row; the
     access token is signed with that `sessionId` in its payload and `createRefreshToken()` mints the
     paired refresh token.
@@ -4138,13 +4138,13 @@ separate WhatsApp number keeps its verification intact.
 Delegable to admins holding the matching `users.{candidates,employers}.credentials.*` key, and
 blocked against admin targets by `requireSubjectPermission`:
 
-| Path                                                                                | Permission suffix      | Audit                                                                                      |
-| ----------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /super-admin/users/:id/email/{initiate,confirm,resend}`                       | `credentials.email`    | `ADMIN_EMAIL_CHANGE_INITIATED` / `ADMIN_EMAIL_CHANGED` / `ADMIN_EMAIL_OTP_RESENT`          |
-| `POST /super-admin/users/:id/mobile/{initiate,confirm,resend}`, `DELETE …/mobile`   | `credentials.mobile`   | `ADMIN_MOBILE_*`                                                                           |
-| `POST /super-admin/users/:id/whatsapp/{verify,change,confirm}`, `DELETE …/whatsapp` | `credentials.whatsapp` | `ADMIN_WHATSAPP_*`                                                                         |
-| `POST /super-admin/users/:id/password-otp`, `PATCH /super-admin/users/:id/password` | `credentials.password` | `SEND_PASSWORD_RESET_OTP`, `ADMIN_RESET_PASSWORD`                                          |
-| `POST /super-admin/users/:id/password/{initiate,confirm,resend}`                    | `superAdminOnly`       | `ADMIN_PASSWORD_CHANGE_INITIATED` / `ADMIN_PASSWORD_CHANGED` / `ADMIN_PASSWORD_OTP_RESENT` |
+| Path                                                                                                                                   | Permission suffix      | Audit                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /super-admin/users/:id/email/{initiate,confirm,resend}`                                                                          | `credentials.email`    | `ADMIN_EMAIL_CHANGE_INITIATED` / `ADMIN_EMAIL_CHANGED` / `ADMIN_EMAIL_OTP_RESENT`          |
+| `POST /super-admin/users/:id/mobile/{initiate,confirm,resend}`, `DELETE …/mobile`                                                      | `credentials.mobile`   | `ADMIN_MOBILE_*`                                                                           |
+| `POST /super-admin/users/:id/whatsapp/{verify,change,confirm}`, `DELETE …/whatsapp`                                                    | `credentials.whatsapp` | `ADMIN_WHATSAPP_*`                                                                         |
+| `POST /super-admin/users/:id/password-otp`, `POST /super-admin/users/:id/password-reset-link`, `PATCH /super-admin/users/:id/password` | `credentials.password` | `SEND_PASSWORD_RESET_OTP`, `SEND_PASSWORD_RESET_LINK`, `ADMIN_RESET_PASSWORD`              |
+| `POST /super-admin/users/:id/password/{initiate,confirm,resend}`                                                                       | `superAdminOnly`       | `ADMIN_PASSWORD_CHANGE_INITIATED` / `ADMIN_PASSWORD_CHANGED` / `ADMIN_PASSWORD_OTP_RESENT` |
 
 The last family re-authenticates the **caller** (their own password plus an OTP to their own email),
 which is why it stays super-admin-only; its confirmation revokes every session on the target account.
@@ -4249,8 +4249,9 @@ private ranges (`127.0.0.1`, `::1`, `192.168.*`, `10.*`, `172.*`) to `{ country:
 It geolocates the current and previous IPs (axios, 3-second timeout, private ranges skipped),
 computes the Haversine distance, divides by the elapsed hours, and returns a message such as
 _"Suspicious login: 2,140 km from previous location (Bengaluru → Dubai) in 35 minutes"_ when the
-implied speed exceeds the threshold. The login handler turns a non-null result into a queued
-"⚠️ Suspicious Login Detected — Hire Adda" email. Every failure path returns `null`: the check can
+implied speed exceeds the threshold. The login handler turns a non-null result into
+`notifySuspiciousSignIn` (the "⚠️ Suspicious Login Detected — Hire Adda" email, WhatsApp and
+in-app). Every failure path returns `null`: the check can
 never block a sign-in.
 
 ---
@@ -4301,88 +4302,119 @@ Registration additionally carries an `agreedToTerms` boolean in `registerSchema`
 ### 3.20 Identity and business verification
 
 **Who it serves:** candidates (IDENTITY, EMPLOYMENT), employers (GST, IDENTITY), and the admins who
-review them. An approved GST or IDENTITY request is what flips `companyProfile.isVerified` — the
-verified badge that appears on company pages and job listings.
+review them. An approved employer GST or IDENTITY request is what sets `companyProfile.isVerified`:
+the Verified badge on company pages, the directory and job cards. (A completed company claim sets
+it too.) Rebuilt on 25 October 2026; before that GST requests could not be submitted at all (the
+form sends `data` as a JSON string, which the schema rejected).
 
 `VerificationType` is `GST | EMPLOYMENT | IDENTITY`; `VerificationStatus` is
-`PENDING | APPROVED | REJECTED | REQUESTED_CHANGES`.
+`PENDING | APPROVED | REJECTED | REQUESTED_CHANGES`. A **revoked** approval is `REJECTED` with
+`revokedAt`, `revokedBy` (null: automatic) and `revocationReason` set; the UI shows it as "Revoked".
+Every step is a `VerificationEvent` row (submitted, decided, revoked, escalated, deadline changed,
+chain set/cleared, level approved, previous employer contacted/answered, document opened).
 
 #### 3.20.1 Submitting
 
-`POST /api/v1/verifications/request` (protected) takes a multipart body: a `document` file plus
-`{ type, data? }`. Multer is configured with `memoryStorage()`, a **5 MB** cap, and a MIME allow-list
-of `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `application/pdf`. The service refuses a
-second PENDING request of the same type, uploads the file to Cloudflare R2 under the
-`verification-docs` prefix via `uploadFileToR2`, creates the row, notifies the submitter
-(`notifyVerificationSubmitted`), notifies every admin (`notifyAdminsNewVerification`), and publishes
-`KafkaTopics.VERIFICATION_SUBMITTED`.
+`POST /api/v1/verifications/request` (protected, `verificationSubmitLimiter`: 10 per account per hour)
+takes a multipart body: a `document` file plus `{ type, data? }`. `data` may be a JSON string (what
+the form sends) or an object; the schema parses either and caps it at 8 KB. Multer keeps the file in
+memory, **5 MB**, one file, MIME allow-list `image/jpeg`, `image/png`, `image/webp`, `image/gif`,
+`application/pdf`; upload errors come back as field errors on `document`.
 
-`GET /api/v1/verifications/mine` returns the caller's own requests, newest first.
+`VerificationService.requestVerification`:
+
+- **Allowed types per role** (`ALLOWED_TYPES`): employers GST or IDENTITY, candidates IDENTITY or
+  EMPLOYMENT, admins nothing. An employer needs a company profile; a team member (seat) is refused
+  (`403 TEAM_MEMBER`: the owner verifies). A verified company can't ask again (`409 ALREADY_VERIFIED`).
+- **One open request** (PENDING or REQUESTED_CHANGES) per type, and for an employer one company
+  verification at a time, GST or IDENTITY (`409 OPEN_REQUEST_EXISTS`).
+- `data` keeps only the fields of its type (`DATA_FIELDS`: GSTIN, legal name, ID document type,
+  employment details, notes), trimmed and without `<>`.
+- **GSTIN checks** (`utils/gstin.ts`): format, state code and the GSTN mod-36 check character, then
+  no other company profile (an unclaimed one included, case-insensitive) may hold it
+  (`409 GSTIN_IN_USE`).
+- A document is required for GST and IDENTITY. It goes to R2 under `verification-docs/` through
+  `uploadFileToR2` (scanned), and the row keeps `documentKey`, name, MIME type, size and SHA-256 —
+  never a URL. The bucket is also served publicly, so the key never leaves the server (see 3.20.5).
+- `slaDeadline` = now + `SLA_HOURS` (48 h GST/IDENTITY, 120 h EMPLOYMENT).
+- Notifies the submitter (role-aware link to `/employer/verification` or `/candidate/verification`),
+  the admins who may review that subject (`verificationReviewers`), and publishes
+  `VERIFICATION_SUBMITTED`.
+
+`GET /api/v1/verifications/mine` returns `{ verifications, summary }`: the caller's requests (with
+their own timeline, no internal steps or reviewer identity) and what the page needs — allowed
+types, SLA hours and, for an employer, the company's state (verified, by which request; a team
+member sees the owner's company read-only).
+
+`POST /api/v1/verifications/:id/resubmit` answers REQUESTED_CHANGES: new details and/or a new
+document, back to PENDING with a fresh deadline, approval-chain progress reset, the replaced file
+deleted.
 
 #### 3.20.2 Reviewing
 
-The router applies `trackAdminActivity` globally, then `protect`, and gates each admin route with
-`restrictTo(ADMIN, SUPER_ADMIN)` plus `requireAnyPermission`.
-
-Two access controls sit in `verification.controller.ts` on top of the route gates:
+The router applies `trackAdminActivity` globally, then `protect` and `requireMfaForAdmins`, and gates
+each admin route with `restrictTo(ADMIN, SUPER_ADMIN)` plus `requireAnyPermission`. Each handler then
+asserts the exact key for the request's subject (`assertOnRequest`):
+`verifications.<candidate|employer>.<view|approve|reject|revoke>`.
 
 - **Subject narrowing.** `reviewableSubjects(req)` returns `undefined` for a super-admin, and for an
   admin maps `verifications.candidate.view` → `Role.CANDIDATE` and `verifications.employer.view` →
-  `Role.EMPLOYER`. The service applies it as `where.user.role in subjects`, so a candidate-scoped
-  reviewer never receives employers' GST submissions.
-- **Document redaction.** `canSeeDocuments(req)` requires `verifications.documents.view`. Without it,
-  `redactDocuments()` rewrites every row's `documentUrl` to `null` and sets `documentRedacted: true`,
-  so the UI can say "you do not have access to the document" instead of rendering a request that
-  looks like it has no attachment. It handles both bare arrays and the paginated `{ items, … }` shape.
+  `Role.EMPLOYER`; lists, stats and the detail view apply it.
+- **Documents.** List and detail payloads never carry a document URL or key: they say `hasDocument`,
+  and `documentRedacted` when the caller lacks `verifications.documents.view`.
+- `GET /verifications/:id` — the reviewer's detail: account and company (PAN as last four only),
+  the request, the timeline with actors, the account's other requests, the approval chain with names,
+  and **signals**: type allowed for the role, GSTIN check result, match with the profile's GSTIN and
+  PAN, another company holding the GSTIN, the same GSTIN or the very same file (SHA-256) on other
+  accounts' requests, account age and verified contacts.
 
-`reviewVerification` resolves the exact permission from the **target's** role and the requested
-status — `verifications.<candidate|employer>.<approve|reject>` — via `assertPermission`, then:
+`reviewVerification` (also used by the super-admin user page, `PATCH /super-admin/verifications/:id/status`):
 
-- Pre-flights the side effect: approving an employer's GST/IDENTITY request when no `CompanyProfile`
-  row exists fails early with `400 NO_COMPANY_PROFILE`, rather than flipping the request to APPROVED
-  and then throwing.
-- **Claims the review atomically**:
+- REJECTED and REQUESTED_CHANGES need a comment (`400 COMMENT_REQUIRED`); a REQUESTED_CHANGES request
+  can be decided again.
+- An employer's EMPLOYMENT request can't be approved (it verifies nothing).
+- While an approval chain is open, APPROVED is refused (`409 APPROVAL_CHAIN_REQUIRED`); rejecting or
+  asking for changes stays open.
+- Approving an employer's GST request requires a valid GSTIN no other company holds and a profile PAN
+  that is empty or the one inside the GSTIN (`409 PAN_MISMATCH`); it writes the GSTIN (and a missing
+  PAN) to the profile.
+- The claim (`updateMany` where the status is still open), the company update and the event are one
+  interactive transaction; the loser of a race gets `409 ALREADY_REVIEWED`.
+- Then: company cache tags bumped, `COMPANY_VERIFIED` (badge granted), the requester notified
+  (approved / not approved / changes requested, with the comment), `VERIFICATION_APPROVED` or
+  `VERIFICATION_REJECTED`, and an audit row `VERIFICATION_APPROVE|REJECT|REQUEST_CHANGES`.
 
-```ts
-const claimed = await prisma.verificationRequest.updateMany({
-  where: { id: requestId, status: VerificationStatus.PENDING },
-  data: { status, reviewedBy: adminId, reviewedAt: new Date(), adminComments: comments },
-});
-if (claimed.count === 0)
-  throw new AppError(
-    'This verification request has already been reviewed by someone else.',
-    409,
-    'ALREADY_REVIEWED',
-  );
-```
-
-Only one of two concurrent reviewers can match, and the loser gets a clear 409.
-
-- On approval of an employer GST or IDENTITY request, sets `companyProfile.isVerified: true` and
-  publishes `KafkaTopics.COMPANY_VERIFIED`.
-- Notifies the user via `notifyVerificationReviewed`, publishes `VERIFICATION_APPROVED` or
-  `VERIFICATION_REJECTED`, and writes an audit row whose action is `VERIFICATION_APPROVE`,
-  `VERIFICATION_REJECT` or `VERIFICATION_REQUEST_CHANGES` with the requesting IP and user agent.
+**Revoking.** `POST /verifications/:id/revoke` (reason required) withdraws an approval. For an
+employer's GST/IDENTITY approval it calls `revokeCompanyVerification`, which revokes every active
+company approval and turns the badge off; `POST /verifications/company/:userId/revoke` does the same
+for any verified company, including one verified through a claim. An employer who changes the
+verified GSTIN, or a PAN other than the one inside it, on their profile loses the badge the same way
+(`employer.service.updateProfile`, automatic, notified); a blank value keeps the verified number.
 
 #### 3.20.3 Escalation, SLA and approval chains
 
-- `POST /verifications/:id/escalate` — sets `escalatedAt`, `escalatedBy`, `escalationReason` and
-  `priority: 'HIGH'`. Audited `VERIFICATION_ESCALATE`.
-- `PATCH /verifications/:id/sla` — sets `slaDeadline`.
-- `POST /verifications/:id/approval-chain` — stores an array of `{ level, approverId }` and sets
-  `currentApprovalLevel: 1`.
-- `POST /verifications/:id/approve-level` — checks the caller **is** the designated approver for the
-  current level (`403` otherwise), stamps `approvedAt` and comments on that step, and either advances
-  `currentApprovalLevel` or, at the final level, marks the request APPROVED and applies the GST side
-  effect. Audited `VERIFICATION_LEVEL_APPROVE`.
-- `checkSlaBreaches()` finds PENDING rows whose `slaDeadline` has passed and `autoEscalated` is
-  false, sets `autoEscalated: true` and `priority: 'URGENT'`, and returns the count — see §3.23.
+- `POST /verifications/:id/escalate` — open requests only; sets `escalatedAt`, `escalatedBy`,
+  `escalationReason` and `priority: 'HIGH'` (never lowering URGENT), and tells the super-admins
+  (in-app and email). Audited `VERIFICATION_ESCALATE`.
+- `PATCH /verifications/:id/sla` — open requests only, a future deadline; re-arms auto-escalation.
+  Audited `VERIFICATION_SLA_SET`.
+- `POST /verifications/:id/approval-chain` — pending requests only; levels 1…n, a different active
+  admin allowed to approve the subject at each. Changing a chain after a level approved needs a
+  super-admin. `DELETE /verifications/:id/approval-chain` removes it (same rule);
+  `GET /verifications/:id/approvers` lists who can be put in it.
+- `POST /verifications/:id/approve-level` — only the current level's approver; intermediate levels
+  advance atomically, and the last level decides through `reviewVerification` (`viaChain`), so the
+  badge, notifications and claim behave exactly like a direct approval.
+- `checkSlaBreaches()` (every 15 minutes) first gives undated PENDING requests a deadline, then
+  escalates PENDING rows past it to `URGENT` (`AUTO_ESCALATED` events); the worker tells the
+  verification reviewers in-app and by email. A REQUESTED_CHANGES request waits on the user, so it
+  never breaches.
 
 #### 3.20.4 Employment verification by a previous employer
 
-`POST /verifications/:id/employment-contact` (admin) generates a 32-byte hex token, stores it inside
-`data.employmentContact` alongside the contact details, `sentAt` and `sentBy`, and emails the named
-referee two links:
+`POST /verifications/:id/employment-contact` (admin, candidate EMPLOYMENT requests that are open)
+generates a 32-byte hex token, stores only its SHA-256 in `data.employmentContact` with the contact
+details, `sentAt`, `expiresAt` (14 days) and `sentBy`, and emails the referee two links:
 
 ```
 ${FRONTEND_URL}/verify-employment/${token}?action=confirm
@@ -4390,12 +4422,23 @@ ${FRONTEND_URL}/verify-employment/${token}?action=deny
 ```
 
 `POST /verifications/employment-response/:token` is mounted **before** `router.use(protect)` and is
-therefore public — the referee has no Hire Adda account. It locates the request by token, refuses a
-second response (`400 This verification has already been responded to`), sets the status to APPROVED
-or REJECTED with a default comment ("Employment confirmed/denied by previous employer"), records
-`responded`, `responseAction`, `responseComments` and `respondedAt`, and notifies the candidate.
+public (`employmentResponseLimiter`: 20 per IP per 15 minutes). It finds the request by the token's
+hash (or, for links sent before October 2026, the token itself), refuses a second answer, an
+expired link (`410`) and a request our team already decided (`409`), then claims it atomically:
+APPROVED or REJECTED with a default comment, the answer recorded, the candidate notified.
 
-`GET /verifications/stats` returns `groupBy` counts by status and by type for the admin dashboard.
+`GET /verifications/stats` returns counts by status and type plus `pending`, `approved`,
+`rejected` (revocations excluded), `requestedChanges`, `revoked`, `overdue` and `total`, narrowed to
+the caller's subjects.
+
+#### 3.20.5 Documents
+
+`GET /verifications/:id/document` streams the file from R2 through the API (owner, or a reviewer with
+the subject's view key and `verifications.documents.view`; each opening is an event and an audit row
+`VERIFICATION_DOCUMENT_VIEW`). It is not a signed URL: the bucket is also served at `R2_PUBLIC_URL`,
+and a presigned URL carries the object key, which would give a permanent public address. A request
+from before October 2026 kept a public `documentUrl`; the first time it is opened the file moves to a
+fresh key and the old address stops working.
 
 ---
 
@@ -4592,6 +4635,13 @@ backoff from a 5-second delay, and each wrapped in a 60-second `Promise.race` ti
 | `PATCH`  | `/api/v1/verifications/:id/sla`                    | `restrictTo`, `requireAnyPermission(*.approve)`                                                                                   |
 | `POST`   | `/api/v1/verifications/:id/approval-chain`         | `restrictTo`, `requireAnyPermission(*.approve)`                                                                                   |
 | `POST`   | `/api/v1/verifications/:id/approve-level`          | `restrictTo`, `requireAnyPermission(*.approve)`, `audit('VERIFICATION_LEVEL_APPROVE')`                                            |
+| `POST`   | `/api/v1/verifications/:id/resubmit`               | `protect`, `verificationSubmitLimiter`, multer, `validate` (the requester's own request)                                          |
+| `POST`   | `/api/v1/verifications/:id/revoke`                 | `restrictTo`, `requireAnyPermission(*.revoke)`, `validate`, per-subject `assertPermission`                                        |
+| `POST`   | `/api/v1/verifications/company/:userId/revoke`     | `restrictTo`, `requireAnyPermission('verifications.employer.revoke')`, `validate`                                                 |
+| `DELETE` | `/api/v1/verifications/:id/approval-chain`         | `restrictTo`, `requireAnyPermission(*.approve)`, `validate`                                                                       |
+| `GET`    | `/api/v1/verifications/:id/approvers`              | `restrictTo`, `requireAnyPermission(*.approve)`, `validate`                                                                       |
+| `GET`    | `/api/v1/verifications/:id/document`               | `protect`, `validate`; the owner, or a reviewer with the subject's view key and `verifications.documents.view`                    |
+| `GET`    | `/api/v1/verifications/:id`                        | `restrictTo`, `requireAnyPermission(*.view)`, `validate`, per-subject `assertPermission`                                          |
 
 #### 3.24.3 Unversioned config endpoints
 
@@ -6111,12 +6161,19 @@ model VerificationRequest {
 | `PATCH /verifications/:id/sla`                   | set an SLA deadline                                                                 |
 | `POST /verifications/:id/approval-chain`         | set a multi-level chain                                                             |
 | `POST /verifications/:id/approve-level`          | + `audit('VERIFICATION_LEVEL_APPROVE','Verification')`                              |
+| `POST /verifications/:id/resubmit`               | requester answers "changes requested"                                               |
+| `POST /verifications/:id/revoke`                 | ADMIN/SUPER_ADMIN + `*.revoke`; an employer's takes the company badge off           |
+| `POST /verifications/company/:userId/revoke`     | `verifications.employer.revoke`; any verified company                               |
+| `DELETE /verifications/:id/approval-chain`       | remove the chain (after a level approved: super-admin only)                         |
+| `GET /verifications/:id/approvers`               | admins who can be put in the chain                                                  |
+| `GET /verifications/:id/document`                | the file itself (owner, or reviewer with `verifications.documents.view`)            |
+| `GET /verifications/:id`                         | reviewer detail: checks, history, other requests                                    |
 
 The whole router carries `trackAdminActivity` so admin mutations land in the control-centre activity feed.
 
 #### Submission
 
-`VerificationService.requestVerification` (`backend/src/services/verification.service.ts`) rejects a second `PENDING` request of the same type (400), uploads the evidence to Cloudflare R2 under the `verification-docs` prefix via `uploadFileToR2`, stores `documentUrl` plus the JSON-stringified extra `data`, then fires three side effects: `notifyVerificationSubmitted` to the requester, `notifyAdminsNewVerification` to the admin pool, and a `KafkaTopics.VERIFICATION_SUBMITTED` event.
+`VerificationService.requestVerification` (`backend/src/services/verification.service.ts`) checks the type against the caller's role, refuses a second open request (`409`), validates a GSTIN (format, check character, not another company's), stores the evidence in R2 under `verification-docs/` as a private key (never a URL; §3.20.5) with the cleaned `data` as an object and an SLA deadline, then notifies the requester, the admins who may review that subject, and publishes `KafkaTopics.VERIFICATION_SUBMITTED`. See §3.20 for the whole flow.
 
 #### Review
 
@@ -6136,125 +6193,180 @@ Because `isVerified` is in `HIGH_SIGNAL_FIELDS`, the moment a company is verifie
 
 ---
 
-### 5.3 Multi-seat teams
+### 5.2a Company integrity: duplicates and impersonation
 
 #### What it is
 
-A single Hire Adda plan is bought by one person, but hiring is a team activity. The multi-seat feature — sold as `feature.multi_seat` on the **CV Enterprise** plan — lets the company owner invite other recruiters into the same `CompanyProfile`. Seats share the owner's quota pool: a recruiter's CV unlock and search-result consumption is debited from the owner's entitlements, and the owner can see exactly who is spending what.
+One business, one company profile, and nobody else's name. Company integrity (built 26 Oct 2026) checks every new or changed company against the companies already on Hire Adda, holds or refuses the ones that collide, and gives reviewers a console to act on what gets through. It sits next to verification (§5.2) and company claims: verification proves who a company is, claims hand an existing page to its representative, and integrity keeps two profiles from claiming one identity.
+
+#### What is checked, and where
+
+The engine is `backend/src/services/company-identity.service.ts` (`evaluateIdentity`). It normalises the identity (GSTIN, PAN or the PAN inside the GSTIN, CIN, LLPIN, the website's registrable domain, the account email's domain unless it's free mail, and two name keys: legal suffixes removed, and generic words removed as the ingest engine does), finds candidate companies in two queries (exact identifiers never truncated; distinctive name words capped at 300, verified first) and decides per match:
+
+| Collision                                   | With a verified company          | With a registered, unverified company | With an unclaimed page                                                 |
+| ------------------------------------------- | -------------------------------- | ------------------------------------- | ---------------------------------------------------------------------- |
+| GSTIN, CIN, LLPIN                           | refused                          | refused (company not named)           | refused, "claim that page"                                             |
+| PAN                                         | refused (setting)                | case, MEDIUM                          | —                                                                      |
+| The account's email domain                  | refused (setting): join its team | case, MEDIUM                          | suggested: claim or link it (the email proves it)                      |
+| Website typed in                            | refused (setting): join its team | case, MEDIUM                          | confirm + hold (setting); suggested if the email is on that domain too |
+| Same name (suffixes or generic words aside) | confirm + hold (setting)         | case, MEDIUM                          | confirm + hold if the page has a website (setting), else suggested     |
+| Very similar name, or contains its name     | case, MEDIUM                     | —                                     | —                                                                      |
+| Blocklisted identifier                      | refused                          | refused                               | refused                                                                |
+| Protected brand name (blocklist "Review")   | confirm + hold                   | confirm + hold                        | confirm + hold                                                         |
+
+"Confirm + hold": the person must say theirs is a different business, or (registration, unclaimed page) that the page is theirs to link (`identityAcknowledged` keys); the company is then `integrityStatus = UNDER_REVIEW` with the reason in `integrityReason` (`HOLD_REASON`: a verified look-alike, a known employer's unclaimed page, a protected name, or a reviewer's hold) and a HIGH case opens. A hold takes the company down while it lasts (`applyHoldEffects`): its open native jobs pause and it leaves search and the directory (visibility kept in `integrityPrevPublic`), so a company that posts under a harmless name and then renames itself like a verified one can't keep jobs live under the new name. Nothing goes live until a reviewer clears it, it is verified or it is claimed; clearing reopens the paused jobs that haven't expired and restores its visibility (`releaseHoldEffects`, shared with lifting a restriction). Unclaimed pages count when the ingest engine knew the employer's website: they are real employers' public listings (the census companies among them), so "Swiggy" can't post jobs at once while Swiggy's page is unclaimed.
+
+Enforcement points:
+
+- **Registration** (`auth.service.register`): employers send `companyIntent` NEW or JOIN. Checked before the user row exists, so a refusal leaves nothing behind. JOIN creates the account without a company plus a `CompanyJoinRequest`. The form (`RoleRegisterForm`, "company" step) calls `POST /company-identity/check` first and shows the matches with join / claim / "a different business" choices.
+- **Company profile saves** (`employer.service.updateProfile`): only the values a save changes are checked, so older profiles stay editable. GSTINs are normalised and their check character validated; a PAN must match the GSTIN; an active team member can't create a company of their own (also on logo upload). Refused attempts by an existing company open a HIGH case naming who tried.
+- **Verification** (`verification.service`): restricted companies can't submit or be approved; a GSTIN whose PAN another verified company holds is refused; a held company needs the reviewer's "I checked it is the business it says it is"; a GSTIN the GST registry never issued, or a registration it reports as not active, is refused unless the reviewer overrides it with a reason (`registryOverride` + `registryOverrideNote`, kept in the decision event's metadata; checked at the chain's last level too); approval clears the hold, closes its duplicate cases and can merge matching unclaimed pages.
+- **Company claims**: GSTIN check character, throwaway emails refused (setting), blocklist, a PAN another verified company holds — at submission, approval and completion — and the same registry override at approval. A held company can still be claimed (a claim is the strongest check); completion clears any hold and what it took down.
+- **Jobs**: `assertCanPublishJobs` refuses creating or reopening a job for a held or restricted company; scheduled publishing skips them. Moderators and the super-admin job editor can't put such a company's job live one by one (`assertAdminCanPublish`, 409 `COMPANY_NOT_CLEAR`: clear the hold or lift the restriction instead), and moderation can't pause a native job (only holds and restrictions do, so clearing reopens exactly those). The nightly sweep pauses any live job and hides any visible page a held or restricted company still has, and logs it.
+
+#### Legitimacy evidence for reviewers
+
+- `utils/legal-identity.ts`: GSTIN format, state code and check character; GSTIN state against the address; PAN holder type (4th character: C company, F/E LLP, P person) against CIN, LLPIN or a proprietor account; PAN 5th character against the name's initial; CIN year, ownership code and state.
+- `utils/document-forensics.ts` (stored with every verification and claim document): the bytes' real type against the declared one, PDF producer/creator and dates, saves made after the original (and after a signature), editing software in PDFs and image EXIF (Photoshop, Canva…), word processors on official certificates.
+- The same file sent with other claims or verification requests, other claims from the same connection, free-mail or throwaway claimant emails, the claimed domain's DNS and mail records (`utils/domain-health.ts`).
+- The GST registry (`services/legal-registry.service.ts`): off by default. Two providers: `GST_REGISTRY_PROVIDER=gstinapi` with `GSTINAPI_KEY` (gstinapi.in: free starter lookups, then from ₹0.40 per lookup; unregistered and malformed GSTINs aren't charged), or `GST_REGISTRY_PROVIDER=cashfree` with `CASHFREE_VERIFICATION_CLIENT_ID`/`_SECRET` (Cashfree Secure ID, priced by quote, the server IP whitelisted in Cashfree). Each GSTIN on a request or claim is looked up (status Active/Cancelled/Suspended, legal and trade name, registration and cancellation dates, address) and kept 30 days in `LegalRegistryLookup`, per provider; reviewers can ask again. Approving asks the registry when no fresh answer is stored (one lookup, 10-second timeout) and needs an override for "never issued" or "not active" (`registryRedFlag`); a registry that can't be reached never holds an approval up. Without a provider the console links to the GST portal's taxpayer search.
+
+#### After something gets through
+
+Cases (`CompanyIdentityCase`, one per company pair and kind, with a `CompanyIdentityCaseEvent` timeline) come from the checks, the nightly sweep (`company-integrity-sweep`, 03:40 UTC: shared legal IDs, domains, names among all companies, plus near-names of verified ones; decided pairs reopen only on evidence they haven't seen), verified owners and public reports. Super Admin → Company Integrity (`/super-admin/company-integrity`, permissions `company_integrity.view|decide|restrict|blocklist|settings`) can:
+
+- dismiss (not a duplicate) or resolve; change severity; add notes; open a case by hand;
+- hold for review (open jobs pause, the company is hidden), or clear the hold (they come back);
+- **restrict**: open native jobs → `PAUSED` (only a hold or a restriction pauses native jobs, so lifting reopens exactly those that haven't expired), hidden from search and the directory (`publicSearchable` restored on lift), no publishing or verification, pending join requests cancelled, optionally the badge revoked; the employer is emailed;
+- suspend the owner's account (also needs `users.employers.account.suspend`);
+- merge an unclaimed page into the matched company;
+- block the company's GSTIN, PAN, CIN, LLPIN, domain or email for new companies (a verified company's PAN or domain is never blocked).
+
+**Verified owners** get an "Is this you?" email and in-app alert (once per HIGH case, after the other account confirmed its email) and answer on `/employer/verification` (Company protection): "That's not us" makes the case CRITICAL and restricts an unverified look-alike at once (setting); "We know them" tells reviewers. **Anyone** can report a company from its page (Turnstile; reasons impersonation, fake, scam, duplicate, other); a verified owner reporting impersonation opens a CRITICAL case.
+
+#### Joining instead of duplicating
+
+`CompanyJoinRequest`: an employer without a company or seat asks to join a registered company (at registration, or "Work here? Ask to join" on its page). The owner and members with `team.invite` hear once the requester confirms their email, and answer on `/employer/team/requests?tab=join-requests`: approve with a role, exact permissions and job title (an active `EmployerTeamMember` seat; needs the multi-seat plan and a free seat, like inviting), decline with a note, or block (§5.3). Requests lapse after 30 days (setting). The requester waits on `/employer/join-request`. The dashboard no longer sends team members to onboarding, which used to create a second company for them.
+
+#### Settings
+
+SystemConfig `company_integrity.settings` (console → Settings): checks on/off, hold on a verified name, hold on a known employer's unclaimed page, refuse a verified domain or PAN, similar-name threshold (0.88), owner alerts and auto-restrict on "not us", reviewer email threshold (HIGH), throwaway claim emails, registry auto-check, the sweep, join-request expiry.
+
+#### Data
+
+Migration `20261026120000_company_integrity` (additive): `CompanyProfile.integrityStatus/Reason/UpdatedAt/UpdatedBy/PrevPublic`, `CompanyIdentityCase`, `CompanyIdentityCaseEvent`, `CompanyIdentityBlock`, `CompanyJoinRequest`, `LegalRegistryLookup`, `VerificationRequest.documentForensics`, `CompanyClaimDocument.forensics`, `CompanyRegistrationMatch.employerConfirmedAt`. It also turns blank GSTIN/CIN/PAN/LLPIN values into NULL (two blank GSTINs used to collide on the unique index) and upper-cases GSTINs where that can't collide. The public company sanitiser strips the integrity columns.
+
+---
+
+### 5.3 Employer teams (multi-seat)
+
+#### What it is
+
+A company is one workspace. Its **owner** (the account that set it up, `CompanyProfile.userId`) and the **members** of its team (`EmployerTeamMember`) work in the same jobs, applicants, CV-database credits and plan; billing is the company's, not each person's. What a member may do is a set of **team permissions**: their role's preset, plus or minus permissions given or taken one by one. Teams are a paid feature (`feature.multi_seat`, the **CV Enterprise** plan); a plan's `SEAT` resource caps the team, owner included (a SEAT of 1 or none means no cap).
+
+One account works in one company: an account with a company of its own, or a seat elsewhere (a suspended one included), can't accept an invitation, ask to join, be approved or be reactivated, and a member can't create a company (`TEAM_MEMBER_COMPANY`). A restricted company (§5.2a) can't grow its team: inviting, resending, approving a request to join and accepting an invitation answer `403 COMPANY_RESTRICTED` (`assertCompanyCanGrow` in `team.service`).
 
 #### Models
 
+Migration `20261027090000_team_workspace` (additive; old pods keep working):
+
 ```prisma
-enum TeamRole         { OWNER ADMIN RECRUITER }
-enum TeamMemberStatus { PENDING ACTIVE REVOKED EXPIRED }
-
-model EmployerTeamMember {
-  id              String           @id @default(uuid())
-  companyId       String
-  userId          String?          // null until the invite is accepted
-  invitedEmail    String
-  role            TeamRole         @default(RECRUITER)
-  status          TeamMemberStatus @default(PENDING)
-  invitedById     String
-  inviteToken     String?          @unique
-  inviteExpiresAt DateTime?
-  invitedAt       DateTime         @default(now())
-  joinedAt        DateTime?
-  revokedAt       DateTime?
-
-  company   CompanyProfile @relation("CompanyTeamMembers", fields: [companyId], references: [id], onDelete: Cascade)
-  user      User?          @relation("EmployerTeamUser", fields: [userId], references: [id], onDelete: SetNull)
-  invitedBy User           @relation("EmployerTeamInvitedBy", fields: [invitedById], references: [id])
-
-  @@unique([companyId, invitedEmail])
-  @@index([companyId])
-  @@index([userId])
-  @@index([inviteToken])
-}
+enum TeamRole         { OWNER ADMIN RECRUITER HIRING_MANAGER BILLING_MANAGER VIEWER }
+enum TeamMemberStatus { PENDING ACTIVE SUSPENDED DECLINED REVOKED EXPIRED }
+enum TeamSeatSource   { INVITE JOIN_REQUEST OWNERSHIP_TRANSFER }
 ```
 
-The `@@unique([companyId, invitedEmail])` pair is what makes invitations idempotent, and the unique `inviteToken` is the lookup key on acceptance.
+`EmployerTeamMember` gains `inviteTokenHash` (unique; SHA-256 of the link's token; the raw token is never stored, and links sent before hashing still work through the old `inviteToken` column), `permissionGrants` / `permissionRevokes` (the seat's adjustments to its role's preset), `title`, `inviteMessage`, `lastSentAt`, `sendCount`, `respondedAt`, `declineReason`, `suspendedAt/ById/Reason`, `revokedById`, `removeReason`, `lastActiveAt` (throttled to once per 5 minutes), `notificationPreferences` (a member's own; the owner's are the company's) and `source`. New tables: `CompanyTeamBlock` (`companyId` + `email` unique: people whose requests to join are refused) and `TeamActivity` (the company's team history). `JobPost.createdById` records who posted a job (backfilled to the owner for native jobs) and `CompanyJoinRequest.title` the requester's job title. The migration hashes existing raw tokens.
 
-#### Endpoints
+#### Roles and permissions
 
-| Method & path                            | Handler                            | Gate                                                                                              |
-| ---------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `GET /employer/team`                     | `teamController.list`              | EMPLOYER                                                                                          |
-| `GET /employer/team/usage`               | `teamController.usage`             | EMPLOYER; `days` clamped to 1–180, default 30                                                     |
-| `POST /employer/team/invite`             | `teamController.invite`            | EMPLOYER + `planGate({ require: ['feature.multi_seat'], skipForRoles: ['SUPER_ADMIN','ADMIN'] })` |
-| `POST /employer/team/accept/:token`      | `teamController.accept`            | EMPLOYER, **no** plan gate (the invitee isn't paying)                                             |
-| `DELETE /employer/team/:id`              | `teamController.remove`            | EMPLOYER, service-level RBAC                                                                      |
-| `PATCH /employer/team/:id/role`          | `teamController.changeRole`        | EMPLOYER, service-level RBAC                                                                      |
-| `POST /employer/team/transfer-ownership` | `teamController.transferOwnership` | EMPLOYER, owner-only in service                                                                   |
+`backend/src/config/team-permissions.ts` (mirrored by `frontend/src/constants/team-permissions.ts`; the live catalog is `GET /employer/team/catalog`):
 
-#### Resolving "which company am I acting for"
+| Group           | Permissions                                           |
+| --------------- | ----------------------------------------------------- |
+| Jobs            | `jobs.view`, `jobs.manage`                            |
+| Applicants      | `applications.view`, `applications.manage`            |
+| CV database     | `candidates.search`, `candidates.unlock`              |
+| Company         | `company.edit`, `company.verification`                |
+| Insights        | `analytics.view`                                      |
+| Billing         | `billing.view`, `billing.manage`                      |
+| Team            | `team.view`, `team.invite`, `team.manage`             |
+| Integrations    | `integrations.manage` (ATS connections, webhooks)     |
+| Vendor Connect  | `vendors.manage`                                      |
+| Hiring services | `services.manage` (assisted hiring, hiring enquiries) |
 
-`getManagedCompany(userId)` (`backend/src/services/team.service.ts`) resolves the actor in two hops: first, does the user own a `CompanyProfile` outright (→ `TeamRole.OWNER`)? Second, are they an `ACTIVE` `EmployerTeamMember` (→ that seat's role)? Otherwise it throws `400 NO_COMPANY_PROFILE` ("Only employers with a registered company can manage a team."). `canManageTeam(role)` returns true for `OWNER` and `ADMIN` only — a `RECRUITER` seat is strictly read-only with respect to team membership.
+| Role              | Preset                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| `OWNER`, `ADMIN`  | everything (an Admin can be given less)                                                     |
+| `RECRUITER`       | jobs view/manage, applicants view/manage, candidates search/unlock, analytics, see the team |
+| `HIRING_MANAGER`  | jobs view, applicants view/manage, candidates search, analytics, see the team               |
+| `BILLING_MANAGER` | billing view/manage, jobs view, analytics, see the team                                     |
+| `VIEWER`          | jobs view, applicants view, analytics, see the team                                         |
 
-#### RBAC matrix
+Rules, enforced by the service (and shown by the UI): only the owner makes or changes Admins and gives or takes `team.manage` and `billing.manage`; nobody gives a permission they don't hold; nobody changes their own access or the owner's; seeing comes with doing (`jobs.manage` adds `jobs.view`, and so on). A seat whose role still says `OWNER` but isn't the company's owner (after a handover) works as an Admin.
 
-| Action                    | OWNER | ADMIN                                  | RECRUITER                                   |
-| ------------------------- | ----- | -------------------------------------- | ------------------------------------------- |
-| List members / view usage | ✔     | ✔ (usage requires manage)              | list ✔, usage ✘ (`403 TEAM_RBAC_FORBIDDEN`) |
-| Invite a member           | ✔     | ✔                                      | ✘                                           |
-| Remove a member           | ✔     | ✔, but cannot remove an `OWNER` row    | ✘                                           |
-| Change a member's role    | ✔     | ✔, but cannot change an `ADMIN`'s role | ✘                                           |
-| Transfer ownership        | ✔     | ✘                                      | ✘                                           |
+#### The workspace on every request
 
-Every refusal raises `AppError(…, 403, 'TEAM_RBAC_FORBIDDEN')`. `changeRole` and `inviteMember` both reject `role: OWNER` with "Use transferOwnership to change owner."
+`services/employer-context.service.ts`:
 
-#### The invite flow
+- `getEmployerContext(userId)` — the owner (every permission), or the member's seat with its role, permissions and status: `ACTIVE`, `SUSPENDED` (the company blocked it), or `NO_SEAT` (the plan doesn't cover it: no team seats, or more people than seats — the earliest joiners keep theirs, suspended members keep a seat). `NO_SEAT` keeps only the billing permissions, so a member who looks after billing can renew. Nothing is stored: renewing or adding seats gives access back at once.
+- `companyAccessWhere(userId)`, `findAccessibleCompany(userId, select)`, `worksInCompany(userId, companyId)` — services scope company data to "the company I work in" instead of `{ userId }`.
+- `canWorkIn(userId, companyId, permission?)` — a working (`ACTIVE`) seat or ownership in that company, optionally holding a permission. `jobService.getJob` uses it with `jobs.view`, so a suspended or uncovered member gets a job's public view, not its full record.
+- `companyOwnerIdOf(ctx, userId)` — the owner's id, for data still kept under it (profile views, assisted hiring, vendor data, verification requests).
 
-1. **Owner or admin invites.** `inviteMember({ ownerUserId, email, role })` lower-cases and trims the address, validates it against `/^[^@\s]+@[^@\s]+\.[^@\s]+$/`, refuses self-invites, and refuses `role: OWNER`. A 48-hex-character token is generated with `crypto.randomBytes(24).toString('hex')` and an expiry of `INVITE_VALID_DAYS = 7` days.
-2. **Idempotent upsert.** If a row already exists for `(companyId, invitedEmail)` and is `ACTIVE`, the call fails with `409 ALREADY_MEMBER`. Otherwise the existing row is refreshed — new role, `status: PENDING`, new token, new expiry, `invitedAt: now`, `revokedAt: null` — rather than duplicating.
-3. **Audit.** `TEAM_INVITE_SENT` is written against entity `EmployerTeamMember` with `{ invitedEmail, role, companyId }`, through a `writeAudit` helper that swallows its own failures so an audit outage never breaks the mutation.
-4. **Email.** `sendInviteEmail` enqueues `send-email` on the email queue with `teamInviteEmail` (`backend/src/templates/email/team.ts`). Subject: `You're invited to join <Company> on Hire Adda`. The body describes the role — Admins "can post jobs, manage applications, search candidates and invite teammates", Recruiters "can post jobs, manage applications and search candidates" — and the CTA points at `${FRONTEND_URL}/team/accept?token=<token>` (`FRONTEND_URL` defaults to `https://hireadda.in`). The footer states the 7-day expiry. Sending is non-blocking; a failure only logs a warning.
-5. **Acceptance page.** `frontend/src/app/team/accept/page.tsx` lives outside `/employer` precisely so an unauthenticated recipient can land on it without tripping `EmployerPlanGuard`. If the visitor isn't signed in it shows "Sign in to accept" with login and register links that preserve the token in a `redirect` query param. Once authenticated it calls `POST /employer/team/accept/:token`.
-6. **Server-side acceptance.** `acceptInvite({ token, userId })` looks the row up by `inviteToken`; a missing row is a 404 ("Invitation not found or already used"); a non-`PENDING` row is `410 INVITE_USED`; an expired row is flipped to `EXPIRED` and returns `410 INVITE_EXPIRED`. It then verifies that the accepting account's email equals `invitedEmail` (case-insensitive) — otherwise `403 INVITE_EMAIL_MISMATCH`. On success the row gets `userId`, `status: ACTIVE`, `joinedAt: now`, and both `inviteToken` and `inviteExpiresAt` are nulled so the link cannot be replayed. `TEAM_INVITE_ACCEPTED` is audited.
+`middleware/team-permission.ts` gates routes: `requireTeamPermission(...)`, `requireAnyTeamPermission(...)`, `requireTeamSeat` (any working seat), `requireCompanyOwner(what)`. Refusals: `403 TEAM_PERMISSION_DENIED` (with `details[0].permission`), `403 TEAM_ACCESS_SUSPENDED`, `402 TEAM_SEAT_NOT_COVERED`, `403 TEAM_OWNER_ONLY`. An employer in no company passes through (the handler answers as before). The gates cover jobs and job templates, applications, the CV database (search, saved candidates and lists, unlocks, recommendations, candidate profiles), the company page, logo and cover, verification, analytics, followers and reviews, ATS connections and webhooks, Vendor Connect, assisted hiring and hiring enquiries, and the company-integrity alerts. Jobs a member posts carry `createdById`; job notifications go to the owner and the person who posted it.
 
-#### Listing members
+Employer digests resolve the company through the context too: members get the ones their role allows (candidate matches need `candidates.search`, applications awaiting `applications.view`), under their own notification settings.
 
-`listTeamMembers(ownerUserId)` returns `{ company, viewerRole, canManage, members }`. All non-`REVOKED` rows are returned, ordered by `status` ascending then `invitedAt` descending, and a synthetic owner row is prepended with the id `owner:<userId>`, `role: OWNER`, `status: ACTIVE` and `isOwner: true` — the owner has no `EmployerTeamMember` row of their own, but the UI must always show "you" on top. `canManage` drives whether the invite form and the per-row controls render at all in `frontend/src/app/employer/team/page.tsx`; the invite button additionally requires `hasFeature('feature.multi_seat')` and otherwise opens the upgrade modal.
+#### Billing is the company's
 
-#### Removal
+`middleware/billing-account.ts`: `billingAccount()` on the order, upgrade, billing-address, refund, invoice, quote, coupon and subscription routers points the request at the company's account (`req.billingUserId`, read with `billingUserIdOf(req)`); a member needs `billing.view` to read and `billing.manage` to buy or change anything. Subscription changes (`POST /`, cancel, pause, resume, auto-renew) are owner-only; saved cards and autopay mandates stay personal. Entitlements pool as before (`resolveBillingUserId`), and the ledger and order notes keep the person who acted.
 
-`removeMember` is a soft delete: `status: REVOKED`, `revokedAt: now`, `inviteToken: null`. An `ADMIN` cannot revoke a row whose role is `OWNER`. The audit entry `TEAM_MEMBER_REMOVED` records `{ companyId, previousRole, removedEmail, removedUserId }`.
+#### Invitations
 
-#### Ownership transfer
+The company side (`team.invite`): `POST /employer/team/invites` takes up to 20 `{ email, role, permissions?, title? }` plus a note; each address comes back `INVITED`, `REINVITED`, `ALREADY_MEMBER`, `IS_OWNER`, `INVALID_EMAIL`, `DUPLICATE`, `NOT_EMPLOYER_ACCOUNT` (a candidate's account uses the address, so it could never accept) or `BLOCKED_BY_HIRE_ADDA` (Hire Adda's support team removed them and keeps them off the team, below), with its link shown once. An invitation that went out but can't be accepted yet carries a `warning`: `OWNS_COMPANY` (they run their own company and must hand it over first) or `ON_OTHER_TEAM` (they must leave that team first). The invite modal can give some of the people a different role (that role's preset) from the rest. Limits: 100 invitations a day per company, 5 sends per invitation, 2 minutes between resends; an invitation is open 7 days; open invitations count against the seat cap. Resending makes a new link; withdrawing stops the link and tells the invitee; an open invitation's role, permissions and title can be changed. `GET /employer/team/invites` lists every invitation of the last 180 days as `PENDING`, `ACCEPTED`, `DECLINED`, `EXPIRED` or `REVOKED`, with counts.
 
-`transferOwnership({ currentOwnerUserId, targetUserId })` is the only path that changes who pays. It requires the caller to actually own the `CompanyProfile` (otherwise `403 TEAM_RBAC_FORBIDDEN`), requires the target to be an `ACTIVE` seat on that company (otherwise 404), and refuses a self-transfer. Inside one `prisma.$transaction`:
+The invitee side: `/team/accept?token=…` works signed out (`GET /employer/team/invitations/:token`: company, inviter, role and its permissions, title, note, masked email, open until). Signed in with the invited address they accept (`POST …/accept`) or decline (`POST …/decline`, also signed out). A different account, or a candidate account, is told to switch. Without an account they sign up from the invitation (`/auth/register/employer?invite=…`: email fixed, no company field, no identity check); `register` sends `inviteToken`, the account gets no company of its own, and it takes the seat when its email is confirmed (`acceptSignupInvitation`, awaited in `verifyEmail`), then lands back on the invitation page. Open invitations to an account's email are also listed on `/employer/join-request` (`GET /employer/team/my-invitations`, accept or decline there).
 
-1. The current owner is upserted into `EmployerTeamMember` on `(companyId, currentOwnerEmail)` as an `ACTIVE` `ADMIN` seat with `joinedAt: now` — they keep platform access.
-2. The target's seat row is promoted to `role: OWNER`, `status: ACTIVE` (kept for the audit trail).
-3. `CompanyProfile.userId` is repointed to the target.
+#### Requests to join
 
-After commit, the billing-user resolution follows the new owner, so the new owner controls the plan pool. `TEAM_OWNERSHIP_TRANSFERRED` is audited against entity `CompanyProfile` with `{ companyId, fromUserId, toUserId }`. The new owner is then notified out-of-band: `teamOwnershipTransferredEmail` (subject `You're now the owner of <Company> on Hire Adda`, CTA to `${FRONTEND_URL}/employer/team`) is queued on the email queue, and — only when `isWhatsappVerified` is true and a `whatsappNumber` or `mobileNumber` exists — the `team_ownership_transferred` WhatsApp template (`backend/src/templates/whatsapp`) is queued on `whatsappQueue` with the company name as the body parameter and the dashboard URL path as the button parameter.
+The other direction (§5.2a): someone whose company is already here asks to join it — at registration (with their job title and a note) or from its page ("Work here? Ask to join"). The owner and members with `team.invite` hear once the requester confirms their email and answer on `/employer/team/requests?tab=join-requests`: approve with a role, exact permissions, job title and an optional note (an active seat, `source: JOIN_REQUEST`; needs team seats and a free seat; the note is in their approval email and the team's history), decline with a note, or block (declined, and `CompanyTeamBlock` refuses their requests from then on; they aren't told it's a block, and the reason stays with the company: a blocked request keeps no decision note). Blocks are listed and lifted on the Blocked tab, which can also block an address up front (`POST /employer/team/blocks` with `{ email, reason? }`, `team.invite`; the owner is refused with `IS_OWNER` and a team member with `ALREADY_MEMBER`, who should be suspended or removed instead). Someone Hire Adda's support team keeps off the team can't ask (`403 TEAM_PLATFORM_BLOCK`; at registration, before the address is confirmed, the neutral `JOIN_REQUEST_BLOCKED`) and can't be approved.
 
-#### Team usage
+#### Managing members
 
-`getTeamUsage(ownerUserId, daysBack = 30)` answers "who is draining the pool". It resolves the company, requires `canManageTeam`, and treats `company.userId` as the canonical billing user. It then reads `ResourceLedger` rows where `reason: 'CONSUME'`, `delta < 0`, `createdAt >= now - daysBack*86_400_000`, and `entitlementResource.entitlement.userId == billingUserId`, selecting `userId`, `delta` and the unit.
+`team.manage`: `PATCH /employer/team/members/:id` (role, permissions, title), `POST …/suspend` (reason), `POST …/reactivate`, `DELETE …/:id` (reason; an open invitation is withdrawn instead). A suspension made by Hire Adda's support team (`EmployerTeamMember.suspendedByPlatform`, set by its suspensions; `suspendedByPlatform` on the member list, shown as "Suspended by Hire Adda") is lifted only by the support team: the company's reactivate answers `403 TEAM_PLATFORM_HOLD`. A member leaves with `POST /employer/team/leave`. The member is emailed and told in the app; the owner and admins hear when someone leaves. `GET /employer/team?former=true` adds former members.
 
-Rows are pre-seeded for the owner and every `ACTIVE` seat with a zero total, so a member who has consumed nothing still appears in the table. Ledger entries whose `userId` is no longer on the team are skipped rather than mis-attributed. The result is `{ windowDays, rows: [{ userId, name, email, isOwner, role, perUnit: Record<ResourceUnit, number>, total }] }` sorted by `total` descending. `frontend/src/app/employer/team/usage/page.tsx` renders this with 7 / 30 / 90-day window buttons.
+#### Handing the company over
 
-#### Super-admin oversight
+`POST /employer/team/transfer-ownership` (owner only; the company's name typed again): the target must be an active member with a confirmed email, an active employer account and no company of their own. In one transaction the company moves to them, their seat becomes `OWNER`, the previous owner gets an `ADMIN` seat (`source: OWNERSHIP_TRANSFER`), and the company's billing moves with it: subscriptions (autopay that used the previous owner's mandate is switched off), entitlements, orders, invoices, billing addresses, refunds, the billing ledger, payments, payment attempts and quotes. Both are emailed; the new owner also hears on WhatsApp (`team_ownership_transferred`).
 
-`backend/src/services/super-admin-team-vendor.service.ts` backs three admin endpoints:
+#### History and audit
 
-| Method & path                                 | Permission                                     | Behaviour                                                                                   |
-| --------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET /super-admin/teams`                      | `teams.view`                                   | Paginated company list (default 25, max 100), optional `query` fuzzy-matching `companyName` |
-| `GET /super-admin/teams/:companyId`           | `teams.view`                                   | Drill-in                                                                                    |
-| `DELETE /super-admin/teams/members/:memberId` | `teams.revoke` (registry-marked **sensitive**) | Force-revoke; `audit('TEAM_MEMBER_FORCE_REVOKE','EmployerTeamMember')`                      |
+Every change is a `TeamActivity` row (`GET /employer/team/activity`, filterable by `action`, paged by `before`; `seat=<id>` narrows it to one member or invitation, which the Members page's "See their history" opens) and an audit entry: `TEAM_INVITE_SENT`, `_RESENT`, `_UPDATED`, `_REVOKED`, `_ACCEPTED`, `_DECLINED`, `COMPANY_JOIN_REQUEST_APPROVED` / `_DECLINED`, `TEAM_REQUESTER_BLOCKED` / `_UNBLOCKED`, `TEAM_ROLE_CHANGED`, `TEAM_MEMBER_SUSPENDED`, `_REACTIVATED`, `_REMOVED`, `_LEFT`, `TEAM_OWNERSHIP_TRANSFERRED`; Hire Adda's support team's changes are `SUPER_ADMIN_TEAM_*` (removal: `SUPER_ADMIN_TEAM_FORCE_REVOKE`). All are in the audit-log filter allow-lists, with entity `EmployerTeamMember`.
 
-The literal `members/:memberId` route is declared before `/:companyId` so the parameterised route cannot swallow it.
+`GET /employer/team/usage` (`team.manage` or `billing.view`) shows who drew on the company's credits over 7 / 30 / 90 days.
 
-`listTeams` returns per-row `activeMembers`, `pendingInvites`, `totalSeats` (owner + active seats), `isVerifiedCompany`, and `ownerHasActivePlan` — resolved from a single `Entitlement` query for `status: 'ACTIVE'` and `validUntil > now` across all listed owners — so the table can flag teams whose seat features are about to lapse.
+#### Emails
 
-`getTeamDetail(companyId)` returns the company, the synthetic owner row plus every seat (including revoked ones, with `revokedAt`), a 30-day `usage30d` breakdown per member computed the same way as `getTeamUsage`, and the last 50 audit entries scoped to `entity: 'EmployerTeamMember'` with `entityId IN (seat ids)` **or** `entity: 'CompanyProfile'` with this company's id and `action: 'TEAM_OWNERSHIP_TRANSFERRED'`.
+`templates/email/team.ts`: the invitation (role, permissions, title, note), invitation accepted / declined / withdrawn, access changed, suspended, reactivated, removed, left, ownership transferred (to the new owner) and handed over (to the previous one), plus the support-team versions (`teamOwnershipReassignedEmail`, `teamPlatformChangeEmail` to the owner). All are registered in the email preview registry.
 
-`forceRevokeMember` bypasses the owner-side RBAC — compliance work requires unconditional authority — but still refuses to revoke a row whose role is `OWNER` (`400 CANNOT_REVOKE_OWNER`, "use ownership transfer first"), and writes `SUPER_ADMIN_TEAM_FORCE_REVOKE` with `{ companyId, memberEmail, memberRole, reason }`.
+#### Pages
 
-The permission registry (`backend/src/config/permissions.ts`) declares the `teams` segment as "Employer teams — Multi-seat employer team membership" with children `view` and `revoke` (sensitive). Frontend key constants live in `frontend/src/constants/permissions.ts` (`TEAMS_VIEW: 'teams.view'`), and `/super-admin/teams` and `/super-admin/teams/[companyId]` are wrapped in `DashboardLayout requiredPermission="teams.view"`.
+The employer sidebar's **Team** group: Members (`/employer/team`), Requests (`/employer/team/requests`, with a badge for waiting requests to join), Roles & Permissions (`/employer/team/roles`: your access, the role matrix, leaving the team), Activity and Usage; "Join a Company" appears for an employer in no company. Other employer items hide when the role doesn't include them, and `TeamRouteGuard` (inside `DashboardLayout`) shows a page's notice instead of failing requests; a suspended or uncovered member sees why on the dashboard (`TeamAccessNotice`) instead of being sent to onboarding or pricing. Everyone's role badge is in the dashboard header, the user menu and under the dashboard greeting. Notification settings are per person (`GET|PUT /employer/team/me/preferences`). The company page is read-only without `company.edit`; webhooks and privacy settings follow `integrations.manage` and `company.edit`. `useTeamContext()` (`GET /employer/team/me`) gives the pages the role, status, permissions and pending counts.
+
+Inside the pages, actions follow the role as well: posting, editing, cloning, closing and deactivating jobs need `jobs.manage`; applicant status changes `applications.manage`; candidate recommendations and saving `candidates.search`; shortlisting and selecting from the CV database `applications.manage` with `jobs.view`; unlocking and exports `candidates.unlock` (the unlock button reads "Unlock not in your role"); reporting a review `company.edit`. Billing pages ask `useBillingAccess()`: buying, paying, renewing, upgrading and refund requests need `billing.manage`, and subscription changes (switch, cancel, pause, resume) are the owner's. Roles & Permissions reads the live catalog (`GET /employer/team/catalog`), falling back to the bundled copy while it loads. A company page offers "Ask to join" only to an employer in no company, and no Report button on one's own company.
+
+#### Hire Adda's support team
+
+`/super-admin/teams` lists every company with its team (members by status and role, waiting invitations and requests, seats against the plan, over-the-limit and no-plan flags, last change; filters for teams, waiting items and suspended members) with platform-wide numbers (`GET /super-admin/teams/stats`). `/super-admin/teams/[companyId]` shows members (permissions, adjustments, seat coverage, 30-day credit use), invitations, requests to join, blocks, the team's history and the audit log. With `teams.manage` an admin changes access, suspends, reactivates, withdraws invitations and lifts the company's blocks; with `teams.revoke` removes a member and chooses what happens next: **keep them off this team** (the default) or **the company may add them again**; with `teams.transfer` changes the owner (an active member with a confirmed email; reason and the company's name required; the previous owner stays as an Admin or leaves). These go through `team.service`'s `platform*` functions — the same rules as the company's managers — need a reason, show in the company's history as Hire Adda's support team, are audited under the admin with IP and browser, and tell the member and the owner.
+
+Kept off, a `CompanyTeamPlatformBlock` row (separate from the company's own `CompanyTeamBlock`, so neither overwrites the other) holds their account and every address they were on the team under, created in the same transaction as the removal, which also withdraws open invitations to those addresses and declines a waiting request. From then on, for that company: an invitation to them comes back `BLOCKED_BY_HIRE_ADDA`, resending one, accepting one and approving a request answer `403 TEAM_PLATFORM_BLOCK`, and their requests to join are refused. The company sees them on its Blocked tab and as "Removed by Hire Adda" among former members, but can't lift it (`DELETE /employer/team/blocks/:id` answers `403 TEAM_PLATFORM_HOLD`). The member's removal email says they can't rejoin; the owner's says invitations and requests are refused until the support team lifts it. The support team lifts it on the team's Blocked tab (`DELETE /super-admin/teams/:companyId/platform-blocks/:blockId`, `teams.revoke`, with a reason): history `PLATFORM_BLOCK_LIFTED`, audit `SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED`, and the owner is told they may add them again. A support-team suspension is likewise marked on the seat (`suspendedByPlatform`), not inferred from who suspended, because an admin's account can be deleted. Migration `20261027110000_team_platform_blocks` (additive) adds both and marks earlier support suspensions.
+
+An employer's page in the user console (`/super-admin/users/[id]`) has a Team card: the company they own, and their seats (`teamSeats` from `getUserDetails`: up to 10 active, suspended or ended ones, with role, title and dates) linking to the company's team page.
+
+#### Closing an account
+
+`releaseSeatsForDeletedAccount(userId)` runs before an employer account is deleted (`adminService.deleteUser`) and when deletion is requested (`requestAccountDeletion`): an owner whose company has members is refused (`409 OWNER_HAS_TEAM` — hand it over first); otherwise the company's open invitations are withdrawn and waiting requests to join it answered, the account's seats end, its own requests to join are cancelled, and invitations it sent in other companies are re-attributed to their owners (the inviter foreign key is `RESTRICT`). A personal data export (`data-export.service`) includes the account's team seats (by account or invited address) and its requests to join, with the company names.
 
 ---
 
@@ -6512,12 +6624,14 @@ The controller flattens each `SavedCandidate` into a candidate-shaped object —
 
 #### Candidate lists
 
-Lists are named, coloured, icon-tagged collections — the employer's own pipeline folders.
+Lists are named, coloured, icon-tagged collections — the company's pipeline folders. A list belongs to the company whose team made it (`companyId`), so everyone on that team who may search the CV database (the router requires `candidates.search`) sees and adds to it; an employer outside any company keeps their own (`companyId` null), and lists someone made before joining a company stay visible to them alone. Saved candidates (above) stay personal bookmarks.
 
 ```prisma
 model CandidateList {
   id String @id @default(uuid())
+  /// Who made the list
   employerId  String
+  companyId   String?   // FK → CompanyProfile, cascade
   name        String
   description String?
   color       String? @default("#6366F1")
@@ -6525,6 +6639,7 @@ model CandidateList {
   isDefault   Boolean @default(false)
   members     CandidateListMember[]
   @@index([employerId])
+  @@index([companyId])
 }
 
 model CandidateListMember {
@@ -6539,18 +6654,20 @@ model CandidateListMember {
 }
 ```
 
-`addedByUserId` is what makes lists work for a multi-seat team: the list shows which recruiter added each candidate.
+`addedByUserId` is what makes lists work for a multi-seat team: the list shows which recruiter added each candidate, and each list shows who made it (`employer`). Migration `20261027100000_shared_candidate_lists` (additive) adds `companyId` and fills it from the maker's company (as owner, then as an active member).
+
+Renaming, recolouring, making default and deleting are for the list's maker, the owner and those with `team.manage` (`403 TEAM_PERMISSION_DENIED` otherwise); every list comes back with `canChange` so the page hides what the person can't do. One list is the default within the company (or the person's own lists outside one). A list follows the CV database's paywall: a member's `candidate.email` is null unless the company unlocked them or they applied to its jobs, and each member carries `contactUnlocked`.
 
 | Method & path                                                  | Validation                  | Behaviour                                                                                                                                                                                                                                                                     |
 | -------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /candidate-lists`                                        | `createListSchema`          | `name` 1–100, `description` ≤ 500, `color` `/^#[0-9A-F]{6}$/i` defaulting to `#6366F1`, `icon` ≤ 50                                                                                                                                                                           |
 | `GET /candidate-lists`                                         | —                           | Ordered `isDefault` desc, then `updatedAt` desc; each row carries `_count.members`                                                                                                                                                                                            |
 | `GET /candidate-lists/:listId`                                 | —                           | Members paginated (`page`, `limit` capped at 100, default 20), `addedAt` desc, each joined to the candidate's headline, current role, current company, current location, experience years, skills, expected salary range, currency and notice period, plus the `addedBy` user |
-| `PUT /candidate-lists/:listId`                                 | `updateListSchema`          | Ownership-checked → `404 LIST_NOT_FOUND`                                                                                                                                                                                                                                      |
-| `DELETE /candidate-lists/:listId`                              | —                           | Refuses the default list with `400 CANNOT_DELETE_DEFAULT`                                                                                                                                                                                                                     |
-| `POST /candidate-lists/:listId/candidates`                     | `addCandidatesToListSchema` | 1–100 UUIDs per call, optional shared `notes`; `createMany({ skipDuplicates: true })`; returns the new `totalMembers`                                                                                                                                                         |
+| `PUT /candidate-lists/:listId`                                 | `updateListSchema`          | A list outside the person's scope → `404 LIST_NOT_FOUND`; maker, owner or `team.manage` only; `isDefault: true` clears the other default in the same transaction                                                                                                              |
+| `DELETE /candidate-lists/:listId`                              | —                           | Maker, owner or `team.manage` only; refuses the default list with `400 CANNOT_DELETE_DEFAULT`                                                                                                                                                                                 |
+| `POST /candidate-lists/:listId/candidates`                     | `addCandidatesToListSchema` | 1–100 UUIDs per call, optional shared `notes`; only candidates' accounts are added (`400 NOT_CANDIDATES` when none is); `createMany({ skipDuplicates: true })`; touches the list's `updatedAt`; returns the new `totalMembers` and how many ids were `skipped`                |
 | `DELETE /candidate-lists/:listId/candidates/:candidateId`      | —                           | `404 MEMBER_NOT_FOUND` if absent                                                                                                                                                                                                                                              |
-| `PATCH /candidate-lists/:listId/candidates/:candidateId/notes` | —                           | Per-member note                                                                                                                                                                                                                                                               |
+| `PATCH /candidate-lists/:listId/candidates/:candidateId/notes` | `updateMemberNotesSchema`   | Per-member note: up to 2,000 characters, or `null` to clear                                                                                                                                                                                                                   |
 
 Every handler re-checks `employerId === req.user.id` before touching a list, so list ids are not usable across accounts.
 
@@ -6680,7 +6797,7 @@ The education rank ladder is `BELOW_10TH` 1, `HIGH_SCHOOL` 2, `INTERMEDIATE` 3, 
 
 #### What it is
 
-Assisted Hiring is the done-for-you product: for ₹1,499 the Hire Adda team runs a requirement call, helps set the job post up, sources candidates, and emails four to five matched CVs, all inside a seven-day window. The plan (`ASSIST_HIRING`, slug `assisted-hiring`, category `EMPLOYER_ASSISTED_HIRING`, `ONE_TIME`, `validityDays: 7`, 18 % GST inclusive, HSN `998314`) declares eight features and one resource:
+Assisted Hiring is the done-for-you product: for ₹1,499 a Hire Adda specialist holds a requirement call, helps set the job post up, sources and screens candidates, and delivers four to five matched profiles with their CVs, inside the plan's seven-day validity. The plan (`ASSIST_HIRING`, slug `assisted-hiring`, category `EMPLOYER_ASSISTED_HIRING`, `ONE_TIME`, `validityDays: 7`, 18 % GST inclusive, HSN `998314`) declares eight features and one resource:
 
 | Feature key                   | Kind      | Value                       |
 | ----------------------------- | --------- | --------------------------- |
@@ -6693,123 +6810,122 @@ Assisted Hiring is the done-for-you product: for ₹1,499 the Hire Adda team run
 | `feature.whatsapp_support`    | BOOLEAN   | WhatsApp Support            |
 | `feature.assistance_validity` | COUNTABLE | 7 days                      |
 
-Resource: `MATCHED_PROFILE_EMAIL` quantity 5.
+Resource: `MATCHED_PROFILE_EMAIL` quantity 5, one drawn per delivered profile.
+
+A request belongs to the **company** whose team it serves (`companyId`): the owner and every member with the `services.manage` team permission see it and work it, and a company handover keeps it. Requests bought before the account had a company stay under the buyer (`employerId`). Each request has a reference, `AH-000001` upwards, allocated under a transaction-scoped advisory lock.
+
+The code: `services/assisted-hiring.service.ts` (shared rules and the employer's side), `assisted-hiring-staff.service.ts` (the queue and the workspace), `assisted-hiring-sla.ts` (the sweep), `assisted-hiring-notify.ts` (who is told), `assisted-hiring-files.ts` (CV storage and stamping), `assisted-hiring-settings.service.ts`, and `templates/email/assisted-hiring.ts`.
 
 #### Lifecycle
 
 ```
-PENDING  →  CALL_SCHEDULED  →  IN_PROGRESS  →  DELIVERED  →  COMPLETED
-                                       ↘  CANCELLED  ↙
+PENDING ──call booked──▶ CALL_SCHEDULED ──sourcing──▶ IN_PROGRESS
+   └───────────────────sourcing────────────────────────▲    │ deliver
+                                        more requested ┌┘    ▼
+                                                       └── DELIVERED ──▶ COMPLETED
+anything not closed ──▶ CANCELLED (a reason; a full refund does it too)
 ```
 
-`PENDING` is created automatically when the order is paid; `CALL_SCHEDULED` when an admin books the intake call; `IN_PROGRESS` once sourcing starts; `DELIVERED` when the curated CVs are emailed; `COMPLETED` when the employer is satisfied or the 7-day window closes; `CANCELLED` on refund or abandonment.
+Every transition is checked in the service, atomically: `transition()` is an `updateMany` on the status it starts from, so a request that moved meanwhile answers `409 INVALID_STATE` ("This request is being sourced, so it can't be …") or `409 CHANGED`. The screens only hide buttons. _Open_ means `PENDING`, `CALL_SCHEDULED` or `IN_PROGRESS` (nothing delivered yet); _live_ adds `DELIVERED`.
+
+| Moment         | What happens                                                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Paid           | `payment.service` calls `createRequestFromOrder(orderId)` on `payment.captured` (webhook and verify; the unique `orderId` and a P2002 catch make it race-safe). Placeholders hold the brief (`'To be discussed on call'`), the validity is `plan.validityDays`, the company is the buyer's. |
+| Opened by hand | `POST /super-admin/assisted-hiring` (`assisted_hiring.create`) for any company, with a reason (kept in the audit log), an optional role and brief, 1–60 days, optionally assigned to the opener. `source: MANUAL`; no credits are drawn.                                                    |
+| Brief          | The employer fills it in (`requirementSubmittedAt` is set once both the role and the description are real); the team can edit it too, and the company sees which parts changed.                                                                                                             |
+| Call           | The team books it (a time still to come, within 60 days, 10–180 minutes, an optional https meeting link) → `CALL_SCHEDULED`; moving it resets the outcome and the reminder. The outcome is `HELD` or `NO_SHOW` (the status doesn't change; a no-show asks the company for new times).       |
+| Sourcing       | `PENDING`/`CALL_SCHEDULED` → `IN_PROGRESS`. Booking, starting or delivering also makes the acting admin the specialist when nobody is.                                                                                                                                                      |
+| Delivery       | The chosen undelivered profiles are marked delivered in one transaction (batch `deliveryCount + 1`, which doubles as the optimistic lock, so a second click or a second admin can't send them twice) → `DELIVERED`.                                                                         |
+| More           | Once per request, while `DELIVERED`, valid and under the cap (and `delivery.allowMoreRequest`) → back to `IN_PROGRESS` until the next batch.                                                                                                                                                |
+| Completed      | The employer closes it (optional rating), the team marks it, or the sweep closes it at the later of the validity end and `automation.autoCompleteAfterDays` after the last delivery.                                                                                                        |
+| Cancelled      | By the team, with a reason the company sees; or by a full refund of the order.                                                                                                                                                                                                              |
+
+The validity never cancels anything: an open request past `expiresAt` is _overdue_ and stays in the queue until it is delivered, extended (by at most `extension.maxDays`, from the later of now and the current end, with a reason the company sees) or cancelled.
 
 #### Models
 
-```prisma
-enum AssistedHiringStatus { PENDING CALL_SCHEDULED IN_PROGRESS DELIVERED COMPLETED CANCELLED }
+`AssistedHiringRequest` keeps its original columns (`employerId`, `orderId @unique`, `jobPostId`, the brief, `status`, `callScheduledAt`, `deliveredAt`, `startedAt`, `expiresAt`, `assignedAdminId`, `internalNotes`, shown as notes from before the history) and adds:
 
-model AssistedHiringRequest {
-  id                String  @id @default(uuid())
-  employerId        String
-  orderId           String? @unique
-  jobPostId         String?
-  roleTitle         String
-  requirementText   String
-  preferredSkills   String[] @default([])
-  preferredLocation String?
-  budgetRange       String?
-  noticePeriod      String?
-  contactEmail      String
-  contactPhone      String?
-  status            AssistedHiringStatus @default(PENDING)
-  internalNotes     String?
-  callScheduledAt   DateTime?
-  deliveredAt       DateTime?
-  startedAt         DateTime @default(now())
-  expiresAt         DateTime?
-  assignedAdminId   String?
-  matchedProfiles   AssistedHiringMatchedProfile[]
-  @@index([employerId, status])
-  @@index([status, startedAt])
-  @@index([assignedAdminId])
-  @@index([orderId])
-}
+| Group    | Fields                                                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity | `reference @unique`, `companyId` (FK → `CompanyProfile`, `SetNull`), `source` (`ORDER`/`MANUAL`), `sourceNote`, `createdById`                                           |
+| Brief    | `requirementSubmittedAt`, `preferredCallTimes DateTime[]`, `callPreferenceNote`                                                                                         |
+| Call     | `callDurationMinutes`, `callMeetingLink`, `callOutcome` (`HELD`/`NO_SHOW`), `callHeldAt`, `callSummary`                                                                 |
+| Progress | `claimedAt`, `sourcingStartedAt`, `deliveryCount`, `moreRequestedAt`, `moreRequestNote`, `completedAt`, `completedById`, `cancelledAt`, `cancelledById`, `cancelReason` |
+| Outcome  | `hireConfirmedAt`, `employerRating` (1–5), `employerFeedback`, `ratedAt`                                                                                                |
+| Sweep    | `unclaimedAlertAt`, `callDueAlertAt`, `dueSoonAlertAt`, `overdueAlertAt`, `callReminderSentAt`, `briefNudgeSentAt` (each step runs once)                                |
 
-model AssistedHiringMatchedProfile {
-  requestId           String
-  candidateUserId     String?
-  candidateName       String
-  candidateHeadline   String?
-  candidateExperience String?
-  candidateLocation   String?
-  resumeUrl           String?
-  notes               String?
-  @@index([requestId])
-}
-```
+Indexes add `[companyId, createdAt]` and `[status, expiresAt]`.
 
-`orderId` is `@unique` — that single index is the idempotency guarantee for auto-creation. `candidateUserId` is nullable because the admin team may curate an off-platform CV.
+`AssistedHiringMatchedProfile` adds `position`, `addedById`, contact and fit details (`candidateEmail`, `candidatePhone`, `candidateSkills[]`, `currentCompany`, `expectedCtc`, `noticePeriod`), the private CV (`resumeKey`, `resumeFileName`, `resumeMimeType`), the library link (`offPlatformCandidateId` FK `SetNull`, `offPlatformResumeId`), delivery (`deliveredAt`, `deliveryBatch`) and the employer's feedback (`employerStatus` `INTERESTED`/`NOT_A_FIT`/`HIRED`, `employerNote`, `employerStatusAt`, `employerStatusById`).
 
-#### Auto-creation from a paid order
+`AssistedHiringEvent` is the history: `action`, `actor` (`EMPLOYER`/`STAFF`/`SYSTEM`), `actorUserId`, `body` (a message, note or reason), `data`, `visibleToEmployer`, indexed `[requestId, createdAt]`.
 
-`backend/src/services/payment.service.ts`, in the `payment.captured` path alongside invoice issuance and entitlement granting, fires:
+Migration `20261027120000_assisted_hiring_lifecycle` is additive and backfills `companyId` (the buyer's company), references in creation order, the batch and position of delivered profiles, `requirementSubmittedAt` where a real brief existed, and `completedAt`/`cancelledAt` from `updatedAt`.
 
-```ts
-void (async () => {
-  const { createRequestFromOrder } = await import('./assisted-hiring.service');
-  await createRequestFromOrder(orderId);
-})().catch((err) => logger.warn('AssistedHiringRequest auto-create failed', { … }));
-```
+#### The history and the audit log
 
-`createRequestFromOrder(orderId)` loads the order with its plan and user, returns immediately unless `plan.code === 'ASSIST_HIRING'`, returns if a request already exists for that `orderId`, computes `expiresAt = now + (plan.validityDays ?? 7) × 86_400_000`, and creates the row with placeholder content — `roleTitle: 'To be discussed on call'`, `requirementText: 'Awaiting requirement-discussion call.'` — so the request is queryable and appears in the admin queue the instant the payment lands. `contactEmail` and `contactPhone` are seeded from the buyer's account. The webhook and the client-side verify endpoint both call this; the unique index makes the race safe.
+Every step writes an `AssistedHiringEvent` (`recordEvent`). The employer sees status changes, the call, deliveries, messages, extensions and their own team's actions; internal notes, profile edits and reorders, CV uploads, the overdue flag and hand-over notes stay with the team. Staff actions are also audited as `ASSISTED_HIRING_<action>` against entity `AssistedHiringRequest`, with the IP and browser: `CREATED`, `CLAIMED`, `ASSIGNED`, `UNASSIGNED`, `BRIEF_UPDATED`, `CALL_SCHEDULED`, `CALL_RESCHEDULED`, `CALL_HELD`, `CALL_NO_SHOW`, `SOURCING_STARTED`, `PROFILE_ADDED`, `PROFILE_UPDATED`, `PROFILES_REORDERED`, `CV_UPLOADED`, `PROFILE_REMOVED`, `DELIVERED` (with the credits drawn), `COMPLETED`, `CANCELLED`, `EXTENDED`, `NOTE`, `MESSAGE`, `JOB_LINKED`, `JOB_UNLINKED`, and `SETTINGS_UPDATED` (entity `SystemConfig`). All are in the audit filters.
 
-#### Employer endpoints
+#### The shortlist and the CVs
 
-| Method & path                            | Handler                  | Behaviour                                                                                                                                                                                                                                                      |
-| ---------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /assisted-hiring/me`                | `ctrl.getMine`           | Most recent request for the employer, with `matchedProfiles` (newest first) and the assigned admin's name and email                                                                                                                                            |
-| `PATCH /assisted-hiring/:id/requirement` | `ctrl.updateRequirement` | Intake form: `roleTitle`, `requirementText`, `preferredSkills[]`, `preferredLocation`, `budgetRange`, `noticePeriod`, `contactPhone`. Ownership-checked (404), and refused once the request is `DELIVERED` or `COMPLETED` ("Cannot edit a completed request.") |
+Profiles come from three places: a Hire Adda candidate (details copied from their profile, their own CV), the off-platform CV library (`OffPlatformCandidate` and a chosen `OffPlatformResume`; searching it also needs `resume_watermark.off_platform.view`), or entered by hand with an uploaded CV (PDF, DOC or DOCX up to 10 MB, sniffed and scanned, stored privately under `assisted-hiring-cvs/private/`) or an https link. A request holds at most `delivery.maxProfiles` (10) profiles, delivered or not (`409 PROFILE_CAP_REACHED`); a candidate can't be added twice (`409 ALREADY_ADDED`); and a Hire Adda candidate who listed the company among those to keep away from can't be added (`409 CANDIDATE_BLOCKED_COMPANY`). Delivery checks again, also refusing a candidate whose account is no longer active (`409 CANDIDATE_UNAVAILABLE`). Undelivered profiles can be edited, reordered, given a CV or removed; delivered ones stay as sent (`409 PROFILE_DELIVERED`). The checks hold under concurrency: an addition locks the request row (`SELECT … FOR UPDATE`) and re-checks the status, the cap and duplicates inside its transaction, and edits, CV uploads, reorders and removals are conditional writes on "still undelivered, request still live", so a delivery or a cancellation landing in between can't be overtaken.
 
-`frontend/src/app/employer/assisted-hiring/page.tsx` renders a five-step timeline — _Requirement received_ (clipboard), _Call scheduled_ (phone), _Sourcing CVs_ (play), _Profiles delivered_ (sparkles), _Hire confirmed_ (check) — with completed steps in emerald, the current step in blue, and a red "Cancelled" panel replacing the whole timeline for a cancelled request. Status labels are explicit: "Pending — call to be scheduled", "Call scheduled", "Sourcing in progress", "Profiles delivered", "Completed", "Cancelled".
+CVs are never public links. The employer downloads a delivered CV through the API (`sendDocument`), stamped by the resume watermark toolkit (Word converted to PDF) with the footer "Shared by Hire Adda with <company> - AH-… - date" while `delivery.watermarkCvs` is on; the team downloads the original. Both downloads are limited to 60 per person per 15 minutes (`assistedHiringCvLimiter`), since each is read from storage and stamped on the server. A delivered Hire Adda candidate's contact details unlock for the company (rule 4 of `cv-unlock.service`, no CV credit).
 
-#### Admin queue endpoints
+Each delivered profile draws one `MATCHED_PROFILE_EMAIL` credit from the entitlement the request's own order granted (`consumeForDelivery` → `entitlement.service.consumeFromOrderEntitlement`), whatever its validity: a request extended past the plan's seven days still records its deliveries, and a company with two such orders is charged on the right one. Orders only; best effort, so a used-up or refunded allowance never blocks a delivery the order already paid for. Five delivered CVs use the plan up, which is what the refund policy's "every assisted-hiring CV email delivered" refers to.
 
-Every route is `restrictTo(ADMIN, SUPER_ADMIN)`, carries `trackAdminActivity`, and requires a specific permission from the `assisted_hiring` segment of the registry ("Assisted hiring — The done-for-you sourcing service queue").
+#### Automation
 
-| Method & path                                             | Permission                               | Service call           |
-| --------------------------------------------------------- | ---------------------------------------- | ---------------------- |
-| `GET /super-admin/assisted-hiring`                        | `assisted_hiring.view`                   | `listQueue`            |
-| `GET /super-admin/assisted-hiring/:id`                    | `assisted_hiring.view`                   | `getRequestDetail`     |
-| `PATCH /super-admin/assisted-hiring/:id/claim`            | `assisted_hiring.claim`                  | `claimRequest`         |
-| `PATCH /super-admin/assisted-hiring/:id/schedule-call`    | `assisted_hiring.workflow.schedule_call` | `scheduleCall`         |
-| `PATCH /super-admin/assisted-hiring/:id/start`            | `assisted_hiring.workflow.start`         | `startSourcing`        |
-| `POST /super-admin/assisted-hiring/:id/profiles`          | `assisted_hiring.profiles.add`           | `addMatchedProfile`    |
-| `DELETE /super-admin/assisted-hiring/profiles/:profileId` | `assisted_hiring.profiles.remove`        | `removeMatchedProfile` |
-| `POST /super-admin/assisted-hiring/:id/deliver`           | `assisted_hiring.workflow.deliver`       | `deliverMatches`       |
-| `PATCH /super-admin/assisted-hiring/:id/complete`         | `assisted_hiring.workflow.complete`      | `markCompleted`        |
-| `PATCH /super-admin/assisted-hiring/:id/cancel`           | `assisted_hiring.workflow.cancel`        | `cancelRequest`        |
+The `assisted-hiring-sla` recurring job (every 15 minutes; `jobs/assisted-hiring.queue.ts` → `assisted-hiring-sla.ts`) first opens the request of any paid (or partly refunded) `ASSIST_HIRING` order from the last 30 days that has none, older than five minutes (the payment hook is fire-and-forget; `createRequestFromOrder` is idempotent). That step always runs. The rest runs each step at most once per request, claiming its marker column atomically:
 
-`listQueue` pages at default 25 / max 100 and orders by `status` ascending then `startedAt` ascending, so the oldest unstarted request floats to the top. Each row is joined to the employer and the assigned admin, and carries a computed `matchedCount` while the full `matchedProfiles` array is stripped from the list payload (the detail endpoint serves it).
+| Step            | When                                                                                       | Who hears                                                  |
+| --------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Unclaimed       | live, nobody assigned after `sla.claimWithinHours`                                         | everyone with `assisted_hiring.claim`                      |
+| Call not booked | `PENDING` with no call after `sla.callWithinHours`                                         | the specialist, else everyone who can claim                |
+| Due soon        | open, the validity ends within `sla.dueSoonHours`                                          | the specialist and the managers (`assisted_hiring.assign`) |
+| Overdue         | open, the validity ended (also an `SLA_OVERDUE` history row)                               | the specialist and the managers                            |
+| Call reminder   | `automation.callReminderHours` before the call                                             | the company (email and WhatsApp) and the specialist        |
+| Brief reminder  | no brief `automation.briefNudgeHours` after opening                                        | the company                                                |
+| Auto-complete   | `DELIVERED`, past the validity and `automation.autoCompleteAfterDays` after the last batch | the company, asked to rate                                 |
 
-`scheduleCall` requires a parseable ISO `callAt` (`400` on a missing or invalid value), sets `callScheduledAt` and moves the status to `CALL_SCHEDULED`, optionally recording `internalNotes`.
+`automation.enabled: false` stops those steps (not the opening of missing requests).
 
-`addMatchedProfile` enforces a **curation cap of 10** — the plan promises 4–5 profiles, but the team is allowed headroom in case some candidates disqualify before delivery — returning "Already at the curation cap (10) — remove some before adding more."
+#### Settings
 
-#### Delivery
+SystemConfig `assisted_hiring.settings`, merged over the defaults behind a 30-second cache, edited at `/super-admin/assisted-hiring/settings` (`assisted_hiring.settings`; anyone with `assisted_hiring.view` can read it):
 
-`deliverMatches({ adminUserId, requestId, customMessage? })` requires at least one matched profile ("Add at least one matched profile before delivering.") and refuses a second delivery ("Request already delivered."). It then:
+| Setting                            | Default | Range |
+| ---------------------------------- | ------- | ----- |
+| `sla.claimWithinHours`             | 4       | 1–72  |
+| `sla.callWithinHours`              | 24      | 1–120 |
+| `sla.dueSoonHours`                 | 24      | 1–96  |
+| `automation.enabled`               | true    |       |
+| `automation.callReminderHours`     | 2       | 1–48  |
+| `automation.briefNudgeHours`       | 24      | 1–168 |
+| `automation.autoCompleteAfterDays` | 3       | 0–30  |
+| `delivery.maxProfiles`             | 10      | 1–20  |
+| `delivery.watermarkCvs`            | true    |       |
+| `delivery.allowMoreRequest`        | true    |       |
+| `extension.maxDays`                | 14      | 1–60  |
 
-1. Consumes **one** `MATCHED_PROFILE_EMAIL` unit for the delivery — not one per profile — via `consumeResource({ refType: 'ASSISTED_HIRING', refId: request.id })`. This is wrapped in try/catch and logged as non-fatal: the employer already paid for the service through the order, so a quota hiccup must never block fulfilment.
-2. Queues `send-email` with `assistedHiringDeliveryEmail` (`backend/src/templates/email/assisted-hiring.ts`). Subject: `N matching candidate(s) for <roleTitle>`. Each profile renders as a card with an emerald left border showing the name, a metadata line joining headline · experience · location, the admin's italicised notes, and a `→ Download CV` link when `resumeUrl` is set. An optional `customMessage` from the admin is included.
-3. Fires the `assisted_hiring_delivered` WhatsApp template on `whatsappQueue` with the profile count, role title and a review URL of `${FRONTEND_URL}/employer/assisted-hiring` — but only when the employer's `isWhatsappVerified` is true and a `whatsappNumber` or `mobileNumber` exists. Enqueue failures are logged, never thrown.
-4. Sets `status: DELIVERED` and `deliveredAt: now`.
+#### Who is told
 
-#### Audit trail
+The company (`tellEmployerTeam`): the owner and the members with `services.manage`, else the buyer, in the app and by email (Reply-To the specialist where there is one), and on WhatsApp for the call and deliveries. They hear when the request opens, who their specialist is, when the call is booked or moved and before it, about a missed call, when sourcing starts, at each delivery, when the job post is linked, at each message, an extension, completion (with a link to rate, `?rate=1`) and cancellation. The team (`tellStaff`, in the app and by email): new requests, assignment, the brief, suggested call times, messages, feedback and requests for more, and the sweep's alerts.
 
-Every workflow transition writes an `AuditLog` entry against entity `AssistedHiringRequest` through the module's own `writeAudit` helper (failures logged, never propagated): `ASSISTED_HIRING_CLAIMED`, `ASSISTED_HIRING_CALL_SCHEDULED` (with the ISO `callAt`), `ASSISTED_HIRING_SOURCING_STARTED`, `ASSISTED_HIRING_PROFILE_ADDED` (with `matchedProfileId` and `candidateName`), `ASSISTED_HIRING_PROFILE_REMOVED`, `ASSISTED_HIRING_DELIVERED` (with `profileCount`), `ASSISTED_HIRING_COMPLETED`, `ASSISTED_HIRING_CANCELLED` (with `reason`).
+WhatsApp templates: `assisted_hiring_delivered`, `assisted_hiring_call_scheduled` and `assisted_hiring_call_reminder` (the last two need Meta approval before they send).
 
-The frontend admin client lives at `frontend/src/services/assisted-hiring.service.ts` under a `superAdmin` namespace mirroring the ten endpoints exactly.
+#### Elsewhere
+
+- **Refunds**: a full refund of an `ASSIST_HIRING` order cancels the request (`refund.service` → `cancelForRefund`). A refund request carries the request's reference, status and delivered count, which the review queue shows.
+- **Account deletion**: before an admin deletes an employer account (`admin.service.deleteUser`), `prepareAccountDeletion` moves the company's requests that person bought to the company's current owner, so deleting a member or a former owner never takes a company's request, history and shortlist with it (the buyer relation cascades). Requests outside any company go with the account, and their uploaded CVs are deleted from storage afterwards.
+- **The receipt**: the customer's order detail (`GET /billing/orders/:id`) includes `assistedHiringRequest { id, reference }`, so the receipt's "Tell us about the role" goes straight to the request. In the seconds before the request exists the list page says it is being opened and checks again for a minute.
+- **WhatsApp support**: the dashboard's WhatsApp support card stays while the company has a request open or delivered, even past the plan's validity, and tags the chat with the request's reference.
+- **Notifications page**: an Assisted Hiring tab (category `assisted_hiring`) for employers, admins and super-admins.
+- **Data export**: `assistedHiringRequests` (the account's requests) and `assistedHiringShares` (where the person's profile was shared).
+- **Reports**: the "Assisted hiring requests" dataset (reference, company, status, source, specialist and dates, with status and source filters).
+- **Admin insights**: "Assisted-hiring requests unclaimed or overdue".
+- **Screens**: `/employer/assisted-hiring` and `/employer/assisted-hiring/[id]` (§26.16), the employer dashboard card, the order receipt's link, `/super-admin/assisted-hiring`, `/[id]` and `/settings` (§28.15), and the job poster's `?assistedHiring=<id>` mode.
 
 ---
 
@@ -7507,8 +7623,11 @@ Then: Kafka `APPLICATION_STATUS_CHANGED`; a multi-channel candidate notification
 `notifyApplicationStatusChange` (`in_app`, `fcm`, `web_push`, plus `email` when verified
 and `whatsapp` when a verified WhatsApp target exists) with per-status copy — "You have
 been shortlisted!", "An interview has been scheduled", "You have received a job offer!",
-"Congratulations! You have been hired!" — and dedicated WhatsApp templates for
-`INTERVIEW_SCHEDULED` and `OFFERED`.
+"Congratulations! You have been hired!" — dedicated emails for `INTERVIEW_SCHEDULED`
+(`interviewScheduled`), `OFFERED` (`jobOfferReceived`) and `REJECTED` (`jobRejection`), the
+general `applicationStatusUpdate` email otherwise, and dedicated WhatsApp templates for
+`INTERVIEW_SCHEDULED` and `OFFERED`. The general WhatsApp update carries a label
+("Shortlisted", "Not selected"), never the raw status.
 
 Two statuses have extra behaviour:
 
@@ -10521,7 +10640,7 @@ Merging rules: a feature is `true` if **any** active entitlement includes it; re
 
 **Caching.** The snapshot is cached in Redis at `entitlements:<billingUserId>` with a 60-second TTL. Both read and write are wrapped in try/catch — a Redis failure degrades to a Postgres read, never an error. `invalidateEntitlementCache(userId)` is called on every grant, consume, release, expire, revoke and clawback.
 
-**Multi-seat resolution.** `resolveBillingUserId(userId)` looks up an `ACTIVE` `EmployerTeamMember` row for the caller and, if found, returns the owning company's `userId`. Team members therefore inherit the company plan, share one cache entry, and draw from one quota pool — while the ledger still records the _actual actor_ so you can see who spent what.
+**Multi-seat resolution.** `resolveBillingUserId(userId)` looks up an `ACTIVE` `EmployerTeamMember` row for the caller and, if found, returns the owning company's `userId`. Team members therefore inherit the company plan, share one cache entry, and draw from one quota pool — while the ledger still records the _actual actor_ so you can see who spent what. Billing reads and purchases follow the same rule (`billingAccount()`, §5.3): a member with `billing.view` / `billing.manage` works on the company's account, never their own.
 
 #### 8.4.3 Granting from a paid order
 
@@ -10590,11 +10709,11 @@ Consumption call sites:
 | `SEARCH_RESULT`         | `candidate.service.ts` candidate search            | one per _newly seen_ candidate on the page           | Redis set dedupes already-charged candidates; the dedupe marker is written only after a successful consume |
 | `BOOST_DAYS`            | `candidate.service.ts` profile-boost activation    | requested day count, atomic                          | throws 402 if a parallel request drained the pool                                                          |
 | `VENDOR_LEAD`           | `vendor.service.ts` on revealing employer contacts | 1                                                    | only when the caller genuinely holds `feature.vendor_leads` (SUPER_ADMIN passes through audit-only)        |
-| `MATCHED_PROFILE_EMAIL` | `assisted-hiring.service.ts` on delivery           | 1                                                    | best-effort — already paid for via the order                                                               |
+| `MATCHED_PROFILE_EMAIL` | `assisted-hiring.service.ts` on delivery           | 1 per delivered profile (orders only)                | best-effort — already paid for via the order                                                               |
 
 #### 8.4.6 Releasing and clawing back
 
-`releaseResource()` is the exact inverse of a consume: it finds the most recent `CONSUME` ledger row for `(userId, refType, refId)`, decrements `consumed` by `min(amount, |delta|)`, and writes a compensating ledger row with reason `REFUND_RESTORE` (when `refType === 'REFUND'`) or `ROLLBACK`.
+`releaseResource()` is the exact inverse of a consume: it finds the most recent `CONSUME` ledger row for `(userId, refType, refId)`, decrements `consumed` by `min(amount, |delta|)`, and writes a compensating ledger row with reason `REFUND_RESTORE` (when `refType === 'REFUND'`) or `ROLLBACK`. It serves the plan gate's rollbacks. A full refund uses `restoreConsumedForRefund()` instead, because the consumption entries it reverses are tagged with what they paid for, not with the refund.
 
 `clawbackResourcesForRefund()` handles **partial** refunds proportionally, and is written to converge under repeated webhook delivery:
 
@@ -11262,7 +11381,7 @@ It snapshots the seller (`HA_GSTIN`, `HA_LEGAL_NAME`, `HA_BILLING_STATE_CODE`), 
 
 #### 8.16.3 PDF rendering
 
-`generateAndUploadInvoicePdf(invoiceId)` runs inside the `invoice-generation` worker. `utils/invoice-pdf.ts` compiles one of four Handlebars templates and renders A4 via Puppeteer:
+`generateAndUploadInvoicePdf(invoiceId)` runs inside the `invoice-generation` worker. On the first PDF of a `TAX_INVOICE` (not voided) it also sends the customer `invoiceIssuedEmail` and an in-app note; the button opens `/billing/invoices/<id>` in the app, never the stored file (the bucket is public). A regenerated PDF sends nothing. `utils/invoice-pdf.ts` compiles one of four Handlebars templates and renders A4 via Puppeteer:
 
 | Type          | Template                            | Doc title          |
 | ------------- | ----------------------------------- | ------------------ |
@@ -11376,7 +11495,7 @@ These literal routes are declared **before** the generic `/refunds/:id` read so 
 
 `handleRefundEvent()` handles all four refund webhooks. Crucially it **creates the local row if it does not exist** — a refund issued straight from the Razorpay dashboard still reconciles, recorded with reason `ADMIN_INITIATED`. It maps Razorpay's status (`created`/`pending` → `PENDING`, `processed` → `PROCESSED`, `failed` → `FAILED`), updates the row, writes a Sentry breadcrumb, and fires the transition handlers only on an actual change of state.
 
-`onRefundProcessed()` aggregates every `PROCESSED` refund for the order, decides `fullyRefunded = refundedTotal >= order.totalPaise`, and in one transaction: sets the order to `REFUNDED` or `PARTIALLY_REFUNDED` with `refundedAt`; sets the payment to `REFUNDED` or `PARTIALLY_REFUNDED`; updates the invoice's `refundedPaise` (and status `REFUNDED` when full); and writes a `BillingLedger` entry of type `REFUND` with a negative `amountPaise` narrated against the order receipt. Then, outside the transaction: reverses the coupon redemption if any; for a **partial** refund runs `clawbackResourcesForRefund()`; for a **full** refund cancels the entitlement outright and writes `REFUND_RESTORE` ledger entries for every consumed unit so the audit trail stays intact; sends `REFUND_PROCESSED` to the customer; and publishes Kafka `BILLING_ORDER_REFUNDED`.
+`onRefundProcessed()` aggregates every `PROCESSED` refund for the order, decides `fullyRefunded = refundedTotal >= order.totalPaise`, and in one transaction: sets the order to `REFUNDED` or `PARTIALLY_REFUNDED` with `refundedAt`; sets the payment to `REFUNDED` or `PARTIALLY_REFUNDED`; updates the invoice's `refundedPaise` (and status `REFUNDED` when full); and writes a `BillingLedger` entry of type `REFUND` with a negative `amountPaise` narrated against the order receipt. Then, outside the transaction: reverses the coupon redemption if any; for a **partial** refund runs `clawbackResourcesForRefund()`; for a **full** refund cancels the entitlement outright, then `restoreConsumedForRefund()` writes one `REFUND_RESTORE` ledger entry per resource for its whole used amount (linked to the refund, `refType: 'REFUND'`) and zeroes its `consumed`, so usage reconciles with refunds. That runs once per refund and resource (a row lock and a check for the existing entry), so two deliveries of the same webhook don't double it; nothing becomes spendable again because the entitlement is already cancelled. (Until 27 Oct 2026 this step went through `releaseResource()`, which looked for a consumption entry tagged with the refund; none exists, so nothing was written.) sends `REFUND_PROCESSED` to the customer; and publishes Kafka `BILLING_ORDER_REFUNDED`.
 
 `onRefundFailed()` rolls a `REFUND_PENDING` order back to `PAID`.
 
@@ -11505,8 +11624,8 @@ Setting a default is transactional (clear all, then set one). **Deletion is refu
 | `REMINDER_7` / `REMINDER_3` | in-app, email, WhatsApp, FCM           | INFO    |
 | `REMINDER_1`                | in-app, email, WhatsApp, FCM           | WARNING |
 | `PLAN_EXPIRED`              | in-app, email, WhatsApp, FCM           | WARNING |
-| `REFUND_REQUESTED`          | in-app, email                          | INFO    |
-| `REFUND_REJECTED`           | in-app, email                          | WARNING |
+| `REFUND_REQUESTED`          | in-app, email, WhatsApp                | INFO    |
+| `REFUND_REJECTED`           | in-app, email, WhatsApp                | WARNING |
 | `REFUND_PROCESSED`          | in-app, email, WhatsApp, FCM           | SUCCESS |
 | `CUSTOM_PLAN_OFFER`         | in-app, email, WhatsApp, FCM           | INFO    |
 | `FRAUD_ALERT`               | in-app, email, WhatsApp, FCM           | ERROR   |
@@ -11514,9 +11633,9 @@ Setting a default is transactional (clear all, then set one). **Deletion is refu
 | `UPGRADED`                  | in-app, email, WhatsApp                | SUCCESS |
 | `DOWNGRADED`                | in-app, email, WhatsApp                | INFO    |
 
-The two refund-request kinds deliberately stay off WhatsApp/SMS — an acknowledgement is not worth per-message spend.
+The two refund-request kinds went by in-app and email only until 26 Oct 2026; they now use `billing_refund_requested` and `billing_refund_rejected` on WhatsApp too, for parity with every other money event. Callers pass app paths as `link` (right for in-app); `renderBillingTemplates()` turns it into a full address (`absoluteAppUrl`) for email buttons and WhatsApp, which before then received a bare `/billing/…` path.
 
-`renderBillingTemplates()` picks a channel-specific template per kind from `templates/email/billing` and `templates/whatsapp`, and — importantly — only addresses a channel the user has actually verified: email goes out only when `isEmailVerified`, WhatsApp only when `isWhatsappVerified` and a `whatsappNumber` exists. Templates in use include `orderConfirmationEmail`, `paymentCapturedEmail`, `paymentFailedEmail`, `subscriptionActivatedEmail`, `subscriptionRenewedEmail`, `subscriptionGraceEmail`, `subscriptionCancelledEmail`, `expiry7DayEmail` / `expiry3DayEmail` / `expiry1DayEmail`, `planExpiredEmail`, `refundProcessedEmail`, `refundRequestReceivedEmail`, `refundRequestRejectedEmail`, `customPlanOfferEmail`, `fraudAlertEmail`, `quoteReceivedEmail`, `planUpgradedEmail`, `planDowngradedEmail` — each with a matching WhatsApp template builder.
+`renderBillingTemplates()` picks a channel-specific template per kind from `templates/email/billing` and `templates/whatsapp`, and — importantly — only addresses a channel the user has actually verified: email goes out only when `isEmailVerified`, WhatsApp only when `isWhatsappVerified` and a `whatsappNumber` exists. Templates in use include `orderConfirmationEmail`, `paymentCapturedEmail`, `paymentFailedEmail`, `subscriptionActivatedEmail`, `subscriptionRenewedEmail`, `subscriptionGraceEmail`, `subscriptionCancelledEmail`, `expiry7DayEmail` / `expiry3DayEmail` / `expiry1DayEmail`, `planExpiredEmail`, `refundProcessedEmail`, `refundRequestReceivedEmail`, `refundRequestRejectedEmail` (WhatsApp `refundRequestedWhatsapp` / `refundRejectedWhatsapp`), `customPlanOfferEmail`, `fraudAlertEmail`, `quoteReceivedEmail`, `planUpgradedEmail`, `planDowngradedEmail` — each with a matching WhatsApp template builder.
 
 Every send also publishes a Kafka event (`mapKindToTopic` routes to `BILLING_PAYMENT_CAPTURED`, `BILLING_PAYMENT_FAILED`, `BILLING_SUBSCRIPTION_ACTIVATED`, `BILLING_SUBSCRIPTION_CHARGED`, `BILLING_SUBSCRIPTION_FAILED`, `BILLING_SUBSCRIPTION_CANCELLED`, `BILLING_REFUND_PROCESSED`, `BILLING_QUOTE_RECEIVED`, `BILLING_CUSTOM_OFFER_SENT`, `BILLING_FRAUD_FLAGGED`, or `BILLING_ORDER_CREATED` as the fall-through) and enqueues a BigQuery row.
 
@@ -12496,25 +12615,26 @@ Meta requires:
 `readRate` as integer percentages, alongside the template's status, quality and
 `rejectionReason`. Served at `GET /templates/:id/analytics`.
 
-#### The 45-template transactional registry
+#### The 54-template transactional registry
 
 Separately from admin-authored campaign templates, the platform's own notifications use a
 fixed registry in `backend/src/templates/whatsapp/index.ts`, documented for the operations
 team in `WHATSAPP_TEMPLATES.md`. Every one must be created and approved in Meta's WhatsApp
 Manager before it will deliver.
 
-The set totals **45 templates — 5 MARKETING, 3 AUTHENTICATION, 37 UTILITY**; 22 carry a
-dynamic URL button, 3 a copy-code button, the rest are body-only. All are English (`code: "en"`
+The set totals **54 templates — 5 MARKETING, 3 AUTHENTICATION, 46 UTILITY**; 31 carry a
+dynamic URL button, 3 a copy-code button, the rest are body-only (seven added on 26 Oct 2026
+for events that had only emailed, and the two Assisted Hiring call templates on 27 Oct). All are English (`code: "en"`
 — explicitly not `en_US`/`en_GB`), and none uses a header, header media or footer.
 
-| Group                       | Templates                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication & onboarding | `welcome_message`, `auth_otp`, `profile_completion`                                                                                                                                                                                                                                                                                                                                                                               |
-| Jobs & applications         | `job_alert`, `interview_invite`, `application_status_update`, `job_offer`, `job_match`, `new_application`, `application_submitted`, `application_withdrawn`, `job_posted`, `job_match_digest`                                                                                                                                                                                                                                     |
-| Support & account           | `ticket_reply`, `ticket_status_update`, `admin_alert`, `document_request`, `account_status_changed`, `verification_result`, `data_export_ready`                                                                                                                                                                                                                                                                                   |
-| Billing / payments          | `billing_order_placed`, `billing_payment_success`, `billing_payment_failed`, `billing_subscription_renewed`, `billing_subscription_failed`, `billing_subscription_activated`, `billing_subscription_cancelled`, `billing_renewal_reminder`, `billing_plan_expired`, `billing_refund_processed`, `billing_custom_quote_ready`, `billing_fraud_alert`, `billing_quote_received`, `billing_plan_upgraded`, `billing_plan_downgraded` |
-| Security / auth             | `security_alert`, `password_reset`, `mfa_recovery_otp`, `two_factor_changed`, `email_changed`, `sessions_revoked`                                                                                                                                                                                                                                                                                                                 |
-| Engagement / workflow       | `team_invite`, `team_ownership_transferred`, `vendor_new_lead`, `assisted_hiring_delivered`                                                                                                                                                                                                                                                                                                                                       |
+| Group                       | Templates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication & onboarding | `welcome_message`, `auth_otp`, `profile_completion`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Jobs & applications         | `job_alert`, `interview_invitation`, `application_status_update`, `job_offer`, `job_match`, `new_application`, `application_submitted`, `application_withdrawn`, `job_posted`, `job_match_digest`, `candidates_matched`                                                                                                                                                                                                                                                                  |
+| Support & account           | `ticket_reply`, `ticket_status_update`, `ticket_awaiting_reply`, `ticket_feedback_request`, `hiring_enquiry_received`, `admin_alert`, `document_request`, `account_status_changed`, `verification_result`, `data_export_ready`                                                                                                                                                                                                                                                           |
+| Billing / payments          | `billing_order_placed`, `billing_payment_success`, `billing_payment_failed`, `billing_subscription_renewed`, `billing_subscription_failed`, `billing_subscription_activated`, `billing_subscription_cancelled`, `billing_renewal_reminder`, `billing_plan_expired`, `billing_refund_requested`, `billing_refund_rejected`, `billing_refund_processed`, `billing_custom_quote_ready`, `billing_fraud_alert`, `billing_quote_received`, `billing_plan_upgraded`, `billing_plan_downgraded` |
+| Security / auth             | `security_alert`, `password_reset`, `mfa_recovery_otp`, `two_factor_changed`, `email_changed`, `sessions_revoked`                                                                                                                                                                                                                                                                                                                                                                        |
+| Engagement / workflow       | `team_invite`, `team_ownership_transferred`, `vendor_new_lead`, `vendor_lead_response`, `assisted_hiring_delivered`, `assisted_hiring_call_scheduled`, `assisted_hiring_call_reminder`                                                                                                                                                                                                                                                                                                   |
 
 Two registry conventions matter operationally:
 
@@ -12535,7 +12655,12 @@ Meta's fixed authentication format with a Copy-code button and a security recomm
 true; and `dispatchWhatsApp` performs a final lookup of the `WaContact` by normalised phone
 and skips the send entirely when the contact is `isBlocked` or `OPTED_OUT`. A failure in that
 lookup is logged and the transactional message proceeds — consent checking must not silently
-break an OTP.
+break an OTP. `send()` also drops the channel when the profile's `whatsappNotifications`
+preference is off (essential security and account messages excepted). Senders that build their
+own email and in-app messages call `notificationService.sendWhatsappTemplate(userId, template,
+{ category })`, which applies the same three checks; until 26 Oct 2026 help desk replies and
+status changes, new vendor leads, team ownership transfers, assisted-hiring deliveries and data
+exports queued WhatsApp directly and skipped the preference and the opt-out list.
 
 ---
 
@@ -13896,7 +14021,7 @@ Three events are forwarded to external webhook subscribers via `webhookService.d
 
 #### Double opt-in
 
-`requestDoubleOptIn(email, source)` upserts the contact, sets `subscribeStatus: PENDING`, and sends a branded confirmation email carrying `X-HA-DoubleOptIn: 1` and `Precedence: bulk` with a signed confirm link. `confirmSubscription(email)` flips the contact to `SUBSCRIBED`, clears `unsubscribedAt`, and **deletes any prior suppression row** — a confirmed subscription lifts a previous opt-out. `resubscribe(email)` is the same operation, reached from the preference centre.
+`requestDoubleOptIn(email, source)` upserts the contact, sets `subscribeStatus: PENDING`, and sends the confirmation email (`subscriptionConfirmEmail` in `templates/email/subscription.ts`, previewable as `subscription.confirm` on the Email Templates page) carrying `X-HA-DoubleOptIn: 1` and `Precedence: bulk` with a signed confirm link. `confirmSubscription(email)` flips the contact to `SUBSCRIBED`, clears `unsubscribedAt`, and **deletes any prior suppression row** — a confirmed subscription lifts a previous opt-out. `resubscribe(email)` is the same operation, reached from the preference centre.
 
 #### Preference centre
 
@@ -14598,26 +14723,29 @@ Email is gated the same way at every call site — `if (user.isEmailVerified)` b
 
 Every purpose-built notification the service exposes, with its channels, category and template set:
 
-| Method                           | Who receives it                  | Channels                                 | Category                             | Templates used                                                                                                                                         |
-| -------------------------------- | -------------------------------- | ---------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `notifyJobMatch`                 | Candidate                        | in_app, fcm, web_push, +email, +whatsapp | `job_match`                          | `jobMatchFound` email, `jobMatchWhatsapp`                                                                                                              |
-| `notifyJobMatchDigest`           | Candidate                        | in_app, fcm, web_push, +email, +whatsapp | `job_match` or `job_recommendations` | `jobMatchDigest` email, `jobMatchDigestWhatsapp`                                                                                                       |
-| `notifyNewApplication`           | Employer                         | in_app, fcm, web_push, +email, +whatsapp | `application_update`                 | `newApplicationForEmployer`, `newApplicationWhatsapp`                                                                                                  |
-| `notifyApplicationStatusChange`  | Candidate                        | in_app, fcm, web_push, +email, +whatsapp | `application_update`                 | `applicationStatusUpdate`; WhatsApp branches to `interviewWhatsapp` (INTERVIEW_SCHEDULED), `jobOfferWhatsapp` (OFFERED) or `applicationStatusWhatsapp` |
-| `notifyApplicationSubmitted`     | Candidate                        | in_app, fcm, web_push, +email, +whatsapp | `application_update`                 | `jobApplicationReceived`, `applicationSubmittedWhatsapp`                                                                                               |
-| `notifyApplicationWithdrawn`     | Employer                         | in_app, fcm, web_push, +email, +whatsapp | `application_update`                 | `applicationWithdrawn`, `applicationWithdrawnWhatsapp`                                                                                                 |
-| `notifyPasswordChanged`          | All roles                        | in_app, fcm, web_push, +email, +whatsapp | `security` (**essential**)           | `passwordChanged`, `securityAlertWhatsapp`                                                                                                             |
-| `sendNewDeviceAlert`             | All roles                        | in_app, fcm, web_push, email, +whatsapp  | `security` (**essential**)           | `loginAlert`, `securityAlertWhatsapp`                                                                                                                  |
-| `notifyUserSuspended`            | All roles                        | in_app, +email, +whatsapp                | `account` (**essential**)            | `accountSuspended`, `accountStatusChangedWhatsapp`                                                                                                     |
-| `notifyUserActivated`            | All roles                        | in_app, +email, +whatsapp                | `account` (**essential**)            | `accountReactivated`, `accountStatusChangedWhatsapp`                                                                                                   |
-| `notifyAccountDeletionRequested` | All roles                        | in_app, +email, +whatsapp                | `account` (**essential**)            | `accountDeletionRequested`, `accountStatusChangedWhatsapp`                                                                                             |
-| `notifyVerificationSubmitted`    | Candidate / Employer             | in_app, fcm, web_push, +email, +whatsapp | `verification`                       | `verificationSubmitted`, `documentRequestWhatsapp`                                                                                                     |
-| `notifyVerificationReviewed`     | Candidate / Employer             | in_app, fcm, web_push, +email, +whatsapp | `verification`                       | `documentVerificationStatus`, `verificationResultWhatsapp`                                                                                             |
-| `notifyAdminsNewVerification`    | Every active ADMIN + SUPER_ADMIN | in_app, fcm, web_push, +email, +whatsapp | `admin`                              | `verificationRequestReceivedEmailTemplate`, `adminAlertWhatsapp`                                                                                       |
-| `notifyJobPosted`                | Employer                         | in_app, +email, +whatsapp                | `job`                                | `jobPostedConfirmation`, `jobPostedWhatsapp`                                                                                                           |
-| `notifyJobClosed`                | Every applicant of the job       | in_app, +email, +whatsapp                | `job`                                | `jobClosedNotification`, `applicationStatusWhatsapp('closed', …)`                                                                                      |
-| `notifyAllOpeningsFilled`        | Employer                         | in_app, fcm, web_push                    | `job`                                | — (in-app copy only)                                                                                                                                   |
-| `notifyMatchingCandidatesFound`  | Employer                         | in_app, fcm, web_push, +email, +whatsapp | `job_match`                          | `matchingCandidatesFound`, `adminAlertWhatsapp`                                                                                                        |
+| Method                           | Who receives it                                                                   | Channels                                       | Category                             | Templates used                                                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notifyJobMatch`                 | Candidate                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `job_match`                          | `jobMatchFound` email, `jobMatchWhatsapp`                                                                                                                                                               |
+| `notifyJobMatchDigest`           | Candidate                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `job_match` or `job_recommendations` | `jobMatchDigest` email, `jobMatchDigestWhatsapp`                                                                                                                                                        |
+| `notifyNewApplication`           | Employer                                                                          | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `newApplicationForEmployer`, `newApplicationWhatsapp`                                                                                                                                                   |
+| `notifyApplicationStatusChange`  | Candidate                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `interviewScheduled` / `jobOfferReceived` / `jobRejection` / `applicationStatusUpdate` by status; WhatsApp `interviewWhatsapp` / `jobOfferWhatsapp` / `applicationStatusWhatsapp` (with a status label) |
+| `notifyApplicationSubmitted`     | Candidate                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `jobApplicationReceived`, `applicationSubmittedWhatsapp`                                                                                                                                                |
+| `notifyApplicationWithdrawn`     | Employer                                                                          | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `applicationWithdrawn`, `applicationWithdrawnWhatsapp`                                                                                                                                                  |
+| `notifyPasswordChanged`          | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `passwordChanged`, `securityAlertWhatsapp`                                                                                                                                                              |
+| `sendNewDeviceAlert`             | All roles                                                                         | in_app, fcm, web_push, email, +whatsapp        | `security` (**essential**)           | `loginAlert`, `securityAlertWhatsapp`                                                                                                                                                                   |
+| `notifyUserSuspended`            | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountSuspended`, `accountStatusChangedWhatsapp`                                                                                                                                                      |
+| `notifyUserActivated`            | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountReactivated`, `accountStatusChangedWhatsapp`                                                                                                                                                    |
+| `notifyUserDeactivated`          | All roles                                                                         | +email, +whatsapp (they can no longer sign in) | `account` (**essential**)            | `accountDeactivated`, `accountStatusChangedWhatsapp`                                                                                                                                                    |
+| `notifyAccountLocked`            | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `accountLockedOut`, `securityAlertWhatsapp`                                                                                                                                                             |
+| `notifySuspiciousSignIn`         | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `loginAlert`, `securityAlertWhatsapp`                                                                                                                                                                   |
+| `notifyAccountDeletionRequested` | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountDeletionRequested`, `accountStatusChangedWhatsapp`                                                                                                                                              |
+| `notifyVerificationSubmitted`    | Candidate / Employer                                                              | in_app, fcm, web_push, +email, +whatsapp       | `verification`                       | `verificationSubmittedEmail` (templates/email/verification), `verificationResultWhatsapp`                                                                                                               |
+| `notifyVerificationReviewed`     | Candidate / Employer                                                              | in_app, fcm, web_push, +email, +whatsapp       | `verification`                       | `verificationDecisionEmail`, `verificationResultWhatsapp` / `documentRequestWhatsapp` (changes requested)                                                                                               |
+| `notifyAdminsNewVerification`    | Admins who may review the subject (super-admins + `verifications.<subject>.view`) | in_app, fcm, web_push, +email, +whatsapp       | `admin`                              | `verificationRequestReceivedEmailTemplate`, `adminAlertWhatsapp`                                                                                                                                        |
+| `notifyJobPosted`                | Employer                                                                          | in_app, +email, +whatsapp                      | `job`                                | `jobPostedConfirmation`, `jobPostedWhatsapp`                                                                                                                                                            |
+| `notifyJobClosed`                | Every applicant of the job                                                        | in_app, +email, +whatsapp                      | `job`                                | `jobClosedNotification`, `applicationStatusWhatsapp('closed', …)`                                                                                                                                       |
+| `notifyAllOpeningsFilled`        | Employer                                                                          | in_app, fcm, web_push                          | `job`                                | — (in-app copy only)                                                                                                                                                                                    |
+| `notifyMatchingCandidatesFound`  | Employer                                                                          | in_app, fcm, web_push, +email, +whatsapp       | `job_match`                          | `matchingCandidatesFound`, `candidatesMatchedWhatsapp` (until 26 Oct 2026 `admin_alert`, which told employers to open "the admin dashboard")                                                            |
 
 Two behaviours in that table are worth calling out because they are product decisions, not
 plumbing:
@@ -15965,23 +16093,41 @@ There is deliberately no separate `download` node under documents: a document _i
 | `reviews.reports`      | Abuse reports   |       |
 | `reviews.reports.view` | View            |       |
 
-**Domain `support` — Help desk (13 keys).**
+**Domain `support` — Help desk (29 keys).**
 
-| Key                        | Label                          |
-| -------------------------- | ------------------------------ |
-| `support`                  | Help desk                      |
-| `support.tickets`          | Support tickets                |
-| `support.tickets.view`     | View (tickets assigned to you) |
-| `support.tickets.view_all` | View all tickets               |
-| `support.tickets.reply`    | Reply                          |
-| `support.tickets.notes`    | Internal notes                 |
-| `support.tickets.assign`   | Assign                         |
-| `support.tickets.status`   | Change status                  |
-| `support.tickets.close`    | Close / reopen                 |
-| `support.contact`          | Contact messages               |
-| `support.contact.view`     | View                           |
-| `support.contact.delete`   | Delete                         |
-| `support.analytics`        | Support analytics              |
+| Key                         | Label                                      |
+| --------------------------- | ------------------------------------------ |
+| `support`                   | Help desk                                  |
+| `support.tickets`           | Support tickets                            |
+| `support.tickets.view`      | View (tickets assigned to you)             |
+| `support.tickets.view_all`  | View all tickets                           |
+| `support.tickets.reply`     | Reply                                      |
+| `support.tickets.notes`     | Internal notes                             |
+| `support.tickets.assign`    | Assign                                     |
+| `support.tickets.status`    | Change status                              |
+| `support.tickets.triage`    | Triage (priority, category, tags, subject) |
+| `support.tickets.merge`     | Merge duplicates                           |
+| `support.tickets.spam`      | Mark as spam                               |
+| `support.tickets.create`    | Open for someone                           |
+| `support.tickets.close`     | Close / reopen                             |
+| `support.contact`           | Contact messages                           |
+| `support.contact.view`      | View                                       |
+| `support.contact.delete`    | Delete                                     |
+| `support.macros`            | Canned replies                             |
+| `support.macros.view`       | View                                       |
+| `support.macros.manage`     | Manage                                     |
+| `support.automation`        | Auto-reply rules                           |
+| `support.automation.view`   | View                                       |
+| `support.automation.manage` | Manage                                     |
+| `support.settings`          | Help desk settings                         |
+| `support.settings.view`     | View                                       |
+| `support.settings.edit`     | Edit                                       |
+| `support.enquiries`         | Hiring enquiries                           |
+| `support.enquiries.view`    | View                                       |
+| `support.enquiries.manage`  | Manage                                     |
+| `support.analytics`         | Support analytics                          |
+
+The keys added on 25 Oct 2026 (`triage`, `merge`, `spam`, `create`, `macros.*`, `automation.*`, `settings.*`, `enquiries.*`) are not in the Support Agent definition, so they reach agents only when a super-admin grants them (or the whole `support` branch). Hiring enquiries have their own built-in role, Hiring Enquiries (§12.3.6).
 
 **Domain `whatsapp` — WhatsApp (50 keys).**
 
@@ -16190,22 +16336,31 @@ There is deliberately no separate `download` node under documents: a document _i
 
 `vendors.reviews.view` and `vendors.leads` gate _fields_, not routes — there is no separate list route; reviews and leads ride inside the vendor detail payload. See §12.4.8.
 
-**Domain `assisted_hiring` — Assisted hiring (12 keys).**
+**Domain `assisted_hiring` — Assisted hiring (21 keys).**
 
 | Key                                      | Label                  |
 | ---------------------------------------- | ---------------------- |
 | `assisted_hiring`                        | Assisted hiring        |
 | `assisted_hiring.view`                   | View the request queue |
 | `assisted_hiring.claim`                  | Claim                  |
+| `assisted_hiring.assign`                 | Assign                 |
+| `assisted_hiring.edit`                   | Edit brief             |
 | `assisted_hiring.workflow`               | Workflow               |
 | `assisted_hiring.workflow.schedule_call` | Schedule call          |
 | `assisted_hiring.workflow.start`         | Start sourcing         |
 | `assisted_hiring.workflow.deliver`       | Deliver                |
 | `assisted_hiring.workflow.complete`      | Complete               |
 | `assisted_hiring.workflow.cancel`        | Cancel                 |
+| `assisted_hiring.workflow.extend`        | Extend validity        |
 | `assisted_hiring.profiles`               | Matched profiles       |
 | `assisted_hiring.profiles.add`           | Add profile            |
+| `assisted_hiring.profiles.edit`          | Edit profile           |
 | `assisted_hiring.profiles.remove`        | Remove profile         |
+| `assisted_hiring.notes`                  | Internal notes         |
+| `assisted_hiring.messages`               | Message the employer   |
+| `assisted_hiring.job_post`               | Job post               |
+| `assisted_hiring.create`                 | Open requests          |
+| `assisted_hiring.settings`               | Settings               |
 
 **Domain `curated_listings` — Curated listings (6 keys).**
 
@@ -16247,13 +16402,15 @@ There is deliberately no separate `download` node under documents: a document _i
 | `follows.view`  | View follow relationships and per-company follower lists |
 | `follows.stats` | View statistics                                          |
 
-**Domain `teams` — Employer teams (3 keys).**
+**Domain `teams` — Employer teams (5 keys).**
 
-| Key            | Label          | Flags |
-| -------------- | -------------- | ----- |
-| `teams`        | Employer teams |       |
-| `teams.view`   | View           |       |
-| `teams.revoke` | Revoke member  | S     |
+| Key              | Label          | Flags |
+| ---------------- | -------------- | ----- |
+| `teams`          | Employer teams |       |
+| `teams.view`     | View           |       |
+| `teams.manage`   | Manage members | S     |
+| `teams.revoke`   | Revoke member  | S     |
+| `teams.transfer` | Change owner   | S     |
 
 **Domain `analytics` — Analytics (7 keys).**
 
@@ -16433,19 +16590,36 @@ The `explain` endpoint exists on a principle stated in the file: an access-contr
 
 #### 12.3.6 System roles
 
-Five baseline roles ship with the product so a fresh install is usable on day one — a super-admin adding their first help-desk hire should not have to reason about 377 permission keys. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`), are `isSystem` (undeletable, cloneable), and are **created only if absent** — an operator who edits "Support Agent" keeps their edits across every subsequent deploy.
+Thirteen baseline roles ship with the product so a fresh install is usable on day one: a super-admin adding their first help-desk hire, specialist or moderator should not have to reason about the permission keys one by one. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`) from `SYSTEM_ROLES` in `services/permission.service.ts` (the authoritative key lists) and are `isSystem` (undeletable, cloneable).
 
-| Role                   | Slug                 | Colour  | Granted keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Support Agent**      | `support-agent`      | blue    | `users.candidates.account.view`, `users.candidates.activity.applications`, `users.employers.account.view`, `users.employers.activity.jobs`, `support.tickets.view`, `support.tickets.view_all`, `support.tickets.reply`, `support.tickets.notes`, `support.tickets.assign`, `support.tickets.status`, `support.tickets.close`, `support.contact.view`, `jobs.listing.view`, `analytics.overview`                                                                                                                                                                          |
-| **Content Moderator**  | `content-moderator`  | amber   | `jobs.listing.view`, `jobs.moderation`, `moderation`, `reviews`, `verifications.candidate`, `verifications.employer`, `curated_listings`, `analytics.overview`                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Growth / Marketing** | `growth-marketing`   | violet  | `whatsapp.inbox`, `whatsapp.contacts`, `whatsapp.templates`, `whatsapp.campaigns`, `whatsapp.segments`, `whatsapp.automation`, `whatsapp.analytics`, `email.inbox`, `email.contacts`, `email.sets`, `email.segments`, `email.templates`, `email.campaigns`, `email.automation`, `email.analytics`, `email.bulk_jobs`, `analytics.overview`                                                                                                                                                                                                                                |
-| **Billing Operations** | `billing-operations` | emerald | `billing.dashboard`, `billing.orders`, `billing.transactions`, `billing.subscriptions.view`, `billing.invoices`, `billing.refunds`, `billing.settlements`, `billing.disputes`, `billing.quotes`, `billing.coupons.view`, `billing.plans.view`, `billing.ledger.view`, `billing.audit`                                                                                                                                                                                                                                                                                     |
-| **Read Only Auditor**  | `read-only-auditor`  | slate   | `users.candidates.account.view`, `users.employers.account.view`, `jobs.listing.view`, `jobs.applications.view`, `jobs.applications.stats`, `verifications.candidate.view`, `verifications.employer.view`, `moderation.keywords.view`, `reviews.view`, `support.tickets.view`, `support.tickets.view_all`, `support.analytics`, `whatsapp.inbox.view`, `whatsapp.analytics.view`, `email.inbox.view`, `email.analytics.view`, `billing.dashboard`, `billing.audit`, `vendors.view`, `teams.view`, `follows.view`, `follows.stats`, `analytics`, `platform.audit_logs.view` |
+| Role                           | Slug                         | Colour  | What it is for                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Support Agent**              | `support-agent`              | blue    | Front-line help desk (14 keys): read users, work tickets and contact messages (`support.tickets.{view,view_all,reply,notes,assign,status,close}`, `support.contact.view`), no destructive or credential powers.                                                                                                                                                                                                            |
+| **Content Moderator**          | `content-moderator`          | amber   | Job posts, reviews, flagged content and verifications, now with `verifications.documents.view` (approving means reading what was uploaded), plus the company trust queues: `company_claims.{view,documents,decide}` and `company_integrity.{view,decide}`. Not holds, restrictions or the blocklist; not accounts.                                                                                                         |
+| **Growth / Marketing**         | `growth-marketing`           | violet  | The WhatsApp and Email campaign systems end to end, including sending; no settings or deliverability configuration.                                                                                                                                                                                                                                                                                                        |
+| **Billing Operations**         | `billing-operations`         | emerald | The financial centre, refunds (approving one sends the money back), disputes and quotes; read-only plans, coupons and subscriptions. The one built-in role that moves money, and its description says so.                                                                                                                                                                                                                  |
+| **Read Only Auditor**          | `read-only-auditor`          | slate   | 104 read-only keys across every area (queues, records, settings, logs, billing, email, WhatsApp, external jobs, reports, Assisted Hiring, claims, integrity). Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes, sign-in sessions and report previews.                                                                           |
+| **Assisted Hiring Specialist** | `assisted-hiring-specialist` | cyan    | Works requests: take, edit the brief, book and record the call, start, deliver, complete, extend, the shortlist, notes, messages, the job link; the CV library (`resume_watermark.off_platform.view`) and posting the job (`jobs.listing.view`, `jobs.authoring.{create,edit}`).                                                                                                                                           |
+| **Assisted Hiring Manager**    | `assisted-hiring-manager`    | cyan    | The specialist's work plus `assisted_hiring.assign`, the whole `workflow` (cancel included) and `create` (a request without an order). `assisted_hiring.settings` stays a separate grant.                                                                                                                                                                                                                                  |
+| **Company Trust & Safety**     | `company-trust-safety`       | rose    | `company_claims`, `company_integrity.{view,decide,restrict,blocklist}`, `verifications.employer` with documents, and looking up employers, companies, teams and jobs. Integrity settings and suspending accounts stay separate grants.                                                                                                                                                                                     |
+| **Hiring Enquiries**           | `hiring-enquiries`           | blue    | `support.enquiries` and looking up the employer and their company.                                                                                                                                                                                                                                                                                                                                                         |
+| **External Jobs Operator**     | `external-jobs-operator`     | violet  | The pipeline's 43 non-sensitive keys (views and day-to-day edits, runs, review, duplicates, live jobs, notices, companies, rules, government, reports). The sensitive ones stay separate grants: deleting, pausing routes, hiding sources, licences, confirming suspect runs, bulk actions, exports, merges and recording opt-outs. The engine, credentials, purge, the notice template and settings are super-admin-only. |
+| **Resume Watermark Operator**  | `resume-watermark-operator`  | slate   | On-platform resumes and the off-platform library (view, create, edit, upload) with single downloads, and can read the watermark defaults. Bulk downloads, deleting and changing the defaults stay separate grants.                                                                                                                                                                                                         |
+| **Employer Teams Support**     | `employer-teams-support`     | blue    | `teams.view`, `teams.manage` (roles, suspend, reactivate) and looking up employers and companies. Removing members (`teams.revoke`) and changing owners (`teams.transfer`) stay separate grants.                                                                                                                                                                                                                           |
+| **Reports & Analytics**        | `reports-analytics`          | emerald | Every analytics dashboard, `reports.{view,preview,generate}`, the analytics export and the export monitor (cancelling included). Generated reports can include personal details when asked; the full user and job exports stay separate grants.                                                                                                                                                                            |
 
-Note what is deliberately absent from all five: no `billing.refunds.*` write, no `platform.system_config.edit`, nothing that moves money or changes platform behaviour. Those are grants a human should make consciously. A key that has vanished from the registry in a later refactor is skipped with a warning rather than blocking the whole role from being created.
+What stays out of every role on purpose: settings and platform behaviour (`platform.system_config.edit` and each area's own settings, such as `assisted_hiring.settings`, `company_integrity.settings`, `support.settings.edit`), and the full exports of users and jobs (`reports.exports.users`, `reports.exports.jobs`). Those are grants a human should make consciously. Sensitive keys are in a role only where they are the job. The first five roles keep the ones they always had: deleting job posts and reviews and revoking verifications (Content Moderator), sending campaigns, deleting campaigns, templates and contacts, bulk contact changes and exports (Growth / Marketing), approving and processing refunds and regenerating invoices (Billing Operations). The new ones are documents, claim and case decisions, holds and restrictions, the blocklist and revoking employer verifications for the moderator and trust roles, `teams.manage` for teams support, single CV downloads for the watermark operator and `reports.generate` for reports. The Read Only Auditor, both Assisted Hiring roles, Hiring Enquiries, the External Jobs Operator and the Support Agent hold none.
 
-Boot registers the subsystem in the service-status table as `Admin PBAC — ready — 361 grantable permissions`.
+**How deploys change them.** `ensureSystemRoles()` creates a missing role, and gives an existing one what its definition gained since, under an advisory lock so replicas starting together apply it once:
+
+- **Add-only and once.** SystemConfig `pbac.system_roles.applied` records, by slug, every definition key each role has been given. A key is added only if it was never given and the role doesn't hold it, so a key an operator removed is never put back, keys an operator added stay, and nothing is ever removed. The first five roles, with no record yet, count their original definitions (`ORIGINAL_ROLE_KEYS`) as given.
+- **Descriptions.** Replaced only while the role still has a description we shipped (`previousDescriptions`); an operator's own text stays.
+- **Names.** A new role whose name a custom role already uses is created as "… (built-in)"; a custom role holding a built-in slug is left alone (logged).
+- **Trail.** Each creation or change is audited as `ADMIN_ROLE_CREATE` / `ADMIN_ROLE_UPDATE` on entity `AdminRole`, performed by the system (shown as "System" in the audit log, and filterable there), and the holders' permission caches are dropped.
+
+The first boot with these definitions (27 Oct 2026) creates the eight new roles, gives the Content Moderator its six document and company-trust keys (its holders gain them at once) and the Read Only Auditor its 80 new read keys, and refreshes the descriptions of the Content Moderator, Billing Operations and Read Only Auditor, if they still read as shipped. The Support Agent, Growth / Marketing and Billing Operations keys are unchanged.
+
+Boot registers the subsystem in the service-status table as `Admin PBAC — ready — 477 grantable permissions` (the count as of 27 Oct 2026; it is `GRANTABLE_PERMISSION_KEYS.length`).
 
 ### 12.4 Enforcement
 
@@ -16567,7 +16741,7 @@ Profiles are _dropped_ rather than blanked, with `candidateProfileRedacted` / `c
 
 **Job moderation (`PATCH /admin/jobs/:id/status`).** The route gate is `jobs.moderation.approve`; the controller additionally asserts `jobs.moderation.reject` when the requested status is `REJECTED` or `CLOSED`. Approving a post and killing one are different trust decisions, which is why the registry separates them.
 
-**Verification review (`PATCH /super-admin/verifications/:id/status`).** The route uses `requireAnyPermission`; the controller then loads the target's user role and asserts the exact `verifications.{candidate|employer}.{approve|reject}` key, so an admin scoped to candidates cannot approve a company's GST request.
+**Verification review (`PATCH /super-admin/verifications/:id/status`).** The route uses `requireAnyPermission`; the controller then loads the target's user role and asserts the exact `verifications.{candidate|employer}.{approve|reject}` key, so an admin scoped to candidates cannot approve a company's GST request. Since 25 October 2026 it decides through `verificationService.reviewVerification` (it used to write the status itself, so an approval there never granted the badge and could overwrite a decided request).
 
 ### 12.5 The Admin Control Centre
 
@@ -16816,9 +16990,9 @@ The content keys are there because the audit log records that an action happened
 - **WhatsApp rows are hidden from ADMIN.** WA audit rows describe customer-communication actions and are only for `SUPER_ADMIN` (the sole role that can access the WhatsApp data itself), so for any lower-privileged requester the query adds `NOT: [{ action: { startsWith: 'WA_' } }, { entity: { startsWith: 'Wa' } }]`. Without it, the audit viewer would be a side-channel into WhatsApp activity.
 - **Filter allow-lists.** `action` and `entity` filters are validated against fixed sets — an unrecognised value is a 400 (`INVALID_AUDIT_ACTION` / `INVALID_AUDIT_ENTITY`), not a 500.
 
-`VALID_AUDIT_ACTIONS`: `PASSWORD_CHANGE`, `REQUEST_ACCOUNT_DELETION`, `DELETE_USER`, `SUSPEND_USER`, `ACTIVATE_USER`, `UPDATE_USER_ROLE`, `CREATE_USER`, `UPDATE_USER_PROFILE`, `SEND_PASSWORD_RESET_OTP`, `ADMIN_RESET_PASSWORD`, `DEACTIVATE_USER`, `UPLOAD_USER_AVATAR`, `REMOVE_USER_AVATAR`, `REVOKE_USER_SESSIONS`, `PROFILE_UPDATE`, `RESUME_UPLOAD`, `JOB_CREATE`, `JOB_UPDATE`, `JOB_CLOSE`, `DELETE_JOB`, `MODERATE_JOB`, `FLAG_JOB`, `APPLICATION_SHORTLIST`, `APPLICATION_SELECT`, `VERIFICATION_APPROVE`, `VERIFICATION_REJECT`, `VERIFICATION_REQUEST_CHANGES`, `VERIFICATION_ESCALATE`, `VERIFICATION_LEVEL_APPROVE`, `EMPLOYMENT_VERIFICATION_CONTACT`, `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`.
+`VALID_AUDIT_ACTIONS`: `PASSWORD_CHANGE`, `REQUEST_ACCOUNT_DELETION`, `DELETE_USER`, `SUSPEND_USER`, `ACTIVATE_USER`, `UPDATE_USER_ROLE`, `CREATE_USER`, `UPDATE_USER_PROFILE`, `SEND_PASSWORD_RESET_OTP`, `SEND_PASSWORD_RESET_LINK`, `ADMIN_RESET_PASSWORD`, `DEACTIVATE_USER`, `UPLOAD_USER_AVATAR`, `REMOVE_USER_AVATAR`, `REVOKE_USER_SESSIONS`, `PROFILE_UPDATE`, `RESUME_UPLOAD`, `JOB_CREATE`, `JOB_UPDATE`, `JOB_CLOSE`, `DELETE_JOB`, `MODERATE_JOB`, `FLAG_JOB`, `APPLICATION_SHORTLIST`, `APPLICATION_SELECT`, `VERIFICATION_APPROVE`, `VERIFICATION_REJECT`, `VERIFICATION_REQUEST_CHANGES`, `VERIFICATION_ESCALATE`, `VERIFICATION_LEVEL_APPROVE`, `VERIFICATION_REVOKE`, `VERIFICATION_SLA_SET`, `VERIFICATION_CHAIN_SET`, `VERIFICATION_CHAIN_CLEAR`, `VERIFICATION_DOCUMENT_VIEW`, `EMPLOYMENT_VERIFICATION_CONTACT`, `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`, `TICKET_TRIAGE`, `TICKET_MERGE`, `TICKET_SPAM`, `TICKET_CONVERT_ENQUIRY`, `TICKET_BULK_UPDATE`, `TICKET_CREATE_FOR_REQUESTER`, `SUPPORT_MACRO_CREATE`, `SUPPORT_MACRO_UPDATE`, `SUPPORT_MACRO_DELETE`, `SUPPORT_RULE_CREATE`, `SUPPORT_RULE_UPDATE`, `SUPPORT_RULE_DELETE`, `SUPPORT_SETTINGS_UPDATE`, `CONTACT_MESSAGE_DELETE`, `HIRING_ENQUIRY_STATUS`, `HIRING_ENQUIRY_ASSIGN`, `HIRING_ENQUIRY_FOLLOW_UP`, `HIRING_ENQUIRY_NOTE`, `HIRING_ENQUIRY_EMAIL`, `HIRING_ENQUIRY_UPDATE`, `HIRING_ENQUIRY_LINK`, `UPDATE_COMPANY_PROFILE`, `JOB_HR_CONTACT_REVEALED`.
 
-`VALID_AUDIT_ENTITIES`: `User`, `CandidateProfile`, `CompanyProfile`, `JobPost`, `JobApplication`, `Verification`, `SupportTicket`.
+`VALID_AUDIT_ENTITIES`: `User`, `CandidateProfile`, `CompanyProfile`, `JobPost`, `JobApplication`, `Verification`, `SupportTicket`, `TicketMacro`, `TicketAutomationRule`, `HiringEnquiry`, `ContactMessage`, `SystemConfig`.
 
 Pagination: page defaults 1, limit defaults 20 and is capped at 100.
 
@@ -16993,6 +17167,7 @@ Grants and role assignments key on the user id, not the role, so they survive a 
 | POST   | `/users`                         | `users.create` + `denyAdminRoleBody`                                                             |
 | PATCH  | `/users/:id/profile`             | subject: `users.candidates.profile.edit` / `users.employers.company.edit`                        |
 | POST   | `/users/:id/password-otp`        | subject `credentials.password`                                                                   |
+| POST   | `/users/:id/password-reset-link` | subject `credentials.password`                                                                   |
 | PATCH  | `/users/:id/password`            | subject `credentials.password`                                                                   |
 | PATCH  | `/users/:id/deactivate`          | subject `account.deactivate`                                                                     |
 | POST   | `/users/:id/avatar`              | subject: `profile.avatar` / `company.logo`                                                       |
@@ -17025,7 +17200,7 @@ Sessions are read through `sessionService.listActiveSessions`; revocation calls 
 
 #### 12.10.4 Managed credential changes (OTP flows)
 
-For **candidate and employer** targets, `POST /users/:id/password-otp` mails a 6-digit OTP (hashed with `hashToken`, 10-minute expiry) and `PATCH /users/:id/password` verifies it, re-runs `validatePasswordStrength`, re-hashes, clears the OTP fields, then revokes every token and session. Both refuse `ADMIN` targets, directing the caller to the verified endpoints.
+For **candidate and employer** targets, `POST /users/:id/password-otp` mails a 6-digit OTP (hashed with `hashToken`, 10-minute expiry) and `PATCH /users/:id/password` verifies it, re-runs `validatePasswordStrength`, re-hashes, clears the OTP fields, then revokes every token and session. Both refuse `ADMIN` targets, directing the caller to the verified endpoints. `POST /users/:id/password-reset-link` (audit `SEND_PASSWORD_RESET_LINK`) instead emails the account a one-hour link (`passwordReset` template, a 32-byte token stored hashed in `passwordResetToken`) to `/auth/reset-password?token=…`, so the person chooses the password and staff never see it; same refusals, plus suspended or deactivated accounts.
 
 For **admin** targets, a separate family exists. All of them call `verifyTargetIsAdmin` (400 if the target is not an `ADMIN`) and most call `verifySuperAdminPassword` (bcrypt-compare against the _acting_ super-admin's own password, 401 on mismatch).
 
@@ -17067,21 +17242,28 @@ Four routes let staff create and edit job posts for any company, bypassing plan 
 
 #### 12.10.7 Employer teams
 
-`/api/v1/super-admin/teams` (`super-admin-teams.routes.ts`):
+`/api/v1/super-admin/teams` (`super-admin-teams.routes.ts` → `super-admin-teams.service.ts`; the rules are §5.3's):
 
-| Method | Path                 | Permission     | Audit                      |
-| ------ | -------------------- | -------------- | -------------------------- |
-| GET    | `/`                  | `teams.view`   | —                          |
-| DELETE | `/members/:memberId` | `teams.revoke` | `TEAM_MEMBER_FORCE_REVOKE` |
-| GET    | `/:companyId`        | `teams.view`   | —                          |
+| Method | Path                                                | Permission       | Audit (written by the service)                                                                         |
+| ------ | --------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
+| GET    | `/`                                                 | `teams.view`     | —                                                                                                      |
+| GET    | `/stats`                                            | `teams.view`     | —                                                                                                      |
+| PATCH  | `/members/:memberId`                                | `teams.manage`   | `SUPER_ADMIN_TEAM_ROLE_CHANGED` (an open invitation: `SUPER_ADMIN_TEAM_INVITE_UPDATED`)                |
+| POST   | `/members/:memberId/suspend`                        | `teams.manage`   | `SUPER_ADMIN_TEAM_MEMBER_SUSPENDED`                                                                    |
+| POST   | `/members/:memberId/reactivate`                     | `teams.manage`   | `SUPER_ADMIN_TEAM_MEMBER_REACTIVATED`                                                                  |
+| DELETE | `/members/:memberId` (`{ reason, keepOff = true }`) | `teams.revoke`   | `SUPER_ADMIN_TEAM_FORCE_REVOKE` with `keptOff` (an open invitation: `SUPER_ADMIN_TEAM_INVITE_REVOKED`) |
+| POST   | `/invitations/:memberId/revoke`                     | `teams.manage`   | `SUPER_ADMIN_TEAM_INVITE_REVOKED`                                                                      |
+| GET    | `/:companyId`                                       | `teams.view`     | —                                                                                                      |
+| GET    | `/:companyId/activity`                              | `teams.view`     | —                                                                                                      |
+| POST   | `/:companyId/transfer-ownership`                    | `teams.transfer` | `SUPER_ADMIN_TEAM_OWNERSHIP_TRANSFERRED`                                                               |
+| DELETE | `/:companyId/blocks/:blockId`                       | `teams.manage`   | `SUPER_ADMIN_TEAM_REQUESTER_UNBLOCKED`                                                                 |
+| DELETE | `/:companyId/platform-blocks/:blockId`              | `teams.revoke`   | `SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED`                                                               |
 
-`/members/:memberId` is declared **before** `/:companyId` so the literal segment is not swallowed.
+Literal segments are declared before `/:companyId`. Every change carries a `reason` (5+ characters; a handover 10+, plus the company's name typed again and `keepPreviousOwner`). The changes run through `team.service`'s `platform*` functions, so the company's own rules hold (never the owner's seat; a handover only to an active member with a confirmed email); the audit entry names the admin, with IP and browser; the company's history shows "Hire Adda's support team"; the member and the owner are emailed.
 
-`super-admin-team-vendor.service.ts#listTeams` pages companies (limit capped at 100, default 25) with active-seat and pending-invite counts, `totalSeats` (owner + active), and an `ownerHasActivePlan` flag resolved in one batched entitlement query so the table can flag teams whose seat features are about to lapse.
+`listTeams({ query, filter, sort, page, limit })` pages owned companies (≤100; `filter` `all` / `with_team` / `pending` / `suspended`; `sort` `recent` / `name` / `created`; `query` matches the company name or the owner's email) with members by status and role, former members, open invitations and requests to join (grouped queries), plan names, `multiSeat`, `seatLimit` and `overLimit` from one entitlement query, and the last team change. `getTeamStats()` counts companies with a team, active and suspended members, open invitations and requests, members by role and 30 days of team activity. `getTeamDetail(companyId)` returns the company, its seat summary, the members (owner first; permissions and adjustments, seat coverage, suspension and removal details, account state, 30-day credit use), invitations in every state, requests to join, the company's blocks, the people the support team keeps off the team (`platformBlocks`; members carry `suspendedByPlatform` and `keptOff`), the latest 50 history rows and the latest 100 audit entries for its seats and team actions.
 
-`getTeamDetail(companyId)` returns the company, a member list with the owner synthesised as a first entry (`id: owner:<userId>`, role `OWNER`, `isOwner: true`), the 50 most recent audit rows scoped to this company's seat ids plus `TEAM_OWNERSHIP_TRANSFERRED` on the company itself, and a 30-day per-member consumption breakdown built from `ResourceLedger` rows with `reason: 'CONSUME'` and `delta < 0`, bucketed per unit.
-
-`forceRevokeMember` refuses the `OWNER` role (400 `CANNOT_REVOKE_OWNER` — "use ownership transfer first"), sets `status: REVOKED`, stamps `revokedAt`, nulls `inviteToken`, and writes `SUPER_ADMIN_TEAM_FORCE_REVOKE` with the company id, member email, role and reason.
+`super-admin-team-vendor.service.ts` keeps the vendor oversight; its `getAnalytics()` counts only invitations still open.
 
 #### 12.10.8 Vendors
 
@@ -17135,20 +17317,43 @@ The upsert body enforces a kebab-case slug (`/^[a-z0-9][a-z0-9-]*[a-z0-9]$/`, �
 
 #### 12.10.11 Assisted hiring queue
 
-`/api/v1/super-admin/assisted-hiring` (`super-admin-assisted-hiring.routes.ts`) — eleven routes, one permission each:
+`/api/v1/super-admin/assisted-hiring` (`super-admin-assisted-hiring.routes.ts` → `super-admin-assisted-hiring.controller.ts` → `assisted-hiring-staff.service.ts`), one permission per route (§5.8):
 
-| Method | Path                   | Permission                               |
-| ------ | ---------------------- | ---------------------------------------- |
-| GET    | `/`                    | `assisted_hiring.view`                   |
-| GET    | `/:id`                 | `assisted_hiring.view`                   |
-| PATCH  | `/:id/claim`           | `assisted_hiring.claim`                  |
-| PATCH  | `/:id/schedule-call`   | `assisted_hiring.workflow.schedule_call` |
-| PATCH  | `/:id/start`           | `assisted_hiring.workflow.start`         |
-| POST   | `/:id/profiles`        | `assisted_hiring.profiles.add`           |
-| DELETE | `/profiles/:profileId` | `assisted_hiring.profiles.remove`        |
-| POST   | `/:id/deliver`         | `assisted_hiring.workflow.deliver`       |
-| PATCH  | `/:id/complete`        | `assisted_hiring.workflow.complete`      |
-| PATCH  | `/:id/cancel`          | `assisted_hiring.workflow.cancel`        |
+| Method | Path                      | Permission                                                            |
+| ------ | ------------------------- | --------------------------------------------------------------------- |
+| GET    | `/`                       | `assisted_hiring.view`                                                |
+| GET    | `/stats`                  | `assisted_hiring.view`                                                |
+| GET    | `/specialists`            | `assisted_hiring.view`                                                |
+| GET    | `/settings`               | `assisted_hiring.view`                                                |
+| PUT    | `/settings`               | `assisted_hiring.settings`                                            |
+| POST   | `/`                       | `assisted_hiring.create`                                              |
+| GET    | `/companies`              | `assisted_hiring.create`                                              |
+| GET    | `/library`                | `assisted_hiring.profiles.add` + `resume_watermark.off_platform.view` |
+| PATCH  | `/profiles/:profileId`    | `assisted_hiring.profiles.edit`                                       |
+| POST   | `/profiles/:profileId/cv` | `assisted_hiring.profiles.edit`                                       |
+| GET    | `/profiles/:profileId/cv` | `assisted_hiring.view`                                                |
+| DELETE | `/profiles/:profileId`    | `assisted_hiring.profiles.remove`                                     |
+| GET    | `/:id`                    | `assisted_hiring.view`                                                |
+| PATCH  | `/:id/claim`              | `assisted_hiring.claim`                                               |
+| PATCH  | `/:id/assign`             | `assisted_hiring.assign`                                              |
+| PATCH  | `/:id/requirement`        | `assisted_hiring.edit`                                                |
+| PATCH  | `/:id/schedule-call`      | `assisted_hiring.workflow.schedule_call`                              |
+| POST   | `/:id/call-outcome`       | `assisted_hiring.workflow.schedule_call`                              |
+| PATCH  | `/:id/start`              | `assisted_hiring.workflow.start`                                      |
+| GET    | `/:id/candidates`         | `assisted_hiring.profiles.add`                                        |
+| POST   | `/:id/profiles`           | `assisted_hiring.profiles.add`                                        |
+| PATCH  | `/:id/profiles/order`     | `assisted_hiring.profiles.edit`                                       |
+| POST   | `/:id/deliver/preview`    | `assisted_hiring.workflow.deliver`                                    |
+| POST   | `/:id/deliver`            | `assisted_hiring.workflow.deliver`                                    |
+| PATCH  | `/:id/complete`           | `assisted_hiring.workflow.complete`                                   |
+| PATCH  | `/:id/cancel`             | `assisted_hiring.workflow.cancel`                                     |
+| PATCH  | `/:id/extend`             | `assisted_hiring.workflow.extend`                                     |
+| POST   | `/:id/notes`              | `assisted_hiring.notes`                                               |
+| POST   | `/:id/messages`           | `assisted_hiring.messages`                                            |
+| GET    | `/:id/jobs`               | `assisted_hiring.job_post`                                            |
+| PATCH  | `/:id/job-post`           | `assisted_hiring.job_post`                                            |
+
+`requirePermission` with two keys needs both. Writes with free text take the multipart `payload` field (`multipartJson`) and the `assistedHiringActionLimiter` (90 per 15 minutes); the service checks each request's state again and audits the action.
 
 #### 12.10.12 Resume watermark toolkit
 
@@ -17242,7 +17447,7 @@ Four rules govern adding a dataset, stated in the kit:
 3. Every column carrying contact details, financial identifiers or free text a person wrote about themselves is marked `pii: true`.
 4. A filter's `key` must be a real Prisma field, because the generic where-builder assigns `where[key] = value` verbatim.
 
-**42 datasets** in ten groups:
+**43 datasets** in ten groups:
 
 | Key                    | Group      | Label                        | Cols | Default | PII | Date fields                                                          | Filters                                                        |
 | ---------------------- | ---------- | ---------------------------- | ---- | ------- | --- | -------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -17266,7 +17471,7 @@ Four rules govern adding a dataset, stated in the kit:
 | `email_campaigns`      | Engagement | Email campaigns              | 17   | 11      | 0   | createdAt, scheduledAt, startedAt, completedAt                       | status, isAbTest                                               |
 | `wa_campaigns`         | Engagement | WhatsApp campaigns           | 15   | 11      | 0   | createdAt, scheduledAt, startedAt, completedAt                       | status, isAbTest                                               |
 | `reviews`              | Engagement | Company reviews              | 14   | 7       | 0   | createdAt, moderatedAt                                               | status, isDetailed, currentlyWorking                           |
-| `tickets`              | Operations | Support tickets              | 14   | 8       | 1   | createdAt, firstResponseAt, resolvedAt, closedAt                     | status, priority, category                                     |
+| `tickets`              | Operations | Support tickets              | 32   | 8       | 3   | createdAt, firstResponseAt, resolvedAt, closedAt                     | status, priority, category, audience, sourceSurface, isSpam    |
 | `audit_logs`           | Operations | Audit log                    | 9    | 5       | 3   | createdAt                                                            | isArchived                                                     |
 | `wa_contacts`          | WhatsApp   | WhatsApp contacts            | 11   | 9       | 2   | createdAt, optInAt, lastInboundAt, lastOutboundAt                    | optInStatus, isBlocked                                         |
 | `wa_conversations`     | WhatsApp   | WhatsApp conversations       | 11   | 9       | 0   | createdAt, firstResponseAt, resolvedAt, lastMessageAt                | status                                                         |
@@ -17284,6 +17489,7 @@ Four rules govern adding a dataset, stated in the kit:
 | `vendor_leads`         | Operations | Vendor leads                 | 10   | 7       | 2   | createdAt, respondedAt, expiresAt                                    | status                                                         |
 | `webhook_deliveries`   | Operations | Webhook deliveries           | 8    | 8       | 0   | createdAt                                                            | success                                                        |
 | `contact_messages`     | Operations | Contact-form messages        | 7    | 5       | 2   | createdAt, repliedAt                                                 | isRead                                                         |
+| `hiring_enquiries`     | Operations | Hiring enquiries             | 21   | 8       | 3   | createdAt, firstContactedAt, closedAt                                | status, timeline                                               |
 | `metrics_signups`      | Metrics    | Signups over time            | 6    | 6       | 0   | createdAt                                                            | granularity                                                    |
 | `metrics_jobs`         | Metrics    | Job posting over time        | 6    | 6       | 0   | createdAt                                                            | granularity                                                    |
 | `metrics_applications` | Metrics    | Application funnel over time | 7    | 7       | 0   | appliedAt                                                            | granularity                                                    |
@@ -17357,162 +17563,181 @@ Every run writes an `ADMIN_REPORT_GENERATED` audit entry (entity `Report`, entit
 
 ### 12.12 Support tickets
 
-`backend/src/services/ticket.service.ts` (1,061 lines) and `routes/ticket.routes.ts`.
+The help desk was rebuilt on 25 Oct 2026 (`helpdesk-implementation-plan.md`, migration `20261025180000_helpdesk_upgrade`). Code: `services/ticket.service.ts`, `support-*.service.ts` (settings, attachments, access links, canned replies, auto-reply rules, insights), `hiring-enquiry.service.ts`, `routes/ticket.routes.ts`, `routes/hiring-enquiry.routes.ts`, `templates/email/ticket.ts`, `templates/email/hiring-enquiry.ts`, `jobs/support-cron.queue.ts`.
 
 #### 12.12.1 Data model
 
-```prisma
-model SupportTicket {
-  id           String         @id @default(cuid())
-  ticketNumber String         @unique
-  subject      String
-  description  String
-  status       TicketStatus   @default(OPEN)
-  priority     TicketPriority @default(MEDIUM)
-  category     TicketCategory @default(GENERAL)
-  userId       String?        // registered submitter
-  guestName    String?        // …or a guest
-  guestEmail   String?
-  assignedToId String?
-  satisfaction        TicketSatisfaction?
-  satisfactionComment String?
-  resolvedAt          DateTime?
-  closedAt            DateTime?
-  firstResponseAt     DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@index([userId]) @@index([assignedToId]) @@index([status])
-  @@index([ticketNumber]) @@index([createdAt]) @@index([category])
-}
-```
+`SupportTicket` keeps every column it had (number, subject, description, status, priority, category, requester as `userId` or `guestName`/`guestEmail`, assignee, satisfaction, `firstResponseAt`/`resolvedAt`/`closedAt`) and adds:
 
-| Enum                 | Values                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `TicketStatus`       | `OPEN`, `IN_PROGRESS`, `AWAITING_REPLY`, `RESOLVED`, `CLOSED`                                                                        |
-| `TicketPriority`     | `LOW`, `MEDIUM`, `HIGH`, `URGENT`                                                                                                    |
-| `TicketCategory`     | `GENERAL`, `ACCOUNT`, `BILLING`, `TECHNICAL`, `BUG_REPORT`, `FEATURE_REQUEST`, `JOB_POSTING`, `APPLICATION`, `VERIFICATION`, `OTHER` |
-| `TicketSatisfaction` | `SATISFIED`, `NEUTRAL`, `NOT_SATISFIED`                                                                                              |
+| Group              | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where it came from | `source` (`WEB`, `EMAIL`, `STAFF`, `API`), `sourceSurface` (`contact-page`, `contact-modal`, `help-center`, `public-ticket`, `email`, `staff`, `api`), `sourceContext` (the page: `login-employer`, `pricing-candidate`, …), `sourceForm`, `sourceUrl`, `sourcePageTitle`, `previousUrl` (the in-app page before), `referrer`, `clientMeta` (browser, OS, device, locale, timezone, viewport, screen, IP), `audience` (`CANDIDATE`, `EMPLOYER`, `GUEST`, `ADMIN`) |
+| Reaching them      | `requesterPhone`, `preferredContact`, `callbackWindow`, `emailDomain` (work domain only), `tags[]`                                                                                                                                                                                                                                                                                                                                                                |
+| Service levels     | `firstResponseDueAt`, `resolutionDueAt`, `firstResponseBreachedAt`, `resolutionBreachedAt`                                                                                                                                                                                                                                                                                                                                                                        |
+| Activity           | `lastRequesterReplyAt`, `lastAgentReplyAt`, `reopenCount`, `reopenedAt` (the last reopen after a resolution: a new review round), `awaitingSince` (when the current wait on the requester began), `awaitingReminderSentAt`, `autoReplyCount`                                                                                                                                                                                                                      |
+| Survey             | `surveyDueAt`, `surveySentAt`, `satisfactionAt`, `satisfactionSource` (`DASHBOARD`, `PORTAL`, `EMAIL_SURVEY`)                                                                                                                                                                                                                                                                                                                                                     |
+| Access links       | `accessTokenVersion` (bump to revoke every emailed link)                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Triage             | `isSpam`, `spamMarkedAt`, `spamMarkedById`, `mergedIntoId` (self-relation `TicketMerge`), `convertedEnquiryId`                                                                                                                                                                                                                                                                                                                                                    |
 
-`TicketMessage` carries `senderType` (`USER`, `ADMIN`, `SYSTEM`, `GUEST`), `senderName`, an optional `subject` for email replies, a `Text` body, and `isInternal` for staff-only notes, indexed on `[ticketId, createdAt]`.
+`TicketMessage` adds `channel` (`WEB`, `EMAIL`, `SYSTEM`, `AUTO`, `STAFF`), `isAutoReply`, `emailMessageId` (unique: an emailed reply fetched twice is added once), `macroId` and `automationRuleId`. New tables: `TicketAttachment` (private R2 key, sniffed type, SHA-256, internal flag), `TicketMacro` (canned replies), `TicketAutomationRule` (auto-replies), `HiringEnquiry` + `HiringEnquiryActivity` (§12.12.11).
 
-Ticket numbers are `TKT-000001` format, generated by reading the most recent ticket and incrementing.
+`TicketCategory` has 24 values. Labels, audiences and default priorities live in `config/support-categories.ts`, mirrored in `frontend/src/constants/support-categories.ts`:
 
-#### 12.12.2 Endpoints
+| Audience        | Categories                                                                                                                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Everyone        | `GENERAL`, `LOGIN_ACCESS`, `ACCOUNT`, `PAYMENT_ISSUE`, `BILLING`, `SUBSCRIPTION`, `REFUND`, `TECHNICAL`, `BUG_REPORT`, `NOTIFICATIONS`, `PRIVACY_DATA`, `SAFETY_FRAUD`, `FEATURE_REQUEST`, `FEEDBACK`, `OTHER` |
+| Candidates      | `PROFILE_RESUME`, `JOB_SEARCH`, `APPLICATION` (+ `VERIFICATION`)                                                                                                                                               |
+| Employers       | `JOB_POSTING`, `CANDIDATE_SEARCH`, `COMPANY_PROFILE`, `TEAM_ACCESS` (+ `VERIFICATION`)                                                                                                                         |
+| Signed-out only | `PARTNERSHIP`                                                                                                                                                                                                  |
 
-| Method | Path                                      | Access                                                                        |
-| ------ | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| POST   | `/api/v1/tickets/guest`                   | Public, `publicLimiter` rate-limited                                          |
-| GET    | `/api/v1/tickets/stats`                   | ADMIN/SUPER_ADMIN + `support.analytics`                                       |
-| GET    | `/api/v1/tickets/analytics`               | ADMIN/SUPER_ADMIN + `support.analytics`                                       |
-| POST   | `/api/v1/tickets`                         | Any authenticated user                                                        |
-| GET    | `/api/v1/tickets/my-tickets`              | Any authenticated user                                                        |
-| GET    | `/api/v1/tickets/by-number/:ticketNumber` | Authenticated; owner, assignee or `view_all`                                  |
-| GET    | `/api/v1/tickets/all`                     | ADMIN/SUPER_ADMIN + any of `support.tickets.view_all`, `support.tickets.view` |
-| GET    | `/api/v1/tickets/agents`                  | ADMIN/SUPER_ADMIN + `support.tickets.assign`                                  |
-| GET    | `/api/v1/tickets/:id`                     | Authenticated; owner, assignee or `view_all`                                  |
-| POST   | `/api/v1/tickets/:id/messages`            | Authenticated; staff identity from `support.tickets.reply`                    |
-| PATCH  | `/api/v1/tickets/:id/assign`              | `support.tickets.assign`, audit `TICKET_ASSIGN`                               |
-| PATCH  | `/api/v1/tickets/:id/status`              | `support.tickets.status`, audit `TICKET_STATUS_CHANGE`                        |
-| POST   | `/api/v1/tickets/:id/close`               | Owner, or staff holding `support.tickets.close`                               |
-| POST   | `/api/v1/tickets/:id/reopen`              | Owner only                                                                    |
-| POST   | `/api/v1/tickets/:id/satisfaction`        | Owner only                                                                    |
+The audience only decides what a form offers; the API accepts any category from anyone, so agents recategorise freely.
 
-`/stats`, `/analytics` and `/agents` are declared before `/:id` so Express does not match those literals as ticket ids.
+Ticket numbers (`TKT-000001`) are allocated under `pg_advisory_xact_lock(hashtext('support-ticket-number'))` from the numeric maximum, so two submissions in the same instant can't collide (the old "newest row + 1" could).
 
-#### 12.12.3 The two-tier visibility model
+#### 12.12.2 Where a ticket comes from
 
-`support.tickets.view` means "tickets assigned to you"; `support.tickets.view_all` means the whole queue. Both open `GET /tickets/all`, and `listAllTickets` forces `assignedToId = req.user.id` server-side when the caller lacks `view_all` — so the narrow grant cannot be widened by omitting the query param.
+Every form sends a `context` captured by `frontend/src/lib/support-context.ts`: surface, page context, form, page URL and title, the previous in-app page (kept in sessionStorage by `RouteHistoryTracker`, mounted once in `contexts/providers.tsx`), referrer and browser details. The server adds the user agent and IP. Query parameters that can carry secrets (`token`, `code`, `otp`, `t`, `key`, `signature`, `password`, `email`, …) are dropped on both sides (`utils/url-scrub.ts`); the page and previous page must be our own hosts (shown as links to staff), the referrer may be anything (shown as text only).
 
-`getTicketById` admits three readers: a `view_all` holder, the **owner**, or the **assignee**. The assignee branch is what makes the narrow grant usable at all — without it an agent can list their assigned tickets but 403s opening every one of them. Internal notes are re-filtered separately: the owner never sees them, but an assignee does, because they are staff.
+| Form                                                                                  | Surface / context                                                                  | Audience    |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------- |
+| `/contact`                                                                            | `contact-page` / `contact`                                                         | all         |
+| `ContactModal` in the candidate auth header / "Request callback" banner               | `contact-modal` / `auth-header-candidate`, `auth-cta-candidate` (callback)         | candidate   |
+| `ContactModal` in the employer auth header / "Request callback" banner                | `contact-modal` / `auth-header-employer`; the banner opens the hiring enquiry form | employer    |
+| `AuthSupportFooter` (login, register, role login/register, pricing ×4, onboarding ×2) | `contact-modal` / the FAQ page context                                             | the page's  |
+| `EmployerSupportCard`                                                                 | `contact-modal` / `employer-support-card`                                          | employer    |
+| Candidate / employer help centre                                                      | `help-center` / `help-center-candidate`, `help-center-employer`                    | own role    |
+| Guest ticket page                                                                     | `public-ticket`                                                                    | guest       |
+| Agent opens a ticket for someone                                                      | `staff`                                                                            | per account |
 
-Ticket-number lookup (`getTicketByNumber`) applies the same rule. Ticket numbers are sequential and printed in emails, so an unscoped read here would let any authenticated user pull someone else's support thread.
+All of them use `components/support/SupportRequestForm.tsx`: signed-in people get the ticket on their account (`POST /tickets`); signed-out people get a guest ticket (`POST /tickets/guest`, Turnstile when configured plus a `website` honeypot) and its tracking link. The topics follow the page's audience, except that a signed-in candidate or employer always gets their own role's topics (and only employers, or signed-out visitors on employer and role-neutral pages, are offered the hiring enquiry). Matching FAQ answers appear while they type (`lib/faq-search.ts`, the help modal's Fuse weights). "I'd rather get a call back" adds a phone number and a time to call; callback mode makes them required.
 
-#### 12.12.4 Replying and staff identity
+#### 12.12.3 Bodies and attachments
 
-`addMessage` authorisation: staff (`senderType === 'ADMIN'`) are authorised by the controller's `support.tickets.reply` check; everyone else must be the ticket's owner. A `null` `senderId` is the inbound-email/system path, matched to the thread upstream.
+Ticket create and reply routes are **multipart**: files ride along, and the global `xssSanitize` middleware (which strips every tag from JSON bodies and had been flattening agents' formatted replies into one line) never sees them. The services clean every field themselves (`utils/rich-text.ts`): plain fields lose all tags; a requester's message becomes escaped paragraphs; an agent's rich text keeps an allow-list (`p br strong b em i u s h2–h4 ul ol li blockquote hr a code pre mark span`, `a[href]` http/https/mailto only and forced `target=_blank rel=noopener noreferrer nofollow`, inline styles limited to colour, background and alignment). This replaced a regex sanitiser that let `<img onerror>` and `<iframe>` through to the admin page. The frontend runs the same allow-list again before rendering (`lib/rich-text.ts#safeMessageHtml`). Canned replies, auto-reply text and enquiry emails send their JSON as one multipart `payload` field (`middleware/multipart-json.ts`) for the same reason.
 
-The controller decides staff identity from **`support.tickets.reply`**, not `view_all`:
+Attachments (`support-attachment.service.ts`): up to 5 files of 10 MB (guests 3 of 5 MB), at most 18 MB per request (the frontend ingress and internal nginx stop at 20 MB, and `next.config.ts` sets `experimental.proxyClientMaxBodySize: '20mb'`, because Next otherwise hands `/api/proxy` only the first 10 MB of a body it buffered for `proxy.ts`). Allowed: PNG, JPEG, WebP, GIF, PDF, text/log, CSV, Word, Excel and, for signed-in people, MP4/WebM. The type is read from the bytes; JPEG/PNG/WebP are re-encoded with sharp (drops EXIF, including phone GPS); `utils/file-scan` runs over every file. Keys are `support-attachments/private/<uuid><ext>` and are **never returned**: `GET /tickets/:id/attachments/:attachmentId` (`?variant=thumb` for a 480 px WebP preview) streams the bytes after the ticket's own access check, internal-note files for staff only. Screenshots come in by file picker, drag and drop, paste, or "Capture screen" (`getDisplayMedia`, one frame; the contact pop-up hides itself for the frame via `body[data-support-capturing]`). Capture needs `display-capture=(self)` in the Permissions-Policy (`next.config.ts`); the button hides where the page's policy forbids it, and a refusal by the browser or the computer's settings says so, while closing the picker says nothing.
 
-```ts
-const isStaff = await hasPermission(req, 'support.tickets.reply');
-if (isStaff && req.body.isInternal) await assertPermission(req, 'support.tickets.notes');
-const senderType = isStaff ? 'ADMIN' : 'USER';
-```
+#### 12.12.4 Endpoints
 
-Scoped visibility and the right to reply are different permissions; only the latter decides staff identity. `hasPermission` returns false for every non-ADMIN role, so candidates and employers replying to their own ticket still take the USER path. Writing an internal note additionally requires `support.tickets.notes`.
+| Method              | Path                                               | Access                                                                                                                                                                                                                                                     |
+| ------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST                | `/tickets/guest`                                   | Public; `supportGuestTicketLimiter` (8 / IP / 15 min), Turnstile                                                                                                                                                                                           |
+| GET                 | `/tickets/public/:ticketNumber?t=`                 | The emailed link; `supportPublicLinkLimiter`                                                                                                                                                                                                               |
+| POST                | `/tickets/public/:ticketNumber/messages?t=`        | Guests only (an account's ticket needs sign-in)                                                                                                                                                                                                            |
+| POST                | `/tickets/public/:ticketNumber/reopen?t=`          | Guests only                                                                                                                                                                                                                                                |
+| POST                | `/tickets/public/:ticketNumber/satisfaction?t=`    | Anyone holding the link (the survey page)                                                                                                                                                                                                                  |
+| GET                 | `/tickets/public/:ticketNumber/attachments/:id?t=` | Guests only                                                                                                                                                                                                                                                |
+| GET                 | `/tickets/stats`, `/tickets/analytics`             | `support.analytics`                                                                                                                                                                                                                                        |
+| GET                 | `/tickets/macros`                                  | `support.macros.view` or `support.tickets.reply` (managers also see inactive ones)                                                                                                                                                                         |
+| POST, PATCH, DELETE | `/tickets/macros[/:id]`                            | `support.macros.manage`, audited                                                                                                                                                                                                                           |
+| GET                 | `/tickets/automation-rules`                        | `support.automation.view`                                                                                                                                                                                                                                  |
+| POST, PATCH, DELETE | `/tickets/automation-rules[/:id]`                  | `support.automation.manage`, audited                                                                                                                                                                                                                       |
+| GET, PATCH          | `/tickets/settings`                                | `support.settings.view` / `.edit`, audited                                                                                                                                                                                                                 |
+| POST                | `/tickets/bulk`                                    | Queue access + the action's own permission (assign, status, triage, spam); each ticket checked                                                                                                                                                             |
+| POST                | `/tickets/staff`                                   | `support.tickets.create` (open a ticket for a caller)                                                                                                                                                                                                      |
+| POST                | `/tickets`                                         | Signed in; `supportWriteLimiter` (30 / account / 15 min, staff exempt)                                                                                                                                                                                     |
+| GET                 | `/tickets/my-tickets`                              | Signed in (`status=ACTIVE` = open, in progress or waiting)                                                                                                                                                                                                 |
+| GET                 | `/tickets/all`                                     | `support.tickets.view` or `.view_all`; filters status/`ACTIVE`, priority, category, `assignedToId` (id, `me`, `unassigned`), search (number, subject, message, name, email, phone), surface, audience, tag, `sla` (`breached`, `due_soon`), `spam`, `sort` |
+| GET                 | `/tickets/agents`                                  | `support.tickets.assign` or `.view_all`; admins who can open the queue, and super-admins                                                                                                                                                                   |
+| GET                 | `/tickets/:id`                                     | Owner, assignee or `view_all`                                                                                                                                                                                                                              |
+| POST                | `/tickets/:id/messages`                            | Owner, or staff (`support.tickets.reply`; notes need `.notes`, `statusAfter` needs `.status`)                                                                                                                                                              |
+| GET                 | `/tickets/:id/attachments/:attachmentId`           | Owner or staff with access                                                                                                                                                                                                                                 |
+| GET                 | `/tickets/:id/insights`                            | Queue access; `supportInsightLimiter`                                                                                                                                                                                                                      |
+| GET                 | `/tickets/:id/reply-assist`                        | `support.tickets.reply`                                                                                                                                                                                                                                    |
+| PATCH               | `/tickets/:id/assign`, `/status`, `/triage`        | `.assign`, `.status`, `.triage`; audited                                                                                                                                                                                                                   |
+| POST                | `/tickets/:id/merge`, `/spam`, `/convert-enquiry`  | `.merge`, `.spam`, `support.enquiries.manage`; audited                                                                                                                                                                                                     |
+| POST                | `/tickets/:id/close`, `/reopen`, `/satisfaction`   | Owner (close also staff with `.close`)                                                                                                                                                                                                                     |
 
-Replying to a `CLOSED` ticket is a 400 `TICKET_CLOSED` — "Please reopen it first." Bodies are passed through `sanitizeHtml`, which allows only `p`, `br`, `strong`, `b`, `em`, `i`, `u`, `ul`, `ol`, `li`, `h1`–`h6`, `a`, `span`, `div` and strips everything else.
+Static paths are declared before `/:id`.
 
-#### 12.12.5 SLA and lifecycle automation
+#### 12.12.5 Access
 
-| Trigger                                               | Effect                                                                                                                                            |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First staff reply                                     | Stamps `firstResponseAt` — the SLA clock's stop                                                                                                   |
-| Staff public reply                                    | Status → `AWAITING_REPLY`                                                                                                                         |
-| User/guest reply while `AWAITING_REPLY` or `RESOLVED` | Status → `OPEN`                                                                                                                                   |
-| Assignment                                            | Status → `IN_PROGRESS`, plus an internal `SYSTEM` message "Ticket assigned to \<name\>"                                                           |
-| Status → `RESOLVED`                                   | Stamps `resolvedAt`, adds a `SYSTEM` message, notifies the user with "Please rate your experience."                                               |
-| Status → `CLOSED`                                     | Stamps `closedAt`                                                                                                                                 |
-| Reopen                                                | Status → `OPEN`, clears `closedAt` and `resolvedAt`, adds a `SYSTEM` message. Only from `CLOSED` or `RESOLVED` (400 otherwise)                    |
-| Satisfaction `NOT_SATISFIED`                          | Reopens the ticket, adds a `SYSTEM` message quoting the comment, and **escalates to every active SUPER_ADMIN** by in-app, FCM, web-push and email |
+`support.tickets.view` is "tickets assigned to you", `view_all` the whole queue. Since 25 Oct 2026 every staff action checks the same rule as reading (`assertStaffAccess`): reply, note, status, assign, triage, merge, spam, attachments and insights need `view_all` or being the assignee; before, an agent limited to their own assignments could change any ticket by id. An agent who hands their own ticket on loses access to it. Requesters get a view without staff fields (`clientMeta`, referrer, tags, spam, breach timestamps, token version).
 
-#### 12.12.6 Plan-driven priority
+#### 12.12.6 Lifecycle, service levels and automation
 
-Tickets created by an authenticated user are automatically raised to `HIGH` when the account holds any of `feature.priority_support`, `feature.whatsapp_priority`, `feature.whatsapp_support` or `feature.dedicated_support` — the "Priority Support" plan promise, actually triaging the ticket higher in the queue. The lookup is wrapped in try/catch and degrades to `MEDIUM`: better to create the ticket at normal priority than to block on an entitlement lookup. An explicit `priority` in the request always wins.
+| Trigger                                   | Effect                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Created                                   | Priority = the highest of the category default, what the requester chose (never `URGENT`) and the priority-support plan bump (`HIGH`); agents set any priority. Due dates from `support.settings`. Round-robin assignment to the least busy agent when switched on. `TICKET_CREATED` auto-reply rules run. |
+| Agent public reply                        | `firstResponseAt` (first time), `lastAgentReplyAt`, status → `AWAITING_REPLY` unless the agent chose another or the canned reply sets one; another reply while waiting restarts the wait (`awaitingSince`)                                                                                                 |
+| Requester reply (site, link or email)     | `lastRequesterReplyAt`; `AWAITING_REPLY`/`RESOLVED` → `OPEN` (email replies reopen `CLOSED` too); `REQUESTER_REPLIED` rules run                                                                                                                                                                            |
+| Resolved                                  | `resolvedAt`; the survey is due after `survey.delayMinutes` (and doubles as the "resolved" email). One survey per resolution: after a reopen, the next resolution is surveyed again only if the last review wasn't "Satisfied"                                                                             |
+| Reopened                                  | `reopenCount` +1, `reopenedAt` (a new review round), resolution clock restarts                                                                                                                                                                                                                             |
+| Rated `NOT_SATISFIED`                     | Reopens and escalates to super-admins and the assignee, again if it happens in a later round                                                                                                                                                                                                               |
+| `support-sla-sweep` (every 10 min)        | Marks missed first-reply and resolution targets once; tells the assignee, or the queue                                                                                                                                                                                                                     |
+| `support-survey-dispatch` (every 10 min)  | Sends due surveys once, to resolved or closed tickets (one closed within the delay still gets its survey), never merged ones; claimed by clearing `surveyDueAt`                                                                                                                                            |
+| `support-auto-close` (hourly)             | Resolved for N days → closed; waiting on the requester N days (counted from `awaitingSince`) → reminder, then closed N days later. Every status change resets the reminder, so each wait gets its own                                                                                                      |
+| `hiring-enquiry-followups` (every 15 min) | Due follow-ups and enquiries nobody contacted in time                                                                                                                                                                                                                                                      |
 
-#### 12.12.7 Notifications
+Help desk settings are one SystemConfig document, `support.settings` (`support-settings.service.ts`, zod-validated, merged over defaults, 30 s cache): business hours (Asia/Kolkata, Mon–Fri 09:00–18:00, holidays), first-reply and resolution hours per priority (defaults 48/24/8/2 and 168/72/24/8), business-hours-only, breach alerts, survey on/off + delay + which reviews super-admins hear about (every review by default; "Not satisfied" ones also escalate), auto-close days, assignment mode and rotation, new-ticket alerts (queue or assignee) and extra addresses, the auto-reply master switch and per-ticket cap, and hiring enquiry routing.
 
-| Event                   | Recipients                                             | Channels                                                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New ticket              | Every active ADMIN/SUPER_ADMIN                         | `in_app`, `fcm`, `web_push`, `email` — link `/admin/tickets/:id`                                                                                                                                           |
-| Reply from user/guest   | The assignee if assigned, otherwise every active admin | same                                                                                                                                                                                                       |
-| Reply from staff        | The requester                                          | `in_app`, `fcm`, `web_push`, `email`, plus **WhatsApp** via the `ticketReplyWhatsapp` template when the account is WhatsApp-verified. Link `/candidate/help/:id` or `/employer/help/:id` depending on role |
-| Reply on a guest ticket | The guest email address                                | email only, `ticketReplyGuest` template                                                                                                                                                                    |
-| Status change           | The requester                                          | `in_app`, `fcm`, `web_push`, `email`, plus WhatsApp `ticketStatusUpdateWhatsapp`                                                                                                                           |
-| `NOT_SATISFIED` rating  | Every active SUPER_ADMIN                               | `in_app`, `fcm`, `web_push`, `email`, category `support_ticket_escalation`                                                                                                                                 |
-| Ticket creation         | The requester or guest                                 | Confirmation email (`ticketConfirmation`)                                                                                                                                                                  |
+Auto-reply rules (`support-automation.service.ts`): trigger, conditions (categories, audiences, surfaces, priorities, keywords in subject/body, inside/outside business hours), actions (public reply with placeholders, priority, assignee, tags), sort order. The first matching rule that hasn't fired on the ticket wins; firing is recorded on the ticket (`automationRuleId`). A reply on a new ticket is folded into the confirmation email rather than sent separately. `{{business.nextOpening}}` gives the exact opening minute ("on Monday, 27 Oct at 9:00 AM"): `nextOpening` steps on the quarter hour and back to the minute the desk opens. Three starter rules are created once (after-hours acknowledgement, payment details request, fraud safety advice), all editable.
 
-Templates live in `backend/src/templates/email/ticket.ts`: `ticketConfirmation`, `ticketNewAdmin`, `ticketReplyAdmin`, `ticketReplyUser`, `ticketReplyGuest`, `ticketStatusChange`, `ticketEscalation`.
+#### 12.12.7 Email threading
 
-#### 12.12.8 Analytics
+Requester mail carries `[TKT-000123]` in the subject and a "##- Reply above this line -##" marker. `email-inbound.service.ts#routeTicketReply` hands such replies to `ticketService.ingestEmailReply` before the campaign inbox: it accepts only mail from the requester's own address (anything else falls through to the inbox), follows merges, cuts the quoted history (marker, "On … wrote:", Outlook headers, `>` lines, signatures), turns attachments into ticket attachments and dedupes on Message-ID. Automatic answers are never added: an `Auto-Submitted` header (the inbox already files those as `autoreply`), an `X-Autoreply`/`X-Autorespond`/`X-Auto-Reply` header, `Precedence: auto_reply|bulk|junk`, or a subject that starts like an out-of-office in common languages. The ticket gets an internal note that the requester may be away, and a resolved ticket stays resolved.
 
-`getTicketStats()` returns totals per status, today's new and resolved counts, `avgResponseTimeHours` (mean of `firstResponseAt − createdAt` across the 100 most recent responded tickets, rounded to one decimal), and `satisfactionRate` as a percentage of rated tickets marked `SATISFIED`.
+#### 12.12.8 Agent tools
 
-`getTicketAnalytics(startDate?, endDate?)` defaults to the last 30 days and returns tickets grouped by category, by status and by satisfaction, a daily created/resolved volume series, and the 20 most recent `NOT_SATISFIED` tickets with requester and assignee attached.
+- **Composer** (`components/admin/tickets/ReplyComposer.tsx`): the subject follows the conversation (`Re: <latest subject in the thread>`, kept up as messages arrive until the agent edits it); the editor, subject, files and draft reset after sending (`RichTextEditor` now follows outside `value` changes, and the composer remounts it); Ctrl/Cmd+Enter sends; drafts persist per ticket in localStorage; "then set status"; files and screenshots.
+- **Canned replies** (`TicketMacro`, `support-macro.service.ts`): placeholders (`{{requester.firstName}}`, `{{ticket.number}}`, `{{ticket.link}}`, `{{agent.firstName}}`, `{{links.*}}`, `{{business.hours}}`, `{{business.nextOpening}}`, …) filled per ticket on the server; optional status, priority and tags applied on send; `/shortcut` in the composer; usage counts. Thirteen starters are created once.
+- **Suggestions** (`GET /tickets/:id/reply-assist`, `ReplyAssistPanel`): canned replies ranked by category, audience, keywords and word overlap; the reply that resolved the most similar tickets of the last year; matching FAQ answers. Nothing leaves the platform.
+- **Insights** (`support-insight.service.ts`): the requester's account (or the account their email belongs to when they wrote in signed out), plans, activity and history; for a work email, the company on Hire Adda (`primaryDomain`, domain aliases, website domain, employer emails on the domain) or, failing that, the company's own website read through the external jobs engine's SSRF guard on every hop (5 s, 512 KB, icon resized to a `data:` URI because the admin CSP allows only our image hosts), cached 7 days in Redis.
+- **Triage and more**: priority, category, tags, rename; merge into another ticket (the duplicate closes and points to the target; the requester is told); spam (closes silently, leaves the queue and the numbers, reversible); turn into a hiring enquiry.
+- **Queue** (`/admin/tickets`): views (active, mine, unassigned, SLA missed, due soon, waiting, resolved, all, spam), filters, sort, an SLA column, bulk assign/status/priority/spam, "Open a ticket for someone".
 
-`listAssignableAgents()` backs the assignee picker: id, name and email of active, unsuspended admins and super-admins only. It exists deliberately narrow because the general user-listing endpoint refuses to enumerate admins by design.
+#### 12.12.9 Guest link and survey
+
+`support-access.service.ts` signs `HMAC-SHA256(key = HMAC(JWT_SECRET, 'hire-adda:support-ticket-access:v1'), ticketId + '.' + accessTokenVersion)` (first 32 chars). Nothing is stored. `/support/ticket/[number]?t=` shows a guest their conversation with reply, files, reopen and rating; for an account's ticket it shows the status and sends them to sign in. The survey email (`ticketSurvey`, worded for the category's survey group: fix, billing, access, idea, safety, general) links to `/support/feedback?n=&t=&r=`, which preselects the rating and records nothing until Submit, so mail scanners that open every link can't rate. After a reopen and a new resolution, the requester pages ask again and show the earlier review as "last time" (`previousSatisfaction` on the link's payload). `/support/*` is noindex and disallowed in robots.txt, and no tracker loads there (`components/analytics/TrackerGate.tsx`; GA, GTM and the Meta Pixel also skip it through `isNoTrackPath`), because those addresses carry the token; the site links to them with plain page loads.
+
+#### 12.12.10 Notifications
+
+| Event                    | Recipients                                                                                                                         | Template                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Created                  | Requester (includes a starter auto-reply, if one fired)                                                                            | `ticketConfirmation`                   |
+| Created                  | Whole-queue agents and super-admins, or only the assignee (setting), plus extra addresses                                          | `ticketNewAdmin`                       |
+| Assigned                 | The new assignee                                                                                                                   | `ticketAssignedAgent`                  |
+| Agent reply / auto-reply | Requester (+ WhatsApp for verified accounts with WhatsApp notifications on, not for auto-replies); guests by email with their link | `ticketReplyUser` / `ticketReplyGuest` |
+| Requester reply          | Assignee, or the queue                                                                                                             | `ticketReplyAdmin`                     |
+| Status change            | Requester (+ WhatsApp)                                                                                                             | `ticketStatusChange`                   |
+| Waiting too long         | Requester (+ WhatsApp `ticket_awaiting_reply` for accounts)                                                                        | `ticketAwaitingReminder`               |
+| Target missed            | Assignee, or the queue                                                                                                             | `ticketSlaBreached`                    |
+| Resolved                 | Requester, after the delay (+ WhatsApp `ticket_feedback_request` for accounts)                                                     | `ticketSurvey`                         |
+| Rated not satisfied      | Super-admins and the assignee                                                                                                      | `ticketEscalation`                     |
+| Any other review         | Super-admins (every review is the default; settings can limit it)                                                                  | `ticketFeedbackAdmin`                  |
+
+All templates escape what people typed and are registered in `email-preview.controller.ts`.
+
+#### 12.12.11 Hiring enquiries
+
+Employers asking Hire Adda to help them hire are a pipeline of their own, not tickets: `HiringEnquiry` (`HE-000001`, advisory-locked numbering), stages `NEW → CONTACTED → QUALIFIED → PROPOSAL_SENT → WON / LOST` (+ `SPAM`), owner, follow-up date, first-contact target (`enquiries.firstContactHours` business hours), lead score 0–100 (work email, existing employer, website, openings, urgency, phone, services, detail; throwaway inboxes score 0), expected value, and an activity timeline (`HiringEnquiryActivity`: created, stage, owner, note, call, email sent, follow-up, account linked, converted from a ticket). The form (`components/support/HiringEnquiryForm.tsx`) appears on employer and role-neutral surfaces: the `/hiring-enquiry` page, the contact modal on employer and neutral pages (the employer "Request callback" banner opens it directly), the employer help centre ("Need help hiring?" with "Your hiring enquiries"), and `/contact` for visitors and employers. It is never shown on candidate pages or to a signed-in candidate, and `POST /hiring-enquiries` refuses candidates (`EMPLOYERS_ONLY`).
+
+| Method | Path                                                        | Access                                                                |
+| ------ | ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| POST   | `/hiring-enquiries`                                         | Public (`optionalAuth`, `hiringEnquiryLimiter`, Turnstile for guests) |
+| GET    | `/hiring-enquiries/mine`                                    | Employers                                                             |
+| GET    | `/hiring-enquiries`, `/stats`, `/team`, `/:id`              | `support.enquiries.view`                                              |
+| PATCH  | `/:id/status`, `/assign`, `/follow-up`, `/details`, `/link` | `support.enquiries.manage`, audited                                   |
+| POST   | `/:id/notes`, `/:id/email`                                  | `support.enquiries.manage`, audited (email replies go to the agent)   |
+
+The super-admin pages are `/super-admin/hiring-enquiries` (stage counts, unassigned, late first contact, follow-ups due, win rate, average first contact) and `/super-admin/hiring-enquiries/[id]` (details, company card, account, related quotes, assisted-hiring requests, tickets and enquiries, the composer for notes, calls and emails). Templates: `hiringEnquiryReceived`, `hiringEnquiryNewAdmin`, `hiringEnquiryAssigned`, `hiringEnquiryFollowUpDue`, `hiringEnquiryMessage`.
+
+#### 12.12.12 Analytics and reports
+
+`getTicketStats()` adds unassigned, open with a missed target and spam (spam is left out of every count). `getTicketAnalytics()` adds by source, audience and priority, first-reply and resolution SLA compliance, satisfaction by topic, survey response rate, per-agent assigned/resolved/open/first reply/CSAT, backlog age buckets and the latest reviews; `/super-admin/tickets` shows them (`components/super-admin/tickets/AnalyticsExtras.tsx`). The `tickets` report dataset gains source, audience, tags, SLA, survey and spam columns and filters; `hiring_enquiries` is a new Operations dataset.
 
 ### 12.13 Contact messages
 
 `/api/v1/contact` (`contact.routes.ts`) — one public route and three admin routes.
 
-| Method | Path        | Access                                         | Permission               |
-| ------ | ----------- | ---------------------------------------------- | ------------------------ |
-| POST   | `/`         | Public, `publicLimiter`, `submitContactSchema` | —                        |
-| GET    | `/`         | ADMIN/SUPER_ADMIN                              | `support.contact.view`   |
-| PATCH  | `/:id/read` | ADMIN/SUPER_ADMIN                              | `support.contact.view`   |
-| DELETE | `/:id`      | ADMIN/SUPER_ADMIN                              | `support.contact.delete` |
+| Method | Path        | Access                                                                                                                        | Permission               |
+| ------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| POST   | `/`         | Public: `supportGuestTicketLimiter` (one counter with `/tickets/guest`), Turnstile, `website` honeypot, `submitContactSchema` | —                        |
+| GET    | `/`         | ADMIN/SUPER_ADMIN (`?search=`, `?isRead=`)                                                                                    | `support.contact.view`   |
+| PATCH  | `/:id/read` | ADMIN/SUPER_ADMIN                                                                                                             | `support.contact.view`   |
+| DELETE | `/:id`      | ADMIN/SUPER_ADMIN, audited (`CONTACT_MESSAGE_DELETE`)                                                                         | `support.contact.delete` |
 
-```prisma
-model ContactMessage {
-  id        String    @id @default(cuid())
-  name      String
-  email     String
-  subject   String
-  message   String
-  isRead    Boolean   @default(false)
-  repliedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  @@index([isRead]) @@index([createdAt])
-}
-```
-
-`contact.service.ts#submitMessage` does three things: it persists the `ContactMessage`, it **also creates a `SupportTicket`** through `ticketService.createGuestTicket` so the enquiry enters the tracked help-desk queue (fire-and-forget, warning-logged on failure), and it queues an admin notification email to `support@hireadda.in` using the `contactFormSubmission` template with the message id embedded.
-
-The registry has no `respond` node under `support.contact` because replies are sent from the mailbox, not through an API route.
-
-`listMessages(page, limit, isRead?)` pages newest-first with an optional read/unread filter. `markAsRead` and `deleteMessage` are single-row operations.
+The site's own forms open tickets directly; `POST /contact` stays for anything that posts to it, with the guest form's protection, because each submission opens a guest ticket and emails the address given. `submitMessage` cleans the fields, stores the `ContactMessage`, opens a guest ticket through the ticket pipeline (surface `api`) and records it in the new `ContactMessage.ticketId`, then emails `support@hireadda.in` (`contactFormSubmission`, escaped, with an "Answer on the ticket" button). `/super-admin/support/contact-messages` lists them with the ticket each one opened; deleting a message keeps its ticket.
 
 The contact-form corpus is also exportable through the `contact_messages` report dataset (§12.11.3), which carries name, email and subject as PII columns and filters on `isRead`.
 
@@ -21149,20 +21374,23 @@ The worker wraps execution in `withExtractedContext(traceCtx, 'bullmq.process <j
 **Who it serves:** any authenticated user — candidate or employer.
 **Journey:** the user hits _Export my data_ in account settings → `GET /api/v1/auth/me/data-export` (guarded by `protect`) → the controller calls `requestDataExport(req.user.id, req.user.email)` → the API returns `202` with _"Data export request received. You will receive an email with your data shortly."_ → a worker assembles the file and emails it as an attachment, with an in-app notification and, for WhatsApp-verified users, a WhatsApp message.
 
-`services/data-export.service.ts` does two things. `requestDataExport(userId, email)` enqueues `export-user-data` on `dataExportQueue` and logs. `collectUserData(userId)` assembles the payload — one `user` lookup, then nine parallel queries in a single `Promise.all`:
+`services/data-export.service.ts` does two things. `requestDataExport(userId, email)` enqueues `export-user-data` on `dataExportQueue` and logs. `collectUserData(userId)` assembles the payload — one `user` lookup, then nine parallel queries in a single `Promise.all`, then three more for the help desk (matched by account or by the account's email, so tickets and enquiries sent while signed out are included):
 
-| Section                | Source                                  | Fields / limits                                                                                                                                                                                                 |
-| ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user`                 | `User`                                  | `id, email, firstName, lastName, role, avatar, mobileNumber, isMobileVerified, isWhatsappVerified, isActive, isEmailVerified, mfaEnabled, lastLoginAt, lastActiveAt, createdAt, updatedAt, deletionRequestedAt` |
-| `candidateProfile`     | `CandidateProfile`                      | `headline, bio, currentLocation, preferredLocations, resume, city, state, country, createdAt, updatedAt`                                                                                                        |
-| `companyProfile`       | `CompanyProfile`                        | `companyName, description, industry, website, locations, companySize, logo, createdAt, updatedAt`                                                                                                               |
-| `savedJobs`            | `SavedJob`                              | `jobId, createdAt`                                                                                                                                                                                              |
-| `verificationRequests` | `VerificationRequest`                   | `type, status, createdAt, reviewedAt`                                                                                                                                                                           |
-| `notifications`        | `Notification`                          | `title, message, type, isRead, createdAt` — newest 500                                                                                                                                                          |
-| `consents`             | `UserConsent`                           | `type, version, givenAt, revokedAt`                                                                                                                                                                             |
-| `knownDevices`         | `KnownDevice`                           | `name, ipAddress, location, lastUsedAt, createdAt`                                                                                                                                                              |
-| `loginLocations`       | `LoginLocation`                         | `ipAddress, country, city, createdAt` — newest 100                                                                                                                                                              |
-| `auditLogs`            | `AuditLog` where `performedBy = userId` | `action, entity, entityId, createdAt` — newest 500                                                                                                                                                              |
+| Section                | Source                                                  | Fields / limits                                                                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`                 | `User`                                                  | `id, email, firstName, lastName, role, avatar, mobileNumber, isMobileVerified, isWhatsappVerified, isActive, isEmailVerified, mfaEnabled, lastLoginAt, lastActiveAt, createdAt, updatedAt, deletionRequestedAt`                                                             |
+| `candidateProfile`     | `CandidateProfile`                                      | `headline, bio, currentLocation, preferredLocations, resume, city, state, country, createdAt, updatedAt`                                                                                                                                                                    |
+| `companyProfile`       | `CompanyProfile`                                        | `companyName, description, industry, website, locations, companySize, logo, createdAt, updatedAt`                                                                                                                                                                           |
+| `savedJobs`            | `SavedJob`                                              | `jobId, createdAt`                                                                                                                                                                                                                                                          |
+| `verificationRequests` | `VerificationRequest`                                   | `type, status, createdAt, reviewedAt`                                                                                                                                                                                                                                       |
+| `notifications`        | `Notification`                                          | `title, message, type, isRead, createdAt` — newest 500                                                                                                                                                                                                                      |
+| `consents`             | `UserConsent`                                           | `type, version, givenAt, revokedAt`                                                                                                                                                                                                                                         |
+| `knownDevices`         | `KnownDevice`                                           | `name, ipAddress, location, lastUsedAt, createdAt`                                                                                                                                                                                                                          |
+| `loginLocations`       | `LoginLocation`                                         | `ipAddress, country, city, createdAt` — newest 100                                                                                                                                                                                                                          |
+| `auditLogs`            | `AuditLog` where `performedBy = userId`                 | `action, entity, entityId, createdAt` — newest 500                                                                                                                                                                                                                          |
+| `supportTickets`       | `SupportTicket` (+ `TicketMessage`, `TicketAttachment`) | `ticketNumber, subject, description, category, status, priority, requesterPhone, preferredContact, callbackWindow, sourceUrl, satisfaction…, createdAt, resolvedAt, closedAt`; messages without internal notes, as plain text; attachment names and sizes only — newest 200 |
+| `hiringEnquiries`      | `HiringEnquiry`                                         | what the person sent (contact, company, roles, timeline, services, message…), status and dates, and `emailsFromHireAdda` (the team's emails to them); the team's notes, owner and lead score stay out — newest 100                                                          |
+| `contactMessages`      | `ContactMessage` by email                               | `name, email, subject, message, createdAt` — newest 200                                                                                                                                                                                                                     |
 
 Note what is _not_ in the export: no password hash, no MFA secret, no session or refresh tokens, and from the audit log only the action metadata — never `details`. A missing user throws `User not found`. `exportedAt` is stamped as an ISO timestamp at the top of the object.
 
@@ -21170,7 +21398,7 @@ Note what is _not_ in the export: no password hash, no MFA secret, no session or
 
 `handleDataExport(job)` serves three export types behind a 120-second `Promise.race` deadline.
 
-**`USER_DATA`** — the GDPR path. `collectUserData()` is serialised with `JSON.stringify(data, null, 2)` and attached to an email built from `templates/email/data-export.userDataExportReady()`, filename `hire-adda-data-export-<YYYY-MM-DD>.json`, content type `application/json`. The file is emailed as an attachment rather than uploaded anywhere, so no copy of the subject's full data sits in object storage waiting to leak. An in-app notification (`type: SUCCESS`, `category: 'export'`, link `/candidate/settings`) is sent fire-and-forget, and a WhatsApp template message is enqueued for users where `isWhatsappVerified` is true, targeting `whatsappNumber || mobileNumber`.
+**`USER_DATA`** — the GDPR path. `collectUserData()` is serialised with `JSON.stringify(data, null, 2)` and attached to an email built from `templates/email/data-export.userDataExportReady()`, filename `hire-adda-data-export-<YYYY-MM-DD>.json`, content type `application/json`. The file is emailed as an attachment rather than uploaded anywhere, so no copy of the subject's full data sits in object storage waiting to leak. An in-app notification (`type: SUCCESS`, `category: 'export'`, link `/settings`, which proxy.ts sends to each role's own settings page) is sent fire-and-forget, and `data_export_ready` goes on WhatsApp through `notificationService.sendWhatsappTemplate` (verified number, WhatsApp setting, inbox opt-outs). Candidate and resume exports send the same template with their own label and `/employer/candidates`.
 
 **`CANDIDATE_EXPORT`** — the employer-facing bulk export to XLSX (or CSV) via ExcelJS with 12 columns: Name, Email, Phone, Location, Experience (yrs), Current Company, Current Role, Skills, Expected Salary Min, Expected Salary Max, Notice Period, Last Active. **The contact paywall is enforced inside the worker**, not just at the API: `getContactVisibilitySet(userId, candidateIds)` from `cv-unlock.service` returns `{ all, visible }`, and any candidate the exporter has not unlocked (and who has not applied to them) exports with the literal string `Locked` in the Email and Phone columns. Admins bypass — `requesterRole === 'ADMIN' || requesterRole === 'SUPER_ADMIN'`. Without this, "export 500 candidates" would have been a complete bypass of the per-contact billing model. The workbook is uploaded to R2 under the `exports/` prefix and delivered as a signed URL valid for `SEVEN_DAYS` (604 800 s).
 
@@ -22272,66 +22500,71 @@ All periodic work runs on `scheduler-queue`. Registration happens at import time
 
 Note on time zones: cron patterns are evaluated in the container's clock (UTC in production), and several registrations document their IST intent explicitly — `send-billing-reminders` at `30 3 * * *` is "09:00 IST", `sync-settlements` at `30 20 * * *` is "02:00 IST", `sync-disputes` at `30 21 * * *` is "03:00 IST", `auto-renew-one-time-plans` at `30 0 * * *` is "06:00 IST".
 
-| #   | Job name                           | Cron           | Handler (module)                                         | What it does                                                              |
-| --- | ---------------------------------- | -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 1   | `check-expired-jobs`               | `0 */6 * * *`  | `handleJobExpiration` (`job-expiration.worker.ts`)       | Flip `OPEN` jobs past `expiresAt` to `EXPIRED`, de-index, notify employer |
-| 2   | `send-engagement-nudges`           | `30 9 * * *`   | `handleJobEngagementNudge`                               | Nudge zero-application jobs and dormant employers                         |
-| 3   | `cleanup-tokens`                   | `0 3 * * *`    | `handleTokenCleanup`                                     | Delete expired auth/verification tokens                                   |
-| 4   | `check-sla-breaches`               | `*/15 * * * *` | `handleSlaCheck`                                         | Auto-escalate overdue verifications, alert admins                         |
-| 5   | `process-alerts`                   | `0 * * * *`    | `handleJobAlert`                                         | Run saved candidate job alerts                                            |
-| 6   | `send-job-recommendations`         | `30 8 * * *`   | `handleJobRecommendationDigest`                          | The "Jobs for you" digest                                                 |
-| 7   | `digest-saved-jobs-closing`        | `45 8 * * *`   | `handleSavedJobsClosingDigest`                           | Saved jobs closing within 3 days                                          |
-| 8   | `digest-applications-awaiting`     | `15 9 * * *`   | `handleApplicationsAwaitingDigest`                       | Employer: unreviewed applications                                         |
-| 9   | `digest-followed-companies`        | `45 9 * * *`   | `handleFollowedCompanyJobsDigest`                        | New roles at followed companies                                           |
-| 10  | `digest-candidate-recommendations` | `15 10 * * *`  | `handleCandidateRecommendationsDigest`                   | Employer: new scored candidates                                           |
-| 11  | `digest-cv-search-alerts`          | `45 10 * * *`  | `handleCvSearchAlertsDigest`                             | Employer: new hits on saved CV searches                                   |
-| 12  | `digest-profile-views`             | `15 11 * * *`  | `handleProfileViewsDigest`                               | Candidate: recruiter views this week                                      |
-| 13  | `send-profile-reminders`           | `0 10 * * 1`   | `handleProfileReminder`                                  | Nudge candidates under 80% profile completeness                           |
-| 14  | `check-scheduled-jobs`             | `*/5 * * * *`  | `handleScheduledPublish`                                 | Publish `DRAFT` jobs whose `scheduledPublishAt` arrived                   |
-| 15  | `send-weekly-digest`               | `0 9 * * 1`    | `handleWeeklyDigest`                                     | Employer weekly hiring summary                                            |
-| 16  | `export-data`                      | on demand      | `handleDataExport`                                       | GDPR export, candidate XLSX/CSV export, resume ZIP export                 |
-| 17  | `db-backup`                        | `0 2 * * *`    | `handleDbBackup`                                         | `pg_dump` → gzip → Cloudflare R2                                          |
-| 18  | `backup-cleanup`                   | `0 4 * * 0`    | `handleBackupCleanup`                                    | Delete R2 backups past retention                                          |
-| 19  | `export-cleanup`                   | `0 5 * * *`    | `handleExportCleanup`                                    | Delete expired export files from R2                                       |
-| 20  | `send-expiration-warnings`         | `0 9 * * *`    | `handleExpirationWarning`                                | Warn employers 3 days before a job expires                                |
-| 21  | `send-review-reminders`            | `0 10 * * *`   | `handleReviewReminder`                                   | Remind employers about 48h-unreviewed applications                        |
-| 22  | `check-stale-profiles`             | `0 10 * * 1`   | `handleStaleProfileCheck`                                | Nudge active candidates whose profile is 3+ months old                    |
-| 23  | `flush-view-counters`              | `*/5 * * * *`  | `handleViewCounterFlush`                                 | Flush Redis job-view counters into Postgres                               |
-| 24  | `send-billing-reminders`           | `30 3 * * *`   | `handleBillingReminder`                                  | 7d/3d/1d renewal reminders                                                |
-| 25  | `sweep-expired-entitlements`       | `15 * * * *`   | `handleEntitlementExpiry`                                | `ACTIVE → EXPIRED`, mature scheduled downgrades                           |
-| 26  | `sync-settlements`                 | `30 20 * * *`  | `handleSettlementSync`                                   | Pull yesterday's Razorpay settlements                                     |
-| 27  | `sync-disputes`                    | `30 21 * * *`  | `handleDisputeSync`                                      | Reconcile Razorpay disputes                                               |
-| 28  | `subscription-renewal-precheck`    | `*/30 * * * *` | `handleSubscriptionRenewal`                              | Reconcile subs, check mandates, T-1 reminder                              |
-| 29  | `payment-status-sweep`             | `*/5 * * * *`  | `handlePaymentStatusSweep`                               | Enqueue polls for un-finalised orders                                     |
-| 30  | `process-payment-retries`          | `*/10 * * * *` | `handlePaymentRetry`                                     | Run due payment retries                                                   |
-| 31  | `expire-pending-orders`            | `15 * * * *`   | `handleExpirePendingOrders`                              | Expire pending orders past TTL                                            |
-| 32  | `auto-renew-one-time-plans`        | `30 0 * * *`   | `handleAutoRenewOneTimePlans`                            | Auto-renew one-time plans flagged `autoRenew`                             |
-| 33  | `webhook-retry-sweep`              | `*/5 * * * *`  | `handleWebhookRetrySweep`                                | Resurrect FAILED Razorpay webhook rows                                    |
-| 34  | `vendor-lead-expiry-sweep`         | `0 * * * *`    | `handleVendorLeadExpiry`                                 | `PENDING → EXPIRED` vendor leads                                          |
-| 35  | `search-history-sweep`             | `*/30 * * * *` | `handleSearchHistorySweep`                               | TTL + per-owner cap on `SearchHistory`                                    |
-| 36  | `refresh-industry-averages`        | `0 */6 * * *`  | `handleReviewIndustryAverages`                           | Recompute per-industry rating averages                                    |
-| 37  | `sweep-review-aggregates`          | `0 */12 * * *` | `handleReviewAggregateSweep`                             | Re-enqueue aggregates older than 24h                                      |
-| 38  | `wa-sync-templates`                | `0 */6 * * *`  | `handleWaSyncTemplates`                                  | Refresh template status/quality from Meta                                 |
-| 39  | `wa-run-scheduled-campaigns`       | `* * * * *`    | `handleWaScheduledCampaigns`                             | Launch WhatsApp campaigns whose `scheduledAt` arrived                     |
-| 40  | `wa-sync-channel-health`           | `*/15 * * * *` | `handleWaSyncChannelHealth`                              | Pull quality rating + messaging tier, write snapshot + gauges             |
-| 41  | `wa-prune-retention`               | `30 3 * * *`   | `handleWaPruneRetention`                                 | Delete messages + R2 media + raw webhook events past retention            |
-| 42  | `wa-event-recovery`                | `*/5 * * * *`  | `handleWaEventRecovery`                                  | Re-enqueue stuck inbound webhook events                                   |
-| 43  | `wa-campaign-recovery`             | `*/10 * * * *` | `handleWaCampaignRecovery`                               | Complete or re-batch stalled campaigns                                    |
-| 44  | `wa-drip-tick`                     | `*/5 * * * *`  | `handleWaDripTick`                                       | Advance due drip (SEQUENCE) recipients                                    |
-| 45  | `wa-scheduled-tick`                | `* * * * *`    | `handleWaScheduledTick`                                  | Dispatch due send-later messages                                          |
-| 46  | `wa-recurring-tick`                | `0 * * * *`    | `handleWaRecurringTick`                                  | Clone + relaunch recurring campaigns                                      |
-| 47  | `email-run-scheduled-campaigns`    | `* * * * *`    | `handleEmailScheduledCampaigns`                          | Launch email campaigns whose `scheduledAt` arrived                        |
-| 48  | `email-drip-tick`                  | `*/5 * * * *`  | `handleEmailDripTick`                                    | Advance due email drip recipients                                         |
-| 49  | `email-scheduled-tick`             | `* * * * *`    | `handleEmailScheduledTick`                               | Dispatch due send-later inbox replies                                     |
-| 50  | `email-campaign-recovery`          | `*/10 * * * *` | `handleEmailCampaignRecovery`                            | Complete or re-batch stalled email campaigns                              |
-| 51  | `email-recurring-tick`             | `0 * * * *`    | `handleEmailRecurringTick`                               | Clone + relaunch recurring email campaigns                                |
-| 52  | `email-prune-retention`            | `45 3 * * *`   | `handleEmailPruneRetention`                              | Prune email events / send logs / clicks / raw inbound                     |
-| 53  | `email-deliverability-verify`      | `15 4 * * *`   | `handleEmailDeliverabilityVerify`                        | Verify SPF/DKIM/DMARC, advance warm-up day                                |
-| 54  | `email-bulk-cleanup`               | `*/10 * * * *` | `handleEmailBulkCleanup`                                 | Sweep expired undo snapshots + old bulk-job rows                          |
-| 55  | `pbac-sweep-locks`                 | `*/10 * * * *` | `handlePbacSweepLocks`                                   | Delete expired admin resource locks                                       |
-| 56  | `pbac-sweep-grants`                | `25 * * * *`   | `handlePbacSweepGrants`                                  | Delete expired grants/assignments, prune activity log                     |
-| 57  | `search-integrity-check`           | `17 * * * *`   | `handleSearchIntegrityCheck` (`search-upkeep.worker.ts`) | Compare each search index with the database both ways; queue repairs      |
-| 58  | `search-suggestions-rebuild`       | `30 21 * * *`  | `handleSearchSuggestionsRebuild`                         | Rebuild the `suggestions` index from seed + rows, no downtime             |
+| #   | Job name                           | Cron              | Handler (module)                                              | What it does                                                                                        |
+| --- | ---------------------------------- | ----------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1   | `check-expired-jobs`               | `0 */6 * * *`     | `handleJobExpiration` (`job-expiration.worker.ts`)            | Flip `OPEN` jobs past `expiresAt` to `EXPIRED`, de-index, notify employer                           |
+| 2   | `send-engagement-nudges`           | `30 9 * * *`      | `handleJobEngagementNudge`                                    | Nudge zero-application jobs and dormant employers                                                   |
+| 3   | `cleanup-tokens`                   | `0 3 * * *`       | `handleTokenCleanup`                                          | Delete expired auth/verification tokens                                                             |
+| 4   | `check-sla-breaches`               | `*/15 * * * *`    | `handleSlaCheck`                                              | Auto-escalate overdue verifications, alert admins                                                   |
+| 5   | `process-alerts`                   | `0 * * * *`       | `handleJobAlert`                                              | Run saved candidate job alerts                                                                      |
+| 6   | `send-job-recommendations`         | `30 8 * * *`      | `handleJobRecommendationDigest`                               | The "Jobs for you" digest                                                                           |
+| 7   | `digest-saved-jobs-closing`        | `45 8 * * *`      | `handleSavedJobsClosingDigest`                                | Saved jobs closing within 3 days                                                                    |
+| 8   | `digest-applications-awaiting`     | `15 9 * * *`      | `handleApplicationsAwaitingDigest`                            | Employer: unreviewed applications                                                                   |
+| 9   | `digest-followed-companies`        | `45 9 * * *`      | `handleFollowedCompanyJobsDigest`                             | New roles at followed companies                                                                     |
+| 10  | `digest-candidate-recommendations` | `15 10 * * *`     | `handleCandidateRecommendationsDigest`                        | Employer: new scored candidates                                                                     |
+| 11  | `digest-cv-search-alerts`          | `45 10 * * *`     | `handleCvSearchAlertsDigest`                                  | Employer: new hits on saved CV searches                                                             |
+| 12  | `digest-profile-views`             | `15 11 * * *`     | `handleProfileViewsDigest`                                    | Candidate: recruiter views this week                                                                |
+| 13  | `send-profile-reminders`           | `0 10 * * 1`      | `handleProfileReminder`                                       | Nudge candidates under 80% profile completeness                                                     |
+| 14  | `check-scheduled-jobs`             | `*/5 * * * *`     | `handleScheduledPublish`                                      | Publish `DRAFT` jobs whose `scheduledPublishAt` arrived                                             |
+| 15  | `send-weekly-digest`               | `0 9 * * 1`       | `handleWeeklyDigest`                                          | Employer weekly hiring summary                                                                      |
+| 16  | `export-data`                      | on demand         | `handleDataExport`                                            | GDPR export, candidate XLSX/CSV export, resume ZIP export                                           |
+| 17  | `db-backup`                        | `0 2 * * *`       | `handleDbBackup`                                              | `pg_dump` → gzip → Cloudflare R2                                                                    |
+| 18  | `backup-cleanup`                   | `0 4 * * 0`       | `handleBackupCleanup`                                         | Delete R2 backups past retention                                                                    |
+| 19  | `export-cleanup`                   | `0 5 * * *`       | `handleExportCleanup`                                         | Delete expired export files from R2                                                                 |
+| 20  | `send-expiration-warnings`         | `0 9 * * *`       | `handleExpirationWarning`                                     | Warn employers 3 days before a job expires                                                          |
+| 21  | `send-review-reminders`            | `0 10 * * *`      | `handleReviewReminder`                                        | Remind employers about 48h-unreviewed applications                                                  |
+| 22  | `check-stale-profiles`             | `0 10 * * 1`      | `handleStaleProfileCheck`                                     | Nudge active candidates whose profile is 3+ months old                                              |
+| 23  | `flush-view-counters`              | `*/5 * * * *`     | `handleViewCounterFlush`                                      | Flush Redis job-view counters into Postgres                                                         |
+| 24  | `send-billing-reminders`           | `30 3 * * *`      | `handleBillingReminder`                                       | 7d/3d/1d renewal reminders                                                                          |
+| 25  | `sweep-expired-entitlements`       | `15 * * * *`      | `handleEntitlementExpiry`                                     | `ACTIVE → EXPIRED`, mature scheduled downgrades                                                     |
+| 26  | `sync-settlements`                 | `30 20 * * *`     | `handleSettlementSync`                                        | Pull yesterday's Razorpay settlements                                                               |
+| 27  | `sync-disputes`                    | `30 21 * * *`     | `handleDisputeSync`                                           | Reconcile Razorpay disputes                                                                         |
+| 28  | `subscription-renewal-precheck`    | `*/30 * * * *`    | `handleSubscriptionRenewal`                                   | Reconcile subs, check mandates, T-1 reminder                                                        |
+| 29  | `payment-status-sweep`             | `*/5 * * * *`     | `handlePaymentStatusSweep`                                    | Enqueue polls for un-finalised orders                                                               |
+| 30  | `process-payment-retries`          | `*/10 * * * *`    | `handlePaymentRetry`                                          | Run due payment retries                                                                             |
+| 31  | `expire-pending-orders`            | `15 * * * *`      | `handleExpirePendingOrders`                                   | Expire pending orders past TTL                                                                      |
+| 32  | `auto-renew-one-time-plans`        | `30 0 * * *`      | `handleAutoRenewOneTimePlans`                                 | Auto-renew one-time plans flagged `autoRenew`                                                       |
+| 33  | `webhook-retry-sweep`              | `*/5 * * * *`     | `handleWebhookRetrySweep`                                     | Resurrect FAILED Razorpay webhook rows                                                              |
+| 34  | `vendor-lead-expiry-sweep`         | `0 * * * *`       | `handleVendorLeadExpiry`                                      | `PENDING → EXPIRED` vendor leads                                                                    |
+| 35  | `search-history-sweep`             | `*/30 * * * *`    | `handleSearchHistorySweep`                                    | TTL + per-owner cap on `SearchHistory`                                                              |
+| 36  | `refresh-industry-averages`        | `0 */6 * * *`     | `handleReviewIndustryAverages`                                | Recompute per-industry rating averages                                                              |
+| 37  | `sweep-review-aggregates`          | `0 */12 * * *`    | `handleReviewAggregateSweep`                                  | Re-enqueue aggregates older than 24h                                                                |
+| 38  | `wa-sync-templates`                | `0 */6 * * *`     | `handleWaSyncTemplates`                                       | Refresh template status/quality from Meta                                                           |
+| 39  | `wa-run-scheduled-campaigns`       | `* * * * *`       | `handleWaScheduledCampaigns`                                  | Launch WhatsApp campaigns whose `scheduledAt` arrived                                               |
+| 40  | `wa-sync-channel-health`           | `*/15 * * * *`    | `handleWaSyncChannelHealth`                                   | Pull quality rating + messaging tier, write snapshot + gauges                                       |
+| 41  | `wa-prune-retention`               | `30 3 * * *`      | `handleWaPruneRetention`                                      | Delete messages + R2 media + raw webhook events past retention                                      |
+| 42  | `wa-event-recovery`                | `*/5 * * * *`     | `handleWaEventRecovery`                                       | Re-enqueue stuck inbound webhook events                                                             |
+| 43  | `wa-campaign-recovery`             | `*/10 * * * *`    | `handleWaCampaignRecovery`                                    | Complete or re-batch stalled campaigns                                                              |
+| 44  | `wa-drip-tick`                     | `*/5 * * * *`     | `handleWaDripTick`                                            | Advance due drip (SEQUENCE) recipients                                                              |
+| 45  | `wa-scheduled-tick`                | `* * * * *`       | `handleWaScheduledTick`                                       | Dispatch due send-later messages                                                                    |
+| 46  | `wa-recurring-tick`                | `0 * * * *`       | `handleWaRecurringTick`                                       | Clone + relaunch recurring campaigns                                                                |
+| 47  | `email-run-scheduled-campaigns`    | `* * * * *`       | `handleEmailScheduledCampaigns`                               | Launch email campaigns whose `scheduledAt` arrived                                                  |
+| 48  | `email-drip-tick`                  | `*/5 * * * *`     | `handleEmailDripTick`                                         | Advance due email drip recipients                                                                   |
+| 49  | `email-scheduled-tick`             | `* * * * *`       | `handleEmailScheduledTick`                                    | Dispatch due send-later inbox replies                                                               |
+| 50  | `email-campaign-recovery`          | `*/10 * * * *`    | `handleEmailCampaignRecovery`                                 | Complete or re-batch stalled email campaigns                                                        |
+| 51  | `email-recurring-tick`             | `0 * * * *`       | `handleEmailRecurringTick`                                    | Clone + relaunch recurring email campaigns                                                          |
+| 52  | `email-prune-retention`            | `45 3 * * *`      | `handleEmailPruneRetention`                                   | Prune email events / send logs / clicks / raw inbound                                               |
+| 53  | `email-deliverability-verify`      | `15 4 * * *`      | `handleEmailDeliverabilityVerify`                             | Verify SPF/DKIM/DMARC, advance warm-up day                                                          |
+| 54  | `email-bulk-cleanup`               | `*/10 * * * *`    | `handleEmailBulkCleanup`                                      | Sweep expired undo snapshots + old bulk-job rows                                                    |
+| 55  | `pbac-sweep-locks`                 | `*/10 * * * *`    | `handlePbacSweepLocks`                                        | Delete expired admin resource locks                                                                 |
+| 56  | `pbac-sweep-grants`                | `25 * * * *`      | `handlePbacSweepGrants`                                       | Delete expired grants/assignments, prune activity log                                               |
+| 57  | `search-integrity-check`           | `17 * * * *`      | `handleSearchIntegrityCheck` (`search-upkeep.worker.ts`)      | Compare each search index with the database both ways; queue repairs                                |
+| 58  | `search-suggestions-rebuild`       | `30 21 * * *`     | `handleSearchSuggestionsRebuild`                              | Rebuild the `suggestions` index from seed + rows, no downtime                                       |
+| 59  | `support-sla-sweep`                | `*/10 * * * *`    | `handleSupportSlaSweep` (`support-maintenance.worker.ts`)     | Mark missed ticket targets once; alert the assignee or the queue (§12.12.6)                         |
+| 60  | `support-survey-dispatch`          | `5-55/10 * * * *` | `handleSupportSurveyDispatch`                                 | Send resolution surveys that are due                                                                |
+| 61  | `support-auto-close`               | `35 * * * *`      | `handleSupportAutoClose`                                      | Close resolved tickets after N days; remind, then close, waiting tickets                            |
+| 62  | `hiring-enquiry-followups`         | `*/15 * * * *`    | `handleHiringEnquiryFollowUps`                                | Follow-ups due and enquiries nobody contacted in time                                               |
+| 63  | `company-integrity-sweep`          | `40 3 * * *`      | `handleCompanyIntegritySweep` (`company-integrity.worker.ts`) | Cases for duplicates the checks missed (§5.2a); lapse join requests; reapply holds and restrictions |
 
 Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `db-backup` uses `attempts: 2` with 10 s backoff; `backup-cleanup` and `export-cleanup` use `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
@@ -22444,7 +22677,7 @@ Loads every `CompanyProfile` whose user is a verified-email `EMPLOYER`, honours 
 
 Enqueued on demand by `addDataExportJob({ userId, exportType, email?, format?, candidateIds?, requesterRole? })` from `controllers/employer.controller.ts`, with `priority: 1` for `USER_DATA` and `2` otherwise, `attempts: 2`, exponential backoff 5 s. Overall timeout 120 s. Three modes:
 
-**`USER_DATA`** — `collectUserData(userId)` produces the full personal-data JSON, which is attached to an email (`hire-adda-data-export-YYYY-MM-DD.json`, `application/json`) rendered by the `userDataExportReady` template. An in-app _Data Export Ready_ notification follows, and — fire-and-forget — a WhatsApp `dataExportReadyWhatsapp` template when the user is `isWhatsappVerified`.
+**`USER_DATA`** — `collectUserData(userId)` produces the full personal-data JSON, which is attached to an email (`hire-adda-data-export-YYYY-MM-DD.json`, `application/json`) rendered by the `userDataExportReady` template. An in-app _Data Export Ready_ notification follows, and — fire-and-forget — `dataExportReadyWhatsapp` through `notificationService.sendWhatsappTemplate` (verified number, WhatsApp setting, inbox opt-outs). The employer exports send it too.
 
 **`CANDIDATE_EXPORT`** — builds an ExcelJS workbook with a bold, grey-filled header row and twelve columns: Name, Email, Phone, Location, Experience (yrs), Current Company, Current Role, Skills, Expected Salary Min, Expected Salary Max, Notice Period, Last Active. The **contact paywall is enforced in the export exactly as it is in search and detail**: unless `requesterRole` is `ADMIN` or `SUPER_ADMIN`, `getContactVisibilitySet(userId, candidateUserIds)` decides per row whether email and phone render or read `Locked`. Output is CSV or XLSX per `format`, uploaded to R2 under `exports/` as `candidates-<timestamp>.<ext>`, and delivered as a **7-day signed URL** (`SEVEN_DAYS = 7 * 24 * 60 * 60`) through the `candidateExportReady` template.
 
@@ -23848,34 +24081,17 @@ One public write, three permission-gated admin reads/mutations, all under
 
 ### 17.30 Support tickets — `routes/ticket.routes.ts` → `ticket.controller.ts`
 
-Mounted at `/api/v1/tickets`. Guests, authenticated users and support agents share one module.
-`router.use(trackAdminActivity)` at the top; `protect` is applied per-route. Static admin paths
-(`/stats`, `/analytics`, `/all`, `/agents`, `/my-tickets`, `/by-number/:ticketNumber`) are all
-declared **before** `/:id`, since `agents` would otherwise be matched as a ticket id. Schemas from
-`schemas/ticket.schema.ts`.
+Mounted at `/api/v1/tickets`; hiring enquiries have their own router at `/api/v1/hiring-enquiries`. The full route table, with permissions and limiters, is in §12.12.4 and §12.12.11.
 
-| Method | Path                                      | Auth      | Role               | Permission                                                                 | Limiter         | Validation                 | Audit                                    | Controller             |
-| ------ | ----------------------------------------- | --------- | ------------------ | -------------------------------------------------------------------------- | --------------- | -------------------------- | ---------------------------------------- | ---------------------- |
-| POST   | `/api/v1/tickets/guest`                   | none      | —                  | —                                                                          | `publicLimiter` | `createGuestTicketSchema`  | —                                        | `createGuestTicket`    |
-| GET    | `/api/v1/tickets/stats`                   | `protect` | ADMIN, SUPER_ADMIN | `support.analytics`                                                        | —               | —                          | —                                        | `getTicketStats`       |
-| GET    | `/api/v1/tickets/analytics`               | `protect` | ADMIN, SUPER_ADMIN | `support.analytics`                                                        | —               | —                          | —                                        | `getTicketAnalytics`   |
-| POST   | `/api/v1/tickets`                         | `protect` | any                | —                                                                          | —               | `createTicketSchema`       | —                                        | `createTicket`         |
-| GET    | `/api/v1/tickets/my-tickets`              | `protect` | any                | —                                                                          | —               | —                          | —                                        | `listMyTickets`        |
-| GET    | `/api/v1/tickets/by-number/:ticketNumber` | `protect` | any                | —                                                                          | —               | —                          | —                                        | `getTicketByNumber`    |
-| GET    | `/api/v1/tickets/all`                     | `protect` | ADMIN, SUPER_ADMIN | `requireAnyPermission('support.tickets.view_all', 'support.tickets.view')` | —               | —                          | —                                        | `listAllTickets`       |
-| GET    | `/api/v1/tickets/agents`                  | `protect` | ADMIN, SUPER_ADMIN | `support.tickets.assign`                                                   | —               | —                          | —                                        | `listAssignableAgents` |
-| GET    | `/api/v1/tickets/:id`                     | `protect` | any                | —                                                                          | —               | —                          | —                                        | `getTicket`            |
-| POST   | `/api/v1/tickets/:id/messages`            | `protect` | any                | —                                                                          | —               | `addMessageSchema`         | —                                        | `addMessage`           |
-| PATCH  | `/api/v1/tickets/:id/assign`              | `protect` | ADMIN, SUPER_ADMIN | `support.tickets.assign`                                                   | —               | `assignTicketSchema`       | `TICKET_ASSIGN` / `SupportTicket`        | `assignTicket`         |
-| PATCH  | `/api/v1/tickets/:id/status`              | `protect` | ADMIN, SUPER_ADMIN | `support.tickets.status`                                                   | —               | `updateStatusSchema`       | `TICKET_STATUS_CHANGE` / `SupportTicket` | `updateStatus`         |
-| POST   | `/api/v1/tickets/:id/close`               | `protect` | any                | —                                                                          | —               | —                          | —                                        | `closeTicket`          |
-| POST   | `/api/v1/tickets/:id/reopen`              | `protect` | any                | —                                                                          | —               | —                          | —                                        | `reopenTicket`         |
-| POST   | `/api/v1/tickets/:id/satisfaction`        | `protect` | any                | —                                                                          | —               | `submitSatisfactionSchema` | —                                        | `submitSatisfaction`   |
+What shapes the router since the 25 Oct 2026 upgrade:
 
-`GET /all` admits **either** `support.tickets.view_all` (the whole queue) or `support.tickets.view`
-(only tickets assigned to you); `listAllTickets` then forces the self-scope when the caller lacks
-`view_all`. Gating on `view_all` alone would have made the narrower grant unusable — its registry
-description promises "tickets assigned to you", which needs an endpoint to deliver it.
+- **Multipart bodies.** `POST /guest`, `POST /`, `POST /staff`, `POST /:id/messages` and `POST /public/:ticketNumber/messages` run `supportUpload` / `guestSupportUpload` (multer, field `attachments`) before validation; canned replies, rules and enquiry emails take their JSON as one multipart `payload` field (`multipartJson`). Schemas in `schemas/ticket.schema.ts` parse JSON-string fields (`context`, `attachmentKinds`) and "true"/"false" booleans.
+- **Bot protection.** `/guest` and the hiring enquiry form (guests only) pass `verifyTurnstile`, which fails closed in production; both forms also carry a `website` honeypot that is answered like a success and dropped.
+- **Limiters.** `supportGuestTicketLimiter` (8 / IP / 15 min), `supportWriteLimiter` (30 / account / 15 min, staff exempt), `supportPublicLinkLimiter` (60 / IP / 15 min), `hiringEnquiryLimiter` (5 / hour), `supportInsightLimiter` (120 / agent / 15 min).
+- **Order.** Static paths (`/public/*`, `/stats`, `/analytics`, `/macros`, `/automation-rules`, `/settings`, `/bulk`, `/staff`, `/my-tickets`, `/by-number/*`, `/all`, `/agents`) are declared before `/:id`.
+- **Audit.** `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`, `TICKET_TRIAGE`, `TICKET_MERGE`, `TICKET_SPAM`, `TICKET_CONVERT_ENQUIRY`, `TICKET_BULK_UPDATE`, `TICKET_CREATE_FOR_REQUESTER`, `SUPPORT_MACRO_*`, `SUPPORT_RULE_*`, `SUPPORT_SETTINGS_UPDATE`, `HIRING_ENQUIRY_*`; the audit middleware redacts message bodies and comments.
+
+`GET /all` admits **either** `support.tickets.view_all` (the whole queue) or `support.tickets.view` (only tickets assigned to you); `listAllTickets` forces the self-scope when the caller lacks `view_all`, and every staff action on a single ticket checks the same rule (§12.12.5).
 
 ---
 
@@ -23946,29 +24162,52 @@ it is _receiving_ leads that is paid for.
 
 ### 17.34 Employer team / multi-seat — `routes/team.routes.ts` → `team.controller.ts`
 
-Mounted at `/api/v1/employer/team`; `protect` + `restrictTo(Role.EMPLOYER)`.
+Mounted at `/api/v1/employer/team` (§5.3). The invitation page's two routes come first, with `optionalAuth` and `teamInvitationLimiter` (60 / 15 min); everything else needs `protect` + `restrictTo(Role.EMPLOYER)`. Changes use `teamActionLimiter` (60 / 15 min per user). Bodies are validated by `schemas/team.schema.ts`; team permissions are checked by the service.
 
-| Method | Path                                       | Role             | Plan gate                                                                              | Controller                                                                                          |
-| ------ | ------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/employer/team`                    | EMPLOYER         | —                                                                                      | `list` — owners see the real team, non-owner employers see just themselves so the page never throws |
-| GET    | `/api/v1/employer/team/usage`              | EMPLOYER         | —                                                                                      | `usage`                                                                                             |
-| POST   | `/api/v1/employer/team/invite`             | EMPLOYER         | `planGate({ require: ['feature.multi_seat'], skipForRoles: ['SUPER_ADMIN','ADMIN'] })` | `invite`                                                                                            |
-| POST   | `/api/v1/employer/team/accept/:token`      | EMPLOYER         | none — the invitee is not the payer                                                    | `accept`                                                                                            |
-| DELETE | `/api/v1/employer/team/:id`                | EMPLOYER (owner) | —                                                                                      | `remove`                                                                                            |
-| PATCH  | `/api/v1/employer/team/:id/role`           | EMPLOYER (owner) | —                                                                                      | `changeRole`                                                                                        |
-| POST   | `/api/v1/employer/team/transfer-ownership` | EMPLOYER (owner) | —                                                                                      | `transferOwnership`                                                                                 |
+| Method            | Path                                                                    | Who                                                | Controller                                   |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------- |
+| GET               | `/invitations/:token`                                                   | anyone with the link                               | `previewInvitation`                          |
+| POST              | `/invitations/:token/decline`                                           | anyone with the link                               | `declineInvitation`                          |
+| POST              | `/invitations/:token/accept` (older: `/accept/:token`)                  | the invited account                                | `acceptInvitation`                           |
+| GET               | `/me`                                                                   | any employer                                       | `myTeam`                                     |
+| GET, PUT          | `/me/preferences`                                                       | any employer                                       | `myPreferences`, `saveMyPreferences`         |
+| GET               | `/catalog`                                                              | any employer                                       | `catalog`                                    |
+| GET, POST         | `/my-invitations`, `/my-invitations/:id/accept`, `…/decline`            | any employer                                       | `myInvitations`, `acceptMine`, `declineMine` |
+| POST              | `/leave`                                                                | a member                                           | `leave`                                      |
+| GET               | `/` (`?former=true`)                                                    | `team.view`                                        | `list`                                       |
+| GET               | `/usage`                                                                | `team.manage` or `billing.view`                    | `usage`                                      |
+| GET               | `/activity` (`?action=`, `?seat=` one member or invitation, `?before=`) | `team.view`                                        | `activity`                                   |
+| GET               | `/invites`                                                              | `team.invite`                                      | `invitations`                                |
+| POST              | `/invites` (older: `/invite`)                                           | `team.invite` + `planGate(['feature.multi_seat'])` | `invite`, `inviteOne`                        |
+| POST, PATCH       | `/invites/:id/resend`, `/invites/:id/revoke`, `PATCH /invites/:id`      | `team.invite`                                      | `resend`, `revoke`, `updateMember`           |
+| GET, POST         | `/join-requests`, `/join-requests/:id/decision`                         | `team.invite`                                      | `joinRequests`, `decideJoin`                 |
+| GET, POST, DELETE | `/blocks` (POST `{ email, reason? }`), `/blocks/:id`                    | `team.invite`                                      | `blocks`, `block`, `unblock`                 |
+| PATCH             | `/members/:id`                                                          | `team.manage`                                      | `updateMember`                               |
+| POST              | `/members/:id/suspend`, `/members/:id/reactivate`                       | `team.manage`                                      | `suspend`, `reactivate`                      |
+| DELETE            | `/members/:id` (older: `DELETE /:id`, `PATCH /:id/role`)                | `team.manage`                                      | `remove`, `changeRole`                       |
+| POST              | `/transfer-ownership`                                                   | the owner                                          | `transferOwnership`                          |
 
 ---
 
 ### 17.35 Assisted hiring (employer intake) — `routes/assisted-hiring.routes.ts` → `assisted-hiring.controller.ts`
 
-`protect` + `restrictTo(Role.EMPLOYER)`. The employer half of the concierge-sourcing workflow; the
-operations half lives at `/api/v1/super-admin/assisted-hiring` (§17.47).
+`protect` + `restrictTo(Role.EMPLOYER)` + `requireTeamPermission('services.manage')`: the company's requests, for the owner and every member with hiring services. Writes take the multipart `payload` field and the `assistedHiringActionLimiter`. Someone else's request answers 404. The operations half lives at `/api/v1/super-admin/assisted-hiring` (§17.47); the rules are in §5.8.
 
-| Method | Path                                      | Role     | Controller          |
-| ------ | ----------------------------------------- | -------- | ------------------- |
-| GET    | `/api/v1/assisted-hiring/me`              | EMPLOYER | `getMine`           |
-| PATCH  | `/api/v1/assisted-hiring/:id/requirement` | EMPLOYER | `updateRequirement` |
+| Method | Path                                                       | Controller           | What it does                                                            |
+| ------ | ---------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------- |
+| GET    | `/api/v1/assisted-hiring`                                  | `list`               | The company's requests as cards (newest first)                          |
+| GET    | `/api/v1/assisted-hiring/summary`                          | `summary`            | `{ hasAny, total, active }` for the sidebar and the dashboard           |
+| GET    | `/api/v1/assisted-hiring/me`                               | `getMine`            | The latest request in full (older clients)                              |
+| GET    | `/api/v1/assisted-hiring/:id`                              | `getOne`             | One request: delivered profiles only, visible history, `can` flags      |
+| PATCH  | `/api/v1/assisted-hiring/:id/requirement`                  | `updateRequirement`  | The brief, while the request is open                                    |
+| PUT    | `/api/v1/assisted-hiring/:id/call-preferences`             | `setCallPreferences` | Up to three future times and a note, before or after the call is booked |
+| POST   | `/api/v1/assisted-hiring/:id/messages`                     | `postMessage`        | A message to the specialist (not on a cancelled request)                |
+| PATCH  | `/api/v1/assisted-hiring/:id/profiles/:profileId/feedback` | `setFeedback`        | Interested / Not a fit / Hired (or cleared), with a note                |
+| POST   | `/api/v1/assisted-hiring/:id/more`                         | `requestMore`        | Ask once for more profiles                                              |
+| POST   | `/api/v1/assisted-hiring/:id/close`                        | `close`              | Close a delivered request, optionally rating it                         |
+| POST   | `/api/v1/assisted-hiring/:id/rating`                       | `rate`               | Rate a completed request once                                           |
+| GET    | `/api/v1/assisted-hiring/:id/profiles/:profileId/cv`       | `downloadCv`         | A delivered CV, streamed and stamped                                    |
+| GET    | `/api/v1/assisted-hiring/:id/calendar.ics`                 | `calendar`           | The booked call as a calendar file                                      |
 
 ---
 
@@ -24649,18 +24888,19 @@ Schemas from `schemas/super-admin.schema.ts` and `schemas/job.schema.ts`.
 
 #### User creation, profile and session management
 
-| Method | Path                                                | Permission                                                                                                                   | Extra guard               | Validation                 | Audit                              | Controller                  |
-| ------ | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------------- | ---------------------------------- | --------------------------- |
-| POST   | `/api/v1/super-admin/users`                         | `users.create`                                                                                                               | `denyAdminRoleBody`       | `createUserSchema`         | `CREATE_USER` / `User`             | `createUser`                |
-| PATCH  | `/api/v1/super-admin/users/:id/profile`             | `requireSubjectPermission('', { candidates: 'users.candidates.profile.edit', employers: 'users.employers.company.edit' })`   | —                         | `updateUserProfileSchema`  | `UPDATE_USER_PROFILE` / `User`     | `updateUserProfile`         |
-| POST   | `/api/v1/super-admin/users/:id/password-otp`        | `requireSubjectPermission('credentials.password')`                                                                           | —                         | —                          | `SEND_PASSWORD_RESET_OTP` / `User` | `sendAdminPasswordResetOtp` |
-| PATCH  | `/api/v1/super-admin/users/:id/password`            | `requireSubjectPermission('credentials.password')`                                                                           | —                         | `adminResetPasswordSchema` | `ADMIN_RESET_PASSWORD` / `User`    | `adminResetPassword`        |
-| PATCH  | `/api/v1/super-admin/users/:id/deactivate`          | `requireSubjectPermission('account.deactivate')`                                                                             | —                         | —                          | `DEACTIVATE_USER` / `User`         | `deactivateUser`            |
-| POST   | `/api/v1/super-admin/users/:id/avatar`              | `requireSubjectPermission('', { candidates: 'users.candidates.profile.avatar', employers: 'users.employers.company.logo' })` | `upload.single('avatar')` | —                          | `UPLOAD_USER_AVATAR` / `User`      | `uploadUserAvatar`          |
-| DELETE | `/api/v1/super-admin/users/:id/avatar`              | same subject map                                                                                                             | —                         | —                          | `REMOVE_USER_AVATAR` / `User`      | `removeUserAvatar`          |
-| GET    | `/api/v1/super-admin/users/:id/sessions`            | `requireSubjectPermission('sessions.view')`                                                                                  | —                         | —                          | —                                  | `getUserSessions`           |
-| DELETE | `/api/v1/super-admin/users/:id/sessions`            | `requireSubjectPermission('sessions.revoke')`                                                                                | —                         | —                          | `REVOKE_USER_SESSIONS` / `User`    | `revokeUserSessions`        |
-| DELETE | `/api/v1/super-admin/users/:id/sessions/:sessionId` | `requireSubjectPermission('sessions.revoke')`                                                                                | —                         | —                          | `REVOKE_USER_SESSION` / `User`     | `revokeUserSession`         |
+| Method | Path                                                | Permission                                                                                                                   | Extra guard               | Validation                 | Audit                           | Controller           |
+| ------ | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------------- | ------------------------------- | -------------------- |
+| POST   | `/api/v1/super-admin/users`                         | `users.create`                                                                                                               | `denyAdminRoleBody`       | `createUserSchema`         | `CREATE_USER` / `User`          | `createUser`         |
+| PATCH  | `/api/v1/super-admin/users/:id/profile`             | `requireSubjectPermission('', { candidates: 'users.candidates.profile.edit', employers: 'users.employers.company.edit' })`   | —                         | `updateUserProfileSchema`  | `UPDATE_USER_PROFILE` / `User`  | `updateUserProfile`  |
+| POST   | `/api/v1/super-admin/users/:id/password-otp`        | `requireSubjectPermission('credentials.password')`                                                                           | —                         | —                          | `SEND_PASSWORD_RESET_OTP`       |
+| POST   | `/api/v1/super-admin/users/:id/password-reset-link` | `requireSubjectPermission('credentials.password')`                                                                           | —                         | —                          | `SEND_PASSWORD_RESET_LINK`      |
+| PATCH  | `/api/v1/super-admin/users/:id/password`            | `requireSubjectPermission('credentials.password')`                                                                           | —                         | `adminResetPasswordSchema` | `ADMIN_RESET_PASSWORD` / `User` | `adminResetPassword` |
+| PATCH  | `/api/v1/super-admin/users/:id/deactivate`          | `requireSubjectPermission('account.deactivate')`                                                                             | —                         | —                          | `DEACTIVATE_USER` / `User`      | `deactivateUser`     |
+| POST   | `/api/v1/super-admin/users/:id/avatar`              | `requireSubjectPermission('', { candidates: 'users.candidates.profile.avatar', employers: 'users.employers.company.logo' })` | `upload.single('avatar')` | —                          | `UPLOAD_USER_AVATAR` / `User`   | `uploadUserAvatar`   |
+| DELETE | `/api/v1/super-admin/users/:id/avatar`              | same subject map                                                                                                             | —                         | —                          | `REMOVE_USER_AVATAR` / `User`   | `removeUserAvatar`   |
+| GET    | `/api/v1/super-admin/users/:id/sessions`            | `requireSubjectPermission('sessions.view')`                                                                                  | —                         | —                          | —                               | `getUserSessions`    |
+| DELETE | `/api/v1/super-admin/users/:id/sessions`            | `requireSubjectPermission('sessions.revoke')`                                                                                | —                         | —                          | `REVOKE_USER_SESSIONS` / `User` | `revokeUserSessions` |
+| DELETE | `/api/v1/super-admin/users/:id/sessions/:sessionId` | `requireSubjectPermission('sessions.revoke')`                                                                                | —                         | —                          | `REVOKE_USER_SESSION` / `User`  | `revokeUserSession`  |
 
 `denyAdminRoleBody` on `POST /users` is defence in depth: the service also refuses `role: 'ADMIN'`
 from a non-super-admin. Both locks exist because `users.create` is an ordinary grantable permission,
@@ -24742,17 +24982,23 @@ confirm step, which is why it is only meaningful for — and locked to — a sup
 
 ### 17.45 Super-admin: employer teams — `routes/super-admin-teams.routes.ts` → `super-admin-teams.controller.ts`
 
-`protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `trackAdminActivity`.
+`protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `trackAdminActivity`; bodies and params validated by `schemas/super-admin-teams.schema.ts`. Audit entries are written by the service (§12.10.7), with the reason, the admin's IP and browser.
 
-| Method | Path                                          | Permission     | Audit                                             | Controller    |
-| ------ | --------------------------------------------- | -------------- | ------------------------------------------------- | ------------- |
-| GET    | `/api/v1/super-admin/teams`                   | `teams.view`   | —                                                 | `list`        |
-| DELETE | `/api/v1/super-admin/teams/members/:memberId` | `teams.revoke` | `TEAM_MEMBER_FORCE_REVOKE` / `EmployerTeamMember` | `forceRevoke` |
-| GET    | `/api/v1/super-admin/teams/:companyId`        | `teams.view`   | —                                                 | `detail`      |
+| Method | Path                                                      | Permission       | Controller          |
+| ------ | --------------------------------------------------------- | ---------------- | ------------------- |
+| GET    | `/api/v1/super-admin/teams`                               | `teams.view`     | `list`              |
+| GET    | `/api/v1/super-admin/teams/stats`                         | `teams.view`     | `stats`             |
+| PATCH  | `/api/v1/super-admin/teams/members/:memberId`             | `teams.manage`   | `updateMember`      |
+| POST   | `/api/v1/super-admin/teams/members/:memberId/suspend`     | `teams.manage`   | `suspend`           |
+| POST   | `/api/v1/super-admin/teams/members/:memberId/reactivate`  | `teams.manage`   | `reactivate`        |
+| DELETE | `/api/v1/super-admin/teams/members/:memberId`             | `teams.revoke`   | `forceRevoke`       |
+| POST   | `/api/v1/super-admin/teams/invitations/:memberId/revoke`  | `teams.manage`   | `revokeInvitation`  |
+| GET    | `/api/v1/super-admin/teams/:companyId`                    | `teams.view`     | `detail`            |
+| GET    | `/api/v1/super-admin/teams/:companyId/activity`           | `teams.view`     | `activity`          |
+| POST   | `/api/v1/super-admin/teams/:companyId/transfer-ownership` | `teams.transfer` | `transferOwnership` |
+| DELETE | `/api/v1/super-admin/teams/:companyId/blocks/:blockId`    | `teams.manage`   | `unblock`           |
 
-`/members/:memberId` is declared before `/:companyId` so the literal `members` segment is not
-swallowed by the parameterised route. Force-revoke deliberately bypasses owner-side RBAC for
-compliance situations.
+Literal segments (`stats`, `members`, `invitations`) are declared before `/:companyId`.
 
 ---
 
@@ -24769,24 +25015,22 @@ compliance situations.
 
 ---
 
-### 17.47 Super-admin: assisted hiring desk — `routes/super-admin-assisted-hiring.routes.ts` → `assisted-hiring.controller.ts`
+### 17.47 Super-admin: assisted hiring desk — `routes/super-admin-assisted-hiring.routes.ts` → `super-admin-assisted-hiring.controller.ts`
 
-The operations half of the concierge-sourcing workflow. `protect` + `restrictTo(ADMIN, SUPER_ADMIN)`
+The operations half of the concierge-sourcing workflow. `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `trackAdminActivity`; every route carries its own permission (the full table is in §12.10.11, the rules in §5.8). Literal segments (`/stats`, `/specialists`, `/settings`, `/companies`, `/library`, `/profiles/…`) are mounted before `/:id`.
 
-- `trackAdminActivity`; every route carries its own workflow-stage permission.
-
-| Method | Path                                                      | Permission                               | Controller      |
-| ------ | --------------------------------------------------------- | ---------------------------------------- | --------------- |
-| GET    | `/api/v1/super-admin/assisted-hiring`                     | `assisted_hiring.view`                   | `queue`         |
-| GET    | `/api/v1/super-admin/assisted-hiring/:id`                 | `assisted_hiring.view`                   | `detail`        |
-| PATCH  | `/api/v1/super-admin/assisted-hiring/:id/claim`           | `assisted_hiring.claim`                  | `claim`         |
-| PATCH  | `/api/v1/super-admin/assisted-hiring/:id/schedule-call`   | `assisted_hiring.workflow.schedule_call` | `scheduleCall`  |
-| PATCH  | `/api/v1/super-admin/assisted-hiring/:id/start`           | `assisted_hiring.workflow.start`         | `startSourcing` |
-| POST   | `/api/v1/super-admin/assisted-hiring/:id/profiles`        | `assisted_hiring.profiles.add`           | `addProfile`    |
-| DELETE | `/api/v1/super-admin/assisted-hiring/profiles/:profileId` | `assisted_hiring.profiles.remove`        | `removeProfile` |
-| POST   | `/api/v1/super-admin/assisted-hiring/:id/deliver`         | `assisted_hiring.workflow.deliver`       | `deliver`       |
-| PATCH  | `/api/v1/super-admin/assisted-hiring/:id/complete`        | `assisted_hiring.workflow.complete`      | `complete`      |
-| PATCH  | `/api/v1/super-admin/assisted-hiring/:id/cancel`          | `assisted_hiring.workflow.cancel`        | `cancel`        |
+| Area      | Routes                                                                                                                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queue     | `GET /` (views `open`, `mine`, `unclaimed`, `overdue`, `due_soon`, `closed`, `all`; `status`, `assignee`, `q`, `sort` `priority`/`newest`/`oldest`/`expiry`, pages), `GET /stats`, `GET /specialists` |
+| Opening   | `POST /` (a company without an order, with a reason), `GET /companies`                                                                                                                                |
+| Request   | `GET /:id`, `PATCH /:id/claim`, `PATCH /:id/assign`, `PATCH /:id/requirement`                                                                                                                         |
+| Call      | `PATCH /:id/schedule-call`, `POST /:id/call-outcome`                                                                                                                                                  |
+| Shortlist | `GET /:id/candidates`, `GET /library`, `POST /:id/profiles`, `PATCH /profiles/:profileId`, `POST`/`GET /profiles/:profileId/cv`, `PATCH /:id/profiles/order`, `DELETE /profiles/:profileId`           |
+| Delivery  | `POST /:id/deliver/preview`, `POST /:id/deliver`                                                                                                                                                      |
+| Closing   | `PATCH /:id/complete`, `PATCH /:id/cancel`, `PATCH /:id/extend`                                                                                                                                       |
+| Talking   | `POST /:id/notes` (internal), `POST /:id/messages` (to the company)                                                                                                                                   |
+| Job post  | `GET /:id/jobs`, `PATCH /:id/job-post`                                                                                                                                                                |
+| Settings  | `GET`/`PUT /settings`                                                                                                                                                                                 |
 
 ---
 
@@ -26264,51 +26508,61 @@ Indexes: `[userId]`, `[companyName]`, `[companyType]`, `[industry]`, `[fundingSt
 
 ### 18.11 Employer teams — `TeamRole`, `TeamMemberStatus`, `EmployerTeamMember`
 
-Multi-seat hiring: an employer account invites colleagues by email, each holding a role inside the company workspace. This is the `feature.multi_seat` capability of the CV Enterprise plan.
+The company workspace (§5.3): the owner and the members of its team, each with a role and team permissions. Seats are the `feature.multi_seat` capability of the CV Enterprise plan.
 
 ```prisma
-enum TeamRole {
-  OWNER
-  ADMIN
-  RECRUITER
-}
-
-enum TeamMemberStatus {
-  PENDING
-  ACTIVE
-  REVOKED
-  EXPIRED
-}
+enum TeamRole         { OWNER ADMIN RECRUITER HIRING_MANAGER BILLING_MANAGER VIEWER }
+enum TeamMemberStatus { PENDING ACTIVE SUSPENDED DECLINED REVOKED EXPIRED }
+enum TeamSeatSource   { INVITE JOIN_REQUEST OWNERSHIP_TRANSFER }
 ```
 
-| Value       | Meaning                                          |
-| ----------- | ------------------------------------------------ |
-| `OWNER`     | The account holder; billing and team control.    |
-| `ADMIN`     | Can manage jobs and members.                     |
-| `RECRUITER` | Works the pipeline; the default for new invites. |
-| `PENDING`   | Invited, not yet accepted.                       |
-| `ACTIVE`    | Accepted and working.                            |
-| `REVOKED`   | Access withdrawn.                                |
-| `EXPIRED`   | Invite lapsed unaccepted.                        |
+| Value             | Meaning                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `OWNER`           | The company's owner (a seat says so only after a handover; it works as an Admin unless it is the owner). |
+| `ADMIN`           | Everything but owner-only actions; made only by the owner.                                               |
+| `RECRUITER`       | Jobs, applicants and the CV database.                                                                    |
+| `HIRING_MANAGER`  | Applicants for the jobs, the CV database search.                                                         |
+| `BILLING_MANAGER` | The company's plan, credits, orders and invoices.                                                        |
+| `VIEWER`          | Sees jobs, applicants and analytics.                                                                     |
+| `PENDING`         | Invited, not answered.                                                                                   |
+| `ACTIVE`          | On the team.                                                                                             |
+| `SUSPENDED`       | On the team, access blocked; keeps its seat.                                                             |
+| `DECLINED`        | The invitee said no.                                                                                     |
+| `REVOKED`         | Withdrawn (an invitation) or removed / left (a member).                                                  |
+| `EXPIRED`         | The invitation lapsed after 7 days.                                                                      |
 
 #### `model EmployerTeamMember`
 
-| Field             | Type               | Default / constraint                          | Meaning                                                                                                      |
-| ----------------- | ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `id`              | `String`           | `uuid()`                                      | Primary key.                                                                                                 |
-| `companyId`       | `String`           | FK → `CompanyProfile.id`, cascade             | The workspace.                                                                                               |
-| `userId`          | `String?`          | FK → `User.id`, `onDelete: SetNull`           | **Null until the invite is accepted** — an invitation exists before an account does.                         |
-| `invitedEmail`    | `String`           | part of `@@unique([companyId, invitedEmail])` | Where the invite went; the composite unique stops duplicate invites to the same address in the same company. |
-| `role`            | `TeamRole`         | `RECRUITER`                                   | Seat role.                                                                                                   |
-| `status`          | `TeamMemberStatus` | `PENDING`                                     | Lifecycle state.                                                                                             |
-| `invitedById`     | `String`           | FK → `User.id` (no cascade clause — restrict) | Who sent the invite.                                                                                         |
-| `inviteToken`     | `String?`          | `@unique`, indexed                            | Single-use acceptance token embedded in the invite link.                                                     |
-| `inviteExpiresAt` | `DateTime?`        | —                                             | When the token lapses (drives the `EXPIRED` status).                                                         |
-| `invitedAt`       | `DateTime`         | `now()`                                       | Send time.                                                                                                   |
-| `joinedAt`        | `DateTime?`        | —                                             | Acceptance time.                                                                                             |
-| `revokedAt`       | `DateTime?`        | —                                             | Revocation time.                                                                                             |
+| Field                                           | Type               | Default / constraint                  | Meaning                                                                          |
+| ----------------------------------------------- | ------------------ | ------------------------------------- | -------------------------------------------------------------------------------- |
+| `id`                                            | `String`           | `uuid()`                              | Primary key.                                                                     |
+| `companyId`                                     | `String`           | FK → `CompanyProfile.id`, cascade     | The workspace.                                                                   |
+| `userId`                                        | `String?`          | FK → `User.id`, `onDelete: SetNull`   | Null until an invitation is accepted.                                            |
+| `invitedEmail`                                  | `String`           | `@@unique([companyId, invitedEmail])` | Where the invitation went; one row per address per company.                      |
+| `role`                                          | `TeamRole`         | `RECRUITER`                           | The seat's role (its preset of permissions).                                     |
+| `status`                                        | `TeamMemberStatus` | `PENDING`                             | Lifecycle state.                                                                 |
+| `invitedById`                                   | `String`           | FK → `User.id`, `RESTRICT`            | Who invited or approved.                                                         |
+| `inviteToken`                                   | `String?`          | `@unique`                             | Links sent before hashing only; new invitations keep just the hash.              |
+| `inviteTokenHash`                               | `String?`          | `@unique`                             | SHA-256 of the link's token; kept after an answer so the link shows the outcome. |
+| `inviteExpiresAt`                               | `DateTime?`        | —                                     | When the invitation lapses.                                                      |
+| `invitedAt`, `joinedAt`, `revokedAt`            | `DateTime`(`?`)    | —                                     | Sent, joined, withdrawn / removed.                                               |
+| `permissionGrants`, `permissionRevokes`         | `String[]`         | `[]`                                  | Permissions added to / taken from the role's preset.                             |
+| `title`                                         | `String?`          | —                                     | Their job title at the company.                                                  |
+| `inviteMessage`                                 | `String?`          | —                                     | The inviter's note.                                                              |
+| `lastSentAt`, `sendCount`                       | `DateTime?`, `Int` | `0`                                   | Resend throttling (5 sends, 2 minutes apart).                                    |
+| `respondedAt`, `declineReason`                  | —                  | —                                     | The invitee's answer.                                                            |
+| `suspendedAt`, `suspendedById`, `suspendReason` | —                  | —                                     | A suspension.                                                                    |
+| `suspendedByPlatform`                           | `Boolean`          | `false`                               | Hire Adda's support team suspended it: only it can lift the suspension.          |
+| `revokedById`, `removeReason`                   | —                  | —                                     | Who withdrew or removed, and why.                                                |
+| `lastActiveAt`                                  | `DateTime?`        | —                                     | Last worked in the company (at most every 5 minutes).                            |
+| `notificationPreferences`                       | `Json?`            | —                                     | The member's own notification settings.                                          |
+| `source`                                        | `TeamSeatSource?`  | —                                     | How the seat came about.                                                         |
 
-Indexes: `[companyId]`, `[userId]`, `[inviteToken]`.
+Indexes: `[companyId]`, `[userId]`, `[inviteToken]`, `[companyId, status]`, `[userId, status]`.
+
+#### `model CompanyTeamBlock`, `model CompanyTeamPlatformBlock` and `model TeamActivity`
+
+`CompanyTeamBlock` (`companyId`, `userId?`, `email`, `reason?`, `createdById`, `createdAt`; unique `[companyId, email]`) refuses a person's requests to join a company. `CompanyTeamPlatformBlock` (`companyId` → `CompanyProfile` cascade, `userId?`, `emails String[]` lower-case, `reason`, `seatId?`, `createdById` (the admin), `createdAt`; indexes `[companyId]`, `[userId]`) is someone Hire Adda's support team removed and keeps off that team: matched by account or any of the addresses, it refuses invitations, accepting, requests and approvals until the support team deletes it (§5.3; migration `20261027110000_team_platform_blocks`). `TeamActivity` (`companyId`, `actorUserId?` → `User` `SetNull`, `action`, `seatId?`, `targetUserId?`, `targetEmail?`, `data Json?`, `createdAt`; indexed `[companyId, createdAt]`, `[seatId]`) is the company's team history; `data.byPlatform` marks Hire Adda's support team's changes. Both cascade with the company. `JobPost.createdById` (`SetNull`) records who posted a job.
 
 ### 18.12 `model VerificationRequest` — document review with SLA and escalation
 
@@ -26675,18 +26929,19 @@ An employer holding the `VENDOR_CONNECT` capability bookmarks **another** employ
 
 #### `model CandidateList` — recruiter folders
 
-| Field                     | Type       | Default                                                     | Meaning                                                                               |
-| ------------------------- | ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `id`                      | `String`   | `uuid()`                                                    | Primary key.                                                                          |
-| `employerId`              | `String`   | FK → `User.id` (`EmployerCandidateLists`), cascade, indexed | Owner.                                                                                |
-| `name`                    | `String`   | required                                                    | Folder name ("Backend – Q3 shortlist").                                               |
-| `description`             | `String?`  | —                                                           | Purpose.                                                                              |
-| `color`                   | `String?`  | `"#6366F1"`                                                 | UI colour, defaulted to indigo so a new list always renders with a deliberate colour. |
-| `icon`                    | `String?`  | —                                                           | Icon key.                                                                             |
-| `isDefault`               | `Boolean`  | `false`                                                     | Marks the auto-created default list.                                                  |
-| `createdAt` / `updatedAt` | `DateTime` | `now()` / `@updatedAt`                                      | Lifecycle.                                                                            |
+| Field                     | Type       | Default                                                              | Meaning                                                                                  |
+| ------------------------- | ---------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `id`                      | `String`   | `uuid()`                                                             | Primary key.                                                                             |
+| `employerId`              | `String`   | FK → `User.id` (`EmployerCandidateLists`), cascade, indexed          | Who made the list.                                                                       |
+| `companyId`               | `String?`  | FK → `CompanyProfile.id` (`CompanyCandidateLists`), cascade, indexed | The company whose team shares the list (§5.6); null for a list made outside any company. |
+| `name`                    | `String`   | required                                                             | Folder name ("Backend – Q3 shortlist").                                                  |
+| `description`             | `String?`  | —                                                                    | Purpose.                                                                                 |
+| `color`                   | `String?`  | `"#6366F1"`                                                          | UI colour, defaulted to indigo so a new list always renders with a deliberate colour.    |
+| `icon`                    | `String?`  | —                                                                    | Icon key.                                                                                |
+| `isDefault`               | `Boolean`  | `false`                                                              | Marks the auto-created default list.                                                     |
+| `createdAt` / `updatedAt` | `DateTime` | `now()` / `@updatedAt`                                               | Lifecycle.                                                                               |
 
-Relations: `employer User`, `members CandidateListMember[]`. Index: `[employerId]`.
+Relations: `employer User`, `company CompanyProfile?`, `members CandidateListMember[]`. Indexes: `[employerId]`, `[companyId]`.
 
 #### `model CandidateListMember`
 
@@ -26949,64 +27204,66 @@ The vendor job board is the sole product exception to the rule that employer con
 
 ### 18.21 Assisted hiring — a fulfilment workflow, not a feature flag
 
-The ₹1499 assisted-hiring plan is a _service_: the employer describes a requirement, an admin is assigned, a call is scheduled, and the team hand-picks four or five CVs. The schema models the entire engagement rather than merely recording a purchase.
+The ₹1499 assisted-hiring plan is a _service_: a specialist takes the request, holds a requirement call, sources and screens candidates, and delivers a shortlist with CVs. The schema models the whole engagement, its history and the company's feedback, not just the purchase (§5.8 has the rules).
 
 ```prisma
-enum AssistedHiringStatus {
-  PENDING
-  CALL_SCHEDULED
-  IN_PROGRESS
-  DELIVERED
-  COMPLETED
-  CANCELLED
-}
+enum AssistedHiringStatus { PENDING CALL_SCHEDULED IN_PROGRESS DELIVERED COMPLETED CANCELLED }
+enum AssistedHiringSource { ORDER MANUAL }
+enum AssistedHiringActor { EMPLOYER STAFF SYSTEM }
+enum AssistedHiringProfileFeedback { INTERESTED NOT_A_FIT HIRED }
+enum AssistedHiringCallOutcome { HELD NO_SHOW }
 ```
 
 #### `model AssistedHiringRequest`
 
-| Field                     | Type                   | Default / constraint                                                             | Meaning                                                                 |
-| ------------------------- | ---------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `id`                      | `String`               | `uuid()`                                                                         | Primary key.                                                            |
-| `employerId`              | `String`               | FK → `User.id` (`AssistedHiringEmployer`), cascade                               | The buyer.                                                              |
-| `orderId`                 | `String?`              | `@unique`, FK → `Order.id` (`AssistedHiringOrder`), `onDelete: SetNull`, indexed | The paid order. Unique, so one order funds exactly one engagement.      |
-| `jobPostId`               | `String?`              | FK → `JobPost.id` (`AssistedHiringJob`), `onDelete: SetNull`                     | Optionally tied to an existing posting.                                 |
-| `roleTitle`               | `String`               | required                                                                         | The role being hired for.                                               |
-| `requirementText`         | `String`               | required                                                                         | The brief.                                                              |
-| `preferredSkills`         | `String[]`             | `[]`                                                                             | Skills to prioritise.                                                   |
-| `preferredLocation`       | `String?`              | —                                                                                | Location.                                                               |
-| `budgetRange`             | `String?`              | —                                                                                | Compensation budget.                                                    |
-| `noticePeriod`            | `String?`              | —                                                                                | Acceptable notice, free text at this stage.                             |
-| `contactEmail`            | `String`               | required                                                                         | Where to reach the employer.                                            |
-| `contactPhone`            | `String?`              | —                                                                                | Phone for the scheduled call.                                           |
-| `status`                  | `AssistedHiringStatus` | `PENDING`                                                                        | Workflow state.                                                         |
-| `internalNotes`           | `String?`              | —                                                                                | Admin-only notes.                                                       |
-| `callScheduledAt`         | `DateTime?`            | —                                                                                | Booked consultation.                                                    |
-| `deliveredAt`             | `DateTime?`            | —                                                                                | When the shortlist was delivered.                                       |
-| `startedAt`               | `DateTime`             | `now()`                                                                          | Engagement start — used with `expiresAt` to enforce the service window. |
-| `expiresAt`               | `DateTime?`            | —                                                                                | Service window end.                                                     |
-| `assignedAdminId`         | `String?`              | FK → `User.id` (`AssistedHiringAssignee`), `onDelete: SetNull`, indexed          | The owning admin.                                                       |
-| `createdAt` / `updatedAt` | `DateTime`             | `now()` / `@updatedAt`                                                           | Lifecycle.                                                              |
+| Field                                                                                                                                 | Type                    | Default / constraint                                                             | Meaning                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `id`                                                                                                                                  | `String`                | `uuid()`                                                                         | Primary key.                                                                     |
+| `reference`                                                                                                                           | `String?`               | `@unique`                                                                        | `AH-000001` upwards.                                                             |
+| `employerId`                                                                                                                          | `String`                | FK → `User.id` (`AssistedHiringEmployer`), cascade                               | The buyer (or, opened by hand, the company's owner).                             |
+| `companyId`                                                                                                                           | `String?`               | FK → `CompanyProfile.id` (`CompanyAssistedHiring`), `onDelete: SetNull`          | The company whose team works it. Null only for requests bought before a company. |
+| `orderId`                                                                                                                             | `String?`               | `@unique`, FK → `Order.id` (`AssistedHiringOrder`), `onDelete: SetNull`, indexed | The paid order. Unique, so one order funds exactly one engagement.               |
+| `source`, `sourceNote`, `createdById`                                                                                                 | enum, `String?`         | `ORDER`                                                                          | An order, or opened by hand with a reason and by whom.                           |
+| `jobPostId`                                                                                                                           | `String?`               | FK → `JobPost.id` (`AssistedHiringJob`), `onDelete: SetNull`                     | The job post set up for it.                                                      |
+| `roleTitle`, `requirementText`, `preferredSkills`, `preferredLocation`, `budgetRange`, `noticePeriod`, `contactEmail`, `contactPhone` | brief                   | placeholders until filled                                                        | The brief.                                                                       |
+| `requirementSubmittedAt`                                                                                                              | `DateTime?`             | —                                                                                | When the company first sent a real brief.                                        |
+| `preferredCallTimes`, `callPreferenceNote`                                                                                            | `DateTime[]`, `String?` | `[]`                                                                             | Times the company suggested.                                                     |
+| `callScheduledAt`, `callDurationMinutes`, `callMeetingLink`, `callOutcome`, `callHeldAt`, `callSummary`                               | call                    | —                                                                                | The requirement call; the summary is internal.                                   |
+| `status`                                                                                                                              | `AssistedHiringStatus`  | `PENDING`                                                                        | Workflow state, moved only by `transition()`.                                    |
+| `assignedAdminId`, `claimedAt`                                                                                                        | `String?`, `DateTime?`  | FK → `User.id` (`AssistedHiringAssignee`), `SetNull`                             | The specialist, and when they took it.                                           |
+| `startedAt`, `expiresAt`                                                                                                              | `DateTime`              | `now()` / —                                                                      | The service window.                                                              |
+| `sourcingStartedAt`, `deliveredAt`, `deliveryCount`                                                                                   | progress                | `deliveryCount 0`                                                                | Sourcing, the latest delivery, how many batches.                                 |
+| `moreRequestedAt`, `moreRequestNote`                                                                                                  | `DateTime?`, `String?`  | —                                                                                | The company's one request for more.                                              |
+| `completedAt`, `completedById`, `cancelledAt`, `cancelledById`, `cancelReason`                                                        | closing                 | —                                                                                | How it ended (no `completedById` means the company or the sweep).                |
+| `hireConfirmedAt`, `employerRating`, `employerFeedback`, `ratedAt`                                                                    | outcome                 | —                                                                                | A hire marked on a profile; the 1–5 rating.                                      |
+| `unclaimedAlertAt`, `callDueAlertAt`, `dueSoonAlertAt`, `overdueAlertAt`, `callReminderSentAt`, `briefNudgeSentAt`                    | `DateTime?`             | —                                                                                | The sweep's once-only markers.                                                   |
+| `internalNotes`                                                                                                                       | `String?`               | —                                                                                | Notes from before the history was kept.                                          |
+| `createdAt` / `updatedAt`                                                                                                             | `DateTime`              | `now()` / `@updatedAt`                                                           | Lifecycle.                                                                       |
 
-Indexes: `[employerId, status]`, `[status, startedAt]` (the admin work queue, oldest first), `[assignedAdminId]`, `[orderId]`.
+Indexes: `[employerId, status]`, `[companyId, createdAt]`, `[status, startedAt]`, `[status, expiresAt]` (the sweep), `[assignedAdminId]`, `[orderId]`.
 
 #### `model AssistedHiringMatchedProfile`
 
-One row per CV the admin team selects — typically four or five, as the schema comment records.
+One row per shortlisted candidate (the plan promises four or five; the cap is a setting, 10 by default).
 
-| Field                 | Type       | Default                                                         | Meaning                                                                                |
-| --------------------- | ---------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `id`                  | `String`   | `uuid()`                                                        | Primary key.                                                                           |
-| `requestId`           | `String`   | FK → `AssistedHiringRequest.id`, cascade, indexed               | The engagement.                                                                        |
-| `candidateUserId`     | `String?`  | FK → `User.id` (`AssistedHiringCandidate`), `onDelete: SetNull` | The platform candidate, when the CV came from an on-platform profile.                  |
-| `candidateName`       | `String`   | required                                                        | Name — denormalised, so an off-platform CV can be delivered with no `User` row at all. |
-| `candidateHeadline`   | `String?`  | —                                                               | Headline snapshot.                                                                     |
-| `candidateExperience` | `String?`  | —                                                               | Experience summary.                                                                    |
-| `candidateLocation`   | `String?`  | —                                                               | Location.                                                                              |
-| `resumeUrl`           | `String?`  | —                                                               | The delivered CV.                                                                      |
-| `notes`               | `String?`  | —                                                               | Why this candidate was picked.                                                         |
-| `createdAt`           | `DateTime` | `now()`                                                         | Selection time.                                                                        |
+| Field                                                                                                                                                                                    | Type                    | Meaning                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `requestId`                                                                                                                                                                              | FK, cascade             | The engagement.                                                                                     |
+| `position`, `addedById`                                                                                                                                                                  | `Int`, `String?`        | Order on the shortlist; who added it.                                                               |
+| `candidateUserId`                                                                                                                                                                        | FK `SetNull`            | A Hire Adda candidate (their contacts unlock for the company once delivered).                       |
+| `offPlatformCandidateId`, `offPlatformResumeId`                                                                                                                                          | FK `SetNull`, `String?` | From the off-platform CV library, and which CV.                                                     |
+| `candidateName`, `candidateHeadline`, `candidateExperience`, `candidateLocation`, `candidateSkills`, `currentCompany`, `expectedCtc`, `noticePeriod`, `candidateEmail`, `candidatePhone` | snapshots               | Denormalised, so the delivered shortlist stays readable if a candidate later deletes their account. |
+| `resumeKey`, `resumeFileName`, `resumeMimeType`                                                                                                                                          | `String?`               | An uploaded CV, private in R2 (`assisted-hiring-cvs/private/`).                                     |
+| `resumeUrl`                                                                                                                                                                              | `String?`               | An https link to a CV held elsewhere.                                                               |
+| `notes`                                                                                                                                                                                  | `String?`               | Why they fit; the company reads it.                                                                 |
+| `deliveredAt`, `deliveryBatch`                                                                                                                                                           | `DateTime?`, `Int?`     | Null until sent; frozen after.                                                                      |
+| `employerStatus`, `employerNote`, `employerStatusAt`, `employerStatusById`                                                                                                               | feedback                | The company's verdict on the profile.                                                               |
 
-The denormalised name/headline/experience/location columns are the point: the delivered shortlist is a permanent artefact and must stay readable even if the candidate later deletes their account.
+Indexes: `[requestId]`, `[requestId, deliveredAt]`, `[candidateUserId]`.
+
+#### `model AssistedHiringEvent`
+
+The history: `requestId` (cascade), `action`, `actor`, `actorUserId` (FK `SetNull`, relation `AssistedHiringEventActor`), `visibleToEmployer`, `body`, `data Json?`, `createdAt`; index `[requestId, createdAt]`. Messages and internal notes are events too, so the conversation, the notes and the timeline are one ordered stream that each side reads through its own filter.
 
 ### 18.22 Company reviews — employee ratings on the company page
 
@@ -27219,7 +27476,7 @@ Cascade choices in this chapter are consistent and load-bearing. The table below
 | `SavedJob.userId` / `.jobId`                                                                                               | `User` / `JobPost`                | Cascade / Cascade           |
 | `SavedCandidate.employerId` / `.candidateId`                                                                               | `User` / `User`                   | Cascade / Cascade           |
 | `SavedVendorJob.vendorUserId` / `.jobPostId`                                                                               | `User` / `JobPost`                | Cascade / Cascade           |
-| `CandidateList.employerId`                                                                                                 | `User`                            | Cascade                     |
+| `CandidateList.employerId` / `.companyId`                                                                                  | `User` / `CompanyProfile`         | Cascade / Cascade           |
 | `CandidateListMember.listId` / `.candidateId` / `.addedByUserId`                                                           | `CandidateList` / `User` / `User` | Cascade / Cascade / Cascade |
 | `SavedSearch.userId`                                                                                                       | `User`                            | Cascade                     |
 | `SearchHistory.userId`                                                                                                     | `User`                            | Cascade                     |
@@ -28024,7 +28281,7 @@ The flow, in `backend/src/services/data-export.service.ts` and `backend/src/jobs
 | Request    | `requestDataExport(userId, email)` enqueues `export-user-data`.                                                                                                                                                                                                                                                                                                             |
 | Queue      | `backend/src/jobs/data-export.queue.ts` — `DATA_EXPORT_QUEUE_NAME = 'export-data'`, but `dataExportQueue` is re-exported as the shared `schedulerQueue`. Jobs are added with `attempts: 2` and `backoff: { type: 'exponential', delay: 5000 }`; `USER_DATA` gets `priority: 1`, the bulk types `priority: 2`.                                                               |
 | Types      | `USER_DATA` (a person's own data), `CANDIDATE_EXPORT` (CSV/XLSX of candidates for an employer, with `requesterRole` so admins bypass the contact paywall) and `RESUME_EXPORT` (a ZIP of resume files, `archiver` at compression level 6).                                                                                                                                   |
-| Collection | `collectUserData(userId)` runs one `findUnique` for the user plus nine parallel queries in a single `Promise.all`.                                                                                                                                                                                                                                                          |
+| Collection | `collectUserData(userId)` runs one `findUnique` for the user plus nine parallel queries in a single `Promise.all`, then three help desk queries (tickets, hiring enquiries, contact messages).                                                                                                                                                                              |
 | Delivery   | The JSON is attached to an email — `hire-adda-data-export-YYYY-MM-DD.json` — with an in-app `SUCCESS` notification (category `export`, link `/candidate/settings`) and a fire-and-forget WhatsApp message to verified numbers. Bulk exports instead return a **7-day signed URL** (`SEVEN_DAYS = 7 * 24 * 60 * 60`).                                                        |
 | Retention  | `handleExportCleanup` runs daily on cron `0 5 * * *` (05:00 UTC) with `attempts: 2`, scans the R2 prefixes `exports/` and `resume-exports/`, and deletes anything older than `EXPORT_RETENTION_DAYS = 8` — "1 day buffer beyond the 7-day signed URL expiry". Paginates with `ContinuationToken` so a large bucket is fully swept. Skips cleanly when R2 is not configured. |
 | Timeouts   | Both the export job and the cleanup job are capped at 120,000 ms.                                                                                                                                                                                                                                                                                                           |
@@ -28907,96 +29164,44 @@ instead of sitting in silence.
 
 #### 20.6.1 `ContactMessage`
 
-| Field                                 | Type                          | Notes        |
-| ------------------------------------- | ----------------------------- | ------------ |
-| `id`                                  | `String @id @default(cuid())` |              |
-| `name`, `email`, `subject`, `message` | `String`                      | all required |
-| `isRead`                              | `Boolean @default(false)`     |              |
-| `repliedAt`                           | `DateTime?`                   |              |
-| `createdAt` / `updatedAt`             | `DateTime`                    |              |
+| Field                                 | Type                          | Notes                                           |
+| ------------------------------------- | ----------------------------- | ----------------------------------------------- |
+| `id`                                  | `String @id @default(cuid())` |                                                 |
+| `name`, `email`, `subject`, `message` | `String`                      | all required                                    |
+| `isRead`                              | `Boolean @default(false)`     |                                                 |
+| `repliedAt`                           | `DateTime?`                   |                                                 |
+| `ticketId`                            | `String?`                     | the ticket it opened (since 25 Oct 2026; no FK) |
+| `createdAt` / `updatedAt`             | `DateTime`                    |                                                 |
 
-Indexes: `@@index([isRead])`, `@@index([createdAt])`.
-
-The public "Contact us" form (`/api/v1/contact`, `services/contact.service.ts`).
-No FK to `User` at all — anyone can write in, signed in or not. Deliberately
-separate from `SupportTicket`: this is a one-shot message with no thread, no SLA
-and no assignment.
+Indexes: `isRead`, `createdAt`, `ticketId`. Submissions to `POST /contact` only; the site's own forms open tickets directly (§12.13).
 
 #### 20.6.2 Ticket enums
 
 ```prisma
-enum TicketStatus       { OPEN IN_PROGRESS AWAITING_REPLY RESOLVED CLOSED }
-enum TicketPriority     { LOW MEDIUM HIGH URGENT }
-enum TicketCategory     { GENERAL ACCOUNT BILLING TECHNICAL BUG_REPORT
-                          FEATURE_REQUEST JOB_POSTING APPLICATION VERIFICATION OTHER }
-enum TicketSatisfaction { SATISFIED NEUTRAL NOT_SATISFIED }
+enum TicketStatus        { OPEN IN_PROGRESS AWAITING_REPLY RESOLVED CLOSED }
+enum TicketPriority      { LOW MEDIUM HIGH URGENT }
+enum TicketCategory      { GENERAL ACCOUNT BILLING TECHNICAL BUG_REPORT FEATURE_REQUEST
+                           JOB_POSTING APPLICATION VERIFICATION OTHER
+                           LOGIN_ACCESS PROFILE_RESUME JOB_SEARCH CANDIDATE_SEARCH
+                           COMPANY_PROFILE TEAM_ACCESS PAYMENT_ISSUE REFUND SUBSCRIPTION
+                           NOTIFICATIONS PRIVACY_DATA SAFETY_FRAUD FEEDBACK PARTNERSHIP }
+enum TicketSatisfaction  { SATISFIED NEUTRAL NOT_SATISFIED }
+enum HiringEnquiryStatus { NEW CONTACTED QUALIFIED PROPOSAL_SENT WON LOST SPAM }
 ```
 
-#### 20.6.3 `SupportTicket`
+#### 20.6.3 Help desk tables
 
-| Group      | Fields                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------- |
-| Identity   | `id` (`cuid`), `ticketNumber` (`String @unique`, human-quotable), `subject`, `description`                 |
-| Triage     | `status` (`@default(OPEN)`), `priority` (`@default(MEDIUM)`), `category` (`@default(GENERAL)`)             |
-| Submitter  | `userId` (`String?`, FK → `User` `UserTickets`, `SetNull`), `guestName`, `guestEmail`                      |
-| Assignment | `assignedToId` (`String?`, FK → `User` `AssignedTickets`, `SetNull`)                                       |
-| Resolution | `satisfaction` (`TicketSatisfaction?`), `satisfactionComment`, `resolvedAt`, `closedAt`, `firstResponseAt` |
-| Timestamps | `createdAt`, `updatedAt`                                                                                   |
+| Model                   | What it holds                                                                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SupportTicket`         | The ticket, its requester (`userId` FK `UserTickets` or guest name/email), assignee (`AssignedTickets`), where it was sent from, service-level dates, survey state, triage and merge (§12.12.1) |
+| `TicketMessage`         | One message: sender type and name, optional subject, sanitised HTML body, internal flag, channel, auto-reply flag, emailed Message-ID (unique), canned reply and rule ids                       |
+| `TicketAttachment`      | A file on a ticket or message: private R2 key, sniffed type, size, SHA-256, kind (`SCREENSHOT`/`FILE`), internal flag; cascades with the ticket                                                 |
+| `TicketMacro`           | A canned reply with placeholders, shortcut (unique), suggestion categories/audiences/keywords, actions, usage counts                                                                            |
+| `TicketAutomationRule`  | An auto-reply rule: trigger, conditions, reply and actions, order, firing counts                                                                                                                |
+| `HiringEnquiry`         | An employer's hiring enquiry: contact, company, roles, openings, timeline, services, owner, follow-up, first-contact dates, lead score, outcome, where it came from                             |
+| `HiringEnquiryActivity` | The enquiry's timeline entries                                                                                                                                                                  |
 
-Indexes: `userId`, `assignedToId`, `status`, `ticketNumber`, `createdAt`,
-`category`.
-
-Both the submitter and the assignee FKs are `SetNull`, not `Cascade` — deleting a
-departed agent's account must never delete the ticket history they handled, and a
-deleted user's support record survives for compliance. `firstResponseAt` and
-`resolvedAt` are the two SLA clocks; the **`check-sla-breaches`** cron runs every
-fifteen minutes (`*/15 * * * *`, `attempts: 3`, exponential backoff from 5 s) on
-`scheduler-queue` and escalates tickets that have blown either clock.
-
-`ticketNumber` is a separate unique human-readable handle so a user can quote it
-on a call — `GET /api/v1/tickets/by-number/:ticketNumber` resolves it without
-exposing the internal id.
-
-Endpoints (`routes/ticket.routes.ts` at `/api/v1/tickets`):
-
-| Method | Path                       | Who                           |
-| ------ | -------------------------- | ----------------------------- |
-| POST   | `/`                        | signed-in user opens a ticket |
-| POST   | `/guest`                   | unauthenticated submitter     |
-| GET    | `/my-tickets`              | user's own list               |
-| GET    | `/by-number/:ticketNumber` | lookup by handle              |
-| GET    | `/:id`                     | ticket detail                 |
-| POST   | `/:id/messages`            | add a reply                   |
-| POST   | `/:id/close`               | user closes                   |
-| POST   | `/:id/reopen`              | user reopens                  |
-| POST   | `/:id/satisfaction`        | CSAT after resolution         |
-| GET    | `/all`                     | agent queue                   |
-| GET    | `/agents`                  | assignable agents             |
-| GET    | `/stats`                   | agent dashboard               |
-| GET    | `/analytics`               | volume / SLA analytics        |
-| PATCH  | `/:id/assign`              | agent assignment              |
-| PATCH  | `/:id/status`              | agent status change           |
-
-#### 20.6.4 `TicketMessage`
-
-| Field        | Type                          | Notes                                    |
-| ------------ | ----------------------------- | ---------------------------------------- |
-| `id`         | `String @id @default(cuid())` |                                          |
-| `ticketId`   | `String`                      | FK → `SupportTicket`, cascade            |
-| `senderId`   | `String?`                     | null for SYSTEM/GUEST                    |
-| `senderType` | `String`                      | `USER`, `ADMIN`, `SYSTEM`, `GUEST`       |
-| `senderName` | `String`                      | denormalised — survives account deletion |
-| `subject`    | `String?`                     |                                          |
-| `body`       | `String @db.Text`             | explicit `TEXT` column, not `VARCHAR`    |
-| `isInternal` | `Boolean @default(false)`     | agent-only note                          |
-| `createdAt`  | `DateTime @default(now())`    |                                          |
-
-Index: `@@index([ticketId, createdAt])` — the thread render in one seek.
-
-`isInternal` is the private-note flag: agents can coordinate inside the thread
-without the customer seeing it, and the public serialiser filters those rows out.
-`senderName` is denormalised on purpose so a two-year-old thread still reads
-correctly after the sender's account is gone.
+The submitter and assignee FKs stay `SetNull`, not `Cascade`: deleting an account never deletes the ticket history it took part in.
 
 ---
 
@@ -32451,42 +32656,17 @@ try {
 }
 ```
 
-`ensureSystemRoles()` creates five `isSystem` roles from the `SYSTEM_ROLES` specification in
-`backend/src/services/permission.service.ts`:
-
-| Role               | Slug                 | Colour  | What it can do                                                                                                             |
-| ------------------ | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Support Agent      | `support-agent`      | blue    | "Front-line help desk: read users, work tickets and contact messages, no destructive or credential powers."                |
-| Content Moderator  | `content-moderator`  | amber   | "Polices job posts, reviews and flagged content. Can approve, reject and flag — and delete reviews, but not accounts."     |
-| Growth / Marketing | `growth-marketing`   | violet  | "Runs the WhatsApp and Email campaign systems end to end, including sending. No settings or deliverability configuration." |
-| Billing Operations | `billing-operations` | emerald | "Reads the financial centre and works refunds, disputes and quotes. Cannot edit the plan catalogue or billing settings."   |
-| Read Only Auditor  | `read-only-auditor`  | slate   | "Sees everything that can be seen and changes nothing. Useful for compliance reviews and onboarding."                      |
-
-The design notes on that constant explain the whole approach:
-
-```ts
- * These exist so a fresh install is USABLE on day one: a super-admin adding
- * their first help-desk hire should not have to reason about 400 permission
- * keys to get a working account. Each is a coherent job description, not a
- * grab-bag.
- *
- * They are `isSystem` (undeletable, cloneable) and are created ONLY if
- * absent — an operator who edits "Support Agent" keeps their edits across
- * every subsequent deploy. We never overwrite.
- *
- * Note what is deliberately absent: none of them include `billing.refunds.*`,
- * `platform.system_config.edit`, or anything that moves money or changes
- * platform behaviour. Those are grants a human should make consciously.
-```
-
-Three properties make this safe to run on every single boot. It is keyed on **slug**, not
-name, and skips any role whose slug already exists — so an operator's edits survive every
-deploy forever. It filters each spec's keys through `isGrantablePermission()` and logs a
-warning for any that have since disappeared from the registry, so a refactor that renames a
-permission key degrades one role rather than blocking the whole seed. And the whole block
-is wrapped in a `try`/`catch` that registers an error status without aborting startup,
-because permission resolution is correct with zero roles present — roles are a convenience
-layer over `AdminPermissionGrant`, not a prerequisite.
+`ensureSystemRoles()` creates thirteen `isSystem` roles from the `SYSTEM_ROLES` specification in
+`backend/src/services/permission.service.ts` (the roles and their keys are in §12.3.6), and gives an
+existing one whatever its definition gained since. Four properties make that safe to run on every
+boot. It is keyed on **slug**, not name. It only adds, and only once: SystemConfig
+`pbac.system_roles.applied` records every definition key each role has been given, so a key an
+operator removed is never put back and nothing is ever taken away; a description is replaced only
+while it is still one we shipped. It filters each spec's keys through `isGrantablePermission()` and
+logs any that have left the registry, so a renamed key degrades one role rather than blocking the
+seed. And it runs under an advisory lock inside a `try`/`catch` that registers an error status
+without aborting startup, because permission resolution is correct with zero roles present. Each
+change is audited (`ADMIN_ROLE_CREATE` / `ADMIN_ROLE_UPDATE`, by the system).
 
 The one caveat is recorded in the code as a lesson learned: because the lookup is by slug,
 re-slugging an existing system role would make the original row invisible and cause the
@@ -32724,7 +32904,7 @@ That is 1 day fresh, 7 days stale-while-revalidate, applied to `/icons/:path*` a
 
 **Security headers.** A global `/(.*)` rule emits: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-DNS-Prefetch-Control: on`, `X-XSS-Protection: 0`, `X-Permitted-Cross-Domain-Policies: none`, `Origin-Agent-Cluster: ?1`, `Cross-Origin-Opener-Policy: same-origin-allow-popups` (COEP is deliberately not set — `require-corp` would break Cloudinary images, Firebase auth iframes and hosted payment forms), `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, `Timing-Allow-Origin: *`, `Tk: N`, and a default `X-Robots-Tag: index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1`.
 
-A long `Permissions-Policy` denies camera, USB, serial, bluetooth, magnetometer, MIDI, display-capture, gamepad, HID, idle-detection, local-fonts, `interest-cohort` and `browsing-topics`, while delegating `payment`, `accelerometer` and `gyroscope` to `https://api.razorpay.com` (Razorpay's risk-detection bundle runs device-motion biometrics inside the checkout iframe) and `picture-in-picture` + `xr-spatial-tracking` to `https://challenges.cloudflare.com` (Turnstile probes both on load).
+A long `Permissions-Policy` denies camera, USB, serial, bluetooth, magnetometer, MIDI, gamepad, HID, idle-detection, local-fonts, `interest-cohort` and `browsing-topics`, allows `display-capture` for the site itself only (the help desk's "Capture screen"), while delegating `payment`, `accelerometer` and `gyroscope` to `https://api.razorpay.com` (Razorpay's risk-detection bundle runs device-motion biometrics inside the checkout iframe) and `picture-in-picture` + `xr-spatial-tracking` to `https://challenges.cloudflare.com` (Turnstile probes both on load).
 
 Reporting is wired three ways so every browser generation is covered — `Reporting-Endpoints` (groups `default`, `csp-endpoint`, `nel-endpoint`), the legacy `Report-To` header, and `NEL` with `max_age: 2592000`, `success_fraction: 0`, `failure_fraction: 1`. All three point at `https://api.hireadda.in/api/csp-report`.
 
@@ -33022,6 +33202,8 @@ Fifteen analytics components mount at the end of `<body>`, each nonce'd, lazily 
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `analytics`    | `GoogleAnalytics`, `MicrosoftClarity`, `Contentsquare`, `PostHog`, `CloudflareAnalytics`, `AdobeAnalytics`                             |
 | `marketing`    | `FacebookPixel`, `LinkedInInsight`, `PinterestTag`, `RedditPixel`, `TwitterPixel`, `TikTokPixel`, `QuoraPixel`, `BingUET`, `SnapPixel` |
+
+All of them sit inside `TrackerGate` (`components/analytics/TrackerGate.tsx`), which renders none on `/support/*`: those addresses carry the help desk's access tokens, and trackers record full page URLs. `GoogleAnalytics`, `GTM` and `FacebookPixel` also skip `/admin` and `/super-admin` (`isNoTrackPath`, `lib/analytics/no-track-path.ts`).
 
 `WhatsAppChannelCta` is mounted in the _root_ layout on purpose so its collapsed state survives client navigation and the 10-second intro plays once per page load rather than once per route change; it scopes itself to public pages internally via a `HIDDEN_PREFIXES` list.
 
@@ -33380,7 +33562,7 @@ Thirty-one modules plus the `analytics/` sub-directory.
 | `analytics/consent.ts`       | 131   | Consent-bucket reads                                         |
 | `analytics/track.ts`         | 372   | Unified multi-provider facade                                |
 | `analytics/types.ts`         | 152   | `window` augmentations + event types                         |
-| `analytics/no-track-path.ts` | 14    | Paths excluded from pageview tracking                        |
+| `analytics/no-track-path.ts` | 31    | Staff-console and token-link paths no tracker may load on    |
 | `json-ld.ts`                 | 1514  | 38 schema.org builders                                       |
 | `sitemap-shards.ts`          | 263   | Sitemap shard map + `lastmod`                                |
 | `indexnow.ts`                | 128   | IndexNow fan-out client                                      |
@@ -34797,7 +34979,7 @@ Metadata lives in **`help/layout.tsx`** (title "Help Center"; keywords `help`, `
 | WhatsApp Support | `+91 80540 50551`       | Mon–Sat, 9:00 AM – 9:00 PM IST · "Chat with us — we reply during office hours" | `https://wa.me/918054050551` (new tab) | Chat on WhatsApp  |
 | Contact Form     | Send a detailed message | Get a ticket number to track your request                                      | `/contact` (internal `next/link`)      | Open contact form |
 
-A `<TollFreeBadge>` renders beside the phone channel when `GENERIC_HELPLINE.tollFree` is set. Signed-in users additionally get a card routing them to their role-specific help surface — `/employer/help` for `EMPLOYER`, `/candidate/help` otherwise.
+A `<TollFreeBadge>` renders beside the phone channel when `GENERIC_HELPLINE.tollFree` is set. Below the grid, signed-out visitors and employers get a "Hiring for your company?" card that opens `/hiring-enquiry` (never shown to candidates or staff). Signed-in users additionally get a card routing them to their help surface — `/employer/help` for `EMPLOYER`, the ticket queue (`/admin/tickets`) for `ADMIN` and `SUPER_ADMIN`, `/candidate/help` otherwise.
 
 ---
 
@@ -35789,24 +35971,20 @@ Only those two contexts resolve to the dedicated employer helpline; every auth a
 
 ### 24.23 Team invitation acceptance — `/team/accept`
 
-**Who it serves:** a colleague an employer has invited to their multi-seat team account.
+**Who it serves:** someone a company invited to its team, signed in or not. **Trigger:** the invitation email's link, `/team/accept?token=<token>`. The page lives outside `/employer` so a signed-out visitor can open it; the server only ever compares the token by its hash (§5.3).
 
-**The journey.** The invite email links to `/team/accept?token=<32 hex>`. The page lives _outside_ `/employer` precisely so an unauthenticated invitee can land on it without being intercepted by `EmployerPlanGuard`.
+`frontend/src/app/team/accept/page.tsx` (`useSearchParams` inside `Suspense`) waits for auth to settle, then loads `teamService.previewInvitation(token)` (`GET /employer/team/invitations/:token`, `optionalAuth`) and shows what the invitation is before asking for anything: the company (logo, name, verified badge, industry, city, a link to its public page), a status line (open until a date, sent to the masked address; or accepted, declined, expired, withdrawn), who invited which masked address as which role (`RoleBadge`) and job title, the role's description, the inviter's note as a quote, and "You'll be able to" — the permissions the seat holds — with the one-company rule spelt out.
 
-A single `useEffect`, debounced by a 100 ms `setTimeout` so auth hydration can settle before a decision is made, drives a five-phase state machine (`loading | unauthenticated | accepting | success | error`):
+What the visitor can do depends on who they are:
 
-1. **No token in the URL** → `error`, "Missing invite token in the URL."
-2. **Not authenticated** → `unauthenticated`. A `Lock` medallion, "Sign in to accept", the explanation "You've been invited to join a team on Hire Adda. Sign in to your account to accept — or create one if this is your first time.", and two buttons whose hrefs round-trip the invite:
-   ```ts
-   const loginUrl = `${ROUTES.AUTH.LOGIN_EMPLOYER}?redirect=${encodeURIComponent(`/team/accept?token=${token}`)}`;
-   const registerUrl = `${ROUTES.AUTH.REGISTER_EMPLOYER}?redirect=${encodeURIComponent(`/team/accept?token=${token}`)}`;
-   ```
-   This is exactly the `?redirect=` that `RoleRegisterForm`'s verify step and `RoleLoginForm`'s submit handler honour, so a brand-new invitee registers, verifies their email, and is dropped straight back onto the acceptance page.
-3. **Authenticated** → `accepting`, calling `teamService.accept(token)` behind a spinner and "Accepting invitation…".
-4. **Success** → a green `CheckCircle`, "You're in", "Welcome to the team. You now share the company's plan benefits — head to the dashboard to start working.", and a "Go to dashboard" button to `ROUTES.EMPLOYER.DASHBOARD`.
-5. **Failure** → a red `XCircle`, "Couldn't accept invitation", the backend's message verbatim (the documented case being `INVITE_EMAIL_MISMATCH`, when the signed-in account's email differs from the invited address), and two escapes: "Go to dashboard" and "Contact support" (`/employer/help`).
+| Visitor                                           | What the page offers                                                                                                                                                                                              |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signed out; the invited address has an account    | **Sign in to accept** (`ROUTES.AUTH.LOGIN_EMPLOYER?redirect=` back to this page) or **Create an account instead**                                                                                                 |
+| Signed out; no account yet                        | **Create account and join** (`ROUTES.AUTH.REGISTER_EMPLOYER?invite=<token>&redirect=…`: the email is fixed, there is no company step, and the seat is taken once the email is confirmed) or **I have an account** |
+| Signed in as a candidate, or with another address | an amber notice naming the invited (masked) address and the account in use, with **Sign out and switch account**                                                                                                  |
+| Signed in with the invited employer account       | **Accept and join _company_** (`acceptInvitation`)                                                                                                                                                                |
 
-The whole page is a single centred `Card padding="lg"` with the Hire Adda `Logo` at the top linking home.
+Anyone with the link can decline ("Not for you? Decline the invitation", with an optional reason of up to 500 characters); the company is told. Accepting refreshes the team context, employer and billing queries and shows "Welcome to _company_" with the role badge and a button to the dashboard. A failed accept shows the server's message; `HAS_OWN_COMPANY` adds that the company has to be handed over first. A missing token, an unknown or replaced link, and an invitation that is no longer open each get their own explanation, with a way back to Hire Adda and support@hireadda.in.
 
 ### 24.24 Employment verification — `/verify-employment/[token]`
 
@@ -37032,57 +37210,17 @@ tab, and a status badge:
 
 ### 25.16 Help centre and support tickets — `/candidate/help`
 
-**Who it serves:** the candidate looking for an answer or raising a support ticket.
+**Who it serves:** the candidate looking for an answer or raising a support ticket. The employer help centre (`/employer/help`) is the same structure with employer FAQs, a "Need help hiring?" card for the hiring team (with "Your hiring enquiries") and employer topics.
 
-The page opens with `<PriorityWhatsappBanner role="candidate" />` — the Premium fulfilment
-surface for priority WhatsApp support — then a six-item FAQ accordion (one open at a time)
-covering: how the application process works, how to improve a profile to attract more employers
-(explicitly citing the 80% completeness threshold), supported resume formats (PDF/DOC/DOCX, 5 MB
-max, PDF recommended, AI parser follow-up), searching and filtering jobs effectively (including
-saved searches), how notifications work (email, SMS, WhatsApp, in-app, configured under
-Settings › Notifications), and how to keep the account secure (MFA, passkeys, session review).
+The page opens with `<PriorityWhatsappBanner role="candidate" />`, then the six-item FAQ accordion (applications, profile completeness, resume formats, search and saved searches, notifications, account security), then **My Tickets** (`components/support/HelpCenterTickets.tsx`).
 
-**My Tickets** lists the candidate's tickets from `GET /tickets/my-tickets?page&limit&status`,
-paginated at `PAGINATION.DEFAULT_LIMIT` (20) with a page-size selector, filtered by four tabs:
-All, Open (`OPEN`), Resolved (`RESOLVED`), Closed (`CLOSED`). Each row shows the monospace
-ticket number, a status pill, a category pill, the subject, the message count and the relative
-updated time, and routes to `ROUTES.CANDIDATE.TICKET_DETAIL(id)` on click.
+**My Tickets** lists `GET /tickets/my-tickets` with tabs All, Open (open, in progress or waiting), Waiting for you (`AWAITING_REPLY`, highlighted as "Reply needed"), Resolved and Closed, paginated with a page-size selector. Rows show the ticket number, status, topic, subject, attachment and message counts and the relative update time.
 
-The inline **New Support Ticket** form collects Subject (required, "Brief summary of your issue"),
-Description (required, 5-row textarea) and Category, then calls `POST /tickets`. Categories come
-from `TICKET_CATEGORY_LABELS`: General, Account, Billing, Technical, Bug Report, Feature Request,
-Job Posting, Application, Verification, Other. Status labels and colours are:
-
-| Status           | Label          | Colour token   |
-| ---------------- | -------------- | -------------- |
-| `OPEN`           | Open           | `--info`       |
-| `IN_PROGRESS`    | In Progress    | `--warning`    |
-| `AWAITING_REPLY` | Awaiting Reply | `primary`      |
-| `RESOLVED`       | Resolved       | `--success`    |
-| `CLOSED`         | Closed         | `--text-muted` |
+**Create New Ticket** opens the shared help desk form (`SupportRequestForm`, §12.12.2) with candidate topics only (never the employers' hiring enquiry): subject, topic with a one-line hint, message, matching FAQ answers while typing, screenshots and files (upload, drop, paste or capture the screen), and an optional call back. It records the page the candidate came from. After sending, the new ticket opens.
 
 #### Ticket thread — `/candidate/help/[id]`
 
-`GET /tickets/:id` loads the ticket. The header prints the ticket number, subject and three
-pills — status, priority (Low / Medium / High / Urgent from `TICKET_PRIORITY_LABELS`) and
-category — plus **Close Ticket** (`PATCH /tickets/:id/close`) or **Reopen Ticket**
-(`PATCH /tickets/:id/reopen`) depending on state. An info bar shows the creation timestamp
-(`MMM dd, yyyy 'at' h:mm a`), the relative last-updated time, and the assigned agent's name when
-one is set.
-
-The conversation renders as chat bubbles through the local `MessageBubble` component. Messages
-where `isInternal` is true are filtered out entirely, so admin-only notes never reach the
-candidate. `SYSTEM` messages render as a centred italic pill; `USER`/`GUEST` messages are
-right-aligned on a primary tint with a `User` icon; `ADMIN` messages are left-aligned on the
-secondary background with a `Shield` icon. Each bubble carries the sender name and a formatted
-timestamp. The reply box (`POST /tickets/:id/messages`) swaps its placeholder to "This ticket is
-closed. Reopen it to reply." when the ticket is closed.
-
-When a ticket is `RESOLVED` and has not yet been rated, a satisfaction panel offers three
-mutually exclusive choices — Satisfied, Neutral, Not satisfied (`aria-pressed` reflects the
-selection) — plus an optional comment box, submitting to `POST /tickets/:id/satisfaction`. Once
-rated, the panel is replaced by a read-back line: "You rated this ticket as **<rating>** — "<your
-comment>"".
+`components/support/RequesterTicketView.tsx` (shared with `/employer/help/[id]`). The header shows the number, subject, status ("Waiting for your reply" when the team is waiting), priority and topic, with **Close Ticket** or **Reopen Ticket** (resolved or closed). A banner says when the team is waiting, or, before the first reply, when it is due ("We aim to reply by Mon, 27 Oct at 2:00 PM", from the ticket's `firstResponseDueAt`; "as soon as we can" once that has passed). The conversation (`RequesterConversation`) puts the candidate's messages on the right and the team's on the left, renders sanitised HTML, marks automatic and emailed replies, and shows attachments with previews (opened from bytes the API sends). The reply box takes text and files; a closed ticket asks to be reopened first. Once resolved or closed, the rating card (Satisfied / Okay / Not satisfied, with a comment) can be filled or changed; after a reopen and a new resolution it asks again, with the earlier rating as "last time"; "Not satisfied" reopens the ticket for a senior look. The page re-checks every 30 seconds.
 
 ### 25.17 Following — `/candidate/following`
 
@@ -38846,64 +38984,59 @@ dialog, and every mutation invalidates `['candidate-lists']` and/or `['candidate
 
 ### 26.13 Team and seat management
 
-**Who it serves:** the employer account owner and any admin seat. **Trigger:** the Team item in the
-sidebar; an invited recruiter arrives via the emailed acceptance link.
+**Who it serves:** everyone on a company's team — the owner, Admins, and members whose role includes `team.view`, `team.invite` or `team.manage` (§5.3 has the rules; this is the screens). **Trigger:** the **Team** group in the employer sidebar; "Join a Company" there for an employer in no company.
 
-#### `/employer/team`
+The five pages live in `frontend/src/app/employer/team/`. Each is wrapped in `TeamGuard` with the permission it needs and opens with `TeamPageHeader`: the title, the company and the viewer's `RoleBadge`, and tabs between Members, Requests (with the waiting-requests badge), Roles & permissions, Activity and Usage, each shown only to whoever may open it. `TeamRouteGuard` (inside `DashboardLayout`) applies the same route→permission map to every employer route.
 
-`frontend/src/app/employer/team/page.tsx` (355 lines) is driven by `teamService`
-(`frontend/src/services/team.service.ts`):
+#### The data layer
 
-| Method                            | HTTP   | Endpoint                            |
-| --------------------------------- | ------ | ----------------------------------- |
-| `list()`                          | GET    | `/employer/team`                    |
-| `invite({ email, role })`         | POST   | `/employer/team/invite`             |
-| `accept(token)`                   | POST   | `/employer/team/accept/{token}`     |
-| `remove(memberId)`                | DELETE | `/employer/team/{memberId}`         |
-| `changeRole(memberId, role)`      | PATCH  | `/employer/team/{memberId}/role`    |
-| `getUsage(days=30)`               | GET    | `/employer/team/usage?days=N`       |
-| `transferOwnership(targetUserId)` | POST   | `/employer/team/transfer-ownership` |
+`frontend/src/services/team.service.ts` covers every `/employer/team` endpoint (§17.34):
 
-`list()` returns `{ company, viewerRole, canManage, members }` — the server tells the client what
-the viewer may do rather than the client inferring it. Three roles exist (`OWNER`, `ADMIN`,
-`RECRUITER`) and four member states (`PENDING`, `ACTIVE`, `REVOKED`, `EXPIRED`).
+| Area                       | Methods                                                                                                                                                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your place                 | `me()`, `catalog()`, `myPreferences()`, `saveMyPreferences()`, `leave(reason?)`                                                                                                                                                           |
+| Members                    | `list({ former })`, `updateMember(seatId, { role, permissions, title })`, `suspend()`, `reactivate()`, `remove()`, `transferOwnership(targetUserId, confirmCompanyName)`, `getUsage(days)`, `activity({ before, limit, action, seatId })` |
+| Invitations (company side) | `invitations(status?)`, `inviteMany(invites, message)`, `resendInvitation()`, `revokeInvitation()`, `updateInvitation()`                                                                                                                  |
+| Requests to join           | `joinRequests()`, `decideJoinRequest(id, input)`, `blocks()`, `block(email, reason?)`, `unblock(blockId)`                                                                                                                                 |
+| Invitations (invitee side) | `previewInvitation(token)`, `acceptInvitation(token)`, `declineInvitation(token, reason?)`, `myInvitations()`, `acceptMyInvitation()`, `declineMyInvitation()`                                                                            |
 
-**Gating is two-dimensional.** `canManage` (OWNER or ADMIN) controls whether the invite form and the
-per-row controls render at all; `hasFeature('feature.multi_seat')` controls whether inviting
-actually works. `canInvite = hasMultiSeatPlan && canManage`. A manager without the plan still sees
-the invite form — submitting it opens `upgrade.open({ feature: 'feature.multi_seat' })` instead of
-sending — and an amber banner above pitches CV Enterprise: _"Multi-seat access lets your recruiters
-share one quota pool. Custom pricing — talk to our sales team."_ A `RECRUITER` sees the member list
-read-only.
+`invite()`, `accept()` and `changeRole()` remain as thin wrappers for older callers. Types are in `types/team.ts`; the permission groups, role presets and labels in `constants/team-permissions.ts` (the live copy is `GET /employer/team/catalog`).
 
-The invite form takes an email and one of two roles — `RECRUITER` ("Recruiter — search &
-shortlist") or `ADMIN` ("Admin — manage jobs + team"); `OWNER` is not offerable. The footnote states
-the acceptance link is valid for **7 days**. Each member row shows avatar, display name, an Owner
-crown badge, the invited email, and a status line: "Invitation sent" for `PENDING`, "Expired —
-re-invite to refresh" for `EXPIRED`. Managers get an inline role `Select` on active non-owner rows
-and a destructive remove button behind `confirmDialog` (_"Remove … from your team? They'll lose
-access immediately."_). **Transfer ownership** is owner-only, restricted to `ACTIVE` seats with a
-real `userId`, and warns that the current owner will be demoted to Admin and that the change _"cannot
-be reversed automatically"_; on success it invalidates both `['employer','team']` and
-`['billing','me','entitlements']` because the billing subject moves with ownership.
+`useTeamContext()` (`hooks/use-team-context.ts`, query key `TEAM_CONTEXT_KEY`, from `GET /employer/team/me`) is what every employer page reads: `can(permission)`, `canAny(...)`, `isOwner`, `isMember`, `inCompany`, `status` (`ACTIVE` / `SUSPENDED` / `NO_SEAT`), `seatIssue` and the `pending` counts. `useBillingAccess()` (`hooks/use-billing-access.ts`) turns it into the billing pages' `canManage` (`billing.manage`, or not on a team) and `canManageSubscriptions` (the owner).
 
-The page's stated purpose is quota sharing: _"Invite recruiters from your company so they share
-quotas (CV unlocks, search results)."_
+#### `/employer/team` — Members
 
-#### `/employer/team/usage`
+`team.view`. The header offers **Invite people** (`team.invite`; without `feature.multi_seat` it opens the upgrade modal instead), **Hand over the company** (the owner, when someone qualifies) and **Leave team** (members). Below it: the seat meter (`SeatMeter`: people against the plan's seats), counts of active, suspended and waiting-for-a-seat members, a CV Enterprise banner when the plan has no team seats, and an amber notice when members wait for a seat. Search (name, email, job title), role and status filters and a "Former members" switch (`list({ former: true })`) narrow the list.
 
-`frontend/src/app/employer/team/usage/page.tsx` (171 lines) answers "who is burning the pool".
-`teamService.getUsage(days)` returns `{ windowDays, rows }` where each row is
-`{ userId, name, email, isOwner, role, perUnit, total }`. Three window buttons — Last 7 days, Last 30
-days (default), Last 90 days — re-key the query as `['employer','team','usage', days]`.
+Each row shows the avatar, name, "You", the role badge, "Adjusted" when the permissions differ from the role's preset, email and job title, when and how they joined (invitation, request to join, handover) and who added them, their last activity, and a status badge: Active, Suspended (or "Suspended by Hire Adda"), Waiting for a seat, Account inactive, Former member or "Removed by Hire Adda" (a former member the support team keeps off the team). Expanding a row lists its permissions by group, and the suspension or removal with its reason; a suspension by Hire Adda, or a removal that keeps them off, says only support can lift it. The row's menu holds what the server says the viewer may do with that person (`can` on each row): **Change access** (`EditAccessModal`: role, permissions through `TeamPermissionPicker`, job title), **Suspend access** and **Reactivate** (the reason is shown to them), **Make owner**, **See their history** (the Activity page for that seat) and **Remove from team**.
 
-The table's unit columns are derived at render time from the union of every row's `perUnit` keys, so
-new resource units appear without a code change; `prettyUnit()` converts `CV_UNLOCK` to "Cv Unlock".
-Role badges colour `OWNER` warning, `ADMIN` info, `RECRUITER` neutral. The footnote spells out the
-data source: _"Counts are CONSUME ledger entries against the company's entitlements over the selected
-window."_ Server-side that is the `ResourceLedger` filtered to entitlements owned by the company
-billing user and grouped by team-member `userId`. The link to this page appears on the Team page only
-when `canManage`.
+`TransferOwnershipModal` takes the new owner and the company's name typed again; afterwards the team context and billing queries refresh, because billing moves with the company.
+
+#### `/employer/team/requests` — Requests
+
+`team.invite`. Three tabs, kept in `?tab=`:
+
+- **Invitations sent** — the last 180 days, filtered by Waiting / Accepted / Declined / Expired / Withdrawn with counts; each shows the role, job title, who sent it and how many times, the dates, and the decline reason or who withdrew it. Actions: **Send again** (a new link, copied), **Change role or permissions**, **Withdraw** (with a reason the team keeps).
+- **Requests to join** — people whose company is already here, with their job title and note. `JoinDecisionModal` approves (role, permissions, job title, an optional note to them), declines (with a note) or blocks (with a reason the company keeps).
+- **Blocked** — blocked addresses with who blocked them, when and why, **Lift block**, and a **Block someone** form (email, optional reason) to block before anyone asks. People Hire Adda's support team removed and keeps off the team are listed here too ("Blocked by Hire Adda", with every address it covers and the support team's reason), without a Lift button: only Hire Adda lifts those.
+
+**Invite people** opens `InviteMembersModal`: up to 20 addresses (typed or pasted; lists split on spaces, commas and semicolons), the access through `TeamPermissionPicker` (only what the inviter may give), a job title and a note, and — with two or more addresses — a different role for some of them. The result lists each address's outcome (§5.3: invited, re-invited, already a member, the owner, a candidate's account, kept off by Hire Adda, invalid, listed twice) and any warning (runs their own company, on another company's team), with the link to copy for anyone the email doesn't reach.
+
+#### `/employer/team/roles` — Roles & permissions
+
+Open to everyone in the company. **Your access**: the viewer's role, its description and their permissions by group, and **Leave the team** for members. **What each role can do**: the matrix of roles against permissions, marking the ones only the owner gives, plus the rules (the owner, managing the team, one company and one plan). The catalog comes from `GET /employer/team/catalog` (`useCatalogView`), falling back to the bundled constants while it loads.
+
+#### `/employer/team/activity` — Activity
+
+`team.view`. `TeamActivityFeed` renders the team's history (`describeTeamActivity` turns each action into a sentence; the support team's changes read "Hire Adda's support team"), filtered by kind of change and paged with **Show older**. `?seat=<id>` (from a member's "See their history") narrows it to one member or invitation, with a link back to everyone.
+
+#### `/employer/team/usage` — Usage
+
+`team.manage` or `billing.view`. `teamService.getUsage(days)` returns `{ windowDays, rows }`, each row `{ userId, name, email, isOwner, role, perUnit, total }`, for the last 7, 30 (default) or 90 days. The unit columns come from the union of every row's `perUnit` keys, so new resource units appear without a code change. Server-side these are the `CONSUME` ledger entries against the company's entitlements, grouped by the person who acted.
+
+#### `/employer/join-request` and the role badge
+
+`/employer/join-request` is the joining side for an employer in no company: invitations sent to their email (`myInvitations()`, accept or decline there; accepting withdraws a waiting request), their waiting request to join (withdraw it), earlier requests with the company's note (a block keeps none), and the two ways on: find another company and "Work here? Ask to join" on its page, or set up their own. Once they are on a team it says which, with their role. Everyone's role badge (`RoleBadge`) is in the dashboard header, the user menu and under the dashboard greeting.
 
 ### 26.14 Vendor Connect
 
@@ -39077,45 +39210,20 @@ response-time and time-to-hire visuals before rendering.
 
 ### 26.16 Assisted hiring (`/employer/assisted-hiring`)
 
-**Who it serves:** employers who bought the Assisted Hiring plan. **Trigger:** the sidebar item, or
-the promo banner on step 0 of the job-posting wizard.
+**Who it serves:** the company's owner and the members with hiring services (`services.manage`; `TeamRouteGuard` covers `/employer/assisted-hiring/*`). **Trigger:** the sidebar item (shown while the plan is active _or_ the company has any request, through `useNavEntitlements` in the sidebar, the mobile drawer and the Ctrl+K palette), the dashboard card, the order receipt, emails, WhatsApp and notifications, or the promo banner on step 0 of the job-posting wizard.
 
-`frontend/src/app/employer/assisted-hiring/page.tsx` (428 lines) is the employer-facing half of a
-done-for-you sourcing service — the super-admin console is the other half. The promise on the page:
-_"Our team helps you source 4-5 matching CVs for one role within 7 days."_
+**The list** (`page.tsx`, `GET /assisted-hiring`) shows each request as a card: the role (or "Role to be confirmed"), the status badge, what happens next ("Send us the brief for the role", "Call on …", "4 profiles to review"…), the reference, opened date, validity, delivered count and the specialist. With no request it explains the service (a call about the role, hand-picked profiles, help with the job post, WhatsApp updates) and links to the plan; a company holding the plan whose request isn't there yet sees "being opened" while the page checks again for a minute.
 
-`assistedHiringService.getMine()` → `GET /assisted-hiring/me` returns the single active request or
-`null`. With no request the page shows an `EmptyState` — _"Buy the Assisted Hiring plan and our team
-will reach out to scope your role and source candidates for you."_ — linking to
-`ROUTES.BILLING.PRICING_EMPLOYER`.
+**One request** (`[id]/page.tsx`, `GET /assisted-hiring/:id`):
 
-**Status model.** Six states, each with its own badge copy and tone:
+- **Header**: role, status, reference, company, opened and validity dates; dated progress steps (opened, brief, call, sourcing, delivered, completed; a step done out of order marks the earlier one skipped; a cancelled request shows the reason); a **next step** box with its action (write the brief, suggest call times, call details, ask for more, close, rate); a note when the validity passed and the specialist is still working; a congratulation once a hire is marked.
+- **Your profiles**: the delivered profiles by batch: headline, experience, location, current company, expected CTC, notice, skills, contacts, why they were picked; **CV** (streamed, stamped), **Open CV** for a linked CV, **Profile** for a Hire Adda candidate (for members who can see candidates); feedback chips Interested / Not a fit / Hired (tap again to clear) and a note; **Ask for more** and **Close request**.
+- **The brief**: a guided form while the request is open (role with suggestions, what to look for, skills and location with suggestions, budget, notice period, phone for the call); read-only afterwards.
+- **Messages and history**: the visible history with the conversation (your side on the right) and a composer.
+- **Side**: the specialist (name, email, message button); the call (time, length, Join, Google Calendar, `.ics`, held or missed) and up to three suggested times with a note; the rating; links to the job post (`jobs.view`) and the order (`billing.view`).
+- **Dialogs**: ask for more (what should change), close (optional stars and feedback), rate (stars required). The completion email's `?rate=1` opens the rating.
 
-| Status           | Badge label                    | Tone  |
-| ---------------- | ------------------------------ | ----- |
-| `PENDING`        | Pending — call to be scheduled | grey  |
-| `CALL_SCHEDULED` | Call scheduled                 | blue  |
-| `IN_PROGRESS`    | Sourcing in progress           | amber |
-| `DELIVERED`      | Profiles delivered             | green |
-| `COMPLETED`      | Completed                      | green |
-| `CANCELLED`      | Cancelled                      | red   |
-
-A five-node `Timeline` renders Requirement received → Call scheduled → Sourcing CVs → Profiles
-delivered → Hire confirmed, with completed nodes emerald, the active node blue, and a single red
-"Cancelled" panel replacing the whole timeline for a cancelled request. Alongside it the page shows
-the validity end date (`expiresAt`), the scheduled call date-time, and the assigned Hire Adda admin
-with a `mailto:` link.
-
-**The requirement form** stays editable throughout, so the employer can refine the brief while
-sourcing is under way: Role title, "What we should look for" (the free-text requirement), Preferred
-skills (comma separated), Preferred location, Budget / CTC range, Notice period, and Contact phone
-(WhatsApp, via `PhoneInput`). Saving calls
-`assistedHiringService.updateRequirement(requestId, input)` →
-`PATCH /assisted-hiring/{id}/requirement`, splitting the skills string into an array, and toasts
-_"Requirement updated — Our team will use the latest details."_
-
-Once the team delivers, a **Matched profiles (N)** card lists each sourced candidate with name,
-headline, experience, location, the recruiter's notes and a link to the résumé.
+The employer dashboard shows `AssistedHiringDashboardCard` for a request that is open or delivered, highlighted when it needs the company (no brief yet, or profiles to review). After paying for the plan the receipt says what to do next, and its "Tell us about the role" button opens the new request.
 
 ### 26.17 The company profile editor (`/employer/profile`)
 
@@ -41646,7 +41754,9 @@ user's current `isSuspended` / `isActive` state, so an operator is never offered
 
 **The two-step password reset.** Step 1 sends a verification code to the target's email
 (`POST /super-admin/users/:id/password-otp`) and warns that the reset "will revoke all their
-active sessions". Step 2 renders an `OtpInput` of `otpConfig.LENGTH` digits, a resend link
+active sessions". The same step offers **Email a Reset Link** (`POST
+/super-admin/users/:id/password-reset-link`): a one-hour link with which the person sets the
+password themselves; the user detail page offers it too. Step 2 renders an `OtpInput` of `otpConfig.LENGTH` digits, a resend link
 gated behind an `otpConfig.RESEND_COOLDOWN` countdown, and a new-password field validated
 against `passwordRules.MIN_LENGTH`; confirmation calls
 `PATCH /super-admin/users/:id/password` with `{ newPassword, otp }`. Both the OTP length and
@@ -41891,13 +42001,15 @@ suffix, the LPA equivalent for annual INR, and a green "Negotiable" flag. The ac
 `userId` — **View Employer**, deep-linking to `/super-admin/users/:userId`.
 
 **Tabs.** Overview, Requirements, `Applications (n)` and Activity. The applications and
-activity queries are `enabled` only when their tab is open.
+activity queries are `enabled` only when their tab is open. The Applications tab shows only for
+staff with `jobs.applications.view` (a `?tab=applications` link opens Overview for anyone else),
+and its count is the job's `_applicationCount` until the tab loads.
 
 | Tab          | Contents                                                                                                                                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview     | Description, Key Responsibilities, Requirements, Benefits, Interview Process, Walk-in Details, Bond / Service Agreement, Required Skills, Keywords, and a 29-row **Job Information** panel                          |
 | Requirements | Inclusion & Requirements, Notice Period, Specific Degrees, Additional Locations, Nice-to-Have Skills, Certifications Required, Languages Required, Job Perks, Degree Specializations, and `Screening Questions (n)` |
-| Applications | `jobService.getJobApplications(id, page, pageSize)` — Candidate (name + headline), Applied (relative), Status badge, Match % — paginated with an operator-selectable page size                                      |
+| Applications | `GET /admin/applications?jobId=` — Candidate (name, email, headline), Applied (relative), Status badge, Match %; header sort on all four, paginated with an operator-selectable page size                           |
 | Activity     | `GET /admin/audit-logs?entity=JobPost` — "Activity Log (_n_ actions)", paginated                                                                                                                                    |
 
 The Job Information panel enumerates: Job ID (first 8 chars), Experience, Level, Openings,
@@ -41967,39 +42079,20 @@ On success the editor navigates to `/super-admin/jobs/:id`.
 
 ### 28.10 Teams — `/super-admin/teams` and `/super-admin/teams/[companyId]`
 
-**Who it serves:** super-admin and admins with `teams.view`. **What it is:** every employer
-team on the platform — who owns it, how many seats it holds, how many invitations are
-outstanding, whether the owner has a live plan, and what each seat has consumed.
+**Who it serves:** super-admins and admins with `teams.view`; changes need `teams.manage`, removals `teams.revoke` and changing the owner `teams.transfer` (§12.10.7 has the endpoints, §5.3 the rules). **What it is:** every employer team on the platform and what has happened to it.
 
-**The list** (`GET /super-admin/teams?query&page&limit`) searches by company name and
-tabulates Company (logo, name, a blue check for a verified company, creation date), Owner
-(name and email), Seats (`totalSeats`, annotated "(_n_ seats + 1 owner)"), Invites pending
-(an amber badge, or "none"), Plan (a green "Active" badge when `ownerHasActivePlan`, else a
-neutral "No plan"), and an **Open** link.
+**The list** (`app/super-admin/teams/page.tsx`) opens with platform-wide numbers from `GET /super-admin/teams/stats`: companies with a team, active and suspended members, open invitations, requests to join waiting, and invitations accepted in the last 30 days. `GET /super-admin/teams` is searched by company name or owner email, filtered (all companies, with a team, waiting invitations or requests, suspended members) and sorted (recently updated, company name, newest companies). Each row shows the company, its owner, the team by status and role, what's waiting, seats against the plan (with over-the-limit and no-plan flags) and the last change, and opens the company's team.
 
-**The detail page** (`GET /super-admin/teams/:companyId`) has four blocks.
+**The detail page** (`app/super-admin/teams/[companyId]/page.tsx`, `GET /super-admin/teams/:companyId`) opens with the company (logo, verified check, a "Restricted" or "Under review" badge when its integrity status isn't clear), the owner with links to the public page and the owner's account, **Change owner** (`teams.transfer`, `SaTransferOwnershipModal`: an active member with a confirmed email, a reason and the company's name typed again, and whether the previous owner stays as an Admin), the seat meter, and counts of active, suspended, no-seat and former members. Then six tabs:
 
-_Identity_ — logo, company name with a verified check, the owner's name and email, and the
-creation date.
+- **Members** — the owner and every seat with role badge, title, status (including no seat under the plan, "Suspended by Hire Adda" and "Former · kept off"), permissions by group, adjustments to the preset and 30-day credit use. Actions: **Change access** (`SaMemberAccessModal`), **Suspend**, **Reactivate** and **Remove from the team**, each with a reason; the member and the owner are emailed. Removing opens `SaRemoveMemberModal` (`teams.revoke`): the member, what removal does, a choice of **Keep them off this team** (the default) or **The company may add them again**, and the reason.
+- **Invitations** — every invitation with its state; **Withdraw** an open one.
+- **Requests to join** — who asked, with their note and the decision.
+- **Blocked** — "Kept off by Hire Adda" first (the people the support team removed and keeps off the team, every address it covers, who removed them and why; **Lift** with `teams.revoke` and a reason, after which the company may add them again and the owner is told), then who the company blocked, by whom and why; **Lift block**.
+- **Activity** — the team's history (`GET /super-admin/teams/:companyId/activity`) through `TeamActivityFeed`, naming the admin behind the support team's changes.
+- **Audit log** — the team's audit entries.
 
-_Members_ — every `EmployerTeamMember` plus the owner, with the note "Owner is shared
-entitlement-pool root; other seats consume from their quotas." Each row shows the avatar,
-name, an amber **Owner** crown badge or the member's role badge (`ADMIN` blue, otherwise
-neutral), the email, and a status line: Active (green check), Invited (amber clock), Expired
-(red alert) or Revoked. When a member has consumed anything in the trailing 30 days the row
-appends "· 30d consumption: _n_ (Cv Unlock: 3, Job Post: 1, …)", the unit names being the
-`ResourceUnit` keys prettified. Active non-owner members carry a **Revoke** button that opens
-a prompt — "Force-revoke _name_? Optionally enter a reason for the audit log" — and calls
-`DELETE /super-admin/teams/members/:memberId` with `{ reason }`.
-
-_Audit history_ — the team's audit entries rendered as a timeline: local timestamp, the
-action name lower-cased with underscores replaced, and a compact summary of the details blob
-(the first four keys, `requestId` excluded, each value truncated to 40 characters).
-
-_Drill-downs_ — `<CompanyFollowersPanel companyId>` lists the candidates following this
-company, and `<CompanyReviewsPanel companyId>` lists that company's reviews across **all**
-statuses (`status: 'ALL'`, sorted latest) with per-row Approve / Flag / Reject / Delete, so
-an operator can audit the full moderation history from inside the team record.
+Below the tabs, `CompanyFollowersPanel` and `CompanyReviewsPanel` (every status, with moderation actions) keep the company's other records a click away. An employer's own page in the user console (`/super-admin/users/[id]`) links here from its Team card.
 
 ### 28.11 Review moderation — `/super-admin/reviews`
 
@@ -42193,48 +42286,28 @@ the top vendors by lead volume).
 
 ### 28.15 Assisted hiring — `/super-admin/assisted-hiring`
 
-**Who it serves:** super-admin and admins with `assisted_hiring.view`. **What it is:** the
-fulfilment queue for the paid Assisted Hiring product — an employer buys the plan, states a
-requirement, and a named specialist runs the sourcing manually through six states.
+**Who it serves:** super-admins and admins with `assisted_hiring.view`; every button needs its own permission (§12.10.11) and the request's state, both checked again by the API. Built on the console kit (`components/super-admin/external-jobs/ui`) with the shared pieces in `components/assisted-hiring/`.
 
-**Lifecycle:** `PENDING → CALL_SCHEDULED → IN_PROGRESS → DELIVERED → COMPLETED`, with
-`CANCELLED` reachable from anywhere before completion. Each state has its own badge colour
-(pending slate, call scheduled blue, in progress amber, delivered and completed emerald,
-cancelled red).
+**The queue** (`page.tsx`): tiles for open, needing a specialist (with the claim target), mine, overdue, due soon, calls today and waiting for a brief, and a line of the last 30 days (delivered, completed, cancelled, average hours to take and to first delivery, average rating); view tabs with counts (Open, Mine, Unclaimed, Overdue, Due soon, Closed, All); search by reference, role, company or employer email; status, specialist and sort filters (most urgent, validity ending, oldest, newest). Each row shows the reference and role, flags (overdue or due in N h, needs a specialist, call not booked, no brief yet, more profiles asked), the company and employer, status, the specialist or **Take it**, the call, profiles sent of shortlisted, and the validity. **Open a request** (`assisted_hiring.create`) picks a company, a reason, an optional role and brief, the validity and whether to take it; **Settings** opens the settings page. The queue and tiles refresh every minute.
 
-**The queue** (`GET /super-admin/assisted-hiring?status&page&limit`) filters by status,
-carries a Refresh button, and lists each request with its status chip, role title, matched
-profile count, a two-line requirement excerpt, the employer's name and email, preferred
-location, budget range, the assigned specialist — or a bold amber **Unclaimed** — and the
-start date. Unclaimed rows carry an inline **Claim** button
-(`PATCH /super-admin/assisted-hiring/:id/claim`), whose success toast reads "Request claimed
-— You are now the dedicated specialist."
+**The workspace** (`[id]/page.tsx`): the header carries the reference, role, status and the actions the state allows (Take it, Book or Move call, Start sourcing, Deliver, Mark completed); service-level notices (overdue, due soon, unclaimed, call not booked, the company's request for more); the progress steps. Then:
 
-**The detail page** (`GET /super-admin/assisted-hiring/:id`) drives the whole workflow with
-state-aware buttons:
+| Panel      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shortlist  | "Not sent yet" in order (move up/down, CV, edit, remove; warnings for a candidate who blocked the company or a missing "why they fit") and the delivered batches with the company's feedback and notes. **Add** opens three tabs: Hire Adda candidates (suggested from the brief's skills or searched; CV on file, matching skills, blocked-company flag), the CV library (choose which CV) and entry by hand with a CV upload. |
+| Brief      | The brief and when it was sent; **Edit** (the company sees what changed).                                                                                                                                                                                                                                                                                                                                                       |
+| Activity   | All / Messages / Notes / History, notes from before the history was kept, and a composer that sends a message to the company or an internal note.                                                                                                                                                                                                                                                                               |
+| Company    | Name (to the team page with `teams.view`), owner contact, the buyer, phones and WhatsApp.                                                                                                                                                                                                                                                                                                                                       |
+| Specialist | Take it; Assign or Change (people who can take requests, with what they hold; a hand-over note stays internal; "Nobody" puts it back in the queue).                                                                                                                                                                                                                                                                             |
+| Call       | Time, length, link, reminder sent, held or missed, the summary; the company's suggested times (one click to book one).                                                                                                                                                                                                                                                                                                          |
+| Dates      | Opened, validity with hours left or overdue, sourcing, last delivery and batches, completed or cancelled (by whom); **Extend** and **Cancel**.                                                                                                                                                                                                                                                                                  |
+| Job post   | The linked job (status, applicants, edit and public links); **Link** or **Change** from the company's jobs; **Post a job for them** opens `/super-admin/jobs/new?assistedHiring=<id>`, prefilled from the brief and linked when posted.                                                                                                                                                                                         |
+| Order      | Receipt, plan, amount, status, paid and refunded dates, waiting refund requests; or, opened by hand, who opened it and why.                                                                                                                                                                                                                                                                                                     |
+| Outcome    | Hire confirmed and the company's rating.                                                                                                                                                                                                                                                                                                                                                                                        |
 
-| Action                     | Shown when                                                     | Endpoint                                            |
-| -------------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
-| Claim                      | unassigned                                                     | `PATCH .../claim`                                   |
-| Schedule call / Reschedule | status `PENDING` or `CALL_SCHEDULED`                           | `PATCH .../schedule-call` `{callAt, internalNotes}` |
-| Start sourcing             | status `PENDING` or `CALL_SCHEDULED`                           | `PATCH .../start`                                   |
-| Deliver to employer        | status `IN_PROGRESS`, disabled while zero profiles are matched | `POST .../deliver` `{customMessage}`                |
-| Mark completed             | status `DELIVERED`                                             | `PATCH .../complete`                                |
-| Cancel                     | any status except `COMPLETED` / `CANCELLED`                    | `PATCH .../cancel` `{reason}` via a prompt          |
+**Dialogs**: assign, edit the brief, book or move the call (suggested times, length, meeting link, internal note), how the call went (held or missed, a summary saved as an internal note), deliver (choose profiles, a message, a preview of the exact email in a sandboxed frame, one credit per profile, no edits after), mark completed, cancel (a reason the company sees; refunds stay in Billing → Refund requests), extend (days within the limit, the new end date, a reason the company sees), and link a job.
 
-A scheduled call surfaces as a blue banner: "Call: _local date-time_".
-
-**Requirement** is a read panel of Description, Skills, Location, Budget, Notice period,
-Phone, Contact email and the linked job post.
-
-**Matched profiles (_n_)** is the sourcing worksheet. **Add profile** opens a modal with
-Candidate name, Headline, Experience (placeholder "e.g. 6 years"), Location, Resume URL and
-Notes, posting to `POST /super-admin/assisted-hiring/:id/profiles`. Each card shows the name,
-headline, experience and location badges, an "Open CV" link and the specialist's notes, with
-a delete button (`DELETE /super-admin/assisted-hiring/profiles/:profileId`) behind a
-confirmation. The empty state tells the specialist the target: "Add 4-5 candidate matches
-before delivering to the employer." Add and remove are hidden once the request is
-`COMPLETED` or `CANCELLED`.
+**Settings** (`settings/page.tsx`): service levels, reminders and closing, delivery and extensions (§5.8), read-only without `assisted_hiring.settings`.
 
 ### 28.16 Platform analytics — `/super-admin/analytics`
 
@@ -42297,29 +42370,17 @@ REJECTED `#EF4444`, WITHDRAWN `#6B7280`, PENDING `#F59E0B`, REVIEWING `#3B82F6`,
 
 ### 28.17 Ticket analytics — `/super-admin/tickets`
 
-**Who it serves:** super-admin and admins with `support.analytics`. **What it is:** the
-measurement half of the support desk; the working queue itself lives at `/admin/tickets`.
+**Who it serves:** super-admin and admins with `support.analytics`. **What it is:** the measurement half of the support desk; the working queue itself lives at `/admin/tickets`.
 
-**Six stat tiles** from `GET /tickets/stats`: Total, Open, Resolved, Avg Response (hours to
-one decimal, or `--`), Satisfaction (percentage, or `--`) and Escalated (the count of
-not-satisfied tickets in the current window).
+**Six stat tiles** from `GET /tickets/stats`: Total, Open, Resolved, Avg Response, Satisfaction and Escalated. Spam is left out of every number.
 
-**Date range.** Two pickers defaulting to the trailing 30 days; the analytics query
-(`GET /tickets/analytics?startDate&endDate`) only runs when both are set.
+**Date range.** Two pickers defaulting to the trailing 30 days; `GET /tickets/analytics?startDate&endDate` runs when both are set.
 
-**Four charts** plus one table:
+**Four charts:** Tickets by Category (pie), Daily Volume (created vs resolved), Satisfaction Distribution and Status Breakdown.
 
-| Panel                     | Chart                                                                       | Source field                                            |
-| ------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Tickets by Category       | recharts `PieChart` with a ten-colour palette                               | `byCategory`, labelled through `TICKET_CATEGORY_LABELS` |
-| Daily Volume              | `AreaChart` with two series, created and resolved                           | `dailyVolume`                                           |
-| Satisfaction Distribution | `BarChart`, Satisfied `#10b981`, Neutral `#f59e0b`, Not Satisfied `#ef4444` | `bySatisfaction` (nulls dropped)                        |
-| Status Breakdown          | `BarChart`                                                                  | `byStatus`, labelled through `TICKET_STATUS_LABELS`     |
+**Help desk detail** (`components/super-admin/tickets/AnalyticsExtras.tsx`, added 25 Oct 2026): tiles for first replies on time, resolved on time, survey answered and tickets open over a week (with the under-a-day / 1–3 / 3–7 day split); ranked bars for where tickets come from (surface) and who writes in (candidates, employers, guests); tables for satisfaction by topic (low rates in red) and per-agent assigned, resolved, open now, average first reply and satisfaction; and the latest reviews with comments, agent and whether they came from the survey email or the ticket link.
 
-**Recent Escalations (Not Satisfied)** tabulates Ticket # (monospace, linking to
-`/admin/tickets/:id`), Subject, Submitter (the user's name, or the `guestName` for a guest
-ticket, or "Unknown"), Assigned To (or "Unassigned") and Date. The page closes with a
-"Manage All Tickets →" link back to the working queue.
+**Recent Escalations (Not Satisfied)** tabulates the not-satisfied tickets in the window, and the page closes with a link back to the queue.
 
 ### 28.18 Feature flags — `/super-admin/feature-flags`
 
@@ -44604,9 +44665,11 @@ Four tabs, again mirrored to `?tab=`:
 - **Requirements** — Notice Period preferences, Specific Degrees, additional locations,
   Nice-to-Have Skills, Certifications, Languages Required, Job Perks and specialisations, all as tag
   clouds.
-- **Applications** — a four-column table (Candidate with headline, Applied relative date, Status
-  badge coloured through `APPLICATION_STATUS_COLORS`, Match score rounded to a percentage), fetched
-  only when the tab is open.
+- **Applications** — a four-column table (Candidate with email and headline, Applied relative
+  date, Status badge coloured through `APPLICATION_STATUS_COLORS`, Match score rounded to a
+  percentage), fetched only when the tab is open from `GET /admin/applications?jobId=`, which sorts
+  on every column. The employer's `GET /jobs/:id/applications` refuses staff, so the page never
+  calls it. The tab shows only with `jobs.applications.view`.
 - **Activity** — audit logs filtered to `entity: 'JobPost'`, same timeline + `<details>` JSON pattern
   as the user page.
 
@@ -44711,23 +44774,94 @@ request's user record.
 
 ### 30.12 Support tickets — `/admin/tickets`
 
-**File:** `tickets/page.tsx` (398 lines). **Guard:** any-of
-`[support.tickets.view, support.tickets.view_all]`.
+**Files:** `tickets/page.tsx` (queue) and `tickets/[id]/page.tsx` (one ticket), built from `components/admin/tickets/*`. **Guard:** any-of `[support.tickets.view, support.tickets.view_all]`.
 
-Four stat cards — Open Tickets, Avg Response Time (one decimal, in hours), Satisfaction Rate (whole
-percent) and Today's New — render only when `can(PERM.SUPPORT_ANALYTICS)`; the query itself is
-`enabled` on the same key.
+**Queue.** Six stat cards (open, unassigned, SLA missed, average first response, satisfaction, today's new) when `can(PERM.SUPPORT_ANALYTICS)`. Views: Active, Mine, Unassigned (whole-queue agents), SLA missed, Due soon, Waiting on requester, Resolved, All, Spam. Filters: search (ticket number, subject, message, name, email, phone), status (incl. all active), priority, topic, source, requester type, tag; sort by updated, newest, priority or due date. Columns: select, ticket number (+ paperclip), subject with topic, source and tags, requester with role, status (+ spam), priority, SLA ("Reply in 3h", "Resolve 2h late"), assignee, updated, messages. Bulk actions on the selected tickets (up to 100): assign, set status, set priority, mark spam, each behind its own permission. **Open a ticket for someone** (`support.tickets.create`) records a phone call or a message from elsewhere.
 
-Filters: debounced (400 ms) search across ticket number, subject and submitter, plus Status,
-Priority and Category selects built from `TICKET_STATUS_LABELS`, `TICKET_PRIORITY_LABELS` and
-`TICKET_CATEGORY_LABELS` in `frontend/src/types/ticket.ts`.
+**Ticket page.** Presence banner (two agents on one ticket); the conversation (`AgentConversation`: requester left, team right, internal notes amber, auto-replies, emailed and agent-logged messages marked, attachments with previews); the reply composer (§12.12.8: subject that follows the conversation, cleared after sending, canned replies and `/shortcuts`, files, internal notes, "then set status", Ctrl+Enter, saved draft); reply suggestions; the original request. Sidebar: requester card (account, plan, activity, verification, phone and call-back time; "wrote in signed out, but this email has an account"), company card (on Hire Adda, or read from its website), assignee, status with Resolve / Close, triage (priority, topic, tags, rename), service levels, where it came from (page, previous page, referrer as text, browser, screen, locale, IP), satisfaction and survey state, earlier tickets and hiring enquiries from the requester, more actions (merge, turn into a hiring enquiry, spam), timestamps. The page re-checks every 30 seconds.
 
-The table is nine columns — Ticket # (monospace, primary-tinted), Subject (truncated at 200 px),
-Submitter (name plus a role badge, or `Guest: <name>` for an unauthenticated submission), Status,
-Priority, Category, Assigned To (or "Unassigned"), Created, and a message-count column headed by a
-`MessageSquare` icon. The whole row is clickable and routes to `ROUTES.ADMIN.TICKET_DETAIL(id)`.
-Status and priority chips take their classes straight from `TICKET_STATUS_COLORS` and
-`TICKET_PRIORITY_COLORS`.
+### 30.13 Admin data tables
+
+**Files:** `frontend/src/components/ui/data-table/*` (the table), `backend/src/utils/list-sort.ts` (server sorting), `backend/src/ingest/admin/util.ts` (`tableSort`, the external-jobs copy).
+
+Every list in `/admin` and `/super-admin` renders through one component, `DataTable`. A page hands it its rows and a column list. Each column keeps the page's own `<th>` / `<td>` classes and cell markup, so a converted table looks as it did; the toolbar and the header sort buttons are what's new.
+
+**What every table has**
+
+| Feature      | How it works                                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sort         | Click a header: ascending, descending, off. Numbers and dates start descending. The header carries `aria-sort`, and a "Sorted by X ↓ ×" chip clears it. Blanks sort last either way.                                                                                                                                                                                    |
+| Search       | One box over the text and enum columns, plus any `searchText` a column adds (a company under a job title). Client tables only; server lists keep the page's own search.                                                                                                                                                                                                 |
+| Filters      | A Filters menu built from the columns: checkbox lists with counts for enums (a search inside once there are more than 8 values), text, number range, date range, yes/no. Each active filter shows as a removable chip. Client tables only.                                                                                                                              |
+| Columns      | Show or hide columns, and reorder them by dragging or with the arrow buttons. Reset view restores the defaults. Compact rows tightens the padding. Pinned columns (select boxes, row actions) stay first or last and cannot be hidden.                                                                                                                                  |
+| CSV export   | UTF-8 with a BOM, so Excel reads ₹ and names correctly. Cells starting `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them. Dates are written `YYYY-MM-DD HH:mm`. A client table exports the rows that pass the search and filters; a server list exports the page on screen ("Export page"). |
+| Saved layout | Column order, hidden columns, compact rows and page size are kept per browser in `localStorage` under `ha:table:<id>`. The id names the table and must stay fixed; a column added later slots in after its neighbour in the saved order.                                                                                                                                |
+
+**Two modes.** `client` (the default) is for lists that arrive whole: search, filters, sort and paging all happen in the browser. `server` is for paginated lists: a header click sends `sortBy` / `sortOrder` with the request, the page goes back to 1, and the page's existing search and filter controls stay in charge. In server mode a column sorts only when it names a `sortKey`, so an unsupported column never sorts one page out of order.
+
+**Why it is hand-rolled.** TanStack Table's `useReactTable` does not work with the React Compiler, which the frontend runs. The table is plain state and `useMemo`. The saved layout is read through `useSyncExternalStore` with a `null` server snapshot, so hydration never mismatches; it falls back to memory where storage is blocked. Toolbar menus are portalled to `document.body` with fixed positioning (`z-[60]`), so the `overflow-hidden` cards most tables sit in cannot clip them.
+
+**The server-sort contract.** A list endpoint accepts `?sortBy=<column>&sortOrder=asc|desc`:
+
+- `readListSort(req.query)` returns the sort, or nothing when `sortBy` is missing, repeated, or not a plain name (`/^[A-Za-z][A-Za-z0-9_.]{0,63}$/`). The `validate` middleware merges the parsed query back into `req.query`, so these keys survive a schema that doesn't declare them.
+- `listOrderBy(sort, columns, fallback, tieBreaker)` builds the Prisma `orderBy`. `columns` maps each sortable column id to its ordering, and one column may order by several fields (a name by first then last name). A column the list doesn't name gets the list's usual order, so nothing outside the map is ever sortable. The tie-breaker (the row id) keeps paging through a sorted list from repeating or skipping rows. Nullable fields sort with `nulls: 'last'`.
+- External-jobs services read the sort with `tableSort(f)` from their parsed filters.
+- On the frontend, `sortParams(sort)` spreads `{ sortBy, sortOrder }` into both the request params and the query key.
+- Lists that already had a sort dropdown (tickets, assisted hiring, company claims, integrity cases, hiring enquiries, teams, external-jobs companies and boards) keep it. A header sort wins over the dropdown, and choosing a dropdown option clears the header sort. The warehouse records panel maps the header sort onto its own `sort` / `dir` state.
+
+**Lists sorted on the server**
+
+| Area                 | Lists                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Billing              | Orders, subscriptions, webhook events, billing audit, ledger, payments, refunds, settlements, coupons                                                                                          |
+| Admin console        | Users, audit logs, applications (also a job's, on its page), a user's applications and jobs                                                                                                    |
+| Support and trust    | Tickets, verifications, assisted hiring queue, company claims, integrity cases, blocks and unclaimed matches, hiring enquiries                                                                 |
+| Accounts and content | Teams, vendors, curated listings, email unsubscribes, email bounces and complaints                                                                                                             |
+| External jobs        | Runs and a run's issues, duplicate clusters, reports, rules, blocklist, notices and notice requests, companies and registration matches, boards and seeds, the review queue, warehouse records |
+
+Billing subscriptions, webhook events, audit, ledger, refunds and settlements also gained a server search. Before, the subscriptions search only filtered the page on screen. The fields searched:
+
+| List           | Matches                                              |
+| -------------- | ---------------------------------------------------- |
+| Subscriptions  | Razorpay subscription id, user email                 |
+| Webhook events | Razorpay event id, error message                     |
+| Billing audit  | Entity id, action, user email                        |
+| Ledger         | User email, reference id, narration                  |
+| Refunds        | Razorpay refund id, payment id, order receipt number |
+| Settlements    | Razorpay settlement id, UTR                          |
+
+Some lists gained columns that start hidden, available from the Columns menu and included in the CSV when shown:
+
+- Orders: Razorpay id, paid date.
+- Subscriptions: Razorpay id, period end, created.
+- Transactions: captured, error.
+- Refunds: order, notes.
+- Coupons: ends, scope, created.
+- Users: last active, joined.
+- Billing audit: details.
+- Verifications: reviewed.
+- Assisted hiring: opened.
+- Teams: created.
+- Admin tickets: category, created.
+- External jobs: run issues (severity, logged), duplicate clusters (confidence), duplicate copies (company, city, public copy), run reliability (cancelled), analytics by source (medium).
+- WhatsApp keyword rules: match type.
+
+The admin and super-admin job pages' Applications tab reads `GET /admin/applications?jobId=` (header sort on candidate, applied date, status and match score) and shows only for staff with `jobs.applications.view`.
+
+**Left as they were.** These are grids and layouts rather than lists, and a sort or filter would scramble them:
+
+- The email analytics heatmap and the WhatsApp hourly heatmap.
+- The external-jobs overview health grid (sources grouped under routes) and the change `DiffTable`.
+- The external-jobs analytics chart table-views and its small key/count summaries.
+- The company-claim compare table.
+- The support SLA settings grid.
+- The Access Control permission matrix.
+
+**Adding a table.**
+
+1. Give it a unique, permanent `id`.
+2. Write the columns. A `value` makes a column sortable and searchable, and `type` picks its sort and filter (`enum`, `number`, `date`, `boolean`). `filter: true` puts it in the Filters menu. `exportValue` covers cells whose text isn't the value, and `defaultHidden` covers extra detail.
+3. For a paginated endpoint, use `mode="server"` with `serverSort`, give each sortable column a `sortKey`, and whitelist the same keys in the service's `listOrderBy` map.
 
 ---
 

@@ -295,6 +295,10 @@ export const decideClaimBodySchema = z.discriminatedUnion('decision', [
     /** A registered company: revoke its current team seats and invites */
     removeTeamMembers: z.boolean().default(true),
     note: optionalText(2000, 'Internal note'),
+    /** Approve although the GST registry says the GSTIN was never issued or isn't active */
+    registryOverride: z.boolean().default(false),
+    /** Why (kept in the claim's history) */
+    registryOverrideNote: optionalText(1000, 'Why you approve anyway'),
   }),
   z.object({
     decision: z.literal('REJECT'),

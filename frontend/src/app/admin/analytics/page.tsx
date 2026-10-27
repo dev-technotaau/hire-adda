@@ -40,6 +40,7 @@ import BarChart from '@/components/charts/BarChart';
 import PieChart from '@/components/charts/PieChart';
 import StatsChart from '@/components/charts/StatsChart';
 import { adminService } from '@/services/admin.service';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { advancedAnalyticsService } from '@/services/analytics.service';
 import { QUERY_KEYS } from '@/constants/config';
 import type { AnalyticsFilters } from '@/types/admin';
@@ -531,6 +532,112 @@ export default function AdminAnalyticsPage() {
     { key: 'overview' as const, label: 'Platform Overview' },
     { key: 'applications' as const, label: 'Applications & Hiring' },
     { key: 'advanced' as const, label: 'Advanced Intelligence (BigQuery)' },
+  ];
+
+  // ── Table columns ──
+  const thLeft = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
+  const thRight = 'px-4 py-3 text-right font-medium text-[var(--text-secondary)]';
+  type PeriodRow = (typeof analytics)[number];
+  const periodTotal = (key: 'registrations' | 'jobPostings' | 'applications') =>
+    function periodTotalCell(rows: PeriodRow[]) {
+      // Every row in: the page's totals; narrowed by search or a filter: what's shown
+      const sum =
+        rows.length === analytics.length ? totals[key] : rows.reduce((s, i) => s + i[key], 0);
+      // The change over the period only makes sense with every row in
+      return (
+        <>
+          {sum.toLocaleString()}
+          {deltas && rows.length === analytics.length && (
+            <span
+              className={`ml-2 inline-flex items-center gap-0.5 text-[10px] font-medium ${deltas[key] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+            >
+              {deltas[key] >= 0 ? (
+                <ArrowUpRight className="h-3 w-3" />
+              ) : (
+                <ArrowDownRight className="h-3 w-3" />
+              )}
+              {Math.abs(deltas[key])}%
+            </span>
+          )}
+        </>
+      );
+    };
+  const periodColumns: DataTableColumn<PeriodRow>[] = [
+    {
+      id: 'period',
+      header: 'Period',
+      value: (item) => item.period,
+      headerClassName: thLeft,
+      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
+      cell: (item) => item.period,
+      footer: () => 'Total',
+      footerClassName: 'px-4 py-3 text-[var(--text)]',
+    },
+    ...(
+      [
+        ['registrations', 'Registrations'],
+        ['jobPostings', 'Job Postings'],
+        ['applications', 'Applications'],
+      ] as const
+    ).map(
+      ([key, label]): DataTableColumn<PeriodRow> => ({
+        id: key,
+        header: label,
+        type: 'number',
+        filter: true,
+        value: (item) => item[key],
+        headerClassName: thRight,
+        cellClassName: 'px-4 py-3 text-right text-[var(--text-secondary)]',
+        cell: (item) => item[key].toLocaleString(),
+        footer: periodTotal(key),
+        footerClassName: 'px-4 py-3 text-right text-[var(--text)]',
+      }),
+    ),
+  ];
+  type StatusRow = (typeof statusTableData)[number];
+  const statusColumns: DataTableColumn<StatusRow>[] = [
+    {
+      id: 'status',
+      header: 'Status',
+      type: 'enum',
+      value: (row) => STATUS_LABELS[row.status] || row.status,
+      headerClassName: thLeft,
+      cellClassName: 'px-4 py-2.5',
+      cell: (row) => (
+        <div className="flex items-center gap-2">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: STATUS_COLORS[row.status] || '#6B7280' }}
+          />
+          <span className="font-medium text-[var(--text)]">
+            {STATUS_LABELS[row.status] || row.status}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: 'count',
+      header: 'Count',
+      type: 'number',
+      value: (row) => row.count,
+      headerClassName: thRight,
+      cellClassName: 'px-4 py-2.5 text-right text-[var(--text-secondary)]',
+      cell: (row) => row.count.toLocaleString(),
+    },
+    {
+      id: 'pct',
+      header: '%',
+      label: 'Share',
+      type: 'number',
+      value: (row) => Number(row.pct),
+      headerClassName: thRight,
+      cellClassName: 'px-4 py-2.5 text-right',
+      cell: (row) => (
+        <Badge variant="neutral" size="sm">
+          {row.pct}%
+        </Badge>
+      ),
+    },
   ];
 
   return (
@@ -1255,64 +1362,18 @@ export default function AdminAnalyticsPage() {
                   ))}
                 </div>
               ) : analytics.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)]">
-                        <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                          Period
-                        </th>
-                        <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                          Registrations
-                        </th>
-                        <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                          Job Postings
-                        </th>
-                        <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                          Applications
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)]">
-                      {analytics.map((item, idx) => (
-                        <tr key={idx} className="transition-colors hover:bg-[var(--bg-secondary)]">
-                          <td className="px-4 py-3 font-medium text-[var(--text)]">
-                            {item.period}
-                          </td>
-                          <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
-                            {item.registrations.toLocaleString()}
-                          </td>
-                          <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
-                            {item.jobPostings.toLocaleString()}
-                          </td>
-                          <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
-                            {item.applications.toLocaleString()}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="bg-[var(--bg-secondary)] font-semibold">
-                        <td className="px-4 py-3 text-[var(--text)]">Total</td>
-                        {(['registrations', 'jobPostings', 'applications'] as const).map((key) => (
-                          <td key={key} className="px-4 py-3 text-right text-[var(--text)]">
-                            {totals[key].toLocaleString()}
-                            {deltas && (
-                              <span
-                                className={`ml-2 inline-flex items-center gap-0.5 text-[10px] font-medium ${deltas[key] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
-                              >
-                                {deltas[key] >= 0 ? (
-                                  <ArrowUpRight className="h-3 w-3" />
-                                ) : (
-                                  <ArrowDownRight className="h-3 w-3" />
-                                )}
-                                {Math.abs(deltas[key])}%
-                              </span>
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  id="admin-analytics-periods"
+                  data={analytics}
+                  columns={periodColumns}
+                  rowKey={(item, idx) => `${item.period}-${idx}`}
+                  exportCsv="analytics-periods"
+                  searchPlaceholder="Search periods…"
+                  headRowClassName="border-b border-[var(--border)]"
+                  bodyClassName="divide-y divide-[var(--border)]"
+                  rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+                  footerRowClassName="bg-[var(--bg-secondary)] font-semibold"
+                />
               ) : (
                 <EmptyState
                   icon={BarChart3}
@@ -1567,53 +1628,17 @@ export default function AdminAnalyticsPage() {
                 {appStatsLoading ? (
                   <Skeleton variant="rect" height={280} />
                 ) : statusTableData.length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-[var(--border)]">
-                          <th className="px-4 py-3 text-left font-medium text-[var(--text-secondary)]">
-                            Status
-                          </th>
-                          <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                            Count
-                          </th>
-                          <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
-                            %
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border)]">
-                        {statusTableData.map((row) => (
-                          <tr
-                            key={row.status}
-                            className="transition-colors hover:bg-[var(--bg-secondary)]"
-                          >
-                            <td className="px-4 py-2.5">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="h-2.5 w-2.5 rounded-full"
-                                  style={{
-                                    backgroundColor: STATUS_COLORS[row.status] || '#6B7280',
-                                  }}
-                                />
-                                <span className="font-medium text-[var(--text)]">
-                                  {STATUS_LABELS[row.status] || row.status}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-right text-[var(--text-secondary)]">
-                              {row.count.toLocaleString()}
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <Badge variant="neutral" size="sm">
-                                {row.pct}%
-                              </Badge>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <DataTable
+                    id="admin-analytics-status"
+                    data={statusTableData}
+                    columns={statusColumns}
+                    rowKey={(row) => row.status}
+                    exportCsv="application-status-breakdown"
+                    search={false}
+                    headRowClassName="border-b border-[var(--border)]"
+                    bodyClassName="divide-y divide-[var(--border)]"
+                    rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
+                  />
                 ) : (
                   <EmptyState
                     icon={Target}
