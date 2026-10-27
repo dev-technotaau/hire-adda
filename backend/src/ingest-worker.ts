@@ -90,6 +90,10 @@ async function main(): Promise<void> {
     if (lock) void redis.set(INSTANCE_LOCK, lock, 'EX', 60, 'XX');
   }, 20_000);
 
+  // The engine reads its feature flags (enableJobIngestion) from Firebase
+  // Remote Config, which needs the Firebase app the API sets up at boot.
+  await import('./config/firebase');
+
   const [
     { registerHousekeeping, abortStuckRuns, engineSummary },
     { createIngestWorkers },

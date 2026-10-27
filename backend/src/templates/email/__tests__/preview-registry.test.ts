@@ -17,7 +17,7 @@ const TEMPLATES_DIR = path.resolve(__dirname, '..');
 const CONTROLLERS_DIR = path.resolve(__dirname, '../../../controllers');
 
 /** Exports in templates/email that aren't emails: helpers other code shares. */
-const NOT_TEMPLATES = new Set(['job.jobAlertHeadline']);
+const NOT_TEMPLATES = new Set(['job.jobAlertHeadline', 'assisted-hiring.callTime']);
 
 /** Rendered by emailLayout() and nothing else. */
 const LAYOUT_MARKERS = ['<!-- Logo Header -->', '<!-- Content Card -->', '<!-- Footer -->'];

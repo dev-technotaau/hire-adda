@@ -110,8 +110,10 @@ jobs:
           # See infra/docker/frontend.Dockerfile for the full rationale.
           # `next build` OOM'd here (exit 134, "Reached heap limit") because
           # removing the MaintenanceGate spinner means every route now renders
-          # its real component tree at build time instead of a stub.
-          NODE_OPTIONS: --max-old-space-size=4096
+          # its real component tree at build time instead of a stub. It passed
+          # 4 GB again on 27 Oct 2026; 6 GB matches the Dockerfile, whose build
+          # runs fine on the same runner in the container scan.
+          NODE_OPTIONS: --max-old-space-size=6144
           NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
           NEXT_PUBLIC_SOCKET_URL: http://localhost:5000
           NEXT_PUBLIC_APP_URL: http://localhost:3000
