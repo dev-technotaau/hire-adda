@@ -1066,7 +1066,7 @@ If lock renewal fails, the leader stops workers and Kafka consumers, flips to st
 
 #### 1.5.1 Browser to Next.js
 
-A page request hits Cloudflare, then `frontend-ingress`, then a frontend pod on port 3000. Before the page renders, `frontend/src/proxy.ts` runs — this file _is_ the Next.js middleware in Next 16 (it exports `proxy` and `config`; there is deliberately no `middleware.ts`). It:
+A page request hits Cloudflare, then `frontend-ingress`, then a frontend pod on port 3000. Before the page renders, `frontend/src/proxy.ts` runs — this file _is_ the Next.js middleware in Next 16 (it exports `proxy` and `config`; there is deliberately no `middleware.ts`). It answers 404 to any request carrying a `Next-Action` header: the app has no server actions, so such a request is a scanner probing for the server-action exploit. Otherwise it:
 
 1. Mints a per-request nonce (`Buffer.from(crypto.randomUUID()).toString('base64')`) and sets a full Content-Security-Policy using the nonce + `'strict-dynamic'` + `'unsafe-inline'` + host allowlist pattern, so CSP3 browsers trust the nonce and CSP2 browsers fall back to the allowlist. The allowlist enumerates GA4/GTM, Facebook, Firebase/Google sign-in, Cloudflare Turnstile and Insights, Razorpay checkout, Microsoft Clarity, LinkedIn Insight, Contentsquare, Pinterest, Reddit, X/Twitter, TikTok, Quora, Bing UET, Snap, PostHog and Adobe Launch. `frame-ancestors 'none'`, `report-uri` and `report-to csp-endpoint` both point at `${NEXT_PUBLIC_SOCKET_URL}/api/csp-report`.
 2. Sets `x-nonce` on the response so the root layout can read it via `headers()`.
@@ -1116,7 +1116,7 @@ On the client side the Axios interceptors handle three cases: mutating verbs (`p
 | 1   | `app.set('trust proxy', 'loopback, linklocal, uniquelocal')` | Every hop in front of the app is private (ingress-nginx, the internal nginx, the BFF), so `req.ip` is the visitor, as ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`                                                                                                                                                                                                                |
 | 2   | `httpMetrics()`                                              | `http_requests_total`, `http_request_duration_seconds` and `http_active_connections`, labelled `method`, `route` (the route pattern with its mount path, e.g. `/api/v1/jobs/:id`; `unmatched` when no route answered) and `status` (`499` when the client hangs up first). First, so responses from the WAF, the rate limiters and the webhooks are counted too; skips `/health` and `/metrics` |
 | 3   | `requestId()`                                                | Populates `req.id`, exposed as `X-Request-ID`                                                                                                                                                                                                                                                                                                                                                   |
-| 4   | `ddosProtection()`                                           | Redis sliding window: 1 s window, warn at 50 req/s, block at 100 req/s for 60 s (`ddos:rate:<ip>`, `ddos:block:<ip>`); `/health` exempt; no-ops if Redis is down                                                                                                                                                                                                                                |
+| 4   | `ddosProtection()`                                           | Redis sliding window: 1 s window, warn at 50 req/s, block at 100 req/s for 60 s (`ddos:rate:<ip>`, `ddos:block:<ip>`); `/health` and verified server renders exempt; no-ops if Redis is down                                                                                                                                                                                                    |
 | 5   | `waf()`                                                      | Blocks SQL-injection patterns (`UNION…SELECT`, `OR 1=1`, `; --`, `WAITFOR/BENCHMARK/SLEEP`), path traversal (`../`, `..\`, `%2e%2e%2f`, double-encoded), 17 exploit-probe prefixes (`/wp-admin`, `/wp-login`, `/phpmyadmin`, `/.env`, `/.git`, `/xmlrpc.php`, `/actuator`, `/cgi-bin`, …), and oversized headers (8 KB single / 32 KB total)                                                    |
 | 6   | `helmet()`                                                   | CSP (`default-src 'self'`, `frameAncestors 'none'`, `objectSrc 'none'`, `upgradeInsecureRequests`, `imgSrc` limited to self/data/`res.cloudinary.com`/`assets.hireadda.in`/`hireadda.in`, Turnstile in `scriptSrc`+`frameSrc`) and HSTS `maxAge: 31536000, includeSubDomains, preload`                                                                                                          |
 | 7   | `Reporting-Endpoints` header                                 | `csp-endpoint="/api/csp-report"`                                                                                                                                                                                                                                                                                                                                                                |
@@ -1126,7 +1126,7 @@ On the client side the Axios interceptors handle three cases: mutating verbs (`p
 | 11  | `GET /l/:code`                                               | Public WhatsApp short-link click recorder → 302 redirect, 404 on unknown code                                                                                                                                                                                                                                                                                                                   |
 | 12  | `/api/v1/webhooks/email`                                     | Open pixel, click redirect, RFC 8058 one-click unsubscribe; HMAC-signed tokens are the guard                                                                                                                                                                                                                                                                                                    |
 | 13  | `POST /api/v1/webhooks/sms/status`                           | Twilio delivery receipts with their own `express.urlencoded({ extended: false, limit: '16kb' })`; verified by `X-Twilio-Signature`                                                                                                                                                                                                                                                              |
-| 14  | `app.use('/api', apiLimiter)`                                | `RATE_LIMIT_WINDOW_MS` default 900 000 ms, `RATE_LIMIT_MAX_REQUESTS` default 100, Redis-backed with prefix `rl:api:`                                                                                                                                                                                                                                                                            |
+| 14  | `app.use('/api', apiLimiter)`                                | `RATE_LIMIT_WINDOW_MS` default 900 000 ms, `RATE_LIMIT_MAX_REQUESTS` default 100, Redis-backed with prefix `rl:api:`; skips verified server renders                                                                                                                                                                                                                                             |
 | 15  | `POST /api/v1/webhooks/razorpay`                             | `razorpayWebhookRawBody()` for HMAC; idempotent on `RazorpayWebhookEvent.razorpayEventId`                                                                                                                                                                                                                                                                                                       |
 | 16  | `POST /api/v1/whatsapp-proxy/:phoneNumberId/messages`        | Optional Chatwoot bridge, own `express.json({ limit: '256kb' })`, gated by `X-Bridge-Secret`                                                                                                                                                                                                                                                                                                    |
 | 17  | Body parsing                                                 | `express.json({ limit: '10kb' })`, `express.urlencoded({ extended: true, limit: '10kb' })`, `cookieParser()`                                                                                                                                                                                                                                                                                    |
@@ -10281,6 +10281,8 @@ Three middlewares compose on every public discovery route.
 #### `publicLimiter` and `searchLimiter`
 
 Both are `express-rate-limit` instances with `windowMs: 60_000`, `max: 60`, `standardHeaders: true`, `legacyHeaders: false`, and a Redis-backed store (`createRedisStore('pub')` and `createRedisStore('search')` respectively — separate prefixes so the two budgets are independent). `searchLimiter` additionally returns `{ status: 'fail', message: 'Too many search requests, please slow down.' }`.
+
+`publicLimiter`, `apiLimiter` and the DDoS guard skip the frontend's verified server-side renders (`isServerRender` in `utils/server-render.ts`: the BFF secret plus `x-bff-caller: server`, a header the BFF proxy never forwards from a browser). Renders come from a frontend pod's address rather than the visitor's, so before 27 Oct 2026 one pod's listing pages, sitemaps and feeds shared a single 60-a-minute budget. A 429 there rendered a listing with no jobs, which ISR then cached for five minutes.
 
 #### `cache({ ttl, keyGenerator, perUser, bypassParam })`
 
@@ -20854,8 +20856,8 @@ A NetworkPolicy can't do this job, because the ingress itself must reach `backen
 | Export                | Redis prefix        | Window                                               | Max                                             | Applied to                                                                              |
 | --------------------- | ------------------- | ---------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `authLimiter`         | `rl:auth:`          | `AUTH_RATE_LIMIT_WINDOW_MS` (default 300000 = 5 min) | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (env default 30) | `router.use(authLimiter)` in `routes/auth.routes.ts` — login, register, forgot-password |
-| `apiLimiter`          | `rl:api:`           | `RATE_LIMIT_WINDOW_MS` (default 900000 = 15 min)     | `RATE_LIMIT_MAX_REQUESTS` (default 100)         | `app.use('/api', apiLimiter)`                                                           |
-| `publicLimiter`       | `rl:pub:`           | 60 s                                                 | 60                                              | Public read-only endpoints                                                              |
+| `apiLimiter`          | `rl:api:`           | `RATE_LIMIT_WINDOW_MS` (default 900000 = 15 min)     | `RATE_LIMIT_MAX_REQUESTS` (default 100)         | `app.use('/api', apiLimiter)`; skips server renders                                     |
+| `publicLimiter`       | `rl:pub:`           | 60 s                                                 | 60                                              | Public read-only endpoints; skips server renders                                        |
 | `mfaLimiter`          | `rl:mfa:`           | 15 min                                               | 10                                              | `/auth/mfa/*` — brute-force defence on TOTP codes                                       |
 | `exportLimiter`       | `rl:export:`        | 1 h                                                  | 10                                              | Bulk CSV/XLSX and resume-ZIP export endpoints                                           |
 | `searchLimiter`       | `rl:search:`        | 60 s                                                 | 60                                              | `/search` routes, autocomplete, suggestions                                             |
@@ -33003,7 +33005,7 @@ Job and company links are _prerendered_ at `moderate` eagerness (hover/pointerdo
 
 ### 22.3 The middleware: `src/proxy.ts`
 
-**Next.js 16 renamed the middleware entry point.** In this codebase the middleware lives at `frontend/src/proxy.ts`, exports a function named `proxy` and a `config` object, and there is no `middleware.ts` — creating one would do nothing. `src/proxy.ts` is the active, deployed middleware and it does two jobs on every request: it mints and attaches the Content-Security-Policy, and it performs cookie-based route gating.
+**Next.js 16 renamed the middleware entry point.** In this codebase the middleware lives at `frontend/src/proxy.ts`, exports a function named `proxy` and a `config` object, and there is no `middleware.ts` — creating one would do nothing. `src/proxy.ts` is the active, deployed middleware and it does two jobs on every request: it mints and attaches the Content-Security-Policy, and it performs cookie-based route gating. Before either, it answers 404 to any request carrying a `Next-Action` header. The app has no server actions, so such a request is a scanner probing for the server-action exploit, and turning it away here keeps Next from trying to decode it (each attempt used to log "The Server Reference ID did not match the expected format").
 
 #### 22.3.1 Per-request CSP nonce
 
@@ -53795,6 +53797,7 @@ The migration runs as a one-shot pod from the _exact image being deployed_, so t
         "name": "migrate",
         "image": "ghcr.io/dev-technotaau/hire-adda-backend:<sha>",
         "command": ["npx", "prisma", "migrate", "deploy"],
+        "resources": { "requests": { "cpu": "100m", "memory": "256Mi" } },
         "envFrom": [
           { "secretRef": { "name": "backend-secrets" } },
           { "configMapRef": { "name": "backend-config" } }
@@ -53812,7 +53815,7 @@ The migration runs as a one-shot pod from the _exact image being deployed_, so t
 }
 ```
 
-Invoked via `kubectl run prisma-migrate-$(date +%s) --restart=Never --rm -i --image-pull-policy=Always --labels="app=backend" --timeout=120s`. The explicit `securityContext` is mandatory because the `hire-adda` namespace enforces the **Restricted** Pod Security Admission profile; a pod without it is rejected outright. The `--rm -i` pair streams migration output back, and each line is re-logged with a `[migrate]` prefix.
+Invoked via `kubectl run prisma-migrate-$(date +%s) --restart=Never --rm -i --image-pull-policy=Always --labels="app=backend,app.kubernetes.io/component=prisma-migrate" --timeout=120s`. `app=backend` is the label the Postgres NetworkPolicy admits, which also puts the pod under the backend HPA's selector; the resource requests let the HPA keep computing utilization while it runs (without them it logged "missing request for cpu/memory" on every deploy), and finished migrate pods are deleted before and after. The explicit `securityContext` is mandatory because the `hire-adda` namespace enforces the **Restricted** Pod Security Admission profile; a pod without it is rejected outright. The `--rm -i` pair streams migration output back, and each line is re-logged with a `[migrate]` prefix.
 
 The whole thing is retried up to **3 attempts with a 10-second gap**. If all three fail:
 
@@ -55228,6 +55231,13 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     const logData = `${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms [${req.id}]`;
     if (res.statusCode >= 500) logger.error(logData);
+    else if (
+      res.statusCode === 401 &&
+      (req.method === 'GET' || req.path === '/api/v1/auth/refresh-token')
+    )
+      logger.info(logData); // an expired access token before the BFF's refresh, or an ended session
+    else if (res.statusCode === 404 && !req.path.startsWith('/api/'))
+      logger.debug(logData); // scanners trying paths the API doesn't have
     else if (res.statusCode >= 400) logger.warn(logData);
     else logger.info(logData);
   });
@@ -55235,7 +55245,7 @@ app.use((req, res, next) => {
 });
 ```
 
-Every request line therefore carries the correlation ID `req.id` (from the request-id middleware) and its duration, and its severity tracks the status class — so `{app="backend"} |= "500"` in Loki and a `level:error` filter in OpenSearch both find failures without a regex on the status field. Morgan (`morgan('dev')` piped into `logger.debug`) is added **only** when `NODE_ENV === 'development'`; production never double-logs.
+Every request line therefore carries the correlation ID `req.id` (from the request-id middleware) and its duration, and its severity tracks the status class, with two exceptions since 27 Oct 2026: a 401 on a `GET` or on the refresh endpoint is routine (info; failed sign-ins and refused writes stay warnings), and a 404 outside `/api/` is a scanner (debug, dropped in production) — so `{app="backend"} |= "500"` in Loki and a `level:error` filter in OpenSearch both find failures without a regex on the status field. Morgan (`morgan('dev')` piped into `logger.debug`) is added **only** when `NODE_ENV === 'development'`; production never double-logs.
 
 #### 34.9.2 Fluent Bit — the Kubernetes shipping path
 

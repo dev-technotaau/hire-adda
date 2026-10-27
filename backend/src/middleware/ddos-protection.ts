@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
+import { isServerRender } from '../utils/server-render';
 
 const WINDOW_SECONDS = 1;
 const WARN_THRESHOLD = 50; // requests per second before warning
@@ -10,12 +11,14 @@ const BLOCK_DURATION = 60; // seconds to block an IP after threshold breach
 /**
  * App-level DDoS protection using Redis sliding window counters.
  * Tracks request rate per IP and blocks abusive clients.
- * Health check endpoints are exempt.
+ * Health check endpoints are exempt, and so are the frontend's server-side
+ * renders: they all come from a frontend pod's address, and a block would
+ * fail that pod's every page for a minute.
  */
 export const ddosProtection = () => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    // Exempt health checks
-    if (req.path.startsWith('/health')) {
+    // Exempt health checks and server-side renders
+    if (req.path.startsWith('/health') || isServerRender(req)) {
       return next();
     }
 

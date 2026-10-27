@@ -353,6 +353,12 @@ function getRoleFromToken(token: string): string | null {
 }
 
 export function proxy(request: NextRequest) {
+  // The app has no server actions, so a request naming one is a scanner probing
+  // for the server-action exploit: turn it away before Next tries to decode it.
+  if (request.headers.has('next-action')) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   const { pathname } = request.nextUrl;
 
   // Allow static assets, API routes, etc.

@@ -243,9 +243,10 @@ apply_grafana_dashboards() {
 
 # ── Prisma Migrations ──
 # Migrate pods carry app=backend because the Postgres NetworkPolicy only admits
-# that label, which also puts them under the backend HPA's selector. `kubectl run
-# --rm` skips its cleanup when the attach fails, and a leftover finished pod (no
-# resource requests) stops the HPA computing utilization. Running pods are left alone.
+# that label, which also puts them under the backend HPA's selector. The container
+# sets resource requests so the HPA can still compute utilization while it runs.
+# `kubectl run --rm` skips its cleanup when the attach fails, so leftover finished
+# pods are deleted before and after. Running pods are left alone.
 cleanup_migrate_pods() {
   local phase
   for phase in Succeeded Failed; do
@@ -306,6 +307,7 @@ run_migrations() {
             "name": "migrate",
             "image": "'"$image"'",
             "command": ["npx", "prisma", "migrate", "deploy"],
+            "resources": {"requests": {"cpu": "100m", "memory": "256Mi"}},
             "envFrom": [
               {"secretRef": {"name": "backend-secrets"}},
               {"configMapRef": {"name": "backend-config"}}

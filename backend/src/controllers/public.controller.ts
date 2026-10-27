@@ -20,28 +20,11 @@ import {
   getCompanyJobs,
 } from '../services/public-companies.service';
 import { BadRequestError } from '../exceptions';
-import { bffSecretMatches } from '../config/csrf';
+import { isServerRender } from '../utils/server-render';
 import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
 
 function isAuthenticated(req: Request): boolean {
   return Boolean((req as any).user?.id);
-}
-
-/**
- * A server-side render by the Next.js frontend (listing and landing pages,
- * feeds, sitemaps): it carries the BFF secret AND says it is the server with
- * `x-bff-caller: server`. The secret alone proves nothing here — the BFF proxy
- * adds it to every browser call it forwards — but the proxy never forwards
- * `x-bff-caller`, so a browser can't claim to be a render.
- *
- * Renders see past the guest result cap and may ask for bigger pages (task
- * 0.9), but get no signed-in detail: what they fetch is shown to everyone.
- */
-export function isServerRender(req: Request): boolean {
-  return (
-    req.headers['x-bff-caller'] === 'server' &&
-    bffSecretMatches(req.headers['x-bff-secret'] as string | undefined)
-  );
 }
 
 /** Which version of a public list a request gets: signed in, server render or guest. */

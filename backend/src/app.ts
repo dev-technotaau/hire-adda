@@ -250,6 +250,16 @@ app.use((req: Request, res: Response, next) => {
     const logData = `${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms [${req.id}]`;
     if (res.statusCode >= 500) {
       logger.error(logData);
+    } else if (
+      res.statusCode === 401 &&
+      (req.method === 'GET' || req.path === '/api/v1/auth/refresh-token')
+    ) {
+      // An access token that expired before the BFF refreshed it, or a session
+      // that ended: routine. Failed sign-ins and refused writes stay warnings.
+      logger.info(logData);
+    } else if (res.statusCode === 404 && !req.path.startsWith('/api/')) {
+      // Scanners trying paths the API doesn't have (/login, /wp-admin...)
+      logger.debug(logData);
     } else if (res.statusCode >= 400) {
       logger.warn(logData);
     } else {

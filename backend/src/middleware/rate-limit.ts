@@ -2,6 +2,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { env } from '../config/env';
 import { redis } from '../config/redis';
+import { isServerRender } from '../utils/server-render';
 
 /**
  * Create a fresh RedisStore instance for each limiter.
@@ -41,6 +42,8 @@ export const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   store: createRedisStore('api'),
+  // The frontend's server-side renders share a pod's address, not the visitor's
+  skip: (req) => isServerRender(req),
   message: {
     status: 'fail',
     message: 'Too many requests, please try again later.',
@@ -57,6 +60,9 @@ export const publicLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   store: createRedisStore('pub'),
+  // Listing pages, sitemaps and feeds render through here; a 429 left them
+  // showing no jobs (and cached that way)
+  skip: (req) => isServerRender(req),
 });
 
 /**
