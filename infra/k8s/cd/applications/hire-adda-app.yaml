@@ -31,6 +31,7 @@ spec:
       - CreateNamespace=false
       - PrunePropagationPolicy=foreground
       - PruneLast=true
+      - RespectIgnoreDifferences=true # syncs leave the ignored fields below as they are
     retry:
       limit: 3
       backoff:
@@ -42,6 +43,10 @@ spec:
       kind: Deployment
       jsonPointers:
         - /spec/replicas # HPA manages replicas + deploy-k8s.sh scales to 0
+    - group: argoproj.io
+      kind: Rollout
+      jsonPointers:
+        - /spec/replicas # backend-hpa and frontend-hpa scale these; self-heal used to reset them to 2
     - group: ''
       kind: Service
       name: backend-canary

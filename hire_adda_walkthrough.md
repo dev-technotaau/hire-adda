@@ -51517,7 +51517,7 @@ Seven ArgoCD `Application` objects, all defined in
 | `hire-adda-mail-tls`   | `infra/k8s/mail-tls`   | `mail-tls`                             | `false`           | Certificate + host cert-sync CronJob                                                                                                             |
 | `hire-adda-backup`     | `infra/k8s/backup`     | `velero`                               | `false`           | excludes `{*-values.yaml}`                                                                                                                       |
 
-The main `hire-adda` Application carries five `ignoreDifferences` entries, without which
+The main `hire-adda` Application carries six `ignoreDifferences` entries, without which
 ArgoCD would fight the autoscaler and the Rollouts controller in a loop:
 
 ```yaml
@@ -51526,6 +51526,10 @@ ignoreDifferences:
     kind: Deployment
     jsonPointers:
       - /spec/replicas # HPA manages replicas + deploy-k8s.sh scales to 0
+  - group: argoproj.io
+    kind: Rollout
+    jsonPointers:
+      - /spec/replicas # backend-hpa and frontend-hpa scale these; self-heal used to reset them to 2
   - group: ''
     kind: Service
     name: backend-canary
@@ -53960,27 +53964,30 @@ Threaded through every function. Locking, state writes, Grafana annotations, mig
 
 All seven live in `infra/k8s/cd/applications/hire-adda-app.yaml` as a multi-document YAML, all in `project: default`, all sourced from `https://github.com/dev-technotaau/hire-adda.git` at `targetRevision: main`, all with `directory.recurse: true`, and all with an identical retry policy: `limit: 3`, backoff `duration: 5s`, `factor: 2`, `maxDuration: 3m`.
 
-| Application            | Source path            | Destination namespace                  | Sync policy                                                     | Notes                                                                                                                                                                                                                                                                              |
-| ---------------------- | ---------------------- | -------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hire-adda`            | `infra/k8s/apps`       | `hire-adda`                            | automated, `prune: true`, `selfHeal: true`, `allowEmpty: false` | The main app: backend, frontend, postgres, redis, opensearch, kafka, nginx, roundcube, cronjobs. Carries a `resources-finalizer.argocd.argoproj.io` finalizer and `ignoreDifferences`. Sync options `CreateNamespace=false`, `PrunePropagationPolicy=foreground`, `PruneLast=true` |
-| `hire-adda-monitoring` | `infra/k8s/monitoring` | `monitoring`                           | automated, prune, selfHeal                                      | `exclude: '{*-values.yaml,grafana-dashboards/*.json}'` — Helm values and raw Grafana JSON are not Kubernetes resources; dashboard ConfigMaps are created by Ansible instead                                                                                                        |
-| `hire-adda-security`   | `infra/k8s/security`   | `hire-adda`                            | automated, prune, selfHeal                                      | NetworkPolicies + SealedSecrets                                                                                                                                                                                                                                                    |
-| `hire-adda-ingress`    | `infra/k8s/ingress`    | _(none — resources declare their own)_ | automated, prune, selfHeal                                      | Resources span `hire-adda`, `ingress-nginx` and cluster scope, so no destination namespace is set                                                                                                                                                                                  |
-| `hire-adda-logging`    | `infra/k8s/logging`    | `logging`                              | automated, prune, selfHeal                                      | `CreateNamespace=true` (the only app that creates its namespace); `exclude: '{*-values.yaml}'`                                                                                                                                                                                     |
-| `hire-adda-mail-tls`   | `infra/k8s/mail-tls`   | `mail-tls`                             | automated, prune, selfHeal                                      | cert-manager Certificate issued via DNS-01 (Cloudflare) plus a CronJob mirroring the Secret onto the host so docker-mailserver, which runs outside K8s, picks up renewals                                                                                                          |
-| `hire-adda-backup`     | `infra/k8s/backup`     | `velero`                               | automated, prune, selfHeal                                      | Velero schedules; `exclude: '{*-values.yaml}'`                                                                                                                                                                                                                                     |
+| Application            | Source path            | Destination namespace                  | Sync policy                                                     | Notes                                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ---------------------- | -------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hire-adda`            | `infra/k8s/apps`       | `hire-adda`                            | automated, `prune: true`, `selfHeal: true`, `allowEmpty: false` | The main app: backend, frontend, postgres, redis, opensearch, kafka, nginx, roundcube, cronjobs. Carries a `resources-finalizer.argocd.argoproj.io` finalizer and `ignoreDifferences`. Sync options `CreateNamespace=false`, `PrunePropagationPolicy=foreground`, `PruneLast=true`, `RespectIgnoreDifferences=true` |
+| `hire-adda-monitoring` | `infra/k8s/monitoring` | `monitoring`                           | automated, prune, selfHeal                                      | `exclude: '{*-values.yaml,grafana-dashboards/*.json}'` — Helm values and raw Grafana JSON are not Kubernetes resources; dashboard ConfigMaps are created by Ansible instead                                                                                                                                         |
+| `hire-adda-security`   | `infra/k8s/security`   | `hire-adda`                            | automated, prune, selfHeal                                      | NetworkPolicies + SealedSecrets                                                                                                                                                                                                                                                                                     |
+| `hire-adda-ingress`    | `infra/k8s/ingress`    | _(none — resources declare their own)_ | automated, prune, selfHeal                                      | Resources span `hire-adda`, `ingress-nginx` and cluster scope, so no destination namespace is set                                                                                                                                                                                                                   |
+| `hire-adda-logging`    | `infra/k8s/logging`    | `logging`                              | automated, prune, selfHeal                                      | `CreateNamespace=true` (the only app that creates its namespace); `exclude: '{*-values.yaml}'`                                                                                                                                                                                                                      |
+| `hire-adda-mail-tls`   | `infra/k8s/mail-tls`   | `mail-tls`                             | automated, prune, selfHeal                                      | cert-manager Certificate issued via DNS-01 (Cloudflare) plus a CronJob mirroring the Secret onto the host so docker-mailserver, which runs outside K8s, picks up renewals                                                                                                                                           |
+| `hire-adda-backup`     | `infra/k8s/backup`     | `velero`                               | automated, prune, selfHeal                                      | Velero schedules; `exclude: '{*-values.yaml}'`                                                                                                                                                                                                                                                                      |
 
 `selfHeal: true` on all seven is what makes the cluster continuously converge: a hand-edit on the node is reverted within minutes unless it is also committed to Git.
 
 #### 33.9.3 `ignoreDifferences` on the main app
 
-Five entries prevent ArgoCD from fighting the controllers that legitimately mutate live resources:
+Six entries prevent ArgoCD from fighting the controllers that legitimately mutate live resources:
 
 ```yaml
 ignoreDifferences:
   - group: apps
     kind: Deployment
     jsonPointers: [/spec/replicas] # HPA manages replicas + deploy-k8s.sh scales to 0
+  - group: argoproj.io
+    kind: Rollout
+    jsonPointers: [/spec/replicas] # backend-hpa and frontend-hpa scale these
   - group: ''
     kind: Service
     name: backend-canary
@@ -54000,6 +54007,8 @@ ignoreDifferences:
 ```
 
 Without these, every canary step would show the app as OutOfSync and `selfHeal` would try to rewrite the selector mid-rollout.
+
+The Rollout entry, with the sync option `RespectIgnoreDifferences=true` (so a deploy's sync leaves the replica count alone too), was added on 27 Oct 2026. Until then only Deployments' replicas were ignored, but the backend and frontend are Rollouts pinned to `replicas: 2`, so every time an HPA scaled one to 3, self-heal reset it to 2 and the HPA scaled it up again: 55 times in 14 hours for the frontend, each one starting and killing a pod on a node with 92% of its memory reserved. The Application manifests in `infra/k8s/cd/applications/` are applied by hand with `kubectl apply` (first by the Ansible bootstrap), not by Argo CD, so a change there needs that apply.
 
 #### 33.9.4 The repository credential and the bootstrap directory
 
