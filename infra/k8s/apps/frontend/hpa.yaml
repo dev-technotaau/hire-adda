@@ -1,5 +1,7 @@
 # ============================================================
 # Frontend — Horizontal Pod Autoscaler
+# On 16GB VPS: max 2 replicas, for the same reason as backend-hpa
+# (a canary at 3 needs room for 3 stable + 2 new pods).
 # ============================================================
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -14,7 +16,7 @@ spec:
     kind: Rollout
     name: frontend
   minReplicas: 2
-  maxReplicas: 3
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:

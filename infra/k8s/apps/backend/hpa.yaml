@@ -1,6 +1,8 @@
 # ============================================================
 # Backend API — Horizontal Pod Autoscaler
-# On 16GB VPS: max 2 replicas (during canary deploys)
+# On 16GB VPS: max 2 replicas. A canary keeps every stable pod and adds
+# new ones; at 3 the second new pod found no room and the 28 Oct 2026
+# rollout stuck at 50% while the node thrashed.
 # ============================================================
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -15,7 +17,7 @@ spec:
     kind: Rollout
     name: backend
   minReplicas: 2
-  maxReplicas: 3
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:
