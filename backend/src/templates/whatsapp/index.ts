@@ -223,7 +223,8 @@ export const jobMatchWhatsapp = (
  */
 export const jobMatchDigestWhatsapp = (
   name: string,
-  totalCount: number,
+  /** How many, e.g. 12, or "20+" when more may match than were counted */
+  totalCount: number | string,
   topJobs: Array<{ title: string; company: string }>,
   link: string
 ): WhatsappTemplate => {

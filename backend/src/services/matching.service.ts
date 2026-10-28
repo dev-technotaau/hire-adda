@@ -42,6 +42,18 @@ interface JobMatch {
   companyName: string;
 }
 
+/** The most jobs one `findMatchingJobs` search returns: the best ones */
+export const MATCHING_JOBS_LIMIT = 20;
+
+/**
+ * Whether more jobs may match than a search returned: it came back full and
+ * even its weakest job passed `minScore`, so the next ones might too. The
+ * match digest then says "20+" rather than a count that stops at the limit.
+ */
+export function mayHaveMoreMatches(found: Array<{ score: number }>, minScore: number): boolean {
+  return found.length >= MATCHING_JOBS_LIMIT && found.every((m) => m.score >= minScore);
+}
+
 /**
  * Matching Engine — 13-dimension weighted scoring
  *
@@ -474,7 +486,7 @@ class MatchingService {
     try {
       const result = await (elasticClient.search as any)({
         index: ELASTIC_INDICES.JOBS,
-        size: 20,
+        size: MATCHING_JOBS_LIMIT,
         query: {
           function_score: {
             query: baseQuery,

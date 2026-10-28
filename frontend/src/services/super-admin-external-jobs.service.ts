@@ -1,6 +1,7 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import type {
+  ActivateReadyResult,
   Analytics,
   AnalyticsFilter,
   BlocklistEntry,
@@ -153,6 +154,17 @@ async function blob(path: string, params?: Params): Promise<Blob> {
   return (await api.get(p(path), { params: toQuery(params), responseType: 'blob' })).data as Blob;
 }
 
+type BoardFilter = {
+  sourceId?: string;
+  routeId?: string;
+  status?: BoardStatus[];
+  q?: string;
+  discoveredVia?: string;
+  postsForOthers?: 'yes' | 'no';
+  consent?: 'yes' | 'no';
+  sort?: 'discovered' | 'name' | 'india' | 'lastRun';
+};
+
 /** A page of a list, and the column its table is sorted by (if any). */
 type PageQuery = {
   page?: number;
@@ -224,6 +236,8 @@ export const xjService = {
     },
   ) => post<RunStarted>(`/sources/${id}/run`, body),
   activateSource: (id: string) => post<JobSource>(`/sources/${id}/activate`),
+  /** Activate every draft source whose dry run passed; dry-run the others that can run */
+  activateReadySources: () => post<ActivateReadyResult>('/sources/activate-ready'),
   pauseSource: (id: string, body: { until?: string | null; reason?: string } = {}) =>
     post<JobSource>(`/sources/${id}/pause`, body),
   resumeSource: (id: string) => post<JobSource>(`/sources/${id}/resume`),
@@ -248,18 +262,10 @@ export const xjService = {
     post<InboundResult>(`/sources/${id}/manual-jobs`, body),
 
   // ── Boards and discovery ──
-  boards: (
-    f: PageQuery & {
-      sourceId?: string;
-      routeId?: string;
-      status?: BoardStatus[];
-      q?: string;
-      discoveredVia?: string;
-      postsForOthers?: 'yes' | 'no';
-      consent?: 'yes' | 'no';
-      sort?: 'discovered' | 'name' | 'india' | 'lastRun';
-    } = {},
-  ) => get<Paged<BoardListItem> & { statusCounts: Counts }>('/boards', f),
+  boards: (f: PageQuery & BoardFilter = {}) =>
+    get<Paged<BoardListItem> & { statusCounts: Counts }>('/boards', f),
+  /** Every board matching the filter (up to 5,000), for "Approve all" */
+  boardIds: (f: BoardFilter = {}) => get<{ ids: string[]; total: number }>('/boards/ids', f),
   board: (id: string) => get<BoardDetail>(`/boards/${id}`),
   createBoard: (body: {
     sourceId: string;

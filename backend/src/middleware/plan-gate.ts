@@ -39,7 +39,10 @@ import type { ResourceUnit } from '@prisma/client';
 export interface PlanGateOptions {
   /** Feature keys (`feature.*`). User must possess ALL by default — set `requireAll=false` for any-of. */
   require: string[];
-  /** Optional resource that must have at least N remaining (check-only). */
+  /**
+   * Optional resource that must have at least N remaining (check-only).
+   * Skipped when the plan makes the unit unlimited (`UNLIMITED_FEATURE`).
+   */
   minResource?: { unit: ResourceUnit; amount: number };
   /**
    * Pre-decrement quota inside a row-locked transaction. On 4xx/5xx
@@ -61,6 +64,22 @@ declare module 'express-serve-static-core' {
     /** Rollback the gate's pre-decrement (set by `consume:` mode). */
     planGateRollback?: () => Promise<void>;
   }
+}
+
+/**
+ * Features that make a resource unmetered. A plan holding one (CV Enterprise:
+ * search and unlocks) may have no credit pool for that unit, and the services
+ * don't charge it, so `minResource` mustn't ask for credits it never spends.
+ */
+const UNLIMITED_FEATURE: Partial<Record<ResourceUnit, string>> = {
+  SEARCH_RESULT: 'feature.search_unlimited',
+  CV_UNLOCK: 'feature.cv_unlock_unlimited',
+  APPLICATIONS: 'feature.unlimited_applications',
+};
+
+function isUnlimited(snapshot: EntitlementSnapshot, unit: ResourceUnit): boolean {
+  const key = UNLIMITED_FEATURE[unit];
+  return key !== undefined && snapshot.features[key] === true;
 }
 
 export function planGate(opts: PlanGateOptions): RequestHandler {
@@ -110,7 +129,7 @@ export function planGate(opts: PlanGateOptions): RequestHandler {
       );
     }
 
-    if (opts.minResource) {
+    if (opts.minResource && !isUnlimited(snapshot, opts.minResource.unit)) {
       const res = snapshot.resources[opts.minResource.unit];
       const remaining = res?.totalRemaining ?? 0;
       if (remaining < opts.minResource.amount) {

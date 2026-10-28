@@ -8,6 +8,7 @@ import { DisputeStatus, type Dispute } from '@prisma/client';
 import { NotFoundError } from '../exceptions';
 import logger from '../config/logger';
 import type { RazorpayWebhookPayload } from './razorpay-webhook.service';
+import { workItem } from './staff-work-items';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 
 interface RazorpayDisputeEntity {
@@ -116,6 +117,7 @@ async function notifySuperAdminsOfDispute(
         type: 'WARNING',
         category: 'billing',
         link: `/super-admin/billing/disputes/${entity.id}`,
+        metadata: workItem('dispute', entity.id),
         channels: ['in_app', 'email', 'fcm', 'whatsapp'],
       })
       .catch(() => {});

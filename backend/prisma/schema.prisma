@@ -3157,6 +3157,8 @@ enum BillingNotificationKind {
   REFUND_REQUESTED
   REFUND_REJECTED
   REFUND_PROCESSED
+  /// Razorpay couldn't complete a refund (the customer is told; billing retries)
+  REFUND_FAILED
   CUSTOM_PLAN_OFFER
   FRAUD_ALERT
   QUOTE_RECEIVED

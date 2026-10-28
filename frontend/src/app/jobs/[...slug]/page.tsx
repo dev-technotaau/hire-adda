@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { jobSlugTag } from '@/lib/cache-tags';
+import { htmlToText } from '@/lib/html-text';
 import { serverRenderHeaders } from '@/lib/server-api';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
@@ -36,23 +38,26 @@ export const revalidate = 300;
 /** A landing page with fewer jobs than this is thin: out of the index (task 1.20). */
 const MIN_LANDING_JOBS_TO_INDEX = 5;
 
+/**
+ * The job, or null when the API says it doesn't exist or no longer takes
+ * applications (a 404); any other failure throws (an error page, not "not
+ * found" for a live job).
+ */
 async function fetchJobBySlug(slug: string): Promise<PublicJobDetailResult | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/jobs/${encodeURIComponent(slug)}`, {
-      // A minute, not five: a job its source closed should leave quickly
-      // (task 1.18). The backend's own cache is purged on every change.
-      next: { revalidate: 60 },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return body?.data ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${apiBase}/public/jobs/${encodeURIComponent(slug)}`, {
+    // A job its source closed should leave quickly (task 1.18): the tag drops
+    // it within seconds of the change, as the backend's own cache is
+    // (cache-handler.cjs); the minute is the fallback without the shared cache.
+    next: { revalidate: 60, tags: [jobSlugTag(slug)] },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Job "${slug}": the API answered ${res.status}`);
+  const body = await res.json();
+  return body?.data ?? null;
 }
 
 /**
@@ -154,7 +159,7 @@ export async function generateMetadata({
     const metadata = buildMetadata({
       title: `${j.title} at ${j.company?.companyName ?? 'Hire Adda'}`,
       description:
-        j.description?.replace(/<[^>]+>/g, '').slice(0, 160) ??
+        (j.description != null ? htmlToText(j.description).slice(0, 160) : undefined) ??
         (external
           ? `${j.title} at ${j.company?.companyName ?? 'the employer'}. Apply on the employer's site.`
           : `Apply for ${j.title} at ${j.company?.companyName ?? 'Hire Adda'}${j.company?.isVerified ? ' — verified employer' : ''}.`),
@@ -242,8 +247,9 @@ export default async function JobsCatchAllPage({
         url: `/jobs/${match.fullSlug}`,
         name: `${data.job.title} at ${data.job.company?.companyName ?? 'Hire Adda'}`,
         description:
-          data.job.description?.replace(/<[^>]+>/g, '').slice(0, 160) ??
-          `Apply for ${data.job.title} on Hire Adda`,
+          (data.job.description != null
+            ? htmlToText(data.job.description).slice(0, 160)
+            : undefined) ?? `Apply for ${data.job.title} on Hire Adda`,
         speakableCssSelectors: ['h1', '[data-speakable]'],
       }),
       ...(withJobPosting

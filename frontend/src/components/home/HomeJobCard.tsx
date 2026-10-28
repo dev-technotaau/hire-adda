@@ -30,6 +30,7 @@ import Button from '@/components/ui/Button';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
+import { htmlToText } from '@/lib/html-text';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { candidateApplyHref } from '@/lib/job-apply';
 import { analytics } from '@/lib/analytics/track';
@@ -205,7 +206,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
       {/* Description */}
       {job.description && (
         <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          {truncate(job.description.replace(/<[^>]+>/g, ''), 160)}
+          {truncate(htmlToText(job.description), 160)}
         </p>
       )}
 

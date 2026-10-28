@@ -25,6 +25,7 @@ import {
 import { prisma } from '../config/prisma';
 import { AppError, BadRequestError, NotFoundError } from '../exceptions';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
+import { blocksCompany } from '../utils/blocked-companies';
 import {
   getAssistedHiringSettings,
   updateAssistedHiringSettings,
@@ -350,18 +351,8 @@ export async function listSpecialists() {
 // One request in full
 // =====================================================================
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
-
-/** Whether a candidate listed this company among those to keep away from. */
-export function blocksCompany(blockedCompanies: string[], companyName: string | null | undefined) {
-  if (!companyName) return false;
-  const company = norm(companyName);
-  if (!company) return false;
-  return blockedCompanies.some((b) => {
-    const n = norm(b);
-    return n.length >= 3 && (company.includes(n) || n.includes(company));
-  });
-}
+// Shared with a job's matched candidates (utils/blocked-companies.ts)
+export { blocksCompany };
 
 export async function getRequestDetail(id: string) {
   const settings = await getAssistedHiringSettings();

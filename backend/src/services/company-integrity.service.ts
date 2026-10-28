@@ -28,6 +28,7 @@ import {
 import { frontendUrl } from './company-claim-notify';
 import { notifyIntegrityReviewers, sendIntegrityEmail, tellUser } from './company-integrity-notify';
 import { getIntegritySettings } from './company-integrity-settings.service';
+import { workItem } from './staff-work-items';
 import {
   LEGAL_REASONS,
   NAME_REASONS,
@@ -1540,7 +1541,11 @@ export async function confirmUnclaimedMatch(userId: string, matchId: string) {
       message:
         'The employer confirmed the unclaimed page is their company. Merge it from Company Integrity → Unclaimed pages.',
       link: '/super-admin/company-integrity?tab=matches',
-      metadata: { matchId: match.id, companyId: company.id },
+      metadata: {
+        matchId: match.id,
+        companyId: company.id,
+        ...workItem('company-match', match.id),
+      },
     }).catch(() => {});
   }
   return { confirmed: true };

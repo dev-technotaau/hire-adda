@@ -26,6 +26,7 @@ import type {
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../exceptions';
 import logger from '../config/logger';
 import { moderateReviewBody, isDetailedBody } from './text-moderation.service';
+import { workItem } from './staff-work-items';
 import { enqueueReviewAggregateRefresh } from '../jobs/review-aggregate.queue';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -1169,7 +1170,7 @@ async function notifySuperAdminsOfFlag(reviewId: string): Promise<void> {
         type: 'WARNING' as const,
         category: 'review_auto_flagged',
         link: `/super-admin/reviews?focus=${reviewId}`,
-        metadata: { reviewId },
+        metadata: { reviewId, ...workItem('flagged-review', reviewId) },
         channels: ['in_app'],
       })
       .catch(() => {});

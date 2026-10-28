@@ -137,6 +137,13 @@ export function useSocket() {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.LIST });
       });
 
+      // Someone else dealt with work these notifications asked for: they were
+      // marked read (backend services/staff-work-items.ts). Quietly reload.
+      newSocket.on('notifications:changed', () => {
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.UNREAD_COUNT });
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.LIST });
+      });
+
       newSocket.on('application_update', () => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.APPLIED });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.LIST });

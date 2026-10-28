@@ -26,6 +26,7 @@ import {
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { workItem } from './staff-work-items';
 
 // =====================================================================
 // Submit a quote (employer-facing)
@@ -107,6 +108,7 @@ async function notifySuperAdminsOfQuote(quote: QuoteRequest): Promise<void> {
         type: 'INFO',
         category: 'billing',
         link: `/super-admin/billing/quotes/${quote.id}`,
+        metadata: workItem('quote', quote.id),
         channels: ['in_app', 'email', 'fcm', 'whatsapp'],
       })
       .catch((err) => logger.error('Quote notification failed', { adminId: admin.id, err }));

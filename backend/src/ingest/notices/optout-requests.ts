@@ -8,6 +8,7 @@ import { optOutRequestConfirmEmail } from '../../templates/email/external-jobs';
 import { makeToken, readToken } from './tokens';
 import { consentBoard, optOutBoard, optOutEmployer } from './notices';
 import { notifyAdmins } from '../notify/admin';
+import { workItem } from '../../services/staff-work-items';
 
 /**
  * Opt-out and takedown requests from outside the notice links (§3.7, §3.11)
@@ -130,6 +131,7 @@ export async function confirmBotOptOut(
         ? `${request.requesterEmail} asked to take down a job from ${company}. Check and decide within 24 hours.`
         : `${request.requesterEmail} asked to remove ${company}'s jobs. The address isn't on the company's domain: check and decide within 24 hours.`,
     link: '/super-admin/external-jobs/notices?tab=requests',
+    metadata: workItem('optout-request', id),
   });
   return { status: OptOutRequestStatus.OPEN, boards: 0 };
 }
@@ -141,7 +143,7 @@ export async function recordTakedownEmail(input: {
   text: string | null;
 }): Promise<void> {
   const email = input.from.trim().toLowerCase();
-  await prisma.employerOptOutRequest.create({
+  const request = await prisma.employerOptOutRequest.create({
     data: {
       channel: 'TAKEDOWN_MAILBOX',
       kind: 'TAKEDOWN',
@@ -157,6 +159,7 @@ export async function recordTakedownEmail(input: {
     title: 'A takedown request arrived',
     message: `From ${email}: "${(input.subject ?? '').slice(0, 120)}". The takedown SLA is 3 hours.`,
     link: '/super-admin/external-jobs/notices?tab=requests',
+    metadata: workItem('optout-request', request.id),
   });
   logger.info(`Takedown request recorded from ${email}`);
 }

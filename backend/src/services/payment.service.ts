@@ -296,7 +296,8 @@ export async function recordPayment(
           action: 'BILLING_PAYMENT_CAPTURED',
           entity: 'Payment',
           entityId: payment.id,
-          performedBy: userId ?? 'system',
+          // null is the system: the column links to a user, so 'system' failed
+          performedBy: userId ?? null,
           details: {
             orderId,
             amountPaise: snapshot.amount,

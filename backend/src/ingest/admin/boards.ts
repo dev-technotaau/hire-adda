@@ -137,6 +137,24 @@ export async function listBoards(f: z.infer<typeof boardFilterSchema>) {
   return { ...paged(items, total, p), statusCounts: countsBy(statuses, 'status') };
 }
 
+/** The most boards one "Approve all" takes; it says how many are left. */
+const MAX_BOARD_IDS = 5_000;
+
+/** Every board matching a filter, for an action on all of them ("Approve all"). */
+export async function boardIds(f: z.infer<typeof boardFilterSchema>) {
+  const where = boardWhere(f);
+  const [rows, total] = await Promise.all([
+    prisma.jobSourceBoard.findMany({
+      where,
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: MAX_BOARD_IDS,
+    }),
+    prisma.jobSourceBoard.count({ where }),
+  ]);
+  return { ids: rows.map((r) => r.id), total };
+}
+
 export async function boardDetail(id: string) {
   const board = await prisma.jobSourceBoard.findUnique({
     where: { id },

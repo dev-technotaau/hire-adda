@@ -303,7 +303,7 @@ export const register = async (
           validityDays: freePlan.validityDays ?? 7,
           source: 'BONUS',
           notes: 'Auto-granted on employer registration',
-          createdBy: 'system',
+          createdBy: null,
         });
         logger.info(`Auto-granted EMP_FREE to new employer ${user.id}`);
       } catch (err) {

@@ -18,7 +18,6 @@ import {
   UserX,
   ChevronRight,
   Sparkles,
-  WandSparkles,
   Copy,
   CheckCircle,
 } from 'lucide-react';
@@ -35,6 +34,7 @@ import Modal from '@/components/ui/Modal';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import JobContactVisibility from '@/components/jobs/JobContactVisibility';
+import JobMatchedCandidates from '@/components/jobs/JobMatchedCandidates';
 import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { useRecommendedCandidates } from '@/hooks/use-recommendations';
@@ -1104,101 +1104,27 @@ export default function JobDetailPage() {
           </Card>
         )}
 
-        {/* AI Recommended Candidates */}
-        {aiCandidates.length > 0 && (
-          <Card>
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <WandSparkles className="text-primary h-5 w-5" />
-                <h2 className="text-base font-semibold text-[var(--text)]">
-                  AI Recommended Candidates
-                </h2>
-              </div>
-              <Tooltip content="View all AI-matched candidates">
-                <Link
-                  href={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
-                    const params = new URLSearchParams();
-                    if (job.skillsRequired?.length)
-                      params.set('skills', job.skillsRequired.join(','));
-                    if (job.location) params.set('location', job.location);
-                    if (job.experienceMin != null)
-                      params.set('experienceMin', job.experienceMin.toString());
-                    if (job.experienceMax != null)
-                      params.set('experienceMax', job.experienceMax.toString());
-                    if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
-                    if (job.educationRequired)
-                      params.set('highestEducationLevel', job.educationRequired);
-                    if (job.workMode) params.set('preferredWorkMode', job.workMode);
-                    if (job.type) params.set('preferredJobType', job.type);
-                    if (job.industry) params.set('industry', job.industry);
-                    if (job.department) params.set('department', job.department);
-                    return params.toString();
-                  })()}`}
-                >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    rightIcon={<ChevronRight className="h-4 w-4" />}
-                    tooltip="Browse all matching candidates"
-                  >
-                    View All Matches
-                  </Button>
-                </Link>
-              </Tooltip>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {aiCandidates.slice(0, 4).map((candidate, i) => {
-                const name =
-                  [candidate.user?.firstName, candidate.user?.lastName].filter(Boolean).join(' ') ||
-                  'Candidate';
-                return (
-                  <div
-                    key={candidate.id || i}
-                    className="border-primary/20 bg-primary-50/20 rounded-lg border p-4"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="min-w-0">
-                        <p className="font-medium text-[var(--text)]">{name}</p>
-                        {candidate.headline ? (
-                          <p className="truncate text-sm text-[var(--text-muted)]">
-                            {candidate.headline}
-                          </p>
-                        ) : null}
-                        {candidate.experienceYears !== undefined ? (
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
-                            {candidate.experienceYears} yrs experience
-                          </p>
-                        ) : null}
-                      </div>
-                      {candidate.matchScore ? (
-                        <span className="bg-primary/10 text-primary shrink-0 rounded-full px-2 py-0.5 text-xs font-medium">
-                          {Math.round(candidate.matchScore)}% match
-                        </span>
-                      ) : null}
-                    </div>
-                    {candidate.skills?.length ? (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {candidate.skills.slice(0, 4).map((skill) => (
-                          <span
-                            key={skill}
-                            className="rounded bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-xs text-[var(--text-muted)]"
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                        {candidate.skills.length > 4 && (
-                          <span className="text-xs text-[var(--text-muted)]">
-                            +{candidate.skills.length - 4} more
-                          </span>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        )}
+        {/* Candidates matching the job: where a job-posting plan's CV unlocks are spent */}
+        <JobMatchedCandidates
+          jobId={id}
+          candidates={aiCandidates}
+          searchHref={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
+            const params = new URLSearchParams();
+            if (job.skillsRequired?.length) params.set('skills', job.skillsRequired.join(','));
+            if (job.location) params.set('location', job.location);
+            if (job.experienceMin != null)
+              params.set('experienceMin', job.experienceMin.toString());
+            if (job.experienceMax != null)
+              params.set('experienceMax', job.experienceMax.toString());
+            if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
+            if (job.educationRequired) params.set('highestEducationLevel', job.educationRequired);
+            if (job.workMode) params.set('preferredWorkMode', job.workMode);
+            if (job.type) params.set('preferredJobType', job.type);
+            if (job.industry) params.set('industry', job.industry);
+            if (job.department) params.set('department', job.department);
+            return params.toString();
+          })()}`}
+        />
 
         {/* Recent Applications */}
         {canSeeApplicants && (

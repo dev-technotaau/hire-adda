@@ -187,6 +187,30 @@ export const refundRequestRejectedEmail = (args: {
 });
 
 // =====================================================================
+// Refund failed — Razorpay couldn't send the money back; billing retries
+// =====================================================================
+export const refundFailedEmail = (args: {
+  name: string;
+  planName: string;
+  amountPaise: number;
+  receiptNumber: string;
+  orderUrl: string;
+}): EmailTemplate => ({
+  subject: `Your refund for ${args.planName} hasn't gone through yet`,
+  html: emailLayout(`
+    ${iconCircle('&#9888;', '#fffbeb')}
+    ${heading('Refund Not Completed')}
+    ${greeting(args.name)}
+    ${warningBox(`Your refund of <strong>${formatINR(args.amountPaise)}</strong> for <strong>${args.planName}</strong> couldn't be completed by the payment provider.`)}
+    ${infoCard(`Order: <strong>${args.receiptNumber}</strong>`)}
+    ${paragraph("Our billing team has been told and will retry it or contact you. You don't need to do anything.")}
+    ${button('View your order', args.orderUrl)}
+    ${signature()}
+  `),
+  text: `Your refund of ${formatINR(args.amountPaise)} for ${args.planName} (order ${args.receiptNumber}) couldn't be completed by the payment provider. Our billing team has been told and will retry it or contact you. Your order: ${args.orderUrl}`,
+});
+
+// =====================================================================
 // Invoice issued — GST tax invoice ready
 // =====================================================================
 export const invoiceIssuedEmail = (args: {

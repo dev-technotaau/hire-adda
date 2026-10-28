@@ -4,7 +4,7 @@ import { prisma } from '../config/prisma';
 import { JobStatus } from '@prisma/client';
 import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
-import { SEARCH_TAGS, companySlugTag, jobSlugTag } from '../services/cache-tags';
+import { CURATED_TAG, SEARCH_TAGS, companySlugTag, jobSlugTag } from '../services/cache-tags';
 import { optionalAuth } from '../middleware/auth';
 import { publicLimiter } from '../middleware/rate-limit';
 import { getTrendingJobs, getTrendingSearches } from '../utils/trending';
@@ -263,32 +263,35 @@ router.get(
 );
 
 // ─── Curated listings (mega-menu + footer + SEO landings) ──────────────
+// Dropped at once on any edit (the `curated` tag, which the frontend's
+// menu and footer share): curated.service invalidateCache bumps it.
+const curatedTags = () => [CURATED_TAG];
 router.get(
   '/curated/menu',
   publicLimiter,
   etagCache({ ttl: 600, publicCdnCache: true }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: curatedTags }),
   curatedCtrl.listAllForMenu
 );
 router.get(
   '/curated/footer',
   publicLimiter,
   etagCache({ ttl: 600, publicCdnCache: true }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: curatedTags }),
   curatedCtrl.listForFooter
 );
 router.get(
   '/curated/by-slug/:slug',
   publicLimiter,
   etagCache({ ttl: 300, publicCdnCache: true }),
-  cache({ ttl: 300 }),
+  cache({ ttl: 300, tags: curatedTags }),
   curatedCtrl.getBySlug
 );
 router.get(
   '/curated/:type',
   publicLimiter,
   etagCache({ ttl: 600, publicCdnCache: true }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: curatedTags }),
   curatedCtrl.listByType
 );
 

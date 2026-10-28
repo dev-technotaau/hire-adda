@@ -14,6 +14,7 @@ import { orderService } from '@/services/order.service';
 import { formatPaise } from '@/types/billing';
 import { ROUTES } from '@/constants/routes';
 import type { OrderDetail, OrderStatus } from '@/types/order';
+import { REFUND_STATUS_LABEL } from '@/types/refund';
 
 const STATUS_TONE: Record<
   OrderStatus,
@@ -233,6 +234,47 @@ export default function OrderDetailPage() {
                     </li>
                   ))}
                 </ul>
+              </>
+            )}
+
+            {/* Every refund on the order, whoever started it: one an admin made
+                directly showed only as the order's status before */}
+            {(order.refunds ?? []).length > 0 && (
+              <>
+                <h2 className="mt-8 text-base font-semibold text-[var(--text)]">Refunds</h2>
+                <ul className="mt-2 space-y-2 text-sm">
+                  {order.refunds.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-3"
+                    >
+                      <div className="min-w-0">
+                        <p
+                          className={
+                            r.status === 'FAILED'
+                              ? 'font-medium text-red-700'
+                              : 'font-medium text-[var(--text)]'
+                          }
+                        >
+                          {REFUND_STATUS_LABEL[r.status]}
+                        </p>
+                        <p className="text-xs break-all text-[var(--text-muted)]">
+                          {r.razorpayRefundId} ·{' '}
+                          {new Date(r.processedAt ?? r.createdAt).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-[var(--text)]">
+                        {formatPaise(r.amountPaise, order.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  A refund reaches your original payment method 5–7 business days after it&apos;s
+                  processed.
+                  {order.refunds.some((r) => r.status === 'FAILED') &&
+                    ' For one that failed, our billing team will retry it or contact you.'}
+                </p>
               </>
             )}
 

@@ -82,6 +82,8 @@ const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
   REFUND_REQUESTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
   REFUND_REJECTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'WARNING' },
   REFUND_PROCESSED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
+  // No WhatsApp: it has no approved Meta template
+  REFUND_FAILED: { channels: ['in_app', 'email', 'fcm'], type: 'WARNING' },
   CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
   FRAUD_ALERT: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'ERROR' },
   QUOTE_RECEIVED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
@@ -562,6 +564,19 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
           languageCode: w.languageCode,
           components: w.components,
         };
+      }
+      break;
+    }
+    case BillingNotificationKind.REFUND_FAILED: {
+      const e = billingEmail.refundFailedEmail({
+        name,
+        planName,
+        amountPaise,
+        receiptNumber: String(meta.receiptNumber ?? ''),
+        orderUrl: link,
+      });
+      if (emailDest) {
+        out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
       break;
     }

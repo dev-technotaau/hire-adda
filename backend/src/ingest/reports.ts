@@ -12,6 +12,7 @@ import logger from '../config/logger';
 import { AppError } from '../middleware/error';
 import { jobReportsTotal } from './metrics';
 import { notifyAdmins } from './notify/admin';
+import { workItem } from '../services/staff-work-items';
 import { SoftHideReason, softHide } from './persist/lifecycle';
 import { loadSource, policiesFor } from './runner/context';
 import { queueLivenessCheck } from './reconcile/liveness';
@@ -174,7 +175,7 @@ export async function submitJobReport(args: {
         ? 'Verified reports hid it pending your review.'
         : 'A rights holder asked for this job to be removed. The 3-hour takedown clock is running.',
       link: `/super-admin/external-jobs/reports?jobPostId=${job.id}`,
-      metadata: { reportId: report.id, jobPostId: job.id },
+      metadata: { reportId: report.id, jobPostId: job.id, ...workItem('job-report', report.id) },
     });
   }
   return { id: report.id, hidden };

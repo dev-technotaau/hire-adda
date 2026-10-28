@@ -430,10 +430,16 @@ export const jobAlert = (
 export const jobMatchDigest = (
   candidateName: string,
   jobs: Array<{ title: string; company: string; location?: string; link: string; score: number }>,
-  totalCount: number
+  totalCount: number,
+  /** More jobs may match than `totalCount` (the search stopped at its limit): "20+" */
+  more = false
 ): EmailTemplate => {
   const viewAllUrl = `${BRAND.url}/candidate/recommendations`;
   const remaining = Math.max(0, totalCount - jobs.length);
+  const count = more ? `${totalCount}+` : String(totalCount);
+  const rest = more
+    ? `${remaining}+ more matches`
+    : `+ ${remaining} more ${remaining === 1 ? 'match' : 'matches'}`;
 
   const jobCards = jobs
     .map(
@@ -467,15 +473,13 @@ export const jobMatchDigest = (
     .join('\n');
 
   const headline =
-    totalCount === 1
-      ? '1 new job matches your profile'
-      : `${totalCount} new jobs match your profile`;
+    totalCount === 1 ? '1 new job matches your profile' : `${count} new jobs match your profile`;
 
   return {
     subject:
       totalCount === 1
         ? `New job match: ${jobs[0]?.title ?? ''}`
-        : `${totalCount} new jobs match your profile`,
+        : `${count} new jobs match your profile`,
     html: emailLayout(
       `
             ${iconCircle('&#127919;', '#eef2ff')}
@@ -488,21 +492,15 @@ export const jobMatchDigest = (
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 24px 0;border:1px solid ${BRAND.border};border-radius:10px;overflow:hidden;">
               ${jobCards}
             </table>
-            ${
-              remaining > 0
-                ? paragraph(
-                    `<strong>+ ${remaining} more ${remaining === 1 ? 'match' : 'matches'}</strong> waiting for you.`
-                  )
-                : ''
-            }
-            ${button(remaining > 0 ? `View all ${totalCount} matches` : 'View all matches', viewAllUrl)}
+            ${remaining > 0 ? paragraph(`<strong>${rest}</strong> waiting for you.`) : ''}
+            ${button(remaining > 0 ? `View all ${count} matches` : 'View all matches', viewAllUrl)}
             ${divider()}
             ${smallText('You\'re receiving this because your profile matches these jobs. <a href="' + BRAND.url + '/candidate/settings" style="color:' + BRAND.textSecondary + ';text-decoration:underline;">Manage notifications</a>')}
             ${signature()}
         `,
       headline
     ),
-    text: `Hi ${candidateName}, ${headline}:\n${jobsText}\n${remaining > 0 ? `\n+ ${remaining} more.` : ''}\n\nView all: ${viewAllUrl}`,
+    text: `Hi ${candidateName}, ${headline}:\n${jobsText}\n${remaining > 0 ? `\n${rest}.` : ''}\n\nView all: ${viewAllUrl}`,
   };
 };
 

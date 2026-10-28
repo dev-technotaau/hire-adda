@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { normaliseCompanyName } from '../pipeline/dedupe-keys';
 import { notifyAdmins } from '../notify/admin';
+import { workItem } from '../../services/staff-work-items';
 import { companyDomainOf } from './resolve';
 
 /**
@@ -66,7 +67,7 @@ export async function flagRegistrationMatch(args: {
     for (const m of matches) {
       const byDomain = Boolean(domain && m.primaryDomain === domain);
       try {
-        await prisma.companyRegistrationMatch.create({
+        const match = await prisma.companyRegistrationMatch.create({
           data: {
             companyId: args.companyId,
             unclaimedCompanyId: m.id,
@@ -82,7 +83,11 @@ export async function flagRegistrationMatch(args: {
           title: `A new employer matches ${m.companyName}`,
           message: `${args.companyName ?? 'An employer'} registered with the same ${byDomain ? 'domain' : 'name'} as an unclaimed company profile. Merge it from Companies.`,
           link: '/super-admin/external-jobs/companies?tab=matches',
-          metadata: { unclaimedCompanyId: m.id, companyId: args.companyId },
+          metadata: {
+            unclaimedCompanyId: m.id,
+            companyId: args.companyId,
+            ...workItem('company-match', match.id),
+          },
         });
       } catch (err) {
         // Already flagged for this employer: keep its company id current.

@@ -26,7 +26,6 @@ import type { Prisma } from '@prisma/client';
 import {
   BillingNotificationKind,
   OrderStatus,
-  PaymentStatus,
   RefundReason,
   RefundRequestStatus,
   RefundStatus,
@@ -34,10 +33,20 @@ import {
   type Payment,
   type RefundRequest,
 } from '@prisma/client';
-import { initiateRefund } from './refund.service';
+import { initiateRefund, REFUNDABLE_PAYMENT_STATUSES } from './refund.service';
+import { settleWorkItem, workItem } from './staff-work-items';
 import { env } from '../config/env';
 import { BadRequestError, ConflictError, NotFoundError } from '../exceptions';
 import logger from '../config/logger';
+import { acquireLock, releaseLock } from '../utils/distributed-lock';
+
+/**
+ * One decision at a time per request: two reviewers approving at once both
+ * found it PENDING and both refunded, and a withdrawal could land mid-approval.
+ * Longer than a Razorpay refund call takes; it frees itself if a pod dies.
+ */
+const REQUEST_LOCK_SECONDS = 120;
+const requestLockKey = (id: string) => `lock:refund-request:${id}`;
 
 // =====================================================================
 // Eligibility
@@ -59,10 +68,13 @@ export interface RefundEligibility {
   existingRequest: RefundRequest | null;
 }
 
-/** The captured payment a refund would be taken from — the largest one. */
+/**
+ * The payment a refund would be taken from — the largest one still holding
+ * money. A partly refunded payment counts: the rest of it stays refundable.
+ */
 async function findCapturedPayment(orderId: string): Promise<Payment | null> {
   return prisma.payment.findFirst({
-    where: { orderId, status: PaymentStatus.CAPTURED },
+    where: { orderId, status: { in: REFUNDABLE_PAYMENT_STATUSES } },
     orderBy: { amountPaise: 'desc' },
   });
 }
@@ -224,21 +236,35 @@ export async function createRefundRequest(args: CreateRefundRequestArgs): Promis
 
 /** Customer withdraws their own PENDING request. */
 export async function cancelRefundRequest(userId: string, id: string): Promise<RefundRequest> {
-  const request = await prisma.refundRequest.findFirst({ where: { id, userId } });
-  if (!request) throw new NotFoundError('Refund request not found');
-  if (request.status !== RefundRequestStatus.PENDING) {
-    throw new BadRequestError(
-      `This request is already ${request.status.toLowerCase()} and can no longer be withdrawn.`
-    );
+  const owned = await prisma.refundRequest.findFirst({
+    where: { id, userId },
+    select: { id: true },
+  });
+  if (!owned) throw new NotFoundError('Refund request not found');
+  // Not while a reviewer is deciding it
+  const lock = await acquireLock(requestLockKey(id), REQUEST_LOCK_SECONDS);
+  if (!lock) {
+    throw new ConflictError('Your request is being reviewed right now. Refresh in a moment.');
   }
-  const updated = await prisma.refundRequest.update({
-    where: { id },
-    data: { status: RefundRequestStatus.CANCELLED },
-  });
-  void auditRefundRequest('BILLING_REFUND_REQUEST_WITHDRAWN', id, userId, {
-    orderId: request.orderId,
-  });
-  return updated;
+  try {
+    const request = await prisma.refundRequest.findUniqueOrThrow({ where: { id } });
+    if (request.status !== RefundRequestStatus.PENDING) {
+      throw new BadRequestError(
+        `This request is already ${request.status.toLowerCase()} and can no longer be withdrawn.`
+      );
+    }
+    const updated = await prisma.refundRequest.update({
+      where: { id },
+      data: { status: RefundRequestStatus.CANCELLED },
+    });
+    void auditRefundRequest('BILLING_REFUND_REQUEST_WITHDRAWN', id, userId, {
+      orderId: request.orderId,
+    });
+    settleWorkItem('refund-request', id);
+    return updated;
+  } finally {
+    await releaseLock(requestLockKey(id), lock);
+  }
 }
 
 export interface RefundRequestWithContext extends RefundRequest {
@@ -382,6 +408,21 @@ export interface ReviewRefundRequestResult {
 export async function reviewRefundRequest(
   args: ReviewRefundRequestArgs
 ): Promise<ReviewRefundRequestResult> {
+  const lock = await acquireLock(requestLockKey(args.id), REQUEST_LOCK_SECONDS);
+  if (!lock) {
+    throw new ConflictError(
+      'Someone else is deciding this request right now. Refresh in a moment.'
+    );
+  }
+  try {
+    return await reviewUnderLock(args);
+  } finally {
+    await releaseLock(requestLockKey(args.id), lock);
+  }
+}
+
+/** The decision, while holding the request's lock (it is re-read as PENDING here). */
+async function reviewUnderLock(args: ReviewRefundRequestArgs): Promise<ReviewRefundRequestResult> {
   const request = await prisma.refundRequest.findUnique({ where: { id: args.id } });
   if (!request) throw new NotFoundError('Refund request not found');
   if (request.status !== RefundRequestStatus.PENDING) {
@@ -407,6 +448,7 @@ export async function reviewRefundRequest(
     void notifyRequester(args.id, BillingNotificationKind.REFUND_REJECTED).catch((err) =>
       logger.warn('Refund rejection notification failed', { err })
     );
+    settleWorkItem('refund-request', args.id);
     return { request: updated, refundId: null, razorpayRefundId: null };
   }
 
@@ -465,8 +507,54 @@ export async function reviewRefundRequest(
   /* No approval notification here on purpose: `refund.service` already sends
      REFUND_PROCESSED when Razorpay confirms the money left, and a second
      "approved" message before the money moves reads as a duplicate. */
+  settleWorkItem('refund-request', args.id);
 
   return { request: updated, refundId: refund.id, razorpayRefundId };
+}
+
+/**
+ * An order refunded in full some other way (directly by an admin, or from
+ * the Razorpay dashboard) leaves its open request with nothing to approve:
+ * approving it failed with "fully refunded", and it waited in the queue
+ * forever. It closes as approved with the refund that covered it; the
+ * customer hears through REFUND_PROCESSED.
+ */
+export async function closeRequestsForRefundedOrder(
+  orderId: string,
+  refund: { id: string; initiatedById: string | null }
+): Promise<void> {
+  const open = await prisma.refundRequest.findMany({
+    where: { orderId, status: RefundRequestStatus.PENDING },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (open.length === 0) return;
+  // `refundId` is unique: link the refund only when no request carries it yet
+  const linked = await prisma.refundRequest.findFirst({
+    where: { refundId: refund.id },
+    select: { id: true },
+  });
+  for (const [i, request] of open.entries()) {
+    const { count } = await prisma.refundRequest.updateMany({
+      where: { id: request.id, status: RefundRequestStatus.PENDING },
+      data: {
+        status: RefundRequestStatus.APPROVED,
+        reviewedById: refund.initiatedById,
+        reviewedAt: new Date(),
+        reviewNotes: 'Refunded in full by our billing team.',
+        ...(i === 0 && !linked ? { refundId: refund.id } : {}),
+      },
+    });
+    if (!count) continue;
+    // No actor for a refund made from the Razorpay dashboard
+    void auditRefundRequest(
+      'BILLING_REFUND_REQUEST_CLOSED_BY_REFUND',
+      request.id,
+      refund.initiatedById,
+      { orderId, refundId: refund.id }
+    );
+    settleWorkItem('refund-request', request.id);
+  }
 }
 
 // =====================================================================
@@ -476,7 +564,8 @@ export async function reviewRefundRequest(
 async function auditRefundRequest(
   action: string,
   id: string,
-  performedBy: string,
+  /** A user id, or null for the system (the column is a link to a user) */
+  performedBy: string | null,
   details: Record<string, unknown>
 ): Promise<void> {
   try {
@@ -530,6 +619,7 @@ async function notifySuperAdminsOfRequest(id: string): Promise<void> {
         type: request.withinWindow ? 'INFO' : 'WARNING',
         category: 'billing',
         link: `/super-admin/billing/refund-requests`,
+        metadata: workItem('refund-request', id),
         channels: ['in_app', 'email', 'fcm'],
       })
       .catch((err) =>

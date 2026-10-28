@@ -1,4 +1,5 @@
 import type { PlanCategory, PlanBillingCycle } from './billing';
+import type { RefundStatus } from './refund';
 
 export type OrderStatus =
   | 'CREATED'
@@ -125,6 +126,16 @@ export interface OrderPayment {
   createdAt: string;
 }
 
+/** A refund on the order as the customer's API sends it: money only, no admin notes. */
+export interface OrderRefund {
+  id: string;
+  razorpayRefundId: string;
+  amountPaise: number;
+  status: RefundStatus;
+  createdAt: string;
+  processedAt: string | null;
+}
+
 export type PaymentChannel =
   | 'CHECKOUT'
   | 'SUBSCRIPTION'
@@ -169,7 +180,7 @@ export interface OrderDetail extends OrderListItem {
     type: string;
   } | null;
   payments: OrderPayment[];
-  refunds: unknown[];
+  refunds: OrderRefund[];
   invoices: unknown[];
 }
 

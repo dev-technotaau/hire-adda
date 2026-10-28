@@ -14,6 +14,11 @@ export interface RecommendedCandidate {
   skills: string[];
   currentLocation: string | null;
   matchScore?: number;
+  /**
+   * A job's matches only: the company already has their contact (unlocked,
+   * applied to another of its jobs, or delivered by Assisted Hiring)
+   */
+  contactUnlocked?: boolean;
   user?: {
     firstName: string | null;
     lastName: string | null;

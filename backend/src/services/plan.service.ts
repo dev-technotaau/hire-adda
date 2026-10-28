@@ -2,6 +2,7 @@ import { prisma } from '../config/prisma';
 import { Prisma, PlanStatus, type Plan } from '@prisma/client';
 import { AppError, NotFoundError, ConflictError } from '../exceptions';
 import logger from '../config/logger';
+import { PLANS_TAG, bumpTags } from './cache-tags';
 import type {
   CreatePlanInput,
   UpdatePlanInput,
@@ -164,6 +165,9 @@ export async function getActivePlanByIdRaw(id: string): Promise<PlanWithRelation
 // Write APIs
 // ===========================================================
 
+/** The public catalogue, the plan pages and the frontend's copies drop the plans */
+const touchCatalog = () => bumpTags([PLANS_TAG]);
+
 export async function createPlan(
   input: CreatePlanInput,
   createdById?: string
@@ -230,13 +234,15 @@ export async function createPlan(
     include: DEFAULT_INCLUDE,
   });
   logger.info('Plan created', { planId: plan.id, code: plan.code });
+  await touchCatalog();
   void (async () => {
     const { AuditService } = await import('./audit.service');
     await AuditService.log({
       action: 'BILLING_PLAN_CREATED',
       entity: 'Plan',
       entityId: plan.id,
-      performedBy: createdById ?? 'system',
+      // null is the system: the column links to a user, so 'system' failed
+      performedBy: createdById ?? null,
       details: {
         code: plan.code,
         name: plan.name,
@@ -358,6 +364,8 @@ export async function updatePlan(
     return updatedPlan;
   });
   logger.info('Plan updated', { planId: updated.id, code: updated.code });
+  // After the commit: a read in between can't keep the old plan as current
+  await touchCatalog();
   return toAdminDTO(updated);
 }
 
@@ -368,6 +376,7 @@ export async function archivePlan(id: string): Promise<AdminPlanDTO> {
     include: DEFAULT_INCLUDE,
   });
   logger.info('Plan archived', { planId: plan.id });
+  await touchCatalog();
   return toAdminDTO(plan);
 }
 
@@ -378,6 +387,7 @@ export async function publishPlan(id: string): Promise<AdminPlanDTO> {
     include: DEFAULT_INCLUDE,
   });
   logger.info('Plan published', { planId: plan.id });
+  await touchCatalog();
   return toAdminDTO(plan);
 }
 

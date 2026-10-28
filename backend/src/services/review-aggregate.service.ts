@@ -12,6 +12,7 @@
 import { prisma } from '../config/prisma';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
+import { bumpCompanyTags } from './cache-tags';
 import type { Prisma } from '@prisma/client';
 import type { ReviewGender } from '@prisma/client';
 
@@ -159,6 +160,7 @@ export async function refreshAggregate(companyId: string): Promise<void> {
         refreshedAt: new Date(),
       },
     });
+    await touchCompanyPages(companyId);
     return;
   }
 
@@ -273,6 +275,16 @@ export async function refreshAggregate(companyId: string): Promise<void> {
       refreshedAt: new Date(),
     },
   });
+  await touchCompanyPages(companyId);
+}
+
+/**
+ * Every review change (published, moderated, flagged, deleted) refreshes the
+ * aggregate, so the company page, its reviews page and their cached copies
+ * (the backend's and the frontend's) are dropped here: within seconds.
+ */
+function touchCompanyPages(companyId: string): Promise<void> {
+  return bumpCompanyTags([companyId]);
 }
 
 /**

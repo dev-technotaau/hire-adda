@@ -33,7 +33,8 @@ interface UnlockContactButtonProps {
  *   - When `feature.cv_db_access` not present → "Unlock contact" button that
  *     opens the upgrade modal pre-filled for `feature.contact_details`.
  *   - When CV_UNLOCK remaining = 0 → similar locked button → upgrade modal
- *     pre-filled for `feature.cv_db_access` (top-up via a CV plan).
+ *     pre-filled for `feature.cv_db_access` (top-up via a CV plan), unless
+ *     the plan has `feature.cv_unlock_unlimited`.
  *   - Else: button → backend POST → reveals contact (cached if already unlocked).
  *
  * Backend dedup: server returns `cached: true` if this employer has
@@ -72,7 +73,12 @@ export default function UnlockContactButton({
   }
 
   const noFeature = !hasFeature('feature.cv_db_access') && !hasFeature('feature.contact_details');
-  const noQuota = remaining('CV_UNLOCK') === 0 && !revealed;
+  // Unlimited unlocks (CV Enterprise) spend no credits and may have no pool
+  const unlimited = hasFeature('feature.cv_unlock_unlimited');
+  const noQuota = !unlimited && remaining('CV_UNLOCK') === 0 && !revealed;
+  const cost = unlimited
+    ? 'Included in your plan'
+    : `Uses 1 CV unlock · ${remaining('CV_UNLOCK')} left`;
 
   if (noFeature || noQuota) {
     const featureForModal = noFeature ? 'feature.contact_details' : 'feature.cv_db_access';
@@ -156,7 +162,11 @@ export default function UnlockContactButton({
       onUnlocked?.(result);
       if (compact) {
         showToast.success(
-          result.cached ? 'Already unlocked — no credit used' : 'Contact unlocked (1 CV unlock)',
+          result.cached
+            ? 'Already unlocked — no credit used'
+            : unlimited
+              ? 'Contact unlocked'
+              : 'Contact unlocked (1 CV unlock)',
         );
       }
       // Refresh entitlements snapshot so quota indicators update without waiting for socket
@@ -181,7 +191,7 @@ export default function UnlockContactButton({
           onClick={() => void unlock()}
           isLoading={busy}
           disabled={busy}
-          tooltip={`Uses 1 CV unlock · ${remaining('CV_UNLOCK')} left`}
+          tooltip={cost}
         >
           <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock
         </Button>
@@ -200,9 +210,7 @@ export default function UnlockContactButton({
       >
         <Lock className="mr-2 h-4 w-4 flex-none" /> Unlock contact
       </Button>
-      <p className="mt-1.5 text-center text-xs text-[var(--text-muted)]">
-        Uses 1 CV unlock · {remaining('CV_UNLOCK')} left
-      </p>
+      <p className="mt-1.5 text-center text-xs text-[var(--text-muted)]">{cost}</p>
       {error && (
         <p className="mt-2 text-xs text-[var(--error)]" role="alert">
           {error}

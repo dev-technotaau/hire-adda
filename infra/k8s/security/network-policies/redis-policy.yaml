@@ -1,6 +1,7 @@
 # ============================================================
 # Redis — Network Policy
-# Only backend can connect.
+# Backend, the ingest worker, the frontend (its shared data cache) and the
+# backup CronJob connect; Prometheus scrapes the exporter.
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -27,6 +28,14 @@ spec:
         - podSelector:
             matchLabels:
               app: ingest-worker
+      ports:
+        - port: 6379
+          protocol: TCP
+    # The frontend: the Next.js data cache its pods share (frontend/cache-handler.cjs)
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
       ports:
         - port: 6379
           protocol: TCP

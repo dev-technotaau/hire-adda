@@ -1166,7 +1166,8 @@ export async function manuallyGrantEntitlement(args: {
   validityDays: number;
   source?: EntitlementSource;
   notes?: string;
-  createdBy: string;
+  /** The admin's user id, or null for an automatic grant (sign-up, company claim) */
+  createdBy: string | null;
 }): Promise<Entitlement> {
   const plan = await prisma.plan.findUnique({
     where: { id: args.planId },
@@ -1189,7 +1190,7 @@ export async function manuallyGrantEntitlement(args: {
         autoRenew: false,
         metadata: {
           notes: args.notes,
-          grantedBy: args.createdBy,
+          grantedBy: args.createdBy ?? 'system',
         } as Prisma.InputJsonValue,
       },
     });
@@ -1213,6 +1214,8 @@ export async function manuallyGrantEntitlement(args: {
       action: 'BILLING_USER_PLAN_GRANTED',
       entity: 'Entitlement',
       entityId: created.id,
+      // null for an automatic grant: the column links to a user, and the
+      // 'system' its callers used to pass lost the entry
       performedBy: args.createdBy,
       details: {
         userId: args.userId,

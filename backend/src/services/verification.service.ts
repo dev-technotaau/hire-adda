@@ -24,6 +24,7 @@ import { inspectDocument, forensicsOf, type DocumentForensics } from '../utils/d
 import { legalIdentityChecks, type IdentityCheck } from '../utils/legal-identity';
 import { isIdentityBlocked } from './company-identity.service';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
+import { settleWorkItem, workItem } from './staff-work-items';
 import {
   REGISTRY_OVERRIDE_MIN_NOTE,
   autoLookupGstin,
@@ -1292,6 +1293,8 @@ export class VerificationService {
     }
 
     notifyRequester(request.userId, request.type, OUTCOME[status], note);
+    // The other reviewers' notifications about it are done
+    settleWorkItem('verification', requestId);
 
     publishEvent(
       status === APPROVED ? KafkaTopics.VERIFICATION_APPROVED : KafkaTopics.VERIFICATION_REJECTED,
@@ -2252,7 +2255,12 @@ export class VerificationService {
           type: 'WARNING',
           category: 'admin',
           link: `/admin/verifications?request=${requestId}`,
-          metadata: { requestId, verificationType: type, submitterId: userId },
+          metadata: {
+            requestId,
+            verificationType: type,
+            submitterId: userId,
+            ...workItem('verification', requestId),
+          },
           channels: [
             'in_app',
             'fcm',
@@ -2448,6 +2456,7 @@ export class VerificationService {
       action === 'confirm' ? 'approved' : 'rejected',
       note
     );
+    settleWorkItem('verification', request.id);
     publishEvent(
       action === 'confirm' ? KafkaTopics.VERIFICATION_APPROVED : KafkaTopics.VERIFICATION_REJECTED,
       request.userId,

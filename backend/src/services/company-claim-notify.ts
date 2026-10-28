@@ -4,6 +4,7 @@ import logger from '../config/logger';
 import { env } from '../config/env';
 import type { EmailTemplate } from '../types/notification-templates';
 import { adminClaimEmail } from '../templates/email/company-claim';
+import { workItem } from './staff-work-items';
 
 /**
  * Who hears about a company claim, and how: the claimant by email at every
@@ -89,7 +90,11 @@ export async function notifyReviewers(args: {
           type: 'INFO',
           category: CLAIM_NOTIFICATION_CATEGORY,
           link,
-          metadata: { claimId: args.claimId, reference: args.reference },
+          metadata: {
+            claimId: args.claimId,
+            reference: args.reference,
+            ...workItem('company-claim', args.claimId),
+          },
           channels: ['in_app'],
         })
         .catch(() => {});

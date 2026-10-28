@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
   // Loaded from node_modules at runtime rather than bundled: prom-client
   // (app/api/metrics) reads Node internals such as cluster and perf_hooks.
   serverExternalPackages: ['prom-client'],
+  // Fetches tagged with a backend cache tag are shared by every pod in Redis
+  // and dropped when the backend bumps the tag; the rest stays in Next.js's
+  // own file-system cache (cache-handler.cjs).
+  cacheHandler: require.resolve('./cache-handler.cjs'),
   experimental: {
     // proxy.ts runs on /api/proxy/*, and Next hands a route only the first
     // `proxyClientMaxBodySize` of a request body it has buffered for the proxy

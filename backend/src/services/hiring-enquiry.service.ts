@@ -8,6 +8,7 @@ import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { notificationService } from './notification.service';
 import { emailService } from './email.service';
 import { can } from './permission.service';
+import { workItem } from './staff-work-items';
 import { getSupportSettings, addBusinessMinutes } from './support-settings.service';
 import { enquiryCompanyInsight, findCompanyByDomain } from './support-insight.service';
 import { officialDomainOf, emailDomainOf, isDisposableDomain } from '../utils/email-domain';
@@ -599,6 +600,7 @@ class HiringEnquiryService {
           type: NotificationType.INFO,
           category: 'hiring_enquiry',
           link: `/super-admin/hiring-enquiries/${enquiry.id}`,
+          metadata: workItem('hiring-enquiry', enquiry.id, 'new'),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: m.email, ...tmpl },
         })
@@ -638,6 +640,7 @@ class HiringEnquiryService {
       type: NotificationType.INFO,
       category: 'hiring_enquiry',
       link: `/super-admin/hiring-enquiries/${enquiryId}`,
+      metadata: workItem('hiring-enquiry', enquiryId, 'assigned'),
       channels: ['in_app', 'fcm', 'web_push', 'email'],
       emailOptions: { to: admin.email, ...tmpl },
     });
@@ -1255,6 +1258,7 @@ class HiringEnquiryService {
           type: NotificationType.WARNING,
           category: 'hiring_enquiry',
           link: `/super-admin/hiring-enquiries/${e.id}`,
+          metadata: workItem('hiring-enquiry', e.id, kind),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: r.email, ...tmpl },
         })

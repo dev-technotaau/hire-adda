@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
-import { matchingService } from '../services/matching.service';
+import { matchingService, mayHaveMoreMatches } from '../services/matching.service';
 import { notificationService } from '../services/notification.service';
 import { digestPolicy } from '../services/digest-policy.service';
 
@@ -117,11 +117,10 @@ export async function handleJobRecommendationDigest(job: Job) {
 
         // The weekly digest blends in external jobs whose source allows
         // recommendations (task 1.17), ranked below native ones at equal fit.
-        const matches = (
-          await matchingService.findMatchingJobs(candidate.id, { includeExternal: true })
-        )
-          .filter((m) => m.score >= MIN_SCORE)
-          .sort((a, b) => b.score - a.score);
+        const found = await matchingService.findMatchingJobs(candidate.id, {
+          includeExternal: true,
+        });
+        const matches = found.filter((m) => m.score >= MIN_SCORE).sort((a, b) => b.score - a.score);
 
         if (matches.length === 0) {
           bump('no_matches');
@@ -162,7 +161,9 @@ export async function handleJobRecommendationDigest(job: Job) {
             score: m.score,
           })),
           TOP_N,
-          'job_recommendations'
+          'job_recommendations',
+          // The search returns only the best jobs: "20+" when more may match
+          { more: mayHaveMoreMatches(found, MIN_SCORE) }
         );
 
         // Ledger them so neither this digest nor the event-driven matcher

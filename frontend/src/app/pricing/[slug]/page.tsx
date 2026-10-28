@@ -13,24 +13,28 @@ import PlanVisualBand from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { FaqAudience } from '@/data/faqs';
+import { PLANS_TAG } from '@/lib/cache-tags';
 
 export const revalidate = 300;
 
+/**
+ * The plan, or null when the API says it doesn't exist (a 404); any other
+ * failure throws (an error page, not "not found" for a plan on sale). The tag
+ * drops it from every pod's cache the moment a plan is edited
+ * (cache-handler.cjs).
+ */
 async function fetchPlanBySlug(slug: string): Promise<Plan | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/plans/slug/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return (body?.data as Plan) ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${apiBase}/plans/slug/${encodeURIComponent(slug)}`, {
+    next: { revalidate: 300, tags: [PLANS_TAG] },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Plan "${slug}": the API answered ${res.status}`);
+  const body = await res.json();
+  return (body?.data as Plan) ?? null;
 }
 
 export async function generateMetadata({

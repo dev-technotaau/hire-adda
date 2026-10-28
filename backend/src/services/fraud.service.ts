@@ -29,6 +29,7 @@ import { env } from '../config/env';
 import { billingFraudSignalsTotal } from '../routes/metrics.routes';
 import logger from '../config/logger';
 import { publishEvent } from '../kafka/producer';
+import { workItem } from './staff-work-items';
 import { KafkaTopics } from '../kafka/topics';
 
 // =====================================================================
@@ -296,12 +297,14 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       // Auto-refund (best-effort)
       try {
         const { initiateRefund } = await import('./refund.service');
+        // No `initiatedBy`: it links to a user, and the label 'fraud-engine'
+        // failed the refund's insert after Razorpay had already refunded. The
+        // FRAUD reason says who started it.
         await initiateRefund({
           paymentId: payment.id,
           reason: 'FRAUD',
           notes: 'Auto-refund due to fraud detection',
           bypassWindow: true,
-          initiatedBy: 'fraud-engine',
         });
       } catch (err) {
         logger.error('Auto-refund on fraud detection failed', { err });
@@ -348,8 +351,10 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
         action: 'BILLING_FRAUD_FLAG',
         entity: 'Payment',
         entityId: payment.id,
-        performedBy: 'fraud-engine',
+        // The system (performedBy links to a user); `actor` says which part
+        performedBy: null,
         details: {
+          actor: 'fraud-engine',
           orderId: payment.orderId,
           flagIds,
           severities,
@@ -448,7 +453,7 @@ async function notifySuperAdminsOfFraud(
       title: 'Fraud signal detected',
       message: `Payment ${payment.razorpayPaymentId} flagged with ${flagIds.length} signal(s) — highest severity: ${severities.sort((x, y) => severityWeight(y) - severityWeight(x))[0]}`,
       link: `/super-admin/billing/fraud/${flagIds[0] ?? payment.id}`,
-      metadata: { paymentId: payment.id, flagIds, severities },
+      metadata: { paymentId: payment.id, flagIds, severities, ...workItem('fraud', payment.id) },
     }).catch(() => {});
   }
 }

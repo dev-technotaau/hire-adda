@@ -89,6 +89,35 @@ export function workableItem(j: unknown, companyName: string | null): RawJob | n
   };
 }
 
+const placeKey = (l: RawLocation) =>
+  [l.text, l.city, l.region, l.country].map((v) => (v ?? '').toLowerCase()).join('|');
+
+/**
+ * The widget API lists a job open in several cities once per city, under one
+ * shortcode (Rentokil Initial: 29 jobs, 61 extra entries): one item per job,
+ * with every city, so the job keeps them all and its id stays unique.
+ */
+export function mergeRepeatedJobs(items: RawJob[]): RawJob[] {
+  const byCode = new Map<string, RawJob>();
+  for (const item of items) {
+    const code = item.externalId ?? '';
+    const first = byCode.get(code);
+    if (!first) {
+      byCode.set(code, item);
+      continue;
+    }
+    const locations = first.fields.locations ?? [];
+    const have = new Set(locations.map(placeKey));
+    for (const l of item.fields.locations ?? []) {
+      if (have.has(placeKey(l))) continue;
+      have.add(placeKey(l));
+      locations.push(l);
+    }
+    first.fields.locations = locations;
+  }
+  return [...byCode.values()];
+}
+
 async function readAccount(
   ctx: FetchContext,
   account: string
@@ -195,10 +224,10 @@ export const workableConnector: SourceConnector = {
     const account = ctx.info.board?.boardKey;
     if (!account) throw new FetchError('A Workable run needs a board (account)', 'config');
     const { name, jobs } = await readAccount(ctx, account);
-    for (const j of jobs) {
-      const item = workableItem(j, name ?? ctx.info.board?.displayName ?? account);
-      if (item) yield item;
-    }
+    const company = name ?? ctx.info.board?.displayName ?? account;
+    yield* mergeRepeatedJobs(
+      jobs.map((j) => workableItem(j, company)).filter((item): item is RawJob => item !== null)
+    );
   },
 
   async *listBoards(ctx) {

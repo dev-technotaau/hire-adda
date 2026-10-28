@@ -7,6 +7,7 @@
  *
  * @see https://www.jsonfeed.org/version/1.1/
  */
+import { htmlToText } from '@/lib/html-text';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
@@ -27,15 +28,6 @@ interface PublicJobItem {
   publishedAt?: string | null;
   createdAt: string;
   company?: { companyName?: string | null; logo?: string | null } | null;
-}
-
-function stripHtml(html: string | null | undefined): string {
-  if (!html) return '';
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 async function fetchLatestPublicJobs(): Promise<PublicJobItem[]> {
@@ -68,7 +60,7 @@ export async function GET() {
     const company = j.company?.companyName ?? 'Hire Adda';
     const title = `${j.title} at ${company}${j.location ? ` · ${j.location}` : ''}`;
     const summary =
-      stripHtml(j.description).slice(0, 400) ||
+      htmlToText(j.description).slice(0, 400) ||
       `Apply for ${j.title} at ${company} on Hire Adda — verified employer, fast hiring.`;
     return {
       id: url,

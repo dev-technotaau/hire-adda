@@ -13,7 +13,7 @@ import { extendOnlineTTL } from '../utils/online-users';
  * Extract access token from Authorization header or httpOnly cookie.
  * Header takes precedence for backward compatibility.
  */
-function extractAccessToken(req: Request): string | undefined {
+export function extractAccessToken(req: Request): string | undefined {
   const authHeader = req.headers.authorization;
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.split(' ')[1];

@@ -519,3 +519,19 @@ spec:
             summary: 'Email and WhatsApp notifications are running at over 3x yesterday'
             description: '{{ $value | humanize }} sent in the last hour. Check the alert and digest workers, and the categories in notifications_dispatched_total.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#notificationvolumeanomaly'
+
+    - name: hire-adda.billing
+      rules:
+        # Razorpay reported a refund it couldn't complete (refund.failed). The
+        # customer and the super-admins are notified in-app; this makes sure
+        # someone retries it.
+        - alert: BillingRefundFailed
+          expr: |
+            sum(increase(billing_refunds_total{status="failed"}[15m])) > 0
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'A refund failed at Razorpay'
+            description: '{{ $value | humanize }} refund(s) failed in the last 15 minutes. Retry from Super Admin > Billing > Transactions (the payment), or contact the customer.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#billingrefundfailed'

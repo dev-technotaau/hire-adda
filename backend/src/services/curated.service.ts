@@ -14,6 +14,7 @@ import type { CuratedType } from '@prisma/client';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
+import { CURATED_TAG, bumpTags } from './cache-tags';
 import type { Prisma } from '@prisma/client';
 
 const CACHE_TTL_SEC = 300;
@@ -94,6 +95,8 @@ export async function invalidateCache() {
   } catch (err) {
     logger.warn('curated cache invalidate failed', err);
   }
+  // The public routes' cached responses and the frontend's menu and footer
+  await bumpTags([CURATED_TAG]);
 }
 
 // ============================================================

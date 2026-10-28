@@ -27,6 +27,7 @@ import { webPushQueue } from '../jobs/web-push.queue';
 // In-app notifications are emitted directly via Socket.IO in dispatchInApp()
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { DIGEST_CATEGORIES } from './digest-policy.service';
+import { workItem } from './staff-work-items';
 import {
   applicationStatusUpdate as appStatusEmailTemplate,
   newApplicationForEmployer as newAppEmailTemplate,
@@ -387,7 +388,12 @@ class NotificationService {
      * shared digest budget and the per-category cadence see it as its own
      * class rather than as an event notification.
      */
-    category: 'job_match' | 'job_recommendations' = 'job_match'
+    category: 'job_match' | 'job_recommendations' = 'job_match',
+    /**
+     * `more`: the search stopped at its limit, so more jobs may match than
+     * `matches` holds; the count reads "20+" (mayHaveMoreMatches)
+     */
+    opts: { more?: boolean } = {}
   ): Promise<void> {
     if (!matches.length) return;
 
@@ -424,6 +430,7 @@ class NotificationService {
 
     const name = user.firstName || 'Candidate';
     const total = matches.length;
+    const count = opts.more ? `${total}+` : String(total);
     const top = matches.slice(0, topN);
     const frontendUrl = process.env.FRONTEND_URL || 'https://hireadda.in';
     const viewAllUrl = `${frontendUrl}/candidate/recommendations`;
@@ -439,7 +446,8 @@ class NotificationService {
         link: `${frontendUrl}/candidate/jobs/${m.jobId}`,
         score: m.score,
       })),
-      total
+      total,
+      opts.more
     );
     const emailOptions = user.isEmailVerified
       ? { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text }
@@ -451,7 +459,7 @@ class NotificationService {
     if (whatsappTarget) {
       const waTmpl = jobMatchDigestWhatsapp(
         name,
-        total,
+        count,
         top.map((m) => ({ title: m.title, company: m.companyName })),
         viewAllUrl
       );
@@ -465,17 +473,22 @@ class NotificationService {
 
     await this.send({
       userId: candidateUserId,
-      title: total === 1 ? 'New Job Match' : `${total} New Job Matches`,
+      title: total === 1 ? 'New Job Match' : `${count} New Job Matches`,
       message:
         total === 1
           ? `${top[0]!.title} at ${top[0]!.companyName} matches your profile (${Math.round(top[0]!.score * 100)}% match)`
-          : `${total} new jobs match your profile, including ${top[0]!.title} at ${top[0]!.companyName}.`,
+          : `${count} new jobs match your profile, including ${top[0]!.title} at ${top[0]!.companyName}.`,
       type: NotificationType.SUCCESS,
       category,
       link: total === 1 ? `/candidate/jobs/${top[0]!.jobId}` : '/candidate/recommendations',
       // Every jobId is recorded so the in-app entry can deep-link, and so the
       // digest is self-describing in the notification history.
-      metadata: { jobIds: matches.map((m) => m.jobId), total, digest: true },
+      metadata: {
+        jobIds: matches.map((m) => m.jobId),
+        total,
+        digest: true,
+        ...(opts.more ? { more: true } : {}),
+      },
       channels,
       emailOptions,
       whatsappOptions,
@@ -1359,7 +1372,12 @@ class NotificationService {
         type: NotificationType.INFO,
         category: 'admin',
         link,
-        metadata: { requestId, verificationType, submitterId: userId },
+        metadata: {
+          requestId,
+          verificationType,
+          submitterId: userId,
+          ...workItem('verification', requestId),
+        },
         channels,
         emailOptions,
         whatsappOptions,

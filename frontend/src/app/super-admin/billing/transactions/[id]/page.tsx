@@ -24,8 +24,11 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
+import Can from '@/components/common/Can';
+import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { PERM } from '@/constants/permissions';
 
 interface AdminPaymentDetail {
   id: string;
@@ -109,6 +112,9 @@ export default function SuperAdminTransactionDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  // The direct refund: how much (₹, up to what is left) and how fast
+  const [refundAmountStr, setRefundAmountStr] = useState('');
+  const [refundSpeed, setRefundSpeed] = useState<'normal' | 'optimum'>('normal');
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -130,14 +136,30 @@ export default function SuperAdminTransactionDetailPage() {
   const onRefund = async (notes?: string) => {
     if (!payment) return;
     if (!notes) throw new Error('Refund reason required');
+    const rupees = Number(refundAmountStr);
+    const amountPaise = Math.round(rupees * 100);
+    if (!refundAmountStr.trim() || !Number.isFinite(rupees) || amountPaise < 100) {
+      throw new Error('Enter an amount of at least ₹1');
+    }
+    if (amountPaise > refundable) {
+      throw new Error(`That's more than the ${formatPaise(refundable, payment.currency)} left`);
+    }
     await superAdminBillingService.initiateRefund({
       paymentId: payment.id,
       reason: 'ADMIN_INITIATED',
       notes,
+      amountPaise,
+      speed: refundSpeed,
       bypassWindow: true,
     });
     setActionMsg('Refund initiated. Track status in the Refunds tab.');
     await reload();
+  };
+
+  const openRefund = () => {
+    setRefundAmountStr(String(refundable / 100));
+    setRefundSpeed('normal');
+    setDialog('refund');
   };
 
   const onRetryCapture = async () => {
@@ -187,7 +209,9 @@ export default function SuperAdminTransactionDetailPage() {
     0,
   );
   const refundable = payment.capturedPaise - refundedTotal;
-  const canRefund = payment.status === 'CAPTURED' && refundable > 0;
+  // A partly refunded payment still has the rest to give back
+  const canRefund =
+    (payment.status === 'CAPTURED' || payment.status === 'PARTIALLY_REFUNDED') && refundable > 0;
   const canRetryCapture = payment.status === 'AUTHORIZED';
 
   return (
@@ -228,9 +252,11 @@ export default function SuperAdminTransactionDetailPage() {
               </Button>
             ) : null}
             {canRefund ? (
-              <Button variant="destructive" onClick={() => setDialog('refund')}>
-                <RotateCw size={14} /> Issue Refund
-              </Button>
+              <Can permission={PERM.BILLING_REFUNDS_PROCESS}>
+                <Button variant="destructive" onClick={openRefund}>
+                  <RotateCw size={14} /> Issue Refund
+                </Button>
+              </Can>
             ) : null}
             {payment.order?.id ? (
               <Link href={`/super-admin/billing/orders/${payment.order.id}`}>
@@ -452,7 +478,42 @@ export default function SuperAdminTransactionDetailPage() {
               Refund up to <strong>{formatPaise(refundable, payment.currency)}</strong> to the
               original payment method.
             </p>
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="refund-amount"
+                  className="block text-xs font-medium tracking-wide text-[var(--text-secondary)] uppercase"
+                >
+                  Amount (₹) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="refund-amount"
+                  type="number"
+                  min={1}
+                  max={refundable / 100}
+                  step="0.01"
+                  value={refundAmountStr}
+                  onChange={(e) => setRefundAmountStr(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5 text-sm text-[var(--text)] focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium tracking-wide text-[var(--text-secondary)] uppercase">
+                  Speed
+                </label>
+                <Select
+                  value={refundSpeed}
+                  onChange={(val) => setRefundSpeed(val === 'optimum' ? 'optimum' : 'normal')}
+                  options={[
+                    { value: 'normal', label: 'normal (5-7 days, free)' },
+                    { value: 'optimum', label: 'optimum (instant, fees apply)' },
+                  ]}
+                  clearable={false}
+                  className="mt-1.5 w-full"
+                />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
               This bypasses the standard refund window. Reason will be persisted to the audit log.
             </p>
           </div>

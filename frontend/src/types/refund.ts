@@ -114,3 +114,11 @@ export const REFUND_REQUEST_STATUS_LABEL: Record<RefundRequestStatus, string> = 
   REJECTED: 'Declined',
   CANCELLED: 'Withdrawn',
 };
+
+/** A refund (money sent back, whoever started it), as the customer sees it. */
+export const REFUND_STATUS_LABEL: Record<RefundStatus, string> = {
+  PENDING: 'Refund in progress',
+  PROCESSED: 'Refunded',
+  FAILED: 'Refund failed',
+  CANCELLED: 'Refund cancelled',
+};

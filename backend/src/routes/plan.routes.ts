@@ -6,6 +6,7 @@ import { requirePermission } from '../middleware/require-permission';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import { Role } from '@prisma/client';
 import { cache } from '../middleware/cache';
+import { PLANS_TAG } from '../services/cache-tags';
 import { validate } from '../validators/validate';
 import {
   createPlanSchema,
@@ -17,7 +18,9 @@ import { audit } from '../middleware/audit';
 const router = Router();
 
 /**
- * Public plan catalog. Cached 5 min — refresh on plan publish/archive.
+ * Public plan catalog. Cached 5 min, and dropped at once when a plan is
+ * created, edited, published or archived (the `plans` tag, which the
+ * frontend's pricing pages share).
  *
  *   GET  /api/v1/plans
  *   GET  /api/v1/plans/code/:code
@@ -26,15 +29,17 @@ const router = Router();
  * Super-admin CRUD lives at /api/v1/super-admin/billing/plans (mounted in
  * super-admin.routes.ts) — but the controller is shared.
  */
+const planCache = cache({ ttl: 300, tags: () => [PLANS_TAG] });
+
 router.get(
   '/',
-  cache({ ttl: 300 }),
+  planCache,
   validate({ query: planCatalogQuerySchema }),
   PlanController.listPublicPlans
 );
 
-router.get('/code/:code', cache({ ttl: 300 }), PlanController.getPublicPlanByCode);
-router.get('/slug/:slug', cache({ ttl: 300 }), PlanController.getPublicPlanBySlug);
+router.get('/code/:code', planCache, PlanController.getPublicPlanByCode);
+router.get('/slug/:slug', planCache, PlanController.getPublicPlanBySlug);
 
 /**
  * Authenticated super-admin sub-router. Mounted under /super-admin/plans

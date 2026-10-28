@@ -6,6 +6,7 @@ import type { EmailTemplate } from '../types/notification-templates';
 import { integrityCaseAdminEmail } from '../templates/email/company-integrity';
 import { frontendUrl } from './company-claim-notify';
 import { getIntegritySettings } from './company-integrity-settings.service';
+import { workItem } from './staff-work-items';
 
 /**
  * Who hears about company integrity, and how: reviewers (super-admins and
@@ -90,7 +91,12 @@ export async function notifyIntegrityReviewers(args: {
           type: args.severity === 'HIGH' || args.severity === 'CRITICAL' ? 'WARNING' : 'INFO',
           category: INTEGRITY_NOTIFICATION_CATEGORY,
           link,
-          metadata: { caseId: args.caseId, reference: args.reference, severity: args.severity },
+          metadata: {
+            caseId: args.caseId,
+            reference: args.reference,
+            severity: args.severity,
+            ...workItem('integrity-case', args.caseId),
+          },
           channels: ['in_app'],
         })
         .catch(() => {});

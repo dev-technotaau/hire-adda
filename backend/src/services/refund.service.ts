@@ -12,22 +12,25 @@
  * per the user's decision).
  */
 import { prisma } from '../config/prisma';
-import type { Prisma } from '@prisma/client';
 import {
+  Prisma,
   RefundStatus,
   RefundReason,
   OrderStatus,
   PaymentStatus,
   InvoiceStatus,
   LedgerEntryType,
+  Role,
   type Refund,
   type Payment,
 } from '@prisma/client';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { restoreConsumedForRefund } from './entitlement.service';
 import { reverseRedemption } from './coupon.service';
+import { workItem } from './staff-work-items';
 import { env } from '../config/env';
-import { AppError, NotFoundError, BadRequestError } from '../exceptions';
+import { AppError, NotFoundError, BadRequestError, ConflictError } from '../exceptions';
+import { acquireLock, releaseLock } from '../utils/distributed-lock';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { billingRefundsTotal } from '../routes/metrics.routes';
 import logger from '../config/logger';
@@ -58,12 +61,24 @@ export interface InitiateRefundResult {
   razorpayRefundId: string;
 }
 
+/**
+ * Payments that still hold money to give back. A partial refund leaves its
+ * payment PARTIALLY_REFUNDED, and the rest stays refundable.
+ */
+export const REFUNDABLE_PAYMENT_STATUSES: PaymentStatus[] = [
+  PaymentStatus.CAPTURED,
+  PaymentStatus.PARTIALLY_REFUNDED,
+];
+
+/** Longer than a Razorpay refund call takes; it frees itself if a pod dies holding it */
+const REFUND_LOCK_SECONDS = 120;
+
 export async function initiateRefund(args: InitiateRefundArgs): Promise<InitiateRefundResult> {
   const payment = await findPayment(args);
   if (!payment) throw new NotFoundError('Payment not found');
-  if (payment.status !== PaymentStatus.CAPTURED) {
+  if (!REFUNDABLE_PAYMENT_STATUSES.includes(payment.status)) {
     throw new BadRequestError(
-      `Payment is ${payment.status} — only CAPTURED payments can be refunded`
+      `Payment is ${payment.status} — only captured payments can be refunded`
     );
   }
 
@@ -78,6 +93,42 @@ export async function initiateRefund(args: InitiateRefundArgs): Promise<Initiate
     }
   }
 
+  // `initiatedById` links to a user: anything else (the fraud engine passed
+  // 'fraud-engine') failed the insert after Razorpay had already refunded.
+  // Checked here, before any money moves.
+  if (args.initiatedBy) {
+    const actor = await prisma.user.findUnique({
+      where: { id: args.initiatedBy },
+      select: { id: true },
+    });
+    if (!actor) {
+      throw new BadRequestError('initiatedBy must be the id of the user starting the refund');
+    }
+  }
+
+  // One refund at a time per payment: two at once (two reviewers, or an
+  // approval and a direct refund) both passed the balance check below before
+  // either was saved, and partial amounts both went out. Another caller is
+  // told to retry, and then sees this refund in the balance.
+  const lockKey = `lock:refund-payment:${payment.id}`;
+  const lock = await acquireLock(lockKey, REFUND_LOCK_SECONDS);
+  if (!lock) {
+    throw new ConflictError(
+      'Another refund on this payment is being processed. Try again in a moment.'
+    );
+  }
+  try {
+    return await refundUnderLock(payment, args);
+  } finally {
+    await releaseLock(lockKey, lock);
+  }
+}
+
+/** The balance check, Razorpay's refund and its record, while holding the payment's lock. */
+async function refundUnderLock(
+  payment: Payment,
+  args: InitiateRefundArgs
+): Promise<InitiateRefundResult> {
   // Check existing refunds total
   const existingRefunds = await prisma.refund.findMany({
     where: {
@@ -127,26 +178,46 @@ export async function initiateRefund(args: InitiateRefundArgs): Promise<Initiate
   }
 
   // Persist Refund row + ledger entry in transaction
-  const refund = await prisma.$transaction(async (tx) => {
-    const created = await tx.refund.create({
+  let refund: Refund;
+  try {
+    refund = await prisma.$transaction(async (tx) => {
+      const created = await tx.refund.create({
+        data: {
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          razorpayRefundId: razorpayRefund.id,
+          amountPaise: requestAmount,
+          reason: args.reason,
+          notes: args.notes ?? null,
+          status: RefundStatus.PENDING,
+          initiatedById: args.initiatedBy ?? null,
+          raw: razorpayRefund as unknown as Prisma.InputJsonValue,
+        },
+      });
+      await tx.order.updateMany({
+        where: { id: payment.orderId, status: OrderStatus.PAID },
+        data: { status: OrderStatus.REFUND_PENDING },
+      });
+      return created;
+    });
+  } catch (err) {
+    // Razorpay's webhook can land before this write and record the refund
+    // itself: take that row over. Failing here, after the money moved, left
+    // the request open for a second approval.
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    refund = await prisma.refund.update({
+      where: { razorpayRefundId: razorpayRefund.id },
       data: {
-        paymentId: payment.id,
-        orderId: payment.orderId,
-        razorpayRefundId: razorpayRefund.id,
-        amountPaise: requestAmount,
         reason: args.reason,
         notes: args.notes ?? null,
-        status: RefundStatus.PENDING,
         initiatedById: args.initiatedBy ?? null,
-        raw: razorpayRefund as unknown as Prisma.InputJsonValue,
       },
     });
-    await tx.order.updateMany({
+    await prisma.order.updateMany({
       where: { id: payment.orderId, status: OrderStatus.PAID },
       data: { status: OrderStatus.REFUND_PENDING },
     });
-    return created;
-  });
+  }
 
   logger.info('Refund initiated', {
     refundId: refund.id,
@@ -166,7 +237,8 @@ export async function initiateRefund(args: InitiateRefundArgs): Promise<Initiate
       action: 'BILLING_REFUND_INITIATED',
       entity: 'Refund',
       entityId: refund.id,
-      performedBy: args.initiatedBy ?? 'system',
+      // null is the system: the column links to a user, so 'system' failed
+      performedBy: args.initiatedBy ?? null,
       details: {
         paymentId: payment.id,
         amountPaise: requestAmount,
@@ -253,15 +325,27 @@ export async function handleRefundEvent(
 
   const newStatus = RP_STATUS_MAP[entity.status ?? ''] ?? refund.status;
 
-  // Update raw + status
-  await prisma.refund.update({
-    where: { id: refund.id },
+  // Update raw + status. PROCESSED and FAILED are final at Razorpay, and its
+  // webhooks can arrive out of order: a late refund.created after
+  // refund.processed moved a paid-out refund back to PENDING. Only a refund
+  // not yet final moves, so the step into a final status (and what runs on
+  // it below) happens once.
+  const moved = await prisma.refund.updateMany({
+    where: { id: refund.id, status: { notIn: [RefundStatus.PROCESSED, RefundStatus.FAILED] } },
     data: {
       status: newStatus,
-      processedAt: newStatus === RefundStatus.PROCESSED ? new Date() : refund.processedAt,
+      ...(newStatus === RefundStatus.PROCESSED ? { processedAt: new Date() } : {}),
       raw: payload as unknown as Prisma.InputJsonValue,
     },
   });
+  if (moved.count === 0) {
+    logger.info('Refund event after its final status — ignored', {
+      event,
+      refundId: refund.id,
+      eventStatus: entity.status ?? null,
+    });
+    return;
+  }
 
   await billingBreadcrumb({
     message: `refund.${event}`,
@@ -274,11 +358,11 @@ export async function handleRefundEvent(
     },
   });
 
-  if (newStatus === RefundStatus.PROCESSED && refund.status !== RefundStatus.PROCESSED) {
+  if (newStatus === RefundStatus.PROCESSED) {
     await onRefundProcessed(refund.id);
     billingRefundsTotal.inc({ reason: refund.reason, status: 'processed' });
   }
-  if (newStatus === RefundStatus.FAILED && refund.status !== RefundStatus.FAILED) {
+  if (newStatus === RefundStatus.FAILED) {
     await onRefundFailed(refund.id);
     billingRefundsTotal.inc({ reason: refund.reason, status: 'failed' });
   }
@@ -421,6 +505,19 @@ async function onRefundProcessed(refundId: string): Promise<void> {
     }
   }
 
+  if (fullyRefunded) {
+    // A request still open on an order now refunded in full (directly, or
+    // from the Razorpay dashboard) can't be approved any more: it closes as
+    // refunded instead of waiting in the queue
+    const { closeRequestsForRefundedOrder } = await import('./refund-request.service');
+    await closeRequestsForRefundedOrder(order.id, refund).catch((err) =>
+      logger.warn('Open refund requests not closed', {
+        orderId: order.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  }
+
   // Notify user
   void notifyUserOfRefund(order.userId, refund.id).catch((err) =>
     logger.warn('Refund notification failed', { err })
@@ -456,12 +553,16 @@ async function onRefundFailed(refundId: string): Promise<void> {
     refundId,
     orderId: refund.orderId,
   });
+  // Until now only this log line knew
+  void notifyRefundFailed(refundId).catch((err) =>
+    logger.warn('Refund failure notification failed', { refundId, err })
+  );
 }
 
 async function notifyUserOfRefund(userId: string, refundId: string): Promise<void> {
   const refund = await prisma.refund.findUnique({
     where: { id: refundId },
-    include: { order: { include: { plan: true } } },
+    include: { order: { include: { plan: true } }, payment: true },
   });
   if (!refund) return;
   const { sendBillingNotification, formatINR } = await import('./billing-notification.service');
@@ -471,14 +572,74 @@ async function notifyUserOfRefund(userId: string, refundId: string): Promise<voi
     refType: 'REFUND',
     refId: refund.id,
     title: 'Refund processed',
-    message: `Your refund of ${formatINR(refund.amountPaise)} for ${refund.order.plan.name} has been processed. It should reflect in 3-5 business days.`,
+    message: `Your refund of ${formatINR(refund.amountPaise)} for ${refund.order.plan.name} has been processed. It should reflect in 5–7 business days.`,
     link: `/billing/orders/${refund.orderId}`,
     metadata: {
       orderId: refund.orderId,
       planCode: refund.order.plan.code,
       amountPaise: refund.amountPaise,
+      // The references the email and WhatsApp message quote (Razorpay's ids,
+      // the ones a bank or Razorpay asks for). Without them both were blank,
+      // and Meta refuses a template with an empty parameter.
+      refundId: refund.razorpayRefundId,
+      paymentId: refund.payment.razorpayPaymentId,
     },
   });
+}
+
+/**
+ * Razorpay couldn't complete a refund: the customer is told it is being
+ * looked at, and the super-admins that it needs a retry (from the payment's
+ * page; the notification settles once one is in flight, staff-work-items).
+ */
+async function notifyRefundFailed(refundId: string): Promise<void> {
+  const refund = await prisma.refund.findUnique({
+    where: { id: refundId },
+    include: { order: { include: { plan: true } }, payment: true },
+  });
+  if (!refund) return;
+  const { sendBillingNotification, formatINR } = await import('./billing-notification.service');
+  const amount = formatINR(refund.amountPaise);
+
+  await sendBillingNotification({
+    userId: refund.order.userId,
+    kind: 'REFUND_FAILED',
+    refType: 'REFUND',
+    refId: refund.id,
+    title: 'Refund not completed',
+    message: `Your refund of ${amount} for ${refund.order.plan.name} couldn't be completed by the payment provider. Our billing team has been told and will retry it or contact you.`,
+    link: `/billing/orders/${refund.orderId}`,
+    metadata: {
+      orderId: refund.orderId,
+      planCode: refund.order.plan.code,
+      planName: refund.order.plan.name,
+      receiptNumber: refund.order.receiptNumber,
+      amountPaise: refund.amountPaise,
+      refundId: refund.razorpayRefundId,
+    },
+  }).catch((err) => logger.warn('Refund failure notice to the customer failed', { refundId, err }));
+
+  const superAdmins = await prisma.user.findMany({
+    where: { role: Role.SUPER_ADMIN, isActive: true, isSuspended: false },
+    select: { id: true },
+  });
+  const { notificationService } = await import('./notification.service');
+  for (const admin of superAdmins) {
+    await notificationService
+      .send({
+        userId: admin.id,
+        title: `Refund failed: ${amount} — ${refund.order.plan.name}`,
+        message: `Razorpay couldn't complete refund ${refund.razorpayRefundId} on order ${refund.order.receiptNumber}. Retry it from the payment's page, or contact the customer.`,
+        type: 'ERROR',
+        category: 'billing',
+        link: `/super-admin/billing/transactions/${refund.paymentId}`,
+        metadata: workItem('failed-refund', refund.id),
+        channels: ['in_app', 'email', 'fcm'],
+      })
+      .catch((err) =>
+        logger.error('Refund failure notice to admins failed', { adminId: admin.id, err })
+      );
+  }
 }
 
 // =====================================================================

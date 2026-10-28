@@ -13,6 +13,7 @@
  *
  * @see https://www.rssboard.org/rss-specification
  */
+import { htmlToText } from '@/lib/html-text';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
@@ -54,15 +55,6 @@ function escapeXml(s: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function stripHtml(html: string | null | undefined): string {
-  if (!html) return '';
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 async function fetchLatestPublicJobs(): Promise<PublicJobItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
@@ -91,7 +83,7 @@ function jobToFeedItem(j: PublicJobItem): FeedItem {
   const company = j.company?.companyName ?? 'Hire Adda';
   const location = j.location ? ` · ${j.location}` : '';
   const description =
-    stripHtml(j.description).slice(0, 400) ||
+    htmlToText(j.description).slice(0, 400) ||
     `Apply for ${j.title} at ${company} on Hire Adda — verified employer, fast hiring.`;
   return {
     title: `${j.title} at ${company}${location}`,

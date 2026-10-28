@@ -20,6 +20,7 @@ import {
   aggregateRatingSchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import { companySlugTag } from '@/lib/cache-tags';
 import ReviewsClient from './ReviewsClient';
 
 export const revalidate = 300;
@@ -40,21 +41,23 @@ interface CompanyDetailLite {
   noindex?: boolean;
 }
 
+/**
+ * The company, or null when the API says it doesn't exist (a 404); any other
+ * failure throws (an error page, not "not found"). Same fetch and tag as the
+ * company page, so both read one shared entry (cache-handler.cjs).
+ */
 async function fetchCompanyBySlug(slug: string): Promise<CompanyDetailLite | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return body?.data ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
+    next: { revalidate: 300, tags: [companySlugTag(slug)] },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Company "${slug}": the API answered ${res.status}`);
+  const body = await res.json();
+  return body?.data ?? null;
 }
 
 interface InitialStats {
@@ -82,7 +85,8 @@ async function fetchStats(slug: string): Promise<InitialStats | null> {
   try {
     const res = await fetch(
       `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews/stats`,
-      { next: { revalidate: 300 } },
+      // Dropped when a review is published, moderated, flagged or deleted
+      { next: { revalidate: 300, tags: [companySlugTag(slug)] } },
     );
     if (!res.ok) return null;
     const body = await res.json();
@@ -113,7 +117,9 @@ async function fetchTopReviews(slug: string): Promise<InitialList | null> {
   try {
     const res = await fetch(
       `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews?limit=10&sort=helpful`,
-      { next: { revalidate: 300 } },
+      // Dropped when a review is published, moderated, flagged or deleted;
+      // helpful votes reorder it within the five minutes
+      { next: { revalidate: 300, tags: [companySlugTag(slug)] } },
     );
     if (!res.ok) return null;
     const body = await res.json();

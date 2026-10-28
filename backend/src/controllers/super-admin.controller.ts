@@ -416,7 +416,7 @@ export const regenerateAdminBackupCodes = async (
       action: 'ADMIN_MFA_BACKUP_CODES_REGENERATED',
       entity: 'User',
       entityId: req.params.id as string,
-      performedBy: req.user?.id || 'unknown',
+      performedBy: req.user?.id ?? null,
     }).catch(() => {});
 
     res.status(200).json({ status: 'success', data: { backupCodes } });

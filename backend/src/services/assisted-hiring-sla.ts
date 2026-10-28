@@ -76,7 +76,9 @@ async function alertStaff(
   },
   headline: string,
   detail: string,
-  tone: 'info' | 'warning' | 'danger'
+  tone: 'info' | 'warning' | 'danger',
+  /** `people` are everyone who can claim it (tellStaff) */
+  claimable = false
 ): Promise<void> {
   const reference = req.reference ?? req.id.slice(0, 8);
   const companyName = req.company?.companyName ?? 'A company';
@@ -87,6 +89,7 @@ async function alertStaff(
     link: `/super-admin/assisted-hiring/${req.id}`,
     type: tone === 'info' ? 'INFO' : 'WARNING',
     requestId: req.id,
+    claimable,
     email: (p) =>
       assistedHiringStaffAlertEmail({
         name: p.firstName ?? 'there',
@@ -181,7 +184,8 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
         req,
         'Still unclaimed',
         `Nobody has claimed it in ${settings.sla.claimWithinHours} hours.`,
-        'warning'
+        'warning',
+        true
       );
       counts.unclaimed++;
     }
@@ -206,7 +210,8 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
       req,
       'Call not booked',
       `The requirement call should have been booked within ${settings.sla.callWithinHours} hours of the purchase.`,
-      'warning'
+      'warning',
+      !owner
     );
     counts.callDue++;
   }

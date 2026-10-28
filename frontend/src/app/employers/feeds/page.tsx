@@ -93,7 +93,7 @@ const PUSH_RULES = [
   'Up to 500 jobs and 5 MB a request. With long descriptions, send fewer jobs a request.',
   'Jobs in India only: each job names at least one place in India. For a remote job, send { "text": "Remote", "country": "IN" } with "remote": true.',
   'Only the fields below: a field we don’t know fails the whole request (400 VALIDATION_ERROR names it).',
-  'A job we leave out comes back in "rejected" with its reason: outside India (COUNTRY_NOT_IN), posted too long ago (TOO_OLD), an apply link that isn’t HTTPS (APPLY_URL_NOT_HTTPS), and so on.',
+  'A job we leave out comes back in "rejected" with its reason: outside India (COUNTRY_NOT_IN), posted too long ago (TOO_OLD), an apply link that isn’t HTTPS (APPLY_URL_NOT_HTTPS), an id already in the same request (DUPLICATE_IN_FEED: the first one is kept), and so on.',
   'Retry a 409, 429 or 503 later with the same Idempotency-Key.',
 ];
 

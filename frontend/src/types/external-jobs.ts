@@ -959,6 +959,17 @@ export interface BulkOutcome {
   failures: Array<{ id: string; error: string }>;
 }
 
+type SourceRef = { id: string; key: string; displayName: string };
+
+/** "Dry run & activate" on the Sources page */
+export interface ActivateReadyResult {
+  activated: SourceRef[];
+  /** Each is activated when its dry run passes (within a day) */
+  dryRunsStarted: SourceRef[];
+  /** With what each one needs first */
+  skipped: Array<SourceRef & { reason: string }>;
+}
+
 // ── Schedules ────────────────────────────────────────────────────────────
 
 export interface ScheduleOperation extends Omit<OperationRow, 'sourceId'> {
@@ -1104,6 +1115,8 @@ export interface RecordRow {
   source: { key: string; displayName: string };
   board: { boardKey: string; displayName: string | null } | null;
   company: { companyName: string; slug: string | null; claimStatus: ClaimStatus } | null;
+  /** The published job (the Warehouse list; Live jobs has `job`) */
+  jobPost?: { slug: string | null } | null;
 }
 
 export interface LiveJobRow extends RecordRow {

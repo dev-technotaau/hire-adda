@@ -28,11 +28,13 @@ router.get(
   cache({ ttl: 300, perUser: true }),
   recommendationController.getRecommendedCandidatesForEmployer
 );
+// A job's matched candidates (its page): open to job-posting plans, whose CV
+// unlocks are spent here. Cached briefly: it says whose contacts are unlocked
 router.get(
   '/candidates/:jobId',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('candidates.search'),
-  cache({ ttl: 300, perUser: true }),
+  cache({ ttl: 60, perUser: true }),
   recommendationController.getRecommendedCandidates
 );
 

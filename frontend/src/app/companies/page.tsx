@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
+import { EMPLOYERS_SEARCH_TAG } from '@/lib/cache-tags';
 import { serverRenderHeaders } from '@/lib/server-api';
 import PublicCompanyListingShell from '@/components/company-search/PublicCompanyListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -37,10 +38,11 @@ async function fetchPublicCompanies(page: number, limit = 10): Promise<PublicCom
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
-    // A server render: real totals and every page, not the guest cap.
+    // A server render: real totals and every page, not the guest cap. The tag
+    // drops it from every pod's cache when a company is added or changes.
     const res = await fetch(`${apiBase}/public/companies?limit=${limit}&page=${page}`, {
       headers: serverRenderHeaders(),
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: [EMPLOYERS_SEARCH_TAG] },
     });
     if (!res.ok) return { items: [], total: 0 };
     const body = await res.json();

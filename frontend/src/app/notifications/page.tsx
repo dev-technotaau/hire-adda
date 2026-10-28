@@ -25,6 +25,7 @@ import Tabs from '@/components/ui/Tabs';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import HandledNote from '@/components/notifications/HandledNote';
 import { useNotifications, useMarkAsRead, useMarkAllAsRead } from '@/hooks/use-notifications';
 import { formatRelativeDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
@@ -245,6 +246,7 @@ function NotificationCard({
                 {notification.title}
               </p>
               <p className="mt-0.5 text-sm text-[var(--text-muted)]">{notification.message}</p>
+              <HandledNote notification={notification} className="mt-1.5" />
             </div>
             {!notification.isRead && (
               <Tooltip content="Mark as read">

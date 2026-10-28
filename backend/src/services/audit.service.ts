@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { Prisma } from '@prisma/client';
 import logger from '../config/logger';
 import prisma from '../config/prisma';
 
@@ -28,38 +29,63 @@ function generateChecksum(
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
+async function writeEntry(data: AuditLogData): Promise<void> {
+  const now = new Date();
+  const checksum = generateChecksum(
+    data.action,
+    data.entity,
+    data.entityId,
+    // Same as verifyIntegrity reads a system entry back
+    data.performedBy ?? '',
+    data.details || {},
+    now.toISOString()
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      action: data.action,
+      entity: data.entity,
+      entityId: data.entityId,
+      performedBy: data.performedBy,
+      details: (data.details ?? {}) as object,
+      ipAddress: data.ipAddress,
+      userAgent: data.userAgent,
+      checksum,
+      createdAt: now,
+    },
+  });
+}
+
+/** `performedBy` is the entry's only foreign key (to User) */
+const isUnknownActor = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003';
+
 export class AuditService {
   /**
    * Write an audit entry. Failures are logged and swallowed, unless
    * `throwOnError` is set: then the caller can refuse to act when the entry
    * could not be written (e.g. revealing a contact number only once logged).
+   *
+   * `performedBy` links to a user: null is the system. A label there
+   * ('system', 'fraud-engine') or a deleted user's id failed the insert and
+   * the entry was lost; it is now kept with no user and the value under
+   * `details.actor`.
    */
   static async log(data: AuditLogData, opts: { throwOnError?: boolean } = {}) {
     try {
-      const now = new Date();
-      const checksum = generateChecksum(
-        data.action,
-        data.entity,
-        data.entityId,
-        // Same as verifyIntegrity reads a system entry back
-        data.performedBy ?? '',
-        data.details || {},
-        now.toISOString()
-      );
-
-      await prisma.auditLog.create({
-        data: {
-          action: data.action,
-          entity: data.entity,
-          entityId: data.entityId,
-          performedBy: data.performedBy,
-          details: (data.details ?? {}) as object,
-          ipAddress: data.ipAddress,
-          userAgent: data.userAgent,
-          checksum,
-          createdAt: now,
-        },
-      });
+      try {
+        await writeEntry(data);
+      } catch (error) {
+        if (!data.performedBy || !isUnknownActor(error)) throw error;
+        logger.warn(
+          `Audit ${data.action}: performedBy "${data.performedBy}" is not a user — kept without one`
+        );
+        await writeEntry({
+          ...data,
+          performedBy: null,
+          details: { ...(data.details ?? {}), actor: data.performedBy },
+        });
+      }
     } catch (error) {
       logger.error('Failed to create audit log:', error as Error);
       if (opts.throwOnError) throw error;

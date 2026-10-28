@@ -326,8 +326,8 @@ export default function SuperAdminEmailInboxPage() {
             </div>
           </div>
 
-          {/* Detail pane */}
-          <div className="flex-1 rounded-xl border border-[var(--border)] bg-white">
+          {/* Detail pane: min-w-0 lets it narrow to the space left, whatever the message holds */}
+          <div className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white">
             {activeId ? (
               <ThreadDetail threadId={activeId} />
             ) : (
@@ -397,7 +397,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
   const [scheduleAt, setScheduleAt] = useState('');
   const [attach, setAttach] = useState<OutboundAttachmentRef[]>([]);
   const [busy, setBusy] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const { data } = useQuery({
     queryKey: ['email-thread', threadId],
@@ -426,8 +426,11 @@ function ThreadDetail({ threadId }: { threadId: string }) {
     };
   }, [socket, threadId, qc]);
 
+  // To the newest message. Only the message list scrolls: scrollIntoView also
+  // moved the page, sliding the inbox under the sidebar.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const list = listRef.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   }, [messages.length]);
 
   async function act(fn: () => Promise<unknown>, msg: string) {
@@ -589,7 +592,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
         )}
       </div>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-4" data-lenis-prevent>
+      <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4" data-lenis-prevent>
         {messages.map((m) => (
           <div
             key={m.id}
@@ -597,16 +600,18 @@ function ThreadDetail({ threadId }: { threadId: string }) {
           >
             <div
               className={cn(
-                'max-w-[75%] rounded-xl px-3 py-2 text-sm',
+                'max-w-[75%] min-w-0 rounded-xl px-3 py-2 text-sm',
                 m.direction === 'OUTBOUND'
                   ? 'bg-blue-600 text-white'
                   : 'bg-[var(--bg-secondary)] text-[var(--text)]',
               )}
             >
               {m.subject && m.direction === 'INBOUND' && (
-                <p className="mb-1 text-xs font-semibold opacity-70">{m.subject}</p>
+                <p className="mb-1 text-xs font-semibold wrap-anywhere opacity-70">{m.subject}</p>
               )}
-              <p className="break-words whitespace-pre-wrap">
+              {/* `anywhere`, not `break-word`: a long unbroken link must not set the
+                  width the pane needs (break-word still counts it) */}
+              <p className="wrap-anywhere whitespace-pre-wrap">
                 {m.textBody || m.snippet || '(no text)'}
               </p>
               {m.attachments && m.attachments.length > 0 && (
@@ -623,7 +628,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
                       )}
                     >
                       <Paperclip className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{a.filename}</span>
+                      <span className="min-w-0 truncate">{a.filename}</span>
                       <span className="shrink-0 opacity-70">
                         ({Math.max(1, Math.round(a.size / 1024))} KB)
                       </span>
@@ -642,11 +647,10 @@ function ThreadDetail({ threadId }: { threadId: string }) {
             </div>
           </div>
         ))}
-        <div ref={bottomRef} />
       </div>
 
       {thread.notes && thread.notes.length > 0 && (
-        <div className="border-t border-[var(--border)] bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        <div className="border-t border-[var(--border)] bg-amber-50 px-4 py-2 text-xs wrap-anywhere text-amber-800">
           <StickyNote className="mr-1 inline h-3.5 w-3.5" />
           {thread.notes[0].body}
         </div>

@@ -4,16 +4,22 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, PlayCircle, Plus } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
-import type { SourceKind, SourceMedium, SourceStatus } from '@/types/external-jobs';
+import type {
+  ActivateReadyResult,
+  SourceKind,
+  SourceMedium,
+  SourceStatus,
+} from '@/types/external-jobs';
 import {
   FilterSelect,
   HealthDot,
   SearchBox,
+  Section,
   StatusBadge,
   T,
   T_DATA_TABLE,
@@ -22,6 +28,7 @@ import {
   XjPage,
   fmtAgo,
   fmtNum,
+  useAct,
   useCan,
   useDebounced,
   useRouteOptions,
@@ -49,6 +56,23 @@ export default function SourcesPage() {
   const query = useDebounced(q);
   const routeOptions = useRouteOptions();
   const { can } = useCan();
+  const { act, busy } = useAct();
+  const [ready, setReady] = useState<ActivateReadyResult | null>(null);
+
+  async function activateReady() {
+    const r = await act('activate-ready', () => xjService.activateReadySources(), {
+      confirm: {
+        title: 'Dry run & activate sources',
+        message:
+          "Every draft source whose dry run passed is activated now. The others that can run are dry-run, and each is activated when its dry run passes (within a day). Sources that need something first are listed with what. Nothing goes live until counsel's clearance is recorded in Settings.",
+        confirmLabel: 'Dry run & activate',
+        variant: 'warning',
+      },
+      success: (r) =>
+        `${r.activated.length} activated, ${r.dryRunsStarted.length} dry runs started, ${r.skipped.length} need something first`,
+    });
+    if (r) setReady(r);
+  }
 
   const { data: kinds } = useQuery({
     queryKey: [XJ, 'source-kinds'],
@@ -227,15 +251,68 @@ export default function SourcesPage() {
       description="Each source reads one medium under one route. Add, test, dry-run and activate them here; their policies, boards and operations are on each source's page."
       permission={PERM.EXTERNAL_JOBS_SOURCES_VIEW}
       actions={
-        can(PERM.EXTERNAL_JOBS_SOURCES_CREATE) ? (
-          <Link href={routeId ? `${R.XJ_SOURCE_NEW}?routeId=${routeId}` : R.XJ_SOURCE_NEW}>
-            <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-              Add source
+        <>
+          {can(PERM.EXTERNAL_JOBS_SOURCES_EDIT) && can(PERM.EXTERNAL_JOBS_SOURCES_RUN) && (
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<PlayCircle className="h-4 w-4" />}
+              isLoading={busy === 'activate-ready'}
+              onClick={activateReady}
+            >
+              Dry run & activate
             </Button>
-          </Link>
-        ) : null
+          )}
+          {can(PERM.EXTERNAL_JOBS_SOURCES_CREATE) && (
+            <Link href={routeId ? `${R.XJ_SOURCE_NEW}?routeId=${routeId}` : R.XJ_SOURCE_NEW}>
+              <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
+                Add source
+              </Button>
+            </Link>
+          )}
+        </>
       }
     >
+      {ready && (
+        <Section
+          title="Dry run & activate"
+          description="A dry run's result is in Runs & Logs; a source is activated when its dry run passes."
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => setReady(null)}>
+              Dismiss
+            </Button>
+          }
+        >
+          <div className="grid gap-4 text-sm md:grid-cols-3">
+            {(
+              [
+                ['Activated', ready.activated],
+                ['Dry run started', ready.dryRunsStarted],
+                ['Needs something first', ready.skipped],
+              ] as Array<[string, Array<{ id: string; displayName: string; reason?: string }>]>
+            ).map(([label, list]) => (
+              <div key={label}>
+                <div className="mb-1 font-semibold text-[var(--text)]">
+                  {label} ({fmtNum(list.length)})
+                </div>
+                {list.length === 0 && <div className="text-[var(--text-muted)]">None</div>}
+                <ul className="space-y-1">
+                  {list.map((s) => (
+                    <li key={s.id}>
+                      <Link href={R.XJ_SOURCE(s.id)} className={T.link}>
+                        {s.displayName}
+                      </Link>
+                      {s.reason && (
+                        <div className="text-xs text-[var(--text-secondary)]">{s.reason}</div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Search name or key…" className="w-60" />
         <FilterSelect

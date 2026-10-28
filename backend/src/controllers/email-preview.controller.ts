@@ -845,6 +845,20 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Refund request declined, with reason',
   },
+  'billing.refundFailed': {
+    module: '../templates/email/billing',
+    export: 'refundFailedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'RCP-2026-0042',
+        orderUrl: 'https://hireadda.in/billing/orders/0b6f3c1e-2d4a-4e8b-9c7d-1a2b3c4d5e6f',
+      },
+    ],
+    description: 'Refund failed at the payment provider; billing retries',
+  },
   'billing.invoiceIssued': {
     module: '../templates/email/billing',
     export: 'invoiceIssuedEmail',

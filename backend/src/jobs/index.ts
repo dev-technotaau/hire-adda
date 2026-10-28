@@ -26,6 +26,7 @@ import './job-match-retention.queue';
 import './company-claim-maintenance.queue';
 import './company-integrity.queue';
 import './assisted-hiring.queue';
+import './staff-work-items.queue';
 import './support-cron.queue';
 import './billing-reminder.queue';
 import './invoice-generation.queue';

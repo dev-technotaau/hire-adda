@@ -91,6 +91,27 @@ const STATUS_TABS: Array<{ key: BoardStatus | 'ALL'; label: string }> = [
   { key: 'ALL', label: 'All' },
 ];
 
+const APPROVE_MESSAGE =
+  'Each board goes live at its next run (after the notice period, if its source sets one) and stays listed until the employer opts out. Employers of public careers API boards are sent the notice.';
+
+/** The selection bar's actions (purge is one board at a time) */
+type BulkAction = Exclude<BoardActionName, 'purge'>;
+
+/** What the selection bar asks before each action (Reject asks for its reason instead) */
+const BULK_CONFIRM: Record<Exclude<BulkAction, 'reject'>, { label: string; message: string }> = {
+  approve: { label: 'Approve', message: APPROVE_MESSAGE },
+  pause: {
+    label: 'Pause',
+    message:
+      'Fetching stops for these boards. Their live jobs stay until the staleness fuse hides them.',
+  },
+  resume: { label: 'Resume', message: 'These boards are fetched again at their next run.' },
+  run: { label: 'Run now', message: 'A run is queued for each of these boards that is active.' },
+};
+
+/** Boards "Approve all" sends per request */
+const APPROVE_ALL_CHUNK = 100;
+
 const ACTION_PERMISSION: Record<BoardActionName, string> = {
   approve: PERM.EXTERNAL_JOBS_BOARDS_APPROVE,
   reject: PERM.EXTERNAL_JOBS_BOARDS_APPROVE,
@@ -159,6 +180,9 @@ export function BoardsPanel({
   const rows = data?.items ?? [];
   const pageIds = rows.map((r) => r.id);
   const counts = data?.statusCounts ?? {};
+  // "Approve all" on To review: the boards matching the filters
+  const toReview = status === 'CANDIDATE' ? (data?.total ?? 0) : 0;
+  const [approvingAll, setApprovingAll] = useState<{ done: number; total: number } | null>(null);
 
   const sourceColumn: DataTableColumn<BoardListItem> = {
     id: 'source',
@@ -472,11 +496,12 @@ export function BoardsPanel({
     });
   }
 
-  async function bulk(action: BoardActionName) {
+  async function bulk(action: BulkAction) {
+    const boards = `${fmtNum(sel.count)} board${sel.count === 1 ? '' : 's'}`;
     let note: string | undefined;
     if (action === 'reject') {
       const r = await promptDialog({
-        title: `Reject ${sel.count} board(s)`,
+        title: `Reject ${boards}`,
         label: 'Why',
         confirmLabel: 'Reject',
         required: true,
@@ -489,11 +514,46 @@ export function BoardsPanel({
         action === 'reject'
           ? undefined
           : {
-              title: `${action} ${sel.count} board(s)`,
-              message: 'Apply this to every selected board?',
+              title: `${BULK_CONFIRM[action].label} ${boards}`,
+              message: BULK_CONFIRM[action].message,
+              confirmLabel: BULK_CONFIRM[action].label,
+              variant: 'warning',
             },
       success: (r) => `${r.succeeded} done${r.failed ? `, ${r.failed} failed` : ''}`,
     });
+    if (res) sel.clear();
+  }
+
+  // Every board to review that matches the filters, a chunk per request
+  async function approveAll() {
+    const res = await act(
+      'approve-all',
+      async () => {
+        const { ids, total } = await xjService.boardIds({ ...filter, status: ['CANDIDATE'] });
+        let succeeded = 0;
+        let failed = 0;
+        for (let i = 0; i < ids.length; i += APPROVE_ALL_CHUNK) {
+          setApprovingAll({ done: i, total: ids.length });
+          const r = await xjService.bulkBoards(ids.slice(i, i + APPROVE_ALL_CHUNK), 'approve');
+          succeeded += r.succeeded;
+          failed += r.failed;
+        }
+        return { succeeded, failed, left: total - ids.length };
+      },
+      {
+        confirm: {
+          title: `Approve all ${fmtNum(toReview)} board${toReview === 1 ? '' : 's'} to review`,
+          message: `Every board in To review that matches the filters is approved. ${APPROVE_MESSAGE}`,
+          confirmLabel: 'Approve all',
+          variant: 'warning',
+        },
+        success: (r) =>
+          `${fmtNum(r.succeeded)} approved` +
+          (r.failed ? `, ${fmtNum(r.failed)} failed` : '') +
+          (r.left > 0 ? `. ${fmtNum(r.left)} more to review: run Approve all again` : ''),
+      },
+    );
+    setApprovingAll(null);
     if (res) sel.clear();
   }
 
@@ -513,16 +573,30 @@ export function BoardsPanel({
             sel.clear();
           }}
         />
-        {canAdd && can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
-          <Button
-            size="sm"
-            className="ml-auto"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => setAdding(true)}
-          >
-            Add board
-          </Button>
-        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {toReview > 0 && can(PERM.EXTERNAL_JOBS_BOARDS_APPROVE) && (
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<CheckIcon className="h-4 w-4" />}
+              isLoading={busy === 'approve-all'}
+              onClick={approveAll}
+            >
+              {approvingAll
+                ? `Approving ${fmtNum(approvingAll.done)} of ${fmtNum(approvingAll.total)}…`
+                : `Approve all ${fmtNum(toReview)}`}
+            </Button>
+          )}
+          {canAdd && can(PERM.EXTERNAL_JOBS_BOARDS_EDIT) && (
+            <Button
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setAdding(true)}
+            >
+              Add board
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox

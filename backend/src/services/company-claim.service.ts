@@ -1057,7 +1057,7 @@ async function grantFreePlan(userId: string): Promise<void> {
       validityDays: freePlan.validityDays ?? 7,
       source: 'BONUS',
       notes: 'Auto-granted on company claim',
-      createdBy: 'system',
+      createdBy: null,
     });
   } catch (err) {
     logger.error('Claim EMP_FREE grant failed (non-fatal)', err);

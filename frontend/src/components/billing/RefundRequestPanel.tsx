@@ -25,7 +25,11 @@ import { showToast } from '@/components/ui/Toast';
 import { refundRequestService } from '@/services/refund-request.service';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { formatPaise } from '@/types/billing';
-import { REFUND_REQUEST_STATUS_LABEL, type RefundRequestStatus } from '@/types/refund';
+import {
+  REFUND_REQUEST_STATUS_LABEL,
+  type RefundRequestStatus,
+  type RefundRequestWithContext,
+} from '@/types/refund';
 import type { ApiError } from '@/types/api';
 
 const MIN_REASON = 10;
@@ -46,6 +50,29 @@ function fmt(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime())
     ? '—'
     : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** Where the money is once a request was approved (or a refund covered it). */
+function RefundProgress({ refund }: { refund: NonNullable<RefundRequestWithContext['refund']> }) {
+  if (refund.status === 'FAILED') {
+    return (
+      <p className="mt-1 text-xs font-medium text-red-700">
+        The refund didn&apos;t go through. Our billing team has been told and will retry it or
+        contact you.
+      </p>
+    );
+  }
+  if (refund.status === 'CANCELLED') {
+    return <p className="mt-1 text-xs text-[var(--text-muted)]">The refund was cancelled.</p>;
+  }
+  return (
+    <p className="mt-1 text-xs text-[var(--text-muted)]">
+      {refund.status === 'PROCESSED'
+        ? `Refunded${refund.processedAt ? ` on ${fmt(refund.processedAt)}` : ''}`
+        : 'Refund on its way'}{' '}
+      — allow 5–7 business days to reflect on your statement.
+    </p>
+  );
 }
 
 interface Props {
@@ -160,13 +187,7 @@ export default function RefundRequestPanel({ orderId }: Props) {
                         {r.reviewNotes}
                       </p>
                     )}
-                    {r.refund && (
-                      <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Refund {r.refund.status.toLowerCase()}
-                        {r.refund.processedAt ? ` on ${fmt(r.refund.processedAt)}` : ''} — allow 5–7
-                        business days to reflect on your statement.
-                      </p>
-                    )}
+                    {r.refund && <RefundProgress refund={r.refund} />}
                   </div>
                   {r.status === 'PENDING' && canManage && (
                     <Button

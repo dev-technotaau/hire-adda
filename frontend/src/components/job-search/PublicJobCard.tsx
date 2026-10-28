@@ -39,6 +39,7 @@ import HighlightText from '@/components/ui/HighlightText';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, cn, jobPostedAt } from '@/lib/utils';
+import { htmlToText } from '@/lib/html-text';
 import {
   experienceText,
   isExternalJob,
@@ -315,7 +316,7 @@ export default function PublicJobCard({
             {/* Description snippet */}
             {job.description && (
               <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-                {truncate(job.description.replace(/<[^>]+>/g, ''), 200)}
+                {truncate(htmlToText(job.description), 200)}
               </p>
             )}
 

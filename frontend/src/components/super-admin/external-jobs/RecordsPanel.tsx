@@ -420,7 +420,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
           {r.jobPostId && (
             <div>
               <a
-                href={jobHref(r.job?.slug, r.jobPostId)}
+                href={jobHref(r.job?.slug ?? r.jobPost?.slug, r.jobPostId)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-primary text-xs hover:underline"

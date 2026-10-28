@@ -48,6 +48,7 @@ import {
   truncate,
   jobPostedAt,
 } from '@/lib/utils';
+import { htmlToText } from '@/lib/html-text';
 import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { ROUTES } from '@/constants/routes';
@@ -271,7 +272,7 @@ export default function CandidateJobCard({
             {/* Description snippet */}
             {job.description && (
               <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-                {truncate(job.description.replace(/<[^>]+>/g, ''), 200)}
+                {truncate(htmlToText(job.description), 200)}
               </p>
             )}
 

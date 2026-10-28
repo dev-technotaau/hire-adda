@@ -3,6 +3,8 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { isOptimisableImageHost } from '@/lib/image-host';
+import { companySlugTag } from '@/lib/cache-tags';
+import { htmlToText } from '@/lib/html-text';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -54,21 +56,25 @@ import type { TopJobProfile } from '@/types/review';
 
 export const revalidate = 300;
 
+/**
+ * The company, or null when the API says it doesn't exist (the page's 404).
+ * Any other failure throws: an error page, which visitors and crawlers take
+ * as temporary, rather than "not found" for a company that exists. The tag
+ * shares the result between pods and drops it when the company or one of its
+ * jobs changes (cache-handler.cjs).
+ */
 async function fetchCompanyBySlug(slug: string): Promise<PublicCompanyDetailResult | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return body?.data ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
+    next: { revalidate: 300, tags: [companySlugTag(slug)] },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Company "${slug}": the API answered ${res.status}`);
+  const body = await res.json();
+  return body?.data ?? null;
 }
 
 export async function generateMetadata({
@@ -93,7 +99,7 @@ export async function generateMetadata({
       : `${c.companyName} — Jobs, culture, and reviews`,
     description:
       c.tagline ||
-      c.description?.replace(/<[^>]+>/g, '').slice(0, 160) ||
+      htmlToText(c.description).slice(0, 160) ||
       `Browse ${data.openJobsCount} open jobs at ${c.companyName} on Hire Adda.${facts.length ? ` ${facts.join(', ')}.` : ''}`,
     url: `/companies/${slug}`,
     // An unclaimed profile is indexed like any company page until the employer

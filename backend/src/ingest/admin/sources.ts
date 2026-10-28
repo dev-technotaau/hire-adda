@@ -16,6 +16,7 @@ import {
   JobSourceMedium,
   JobSourceStatus,
   Prisma,
+  type JobSource,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
@@ -28,6 +29,12 @@ import { fieldPolicyPatchSchema } from '../policy/field-policy';
 import { getGlobalSettings } from '../policy/global-settings';
 import { decryptCredentials, loadSource, policiesFor } from '../runner/context';
 import { createRun, ensureOperations } from '../scheduler/operations';
+import {
+  activateSource,
+  logActivation,
+  markForActivation,
+  unmarkForActivation,
+} from '../activation';
 import {
   ExternalCloseReason,
   SoftHideReason,
@@ -480,6 +487,37 @@ export async function testConnection(id: string, boardKey?: string) {
   }
 }
 
+/**
+ * The boards a dry run of a multi-board source reads: up to three that are
+ * not opted out or dead (active ones first), so a new source can pass one
+ * before any of its boards is approved: a dry run publishes nothing.
+ */
+async function dryRunBoards(sourceId: string) {
+  return (
+    await prisma.jobSourceBoard.findMany({
+      where: {
+        sourceId,
+        status: {
+          in: [
+            JobBoardStatus.ACTIVE,
+            JobBoardStatus.PAUSED,
+            JobBoardStatus.NOTICE_PERIOD,
+            JobBoardStatus.CANDIDATE,
+          ],
+        },
+      },
+      select: { id: true, status: true, lastIndiaCount: true, legalBasis: true, consentAt: true },
+      take: 200,
+    })
+  )
+    .sort(
+      (a, b) =>
+        Number(b.status === JobBoardStatus.ACTIVE) - Number(a.status === JobBoardStatus.ACTIVE) ||
+        (b.lastIndiaCount ?? 0) - (a.lastIndiaCount ?? 0)
+    )
+    .slice(0, 3);
+}
+
 /** Queue a run of a source (Run now, dry run, backfill, discovery…). */
 export async function runSource(
   id: string,
@@ -501,34 +539,8 @@ export async function runSource(
     !args.boardId
   ) {
     // Run now on a multi-board source: every active board, each its own run.
-    // A dry run reads up to three boards that are not opted out or dead
-    // (active ones first), so a new source can pass one before any of its
-    // boards is approved: a dry run publishes nothing.
     const boards = args.dryRun
-      ? (
-          await prisma.jobSourceBoard.findMany({
-            where: {
-              sourceId: id,
-              status: {
-                in: [
-                  JobBoardStatus.ACTIVE,
-                  JobBoardStatus.PAUSED,
-                  JobBoardStatus.NOTICE_PERIOD,
-                  JobBoardStatus.CANDIDATE,
-                ],
-              },
-            },
-            select: { id: true, status: true, lastIndiaCount: true },
-            take: 200,
-          })
-        )
-          .sort(
-            (a, b) =>
-              Number(b.status === JobBoardStatus.ACTIVE) -
-                Number(a.status === JobBoardStatus.ACTIVE) ||
-              (b.lastIndiaCount ?? 0) - (a.lastIndiaCount ?? 0)
-          )
-          .slice(0, 3)
+      ? await dryRunBoards(id)
       : await prisma.jobSourceBoard.findMany({
           where: { sourceId: id, status: JobBoardStatus.ACTIVE },
           select: { id: true },
@@ -567,31 +579,73 @@ export async function runSource(
   return { runIds: [runId], duplicate };
 }
 
-/** Activate a source: its dry run must have passed (§3.13). */
-export async function activateSource(id: string, actorId: string) {
-  const source = await prisma.jobSource.findUnique({ where: { id }, include: { route: true } });
-  if (!source) throw new AppError('Source not found', 404);
-  if (!source.dryRunPassedAt) {
-    throw new AppError(
-      'Run a dry run first: a source goes live only after one passes',
-      409,
-      'DRY_RUN_REQUIRED'
-    );
+export { activateSource };
+
+type SourceRef = { id: string; key: string; displayName: string };
+
+/** Why "Dry run & activate" leaves a source alone, or null when it can go. */
+async function notReadyReason(source: JobSource): Promise<string | null> {
+  const connector = connectorFor(source.kind);
+  if (!connector.available) {
+    return connector.unavailableReason ?? "This kind of source can't run yet";
+  }
+  if (source.kind === JobSourceKind.PUSH_API) {
+    return 'A push source is activated from its page, once its partner has a key';
   }
   const gate = legalGate(source);
-  if (gate) throw new AppError(gate, 409, 'LEGAL_GATE');
-  const updated = await prisma.jobSource.update({
-    where: { id },
-    data: {
-      status: JobSourceStatus.ACTIVE,
-      pausedAt: null,
-      pausedBy: null,
-      pauseReason: null,
-      updatedBy: actorId,
-    },
+  if (gate) return gate;
+  if (!connector.configSchema.safeParse(source.config ?? {}).success) {
+    return 'Its settings are incomplete: finish them on its page';
+  }
+  if (
+    (source.category === JobSourceCategory.AGGREGATOR ||
+      source.category === JobSourceCategory.ATS_PARTNER) &&
+    !source.credentialsEnc
+  ) {
+    return 'Add the credentials its partner or publisher issued first';
+  }
+  if (!usesBoards(source)) return null;
+  const boards = await dryRunBoards(source.id);
+  if (!boards.length) return 'Add or discover a board first';
+  // A dry run meets the gate of the board it reads first
+  return legalGate(source, boards[0]);
+}
+
+/**
+ * "Dry run & activate" (Sources page): of the sources never activated, those
+ * whose dry run passed are activated now, and the others that can run are
+ * dry-run and activated when their dry run passes. Paused and hidden sources
+ * are left as they are; the rest come back with what each one needs.
+ */
+export async function activateReadySources(actorId: string) {
+  const list = await prisma.jobSource.findMany({
+    where: { status: { in: [JobSourceStatus.DRAFT, JobSourceStatus.TESTING] } },
+    orderBy: { displayName: 'asc' },
   });
-  await ensureOperations(updated);
-  return updated;
+  const activated: SourceRef[] = [];
+  const dryRunsStarted: SourceRef[] = [];
+  const skipped: Array<SourceRef & { reason: string }> = [];
+  for (const source of list) {
+    const ref = { id: source.id, key: source.key, displayName: source.displayName };
+    try {
+      const reason = await notReadyReason(source);
+      if (reason) {
+        skipped.push({ ...ref, reason });
+      } else if (source.dryRunPassedAt) {
+        await activateSource(source.id, actorId);
+        await logActivation(source.id, actorId, 'Dry run & activate');
+        activated.push(ref);
+      } else {
+        await markForActivation(source.id, actorId);
+        await runSource(source.id, { dryRun: true }, actorId);
+        dryRunsStarted.push(ref);
+      }
+    } catch (err) {
+      await unmarkForActivation(source.id).catch(() => {});
+      skipped.push({ ...ref, reason: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return { activated, dryRunsStarted, skipped };
 }
 
 /** Pause: fetching stops; jobs stay until the staleness fuse (master §9.14). */

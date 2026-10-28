@@ -22,7 +22,9 @@ import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import Can from '@/components/common/Can';
 import { showToast } from '@/components/ui/Toast';
+import { PERM } from '@/constants/permissions';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import { ROUTES } from '@/constants/routes';
@@ -315,13 +317,27 @@ export default function SuperAdminRefundRequests() {
                               {row.reviewNotes}
                             </p>
                           )}
-                          {row.refund && (
-                            <p className="text-xs text-[var(--text-muted)]">
-                              Refund {row.refund.status.toLowerCase()} ·{' '}
-                              {formatPaise(row.refund.amountPaise)}
-                              {row.refund.processedAt ? ` on ${fmt(row.refund.processedAt)}` : ''}
-                            </p>
-                          )}
+                          {row.refund &&
+                            (row.refund.status === 'FAILED' ? (
+                              <p className="text-xs font-medium text-red-700">
+                                Refund failed · {formatPaise(row.refund.amountPaise)} — the customer
+                                was told billing will follow up.{' '}
+                                {row.paymentId && (
+                                  <Link
+                                    href={`/super-admin/billing/transactions/${row.paymentId}`}
+                                    className="underline"
+                                  >
+                                    Retry from the payment
+                                  </Link>
+                                )}
+                              </p>
+                            ) : (
+                              <p className="text-xs text-[var(--text-muted)]">
+                                Refund {row.refund.status.toLowerCase()} ·{' '}
+                                {formatPaise(row.refund.amountPaise)}
+                                {row.refund.processedAt ? ` on ${fmt(row.refund.processedAt)}` : ''}
+                              </p>
+                            ))}
                         </div>
 
                         <div className="flex flex-none flex-col items-end gap-2">
@@ -332,9 +348,11 @@ export default function SuperAdminRefundRequests() {
                             View order <ExternalLink className="h-3 w-3" />
                           </Link>
                           {row.status === 'PENDING' && !isOpen && (
-                            <Button variant="primary" size="sm" onClick={() => openReview(row)}>
-                              Review
-                            </Button>
+                            <Can any={[PERM.BILLING_REFUNDS_APPROVE, PERM.BILLING_REFUNDS_REJECT]}>
+                              <Button variant="primary" size="sm" onClick={() => openReview(row)}>
+                                Review
+                              </Button>
+                            </Can>
                           )}
                         </div>
                       </div>
@@ -351,50 +369,53 @@ export default function SuperAdminRefundRequests() {
                             </div>
                           )}
 
-                          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                            <div>
-                              <label className="text-xs text-[var(--text-muted)]">
-                                Approve amount (₹) — max {row.amountPaise / 100}
+                          {/* Approval settings, for those who may approve */}
+                          <Can permission={PERM.BILLING_REFUNDS_APPROVE}>
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                              <div>
+                                <label className="text-xs text-[var(--text-muted)]">
+                                  Approve amount (₹) — max {row.amountPaise / 100}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={row.amountPaise / 100}
+                                  value={draft.amountRupeesStr}
+                                  onChange={(e) =>
+                                    setDraft({ ...draft, amountRupeesStr: e.target.value })
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs text-[var(--text-muted)]">
+                                  Refund speed
+                                </label>
+                                <Select
+                                  value={draft.speed}
+                                  onChange={(val) =>
+                                    setDraft({ ...draft, speed: val as 'normal' | 'optimum' })
+                                  }
+                                  options={[
+                                    { value: 'normal', label: 'normal (5-7 days, free)' },
+                                    { value: 'optimum', label: 'optimum (instant, fees apply)' },
+                                  ]}
+                                  clearable={false}
+                                  className="mt-1 w-full"
+                                />
+                              </div>
+                              <label className="flex items-end gap-2 pb-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.bypassWindow}
+                                  onChange={(e) =>
+                                    setDraft({ ...draft, bypassWindow: e.target.checked })
+                                  }
+                                />
+                                <span>Goodwill override (outside window)</span>
                               </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={row.amountPaise / 100}
-                                value={draft.amountRupeesStr}
-                                onChange={(e) =>
-                                  setDraft({ ...draft, amountRupeesStr: e.target.value })
-                                }
-                                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                              />
                             </div>
-                            <div>
-                              <label className="text-xs text-[var(--text-muted)]">
-                                Refund speed
-                              </label>
-                              <Select
-                                value={draft.speed}
-                                onChange={(val) =>
-                                  setDraft({ ...draft, speed: val as 'normal' | 'optimum' })
-                                }
-                                options={[
-                                  { value: 'normal', label: 'normal (3-5 days, free)' },
-                                  { value: 'optimum', label: 'optimum (instant, fees apply)' },
-                                ]}
-                                clearable={false}
-                                className="mt-1 w-full"
-                              />
-                            </div>
-                            <label className="flex items-end gap-2 pb-2 text-sm">
-                              <input
-                                type="checkbox"
-                                checked={draft.bypassWindow}
-                                onChange={(e) =>
-                                  setDraft({ ...draft, bypassWindow: e.target.checked })
-                                }
-                              />
-                              <span>Goodwill override (outside window)</span>
-                            </label>
-                          </div>
+                          </Can>
 
                           <Textarea
                             label="Note to the customer"
@@ -407,22 +428,26 @@ export default function SuperAdminRefundRequests() {
                           />
 
                           <div className="flex flex-wrap gap-2">
-                            <Button
-                              variant="primary"
-                              onClick={() => void review(row, 'APPROVE')}
-                              isLoading={submitting === 'APPROVE'}
-                              disabled={submitting !== null}
-                            >
-                              Approve &amp; refund
-                            </Button>
-                            <Button
-                              variant="outline"
-                              onClick={() => void review(row, 'REJECT')}
-                              isLoading={submitting === 'REJECT'}
-                              disabled={submitting !== null}
-                            >
-                              Decline
-                            </Button>
+                            <Can permission={PERM.BILLING_REFUNDS_APPROVE}>
+                              <Button
+                                variant="primary"
+                                onClick={() => void review(row, 'APPROVE')}
+                                isLoading={submitting === 'APPROVE'}
+                                disabled={submitting !== null}
+                              >
+                                Approve &amp; refund
+                              </Button>
+                            </Can>
+                            <Can permission={PERM.BILLING_REFUNDS_REJECT}>
+                              <Button
+                                variant="outline"
+                                onClick={() => void review(row, 'REJECT')}
+                                isLoading={submitting === 'REJECT'}
+                                disabled={submitting !== null}
+                              >
+                                Decline
+                              </Button>
+                            </Can>
                             <Button
                               variant="ghost"
                               onClick={() => {

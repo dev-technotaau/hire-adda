@@ -72,7 +72,12 @@ design when Redis drops and restarts once it is back.
 
 Redis is above 90% of its maxmemory. Find the big keys with
 `redis-cli --bigkeys` (in redis-0, with the password from backend-config).
-BullMQ's completed/failed retention is a common culprit.
+BullMQ's completed/failed retention is a common culprit. The frontend's shared
+data cache (`next-cache:fetch:*`, frontend/cache-handler.cjs: gzipped company,
+job, review, plan, curated-menu and directory API reads, each kept a day) is
+safe to clear: the pods read the
+backend again and carry on. Without Redis the frontend keeps a cache per pod,
+as before.
 
 ### OpenSearchDown
 
@@ -239,6 +244,17 @@ reporting. See External Jobs → Reports.
 
 Email and WhatsApp sends are over 3x the same hour yesterday. Check the alert
 and digest workers and the `notifications_dispatched_total` categories.
+
+## Billing
+
+### BillingRefundFailed
+
+Razorpay sent `refund.failed` for a refund. The order went back to Paid, the
+customer was told billing will follow up, and super-admins got an in-app
+"Refund failed" notification that links to the payment. Retry it from Super
+Admin → Billing → Transactions → the payment (Issue Refund takes an amount),
+or contact the customer. Razorpay's dashboard shows why it failed. The
+notification clears once a new refund on that payment is under way.
 
 ## SLOs (backend API: 99.5% availability over 28 days, 95% of requests under 500 ms)
 

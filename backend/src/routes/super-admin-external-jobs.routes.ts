@@ -205,6 +205,12 @@ router.post(
   audit('JOB_SOURCE_CREATE', 'JobSource'),
   ctrl.createSource
 );
+router.post(
+  '/sources/activate-ready',
+  P('sources.edit'),
+  audit('JOB_SOURCE_ACTIVATE_READY', 'JobSource'),
+  ctrl.activateReadySources
+);
 router.patch(
   '/sources/:id',
   P('sources.edit'),
@@ -347,6 +353,8 @@ router.post(
 
 // ── Boards and discovery ────────────────────────────────────────────────
 router.get('/boards', P('boards.view'), validate({ query: boardFilterSchema }), ctrl.listBoards);
+// Before /boards/:id
+router.get('/boards/ids', P('boards.view'), validate({ query: boardFilterSchema }), ctrl.boardIds);
 router.post(
   '/boards/bulk',
   P('boards.view'),

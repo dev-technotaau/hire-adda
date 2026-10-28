@@ -1,8 +1,11 @@
+import type { Request } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { env } from '../config/env';
 import { redis } from '../config/redis';
+import { verifyAccessToken } from '../utils/jwt';
 import { isServerRender } from '../utils/server-render';
+import { extractAccessToken } from './auth';
 
 /**
  * Create a fresh RedisStore instance for each limiter.
@@ -13,6 +16,28 @@ function createRedisStore(prefix: string): RedisStore {
     prefix: `rl:${prefix}:`,
     sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
   });
+}
+
+/**
+ * Who a request counts against: the signed-in account, else its IP. People
+ * sharing a connection (an office, a campus, a carrier's NAT) each get their
+ * own budget once signed in. The general limiters run before `protect`, so
+ * the access token is verified here; one that doesn't verify (made up,
+ * expired) counts against the IP like a guest's request.
+ */
+function accountOrIp(req: Request): string {
+  let userId = req.user?.id;
+  if (!userId) {
+    const token = extractAccessToken(req);
+    if (token) {
+      try {
+        userId = verifyAccessToken(token).userId;
+      } catch {
+        // Not a valid access token
+      }
+    }
+  }
+  return userId ?? ipKeyGenerator(req.ip ?? '');
 }
 
 /**
@@ -35,12 +60,14 @@ export const authLimiter = rateLimit({
 /**
  * Standard Rate Limiter for General API Routes
  * Usage: Apply to /api
+ * Counts per account when signed in, per IP otherwise (`accountOrIp`).
  */
 export const apiLimiter = rateLimit({
   windowMs: parseInt(env.RATE_LIMIT_WINDOW_MS, 10), // Default: 15 minutes
   max: parseInt(env.RATE_LIMIT_MAX_REQUESTS, 10), // Default: 100 requests
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: accountOrIp,
   store: createRedisStore('api'),
   // The frontend's server-side renders share a pod's address, not the visitor's
   skip: (req) => isServerRender(req),
@@ -53,12 +80,14 @@ export const apiLimiter = rateLimit({
 /**
  * Public/Open Route Limiter (e.g. valid for landing page data)
  * Usage: Apply to public read-only endpoints if needed
+ * Counts per account when signed in, per IP otherwise.
  */
 export const publicLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 60, // 60 requests per minute
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: accountOrIp,
   store: createRedisStore('pub'),
   // Listing pages, sitemaps and feeds render through here; a 429 left them
   // showing no jobs (and cached that way)
@@ -91,6 +120,7 @@ export const exportLimiter = rateLimit({
   max: 10, // 10 export requests per hour per user
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: accountOrIp,
   store: createRedisStore('export'),
   message: {
     status: 'fail',
@@ -102,12 +132,14 @@ export const exportLimiter = rateLimit({
  * Search Route Limiter
  * Usage: Apply to /search routes (autocomplete, suggestions, etc.)
  * More permissive than auth but stricter than general API to prevent abuse.
+ * Counts per account when signed in, per IP otherwise.
  */
 export const searchLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 60, // 60 requests per minute
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: accountOrIp,
   store: createRedisStore('search'),
   message: {
     status: 'fail',

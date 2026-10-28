@@ -283,6 +283,7 @@ export async function announceNewRequest(requestId: string): Promise<void> {
     message: `${companyName} ${req.source === AssistedHiringSource.MANUAL ? 'has a new request' : 'bought Assisted Hiring'}. Claim it to get started.`,
     link: `/super-admin/assisted-hiring/${req.id}`,
     requestId: req.id,
+    claimable: true,
     email: (p) =>
       assistedHiringStaffAlertEmail({
         name: p.firstName ?? 'there',
@@ -705,6 +706,7 @@ export async function tellSpecialist(
     message: args.detail ? `${companyName}: ${args.detail}` : companyName,
     link: `/super-admin/assisted-hiring/${req.id}`,
     requestId: req.id,
+    claimable: !owner,
     email:
       args.email === false
         ? undefined

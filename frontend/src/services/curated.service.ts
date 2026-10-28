@@ -3,6 +3,7 @@
  * Drives header mega-menu, footer mega-section, and SEO landing pages.
  */
 import api from '@/lib/api';
+import { CURATED_TAG } from '@/lib/cache-tags';
 
 export type CuratedType =
   | 'JOB_CATEGORY'
@@ -75,7 +76,9 @@ export const curatedService = {
 /**
  * Server-side fetch helper for use in App Router pages with `revalidate`.
  * Goes via BACKEND_INTERNAL_URL when set (k8s server-to-server), falls
- * back to NEXT_PUBLIC_API_URL otherwise.
+ * back to NEXT_PUBLIC_API_URL otherwise. The tag drops the menu and footer
+ * from every pod's cache the moment a curated listing is edited
+ * (cache-handler.cjs).
  */
 export async function fetchCuratedMenu(): Promise<Record<CuratedType, CuratedListing[]>> {
   const apiBase =
@@ -84,7 +87,7 @@ export async function fetchCuratedMenu(): Promise<Record<CuratedType, CuratedLis
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/curated/menu`, {
-      next: { revalidate: 600 },
+      next: { revalidate: 600, tags: [CURATED_TAG] },
     });
     if (!res.ok) return {} as Record<CuratedType, CuratedListing[]>;
     const body = await res.json();
@@ -101,7 +104,7 @@ export async function fetchCuratedFooter(): Promise<Record<CuratedType, CuratedL
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/curated/footer`, {
-      next: { revalidate: 600 },
+      next: { revalidate: 600, tags: [CURATED_TAG] },
     });
     if (!res.ok) return {} as Record<CuratedType, CuratedListing[]>;
     const body = await res.json();

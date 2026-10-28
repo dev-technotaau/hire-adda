@@ -1,3 +1,4 @@
+import { prisma } from '../config/prisma';
 import { redis } from '../config/redis';
 
 /**
@@ -17,9 +18,14 @@ import { redis } from '../config/redis';
  * applies, so a change to a job — closing it above all — reaches its cached
  * search results, detail and company pages within seconds (task 0.4).
  *
+ * The frontend reads the same versions: its shared Next.js data cache
+ * (frontend/cache-handler.cjs) drops a fetch tagged with one of these tags
+ * when the version moves, so one bump clears both caches.
+ *
  * Tag versions expire a day after their last bump. A version that lapses
- * reads as 0 again, which is safe because every tagged entry lives minutes,
- * far shorter than that.
+ * reads as 0, and its next bump starts from the current time rather than 1,
+ * so it can never come back to a version an older entry was stored with (the
+ * frontend keeps entries a day).
  */
 
 const TAG_PREFIX = 'cache:tag:';
@@ -35,6 +41,10 @@ export const SEARCH_TAGS = {
 export const jobTag = (id: string) => `job:${id}`;
 export const jobSlugTag = (slug: string) => `job-slug:${slug}`;
 export const companySlugTag = (slug: string) => `company-slug:${slug}`;
+/** The public plan catalogue and plan pages */
+export const PLANS_TAG = 'plans';
+/** Curated listings: the mega-menu, the footer and the landing pages they feed */
+export const CURATED_TAG = 'curated';
 
 /**
  * The current versions of `tags`, as one key fragment ("v3.0.12"), or null
@@ -58,8 +68,20 @@ export async function bumpTags(tags: Iterable<string>): Promise<void> {
   if (unique.length === 0 || redis.status !== 'ready') return;
   const pipeline = redis.pipeline();
   for (const tag of unique) {
+    // A lapsed version restarts from now, never from 1 (see above)
+    pipeline.set(TAG_PREFIX + tag, String(Date.now()), 'EX', TAG_TTL_SECONDS, 'NX');
     pipeline.incr(TAG_PREFIX + tag);
     pipeline.expire(TAG_PREFIX + tag, TAG_TTL_SECONDS);
   }
   await pipeline.exec().catch(() => {});
+}
+
+/** Bump the company pages of these companies (by id), e.g. after their reviews changed. */
+export async function bumpCompanyTags(companyIds: Iterable<string>): Promise<void> {
+  const ids = [...new Set(companyIds)];
+  if (ids.length === 0) return;
+  const rows = await prisma.companyProfile
+    .findMany({ where: { id: { in: ids } }, select: { slug: true } })
+    .catch(() => []);
+  await bumpTags(rows.flatMap((r) => (r.slug ? [companySlugTag(r.slug)] : [])));
 }

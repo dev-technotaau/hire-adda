@@ -4,7 +4,7 @@ import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { MATCHING_QUEUE_NAME, matchingQueue } from './matching.queue';
-import { matchingService } from '../services/matching.service';
+import { matchingService, mayHaveMoreMatches } from '../services/matching.service';
 import { notificationService } from '../services/notification.service';
 import { digestPolicy, DUE_AFTER_MS } from '../services/digest-policy.service';
 import { prisma } from '../config/prisma';
@@ -36,6 +36,14 @@ const MATCH_COOLDOWN_MS = Number(process.env.MATCH_DIGEST_COOLDOWN_MS ?? 10 * 60
 
 /** Ceiling on how many pending matches one digest will consider. */
 const MATCH_DIGEST_MAX_ROWS = 100;
+
+/**
+ * Set when a candidate's match search stopped at its limit with more jobs
+ * likely to match: their next digest counts "20+", not 20. Kept until that
+ * digest runs, even one held for quiet hours or a weekly cadence.
+ */
+const moreMatchesKey = (userId: string) => `matching:digest-more:${userId}`;
+const MORE_MATCHES_TTL_SECONDS = 8 * 24 * 60 * 60;
 
 /**
  * When this candidate last got a match digest (ms), or null. Only the digest
@@ -271,6 +279,14 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     });
                   }
 
+                  // Only the best jobs come back: when the search was full
+                  // and all of them qualified, more may match than we found
+                  if (mayHaveMoreMatches(matches, 0.5)) {
+                    await redis
+                      .set(moreMatchesKey(userId), '1', 'EX', MORE_MATCHES_TTL_SECONDS)
+                      .catch(() => {});
+                  }
+
                   // The rows above are pending until the digest marks them
                   // sent, so a failed send is retried rather than dropped.
                   await scheduleMatchDigest(userId);
@@ -296,7 +312,10 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                   const waiting = await prisma.jobCandidateMatch.count({
                     where: { candidateId: userId, notificationsSent: false },
                   });
-                  if (waiting === 0) return { notifiedCount: 0 };
+                  if (waiting === 0) {
+                    await redis.del(moreMatchesKey(userId)).catch(() => {});
+                    return { notifiedCount: 0 };
+                  }
 
                   // The `job_match` digest policy (task 0.8): cadence (daily
                   // by default), quiet hours and the shared daily budget.
@@ -313,6 +332,7 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                         where: { candidateId: userId, notificationsSent: false },
                         data: { notificationsSent: true, notifiedAt: new Date() },
                       });
+                      await redis.del(moreMatchesKey(userId)).catch(() => {});
                       return { notifiedCount: 0, held: 'opted_out' };
                     }
                     // Held, not dropped: the rows stay pending and the digest
@@ -331,6 +351,11 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     );
                     return { notifiedCount: 0, held: decision.reason };
                   }
+
+                  // "20+": the last search stopped at its limit, or more are
+                  // waiting than one digest reads
+                  const flagged = await redis.getdel(moreMatchesKey(userId)).catch(() => null);
+                  const more = flagged !== null || waiting > MATCH_DIGEST_MAX_ROWS;
 
                   const pending = await prisma.jobCandidateMatch.findMany({
                     where: { candidateId: userId, notificationsSent: false },
@@ -371,7 +396,10 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                       title: p.job!.title,
                       companyName: p.job!.company?.companyName || '',
                       score: p.matchScore ?? 0,
-                    }))
+                    })),
+                    5,
+                    'job_match',
+                    { more }
                   );
 
                   await prisma.jobCandidateMatch.updateMany({

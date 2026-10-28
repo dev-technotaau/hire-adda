@@ -96,6 +96,8 @@ const LIST_SELECT = {
   source: { select: { key: true, displayName: true } },
   board: { select: { boardKey: true, displayName: true } },
   company: { select: { companyName: true, slug: true, claimStatus: true } },
+  // "Open job" links to the public page by its slug
+  jobPost: { select: { slug: true } },
 } satisfies Prisma.ExternalJobLinkSelect;
 
 export async function listRecords(f: z.infer<typeof warehouseListSchema>) {

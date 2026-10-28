@@ -5,9 +5,11 @@
  *
  * Uses `BACKEND_INTERNAL_URL` when set (k8s server-to-server) and falls
  * back to `NEXT_PUBLIC_API_URL`. 5-minute revalidation matches the
- * backend cache TTL on `/plans`.
+ * backend cache TTL on `/plans`; the tag drops both the moment a plan is
+ * created, edited, published or archived (cache-handler.cjs).
  */
 import type { Plan } from '@/types/billing';
+import { PLANS_TAG } from '@/lib/cache-tags';
 
 export async function fetchPublicPlans(): Promise<Plan[]> {
   const apiBase =
@@ -16,7 +18,7 @@ export async function fetchPublicPlans(): Promise<Plan[]> {
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/plans`, {
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: [PLANS_TAG] },
     });
     if (!res.ok) return [];
     const body = await res.json();

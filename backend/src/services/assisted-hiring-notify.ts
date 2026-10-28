@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { env } from '../config/env';
 import type { EmailTemplate, WhatsappTemplate } from '../types/notification-templates';
+import { workItem } from './staff-work-items';
 
 /**
  * Who hears about an Assisted Hiring request, and how
@@ -239,6 +240,11 @@ export async function tellStaff(
     type?: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
     email?: (person: Person) => EmailTemplate;
     requestId?: string;
+    /**
+     * Sent to everyone who can claim the request (it has no owner): each
+     * copy is settled once someone claims it (services/staff-work-items.ts)
+     */
+    claimable?: boolean;
   }
 ): Promise<void> {
   const seen = new Set<string>();
@@ -251,7 +257,12 @@ export async function tellStaff(
       message: args.message,
       link: args.link,
       type: args.type,
-      metadata: args.requestId ? { assistedHiringRequestId: args.requestId } : undefined,
+      metadata: args.requestId
+        ? {
+            assistedHiringRequestId: args.requestId,
+            ...(args.claimable ? workItem('assisted-hiring', args.requestId) : {}),
+          }
+        : undefined,
     });
     if (args.email) await queueEmail(person.email, args.email(person));
   }

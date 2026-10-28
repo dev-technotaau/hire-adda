@@ -141,6 +141,11 @@ export const activateSource = wrap(async (req, res) => {
   } = await sources.activateSource(id(req), actor(req));
   ok(res, source);
 });
+export const activateReadySources = wrap(async (req, res) => {
+  // It starts dry runs as well
+  await assertPermission(req, 'external_jobs.sources.run');
+  ok(res, await sources.activateReadySources(actor(req)));
+});
 export const pauseSource = wrap(async (req, res) => {
   const {
     credentialsEnc: _c,
@@ -207,6 +212,7 @@ const BOARD_ACTION_PERMISSION: Record<string, string> = {
   purge: 'external_jobs.sources.lifecycle.purge',
 };
 export const listBoards = wrap(async (req, res) => ok(res, await boards.listBoards(q(req))));
+export const boardIds = wrap(async (req, res) => ok(res, await boards.boardIds(q(req))));
 export const getBoard = wrap(async (req, res) => ok(res, await boards.boardDetail(id(req))));
 export const createBoard = wrap(async (req, res) =>
   ok(res, await boards.createBoard(req.body, actor(req)), 201)

@@ -13,6 +13,7 @@ import { createJobAlertSchema, updateJobAlertSchema } from '../schemas/job-alert
 import { audit } from '../middleware/audit';
 import { cache } from '../middleware/cache';
 import { apiLimiter } from '../middleware/rate-limit';
+import { planGate } from '../middleware/plan-gate';
 
 const router = Router();
 
@@ -166,6 +167,14 @@ router.get(
   '/',
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('candidates.search'),
+  // The CV database, gated as on /employers/candidates/search (the app's
+  // search). Without it any employer could page through every candidate
+  // here, unmetered (no SEARCH_RESULT pool meant no metering).
+  planGate({
+    require: ['feature.cv_db_access'],
+    minResource: { unit: 'SEARCH_RESULT', amount: 1 },
+    skipForRoles: ['SUPER_ADMIN', 'ADMIN'],
+  }),
   cache({ ttl: 60, perUser: true }),
   candidateController.searchCandidates
 );

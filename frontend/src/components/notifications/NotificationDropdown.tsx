@@ -7,6 +7,7 @@ import { ROUTES } from '@/constants/routes';
 import { formatRelativeDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import Tooltip from '@/components/ui/Tooltip';
+import HandledNote from '@/components/notifications/HandledNote';
 import type { Notification, NotificationType } from '@/types/notification';
 
 const typeIcons: Record<NotificationType, typeof Info> = {
@@ -99,6 +100,7 @@ export default function NotificationDropdown({
                   <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-muted)]">
                     {notification.message}
                   </p>
+                  <HandledNote notification={notification} className="mt-1" />
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
                     {formatRelativeDate(notification.createdAt)}
                   </p>

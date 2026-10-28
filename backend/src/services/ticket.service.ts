@@ -12,6 +12,7 @@ import logger from '../config/logger';
 import { AppError } from '../middleware/error';
 import { notificationService } from './notification.service';
 import { emailService } from './email.service';
+import { settleWorkItem, workItem } from './staff-work-items';
 import {
   ticketAwaitingReplyWhatsapp,
   ticketFeedbackRequestWhatsapp,
@@ -1179,6 +1180,7 @@ class TicketService {
         include: ticketInclude,
       });
     }
+    if (sender.type === 'ADMIN') settleWorkItem('ticket', ticketId);
 
     const shaped = publicMessage(message, sender.type === 'ADMIN');
     if (isInternal || ticket.isSpam) return shaped;
@@ -1329,6 +1331,7 @@ class TicketService {
       ticketId,
       adminId ? `Assigned to ${adminName} by ${actor.name}` : `Unassigned by ${actor.name}`
     );
+    settleWorkItem('ticket', ticketId);
     if (adminId && adminId !== actor.id) {
       const fresh = await this.load(ticketId);
       this.notifyAssignee(fresh, adminId, actor.name).catch(() => {});
@@ -1360,6 +1363,7 @@ class TicketService {
       `Status changed from ${STATUS_LABEL[ticket.status]} to ${STATUS_LABEL[status]} by ${actor.name}`,
       false
     );
+    settleWorkItem('ticket', ticketId);
     if (!updated.isSpam) {
       // When the survey is on, it doubles as the "resolved" email
       const skipEmail = status === TicketStatus.RESOLVED && settings.survey.enabled;
@@ -1384,6 +1388,7 @@ class TicketService {
       data: { ...this.statusData(ticket, TicketStatus.CLOSED, settings), surveyDueAt: null },
     });
     await this.systemNote(ticketId, 'Closed by the requester', false);
+    settleWorkItem('ticket', ticketId);
     return this.getTicketById(ticketId, closedById);
   }
 
@@ -1507,6 +1512,7 @@ class TicketService {
       ticketId,
       spam ? `Marked as spam by ${actor.name}` : `Not spam (restored by ${actor.name})`
     );
+    if (spam) settleWorkItem('ticket', ticketId);
     return this.getTicketById(ticketId, actor.id, actor.viewAll);
   }
 
@@ -1536,6 +1542,7 @@ class TicketService {
       },
     });
     await this.systemNote(source.id, `Merged into ${target.ticketNumber} by ${actor.name}`, false);
+    settleWorkItem('ticket', source.id);
     await this.systemNote(
       target.id,
       `${source.ticketNumber} ("${source.subject}") was merged into this ticket by ${actor.name}`
@@ -1597,6 +1604,7 @@ class TicketService {
       `Turned into hiring enquiry ${enquiry.enquiryNumber} by ${actor.name}. The hiring team takes it from here.`,
       false
     );
+    settleWorkItem('ticket', ticketId);
     return { ticket: await this.getTicketById(ticketId, actor.id, actor.viewAll), enquiry };
   }
 
@@ -2760,6 +2768,7 @@ class TicketService {
               : NotificationType.INFO,
           category: 'support_ticket',
           link: `/admin/tickets/${ticket.id}`,
+          metadata: workItem('ticket', ticket.id, 'new'),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: admin.email, ...tmpl },
         })
@@ -2803,6 +2812,7 @@ class TicketService {
           type: NotificationType.INFO,
           category: 'support_ticket',
           link: `/admin/tickets/${ticket.id}`,
+          metadata: workItem('ticket', ticket.id, 'reply'),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: admin.email, ...tmpl },
         })
@@ -2946,6 +2956,7 @@ class TicketService {
       type: NotificationType.INFO,
       category: 'support_ticket',
       link: `/admin/tickets/${ticket.id}`,
+      metadata: workItem('ticket', ticket.id, 'assigned'),
       channels: ['in_app', 'fcm', 'web_push', 'email'],
       emailOptions: { to: admin.email, ...tmpl },
     });
@@ -2978,6 +2989,7 @@ class TicketService {
           type: NotificationType.WARNING,
           category: 'support_ticket',
           link: `/admin/tickets/${ticket.id}`,
+          metadata: workItem('ticket', ticket.id, 'sla'),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: admin.email, ...tmpl },
         })
@@ -3011,6 +3023,7 @@ class TicketService {
           type: NotificationType.WARNING,
           category: 'support_ticket_escalation',
           link: `/admin/tickets/${ticket.id}`,
+          metadata: workItem('ticket', ticket.id, 'escalation'),
           channels: ['in_app', 'fcm', 'web_push', 'email'],
           emailOptions: { to: sa.email, ...tmpl },
         })
@@ -3046,6 +3059,8 @@ class TicketService {
           type: NotificationType.INFO,
           category: 'support_ticket',
           link: `/admin/tickets/${ticket.id}`,
+          // For reading: it never settles
+          metadata: workItem('ticket', ticket.id, 'review'),
           channels: ['in_app', 'email'],
           emailOptions: { to: sa.email, ...tmpl },
         })

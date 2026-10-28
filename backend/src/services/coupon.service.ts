@@ -277,7 +277,8 @@ export async function createCoupon(
       action: 'BILLING_COUPON_CREATED',
       entity: 'Coupon',
       entityId: coupon.id,
-      performedBy: createdById ?? 'system',
+      // null is the system: the column links to a user, so 'system' failed
+      performedBy: createdById ?? null,
       details: {
         code: coupon.code,
         type: coupon.type,

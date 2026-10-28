@@ -72,7 +72,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 - [ ] **Notice template:** Employer Notices → Template. Read it, then mark the version counsel-approved. Until then, notices wait; approved boards are listed all the same, so approve the template before the first board.
 - [ ] **Counsel clearance:** Settings → record the counsel reference.
 - [ ] **Dry run every source** (Sources → source → Dry run). Check the sample jobs, the mapping coverage, the rejection reasons and what would close. Fix mappings in Rules.
-- [ ] **Activate** the sources. New ones publish `REVIEW_FIRST` by default.
+- [ ] **Activate** the sources. New ones publish `REVIEW_FIRST` by default. Sources → **Dry run & activate** does both for every draft source: it activates those whose dry run passed, dry-runs the others that can run (each is activated when its dry run passes, within a day), and lists what the rest need first (a clearance, credentials, boards). Paused and hidden sources are left alone.
 - [ ] **Engine → RUNNING** (Settings).
 
 ## Staged go-live (10% → 100%)
@@ -100,7 +100,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 
 ## Board discovery
 
-Boards are found three ways, and every one lands in Boards → To review for a super-admin to approve:
+Boards are found three ways, and every one lands in Boards → To review for a super-admin to approve (**Approve all** approves every board there that matches the filters, 100 at a time):
 
 - **The census list**: 6,415 employers the census gathered (Wikipedia's lists of Indian companies, NSE listings), imported by the worker on its first start with origin `census` (`backend/src/data/census-seeds.json`). Employers already on record, by domain or name, are skipped.
 - **The census's boards**: the 564 boards the census found on ATSs the engine reads, filed once by the worker as candidates (Found via → Census, with the census's job and India counts; `backend/src/data/census-boards.json`). They are the boards an employer's own careers page links to (414), Workable employers (78) and the name guesses that held India jobs (72). A guess whose company name differs from the seed's comes without a website, so set its notice contact before approving it. 262 of them had India jobs (4,371 in all): sort To review by India jobs.

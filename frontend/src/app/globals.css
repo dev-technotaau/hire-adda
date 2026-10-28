@@ -2,6 +2,15 @@
 @import 'leaflet/dist/leaflet.css';
 @plugin 'tailwindcss-animate';
 
+/* The site has one theme, the light one. Tailwind v4's `dark:` follows the
+   OS colour scheme by default, so on a computer in dark mode every `dark:`
+   utility switched on over the light design: dark pills on white cards and
+   pale text with too little contrast (the feature flags values, billing
+   pills, alerts). `dark:` now needs a `.dark` ancestor, which nothing sets,
+   so the light colours show everywhere; a dark theme would only add the
+   class. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Hide Edge/IE built-in password reveal button (we have our own toggle) */
 input::-ms-reveal,
 input::-ms-clear {
@@ -260,7 +269,11 @@ html.lenis body {
   /* Text */
   --text: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  /* Muted text passes WCAG AA (4.5:1) on every light surface here: white
+     5.7:1, the page background (--bg-secondary) 5.2:1, the grey chips and
+     tags (--bg-tertiary) 4.6:1, the colour tints (--*-light) 4.56:1 or more.
+     It was #94a3b8 (2.6:1 on white) until Oct 2026. */
+  --text-muted: #586880;
   --text-inverse: #ffffff;
 
   /* Borders */
@@ -307,8 +320,9 @@ html.lenis body {
     background: transparent;
   }
 
+  /* The light grey muted text had before it darkened (not text, so no contrast rule) */
   ::-webkit-scrollbar-thumb {
-    background: var(--text-muted);
+    background: var(--border-hover);
     border-radius: 9999px;
   }
 

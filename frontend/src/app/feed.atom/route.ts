@@ -7,6 +7,7 @@
  *
  * @see https://datatracker.ietf.org/doc/html/rfc4287
  */
+import { htmlToText } from '@/lib/html-text';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
@@ -36,15 +37,6 @@ function escapeXml(s: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function stripHtml(html: string | null | undefined): string {
-  if (!html) return '';
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 async function fetchLatestPublicJobs(): Promise<PublicJobItem[]> {
@@ -78,7 +70,7 @@ function buildAtom(jobs: PublicJobItem[]): string {
       const company = j.company?.companyName ?? 'Hire Adda';
       const title = `${j.title} at ${company}${j.location ? ` · ${j.location}` : ''}`;
       const summary =
-        stripHtml(j.description).slice(0, 400) ||
+        htmlToText(j.description).slice(0, 400) ||
         `Apply for ${j.title} at ${company} on Hire Adda.`;
       const published = new Date(j.publishedAt || j.createdAt).toISOString();
       return `  <entry>

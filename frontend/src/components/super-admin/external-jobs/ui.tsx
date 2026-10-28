@@ -11,7 +11,9 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, type ConfirmOptions } from '@/components/ui/dialog-service';
+import { ROUTES } from '@/constants/routes';
 import { usePermissions } from '@/hooks/use-permissions';
+import { htmlToText } from '@/lib/html-text';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { HealthLight, RecordState } from '@/types/external-jobs';
@@ -673,10 +675,7 @@ export function ValueText({ value, max = 160 }: { value: unknown; max?: number }
     return <span className="text-[var(--text-muted)]">—</span>;
   }
   const text = typeof value === 'string' ? value : JSON.stringify(value);
-  const plain = text
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const plain = htmlToText(text);
   return (
     <span title={plain.length > max ? plain.slice(0, 2000) : undefined} className="break-words">
       {plain.length > max ? `${plain.slice(0, max)}…` : plain}
@@ -867,7 +866,10 @@ export function saveBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The public page of a job, when it has one. */
+/**
+ * The public page of a job. Without a slug it's the job's console page:
+ * /jobs/{id} would be read as a search for the id.
+ */
 export function jobHref(slug: string | null | undefined, id: string): string {
-  return `/jobs/${slug || id}`;
+  return slug ? `/jobs/${slug}` : ROUTES.SUPER_ADMIN.JOB_DETAIL(id);
 }

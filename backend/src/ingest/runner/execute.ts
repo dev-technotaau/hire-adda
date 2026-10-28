@@ -16,6 +16,7 @@ import { acquireLock, releaseLock, renewLock } from '../../utils/distributed-loc
 import { ingestHttp } from '../http/client';
 import { FetchError, type FetchContext } from '../connectors/types';
 import { legalGate } from '../connectors/registry';
+import { activateIfMarked } from '../activation';
 import { runAllowed } from '../engine';
 import type { RawJob } from '../types';
 import {
@@ -44,6 +45,7 @@ import { discoverBoards } from './discover-run';
 import { checkExpiry } from '../reconcile/expiry';
 import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
+import { workItem } from '../../services/staff-work-items';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
 import { requeueRun } from '../queues';
 import { publishRunSummary } from '../events';
@@ -474,6 +476,12 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
       outcome.status === IngestRunStatus.PARTIAL
     ) {
       await prisma.jobSource.update({ where: { id: source.id }, data: { dryRunPassedAt: now } });
+      // "Dry run & activate" on the Sources page may have marked it
+      await activateIfMarked(source.id).catch((err) =>
+        logger.warn(`Activating ${source.key} after its dry run failed`, {
+          err: err instanceof Error ? err.message : err,
+        })
+      );
     }
     return;
   }
@@ -483,7 +491,7 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
       title: `A ${source.displayName} run is held for you`,
       message: `${outcome.suspectReason}. Nothing was applied or closed. Confirm or ignore it from the run's page.`,
       link: `/super-admin/external-jobs/runs/${run.id}`,
-      metadata: { runId: run.id, sourceId: source.id },
+      metadata: { runId: run.id, sourceId: source.id, ...workItem('suspect-run', run.id) },
     });
   }
   const failed =

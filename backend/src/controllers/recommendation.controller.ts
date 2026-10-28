@@ -6,6 +6,8 @@ import { AppError } from '../middleware/error';
 import prisma from '../config/prisma';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
+import { getContactVisibilitySet } from '../services/cv-unlock.service';
+import { blocksCompany } from '../utils/blocked-companies';
 
 /**
  * GET /api/v1/recommendations/jobs
@@ -189,6 +191,7 @@ export const getRecommendedCandidates = async (
         experienceLevel: true,
         educationRequired: true,
         type: true,
+        company: { select: { companyName: true } },
       },
     });
 
@@ -218,20 +221,43 @@ export const getRecommendedCandidates = async (
     const candidateIds = recommendations.map((r) => r.candidateId);
     const scoreMap = new Map(recommendations.map((r) => [r.candidateId, r.matchScore]));
 
-    const candidates = await prisma.candidateProfile.findMany({
-      where: { id: { in: candidateIds } },
-      select: {
-        id: true,
-        userId: true,
-        headline: true,
-        currentRole: true,
-        currentCompany: true,
-        experienceYears: true,
-        skills: true,
-        currentLocation: true,
-        user: { select: { firstName: true, lastName: true } },
-      },
-    });
+    const [profiles, applied] = await Promise.all([
+      prisma.candidateProfile.findMany({
+        // Only accounts that are live: a deactivated or suspended one can't be contacted
+        where: { id: { in: candidateIds }, user: { isActive: true, isSuspended: false } },
+        select: {
+          id: true,
+          userId: true,
+          headline: true,
+          currentRole: true,
+          currentCompany: true,
+          experienceYears: true,
+          skills: true,
+          currentLocation: true,
+          blockedCompanies: true,
+          user: { select: { firstName: true, lastName: true } },
+        },
+      }),
+      // Already in this job's applicants
+      prisma.jobApplication.findMany({
+        where: { jobId, candidateId: { in: candidateIds } },
+        select: { candidateId: true },
+      }),
+    ]);
+    const appliedIds = new Set(applied.map((a) => a.candidateId));
+    // Nor anyone who asked to be kept away from this company
+    const candidates = profiles.filter(
+      (c) =>
+        !appliedIds.has(c.id) && !blocksCompany(c.blockedCompanies ?? [], job.company?.companyName)
+    );
+
+    // Whose contacts the company already has (unlocked, applied to another of
+    // its jobs, or delivered by Assisted Hiring): the job page offers an
+    // unlock, paid from the plan's CV unlocks, only for the rest
+    const { all, visible } = await getContactVisibilitySet(
+      req.user.id,
+      candidates.map((c) => c.userId)
+    );
 
     const enriched = candidates.map((c) => ({
       id: c.id,
@@ -243,6 +269,7 @@ export const getRecommendedCandidates = async (
       skills: c.skills,
       currentLocation: c.currentLocation,
       matchScore: scoreMap.get(c.id) || 0,
+      contactUnlocked: all || visible.has(c.userId),
       user: c.user ? { firstName: c.user.firstName, lastName: c.user.lastName } : undefined,
     }));
 

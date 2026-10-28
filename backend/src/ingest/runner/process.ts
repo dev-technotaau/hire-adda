@@ -145,6 +145,8 @@ export class ItemProcessor {
    */
   readonly dropped: Array<{ externalId: string; code: string; message: string }> = [];
   droppedParsed = 0;
+  /** Ids this run has taken: a feed that lists a job twice keeps the first */
+  private readonly taken = new Set<string>();
   readonly unmappedCounts: Record<string, Record<string, number>> = {};
   private caps!: CapTracker;
   private readonly nctx: NormaliseContext;
@@ -229,6 +231,21 @@ export class ItemProcessor {
         this.notePreview(null, raw, 'FILTERED', result.code);
         continue;
       }
+      // Saving the repeat would break the one-record-per-id rule, and a run
+      // with save errors never closes what left the feed
+      if (this.taken.has(result.job.externalId)) {
+        this.issues.count('DUPLICATE_IN_FEED');
+        this.noteDropped(
+          result.job.externalId,
+          'DUPLICATE_IN_FEED',
+          'The same job is listed more than once; the first is kept',
+          false
+        );
+        this.count('repeated');
+        this.notePreview(result.job, raw, 'FILTERED', 'DUPLICATE_IN_FEED');
+        continue;
+      }
+      this.taken.add(result.job.externalId);
       this.counters.parsed++;
       for (const [field, value] of Object.entries(result.job.unmapped)) {
         const bucket = (this.unmappedCounts[field] ??= {});

@@ -25,6 +25,7 @@ import { runStaleFuse } from './reconcile/stale-fuse';
 import { sampleDeadLinks } from './reconcile/liveness';
 import { processNoticePeriods } from './notices/notices';
 import { flushChangeNotifications, maybeSendDailyDigest, notifyAdmins } from './notify/admin';
+import { workItem } from '../services/staff-work-items';
 import { reevaluateStaged } from './warehouse/actions';
 import { expirePins } from './warehouse/edit';
 import { fingerprintSeeds } from './discovery/discover';
@@ -264,6 +265,7 @@ async function slaCheck(): Promise<{ optOuts: number; reports: number }> {
       title: `${r.kind === 'TAKEDOWN' ? 'Takedown' : 'Opt-out'} request due ${r.dueAt.toISOString().slice(11, 16)} UTC`,
       message: `From ${r.requesterEmail}. Decide it before its deadline.`,
       link: '/super-admin/external-jobs/notices?tab=requests',
+      metadata: workItem('optout-request', r.id),
     });
   }
   for (const r of riskyReports) {
@@ -276,6 +278,7 @@ async function slaCheck(): Promise<{ optOuts: number; reports: number }> {
       title: `A job report is near its deadline (${r.reason.toLowerCase().replace('_', ' ')})`,
       message: `Due ${r.dueAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
       link: '/super-admin/external-jobs/reports',
+      metadata: workItem('job-report', r.id),
     });
   }
   return { optOuts: riskyOptOuts.length, reports: riskyReports.length };

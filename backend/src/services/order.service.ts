@@ -527,7 +527,19 @@ export async function getOrderForUser(
     include: {
       plan: { select: { code: true, name: true, slug: true, category: true } },
       payments: { orderBy: { createdAt: 'desc' } },
-      refunds: { orderBy: { createdAt: 'desc' } },
+      // What the customer's order page lists. Not the admin's notes or
+      // Razorpay's raw payload, which came along with the whole row
+      refunds: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          razorpayRefundId: true,
+          amountPaise: true,
+          status: true,
+          createdAt: true,
+          processedAt: true,
+        },
+      },
       invoices: { orderBy: { createdAt: 'desc' } },
       // The Assisted Hiring request the order opened (the receipt links to it)
       assistedHiringRequest: { select: { id: true, reference: true } },

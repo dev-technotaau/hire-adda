@@ -34,6 +34,7 @@ import { handleJobMatchRetention } from './job-match-retention.worker';
 import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
 import { handleCompanyIntegritySweep } from './company-integrity.worker';
 import { handleAssistedHiringSweep } from './assisted-hiring.worker';
+import { handleSettleStaffNotifications } from './staff-work-items.worker';
 import {
   handleSupportSlaSweep,
   handleSupportSurveyDispatch,
@@ -154,6 +155,8 @@ export function createSchedulerWorker(): Worker {
               return handleCompanyIntegritySweep(job);
             case 'assisted-hiring-sla':
               return handleAssistedHiringSweep(job);
+            case 'settle-staff-notifications':
+              return handleSettleStaffNotifications(job);
             case 'support-sla-sweep':
               return handleSupportSlaSweep(job);
             case 'support-survey-dispatch':
