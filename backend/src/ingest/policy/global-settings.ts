@@ -152,6 +152,7 @@ function merge<T>(base: T, patch: unknown): T {
 
 /** Stored settings over the defaults; anything invalid falls back to its default. */
 export function parseGlobalSettings(stored: unknown): GlobalSettings {
+  // A key the stored row lacks (one added after it was saved) takes its default.
   const merged = merge(DEFAULT_GLOBAL_SETTINGS, stored);
   const parsed = globalSettingsSchema.safeParse(merged);
   if (parsed.success) return parsed.data;

@@ -135,6 +135,7 @@ const FIELDS: Array<[string, string]> = [
   ['closed', 'true closes the job (the same as listing its id in "close").'],
 ];
 
+// Every error body is { success: false, error: { code, message, requestId } }.
 const ERRORS: Array<[string, string]> = [
   [
     '400 VALIDATION_ERROR',
