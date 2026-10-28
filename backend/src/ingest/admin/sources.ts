@@ -21,7 +21,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { encryptField, isEncryptionEnabled } from '../../utils/encryption';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
-import { allConnectors, connectorFor, legalGate } from '../connectors/registry';
+import { allConnectors, connectorFor, legalGate, usesBoards } from '../connectors/registry';
 import { ingestHttp } from '../http/client';
 import { sourcePolicyPatchSchema } from '../policy/source-policy';
 import { fieldPolicyPatchSchema } from '../policy/field-policy';
@@ -494,10 +494,9 @@ export async function runSource(
 ) {
   const source = await prisma.jobSource.findUnique({ where: { id } });
   if (!source) throw new AppError('Source not found', 404);
-  const connector = connectorFor(source.kind);
   const operation = args.operation ?? IngestOperation.FETCH_NEW;
   if (
-    connector.multiBoard &&
+    usesBoards(source) &&
     (operation === IngestOperation.FETCH_NEW || operation === IngestOperation.REFRESH) &&
     !args.boardId
   ) {
@@ -849,10 +848,12 @@ export async function sourceDetail(id: string) {
     },
     connector: {
       label: connector.label,
-      multiBoard: connector.multiBoard,
+      multiBoard: usesBoards(source),
       capabilities: connector.capabilities((source.config ?? {}) as Record<string, unknown>),
       credentialFields: connector.credentialFields ?? [],
-      boardUrlExample: connector.boardUrl?.('example') ?? null,
+      // A careers-site board is the site's domain.
+      boardUrlExample:
+        connector.boardUrl?.(source.kind === JobSourceKind.JSONLD ? 'acme.com' : 'example') ?? null,
     },
     legalGate: legalGate(source),
     effectivePolicy: policy,
@@ -967,7 +968,7 @@ export async function listSources(f: z.infer<typeof sourceFilterSchema>) {
     boards: Object.fromEntries(
       boards.filter((b) => b.sourceId === s.id).map((b) => [b.status, b._count._all])
     ),
-    connector: { label: connectorFor(s.kind).label, multiBoard: connectorFor(s.kind).multiBoard },
+    connector: { label: connectorFor(s.kind).label, multiBoard: usesBoards(s) },
   }));
 }
 

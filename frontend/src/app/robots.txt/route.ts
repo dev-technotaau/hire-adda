@@ -26,6 +26,11 @@ const PUBLIC_ALLOW_PATHS = [
   '/hiring-enquiry',
   '/help',
   '/site-map',
+  '/reviews/write',
+  // Employer-facing: job feeds and the push API, and the HireAddaBot page.
+  // The rest of /employers/ is token links (notices, opt-outs), disallowed below.
+  '/employers/feeds',
+  '/bot',
   // Jobs listings — `/jobs/*` (public listing page, future) + individual
   // detail pages under the same prefix.
   '/jobs',

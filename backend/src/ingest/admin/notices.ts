@@ -176,7 +176,7 @@ export async function previewSentNotice(noticeId: string) {
 export async function previewForBoard(boardId: string) {
   const board = await prisma.jobSourceBoard.findUnique({
     where: { id: boardId },
-    include: { source: { select: { displayName: true } } },
+    include: { source: { select: { displayName: true, kind: true } } },
   });
   if (!board) throw new AppError('Board not found', 404);
   const state = await noticeTemplateState();

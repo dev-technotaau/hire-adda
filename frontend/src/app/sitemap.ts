@@ -152,9 +152,20 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   },
   { path: '/help', source: 'src/app/help/page.tsx', changeFrequency: 'weekly', priority: 0.7 },
 
+  // Employer-facing pages: sending jobs as a feed or through the push API,
+  // and how HireAddaBot reads careers pages (with its opt-out).
+  {
+    path: '/employers/feeds',
+    source: 'src/app/employers/feeds/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  },
+  { path: '/bot', source: 'src/app/bot/page.tsx', changeFrequency: 'monthly', priority: 0.4 },
+
   // Auth entry points — kept in sitemap so link-preview crawlers can render
   // previews, but priority is intentionally lowered: these pages are thin
   // (no SEO-valuable content), and over-prioritising them wastes crawl budget.
+  // /auth/forgot-password stays out: robots.txt disallows it.
   {
     path: '/auth/login',
     source: 'src/app/auth/login/page.tsx',
@@ -191,13 +202,6 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     changeFrequency: 'monthly',
     priority: 0.5,
   },
-  {
-    path: '/auth/forgot-password',
-    source: 'src/app/auth/forgot-password/page.tsx',
-    changeFrequency: 'yearly',
-    priority: 0.2,
-  },
-
   // Human-readable site map page. URL is `/site-map` (dashed) — undashed
   // would collide with the `sitemap.xml` metadata file.
   {
@@ -229,63 +233,8 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.8,
   },
 
-  // Per-plan detail pages — slugs are stable (defined by seed-plans.ts).
-  // Ranked slightly below the pricing index so the index pages remain the
-  // primary landing surface for "<role> pricing" queries.
-  {
-    path: '/pricing/candidate-premium',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/employer-free',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/employer-standard',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/employer-premium',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/cvdb-lite',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/cvdb-pro',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/cvdb-enterprise',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/assisted-hiring',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
-  {
-    path: '/pricing/vendor-connect',
-    source: 'src/app/pricing/[slug]/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.6,
-  },
+  // Per-plan detail pages (/pricing/{slug}) come from the plan catalogue:
+  // see planEntries() below.
 
   // Enterprise "Contact Sales" quote form — public lead-capture surface
   // sits under /billing/* (which is otherwise crawler-disallowed). The
@@ -793,8 +742,52 @@ function buildAlternates(path: string) {
  * @see https://nextjs.org/docs/app/api-reference/file-conventions/metadata/sitemap
  * @see https://developers.google.com/search/docs/specialty/international/localized-versions
  */
-function staticShardEntries(): MetadataRoute.Sitemap {
-  return STATIC_ENTRIES.map((entry) => ({
+/** The seeded plans (seed-plans.ts): used when the catalogue can't be read. */
+const PLAN_SLUGS_FALLBACK = [
+  'candidate-premium',
+  'employer-free',
+  'employer-standard',
+  'employer-premium',
+  'cvdb-lite',
+  'cvdb-pro',
+  'cvdb-enterprise',
+  'assisted-hiring',
+  'vendor-connect',
+];
+
+/**
+ * Per-plan detail pages: every active public plan in the catalogue, so a
+ * plan a super-admin adds is listed and an archived one drops out. Ranked
+ * below the pricing index, which stays the main landing for "<role> pricing".
+ */
+async function planEntries(): Promise<SitemapEntry[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  let slugs = PLAN_SLUGS_FALLBACK;
+  try {
+    const res = await fetch(`${apiBase}/plans`, { next: { revalidate: 600 } });
+    if (res.ok) {
+      const body = await res.json();
+      const listed = ((body?.data ?? []) as Array<{ slug?: string | null }>)
+        .map((p) => p.slug)
+        .filter((s): s is string => Boolean(s));
+      if (listed.length > 0) slugs = [...new Set(listed)];
+    }
+  } catch {
+    /* catalogue unreadable — keep the seeded plans */
+  }
+  return slugs.map((slug) => ({
+    path: `/pricing/${slug}`,
+    source: 'src/app/pricing/[slug]/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.6,
+  }));
+}
+
+async function staticShardEntries(): Promise<MetadataRoute.Sitemap> {
+  return [...STATIC_ENTRIES, ...(await planEntries())].map((entry) => ({
     url: `${BASE_URL}${entry.path}`,
     lastModified: entry.lastModified ?? getPageLastModified(entry.source),
     changeFrequency: entry.changeFrequency,

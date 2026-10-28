@@ -124,6 +124,12 @@ export async function checkRobots(url: string, fetcher: RobotsFetcher): Promise<
   return delay && delay > 0 ? { ok: true, crawlDelayMs: Math.min(delay, 60) * 1000 } : { ok: true };
 }
 
+/** The sitemaps a host's robots.txt lists (its Sitemap lines), from the same cache. */
+export async function robotsSitemaps(url: string, fetcher: RobotsFetcher): Promise<string[]> {
+  const { robots } = await verdictFor(new URL(url).origin, fetcher);
+  return robots?.getSitemaps() ?? [];
+}
+
 /** Forget a host's robots.txt (super-admin "re-check robots"). */
 export async function forgetRobots(origin: string): Promise<void> {
   parsed.delete(origin);

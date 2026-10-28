@@ -14,23 +14,35 @@
             margin: 0 auto;
         }
 
-        a { color: #0f766e; text-decoration: none; }
+        a { color: #0f766e; text-decoration: none; overflow-wrap: anywhere; }
 
         .layout {
             display: flex;
             min-height: 100%;
+            position: relative;
+            z-index: 1;
         }
 
         /* ── Sidebar ── */
+        /* The colour is a fixed strip, which print repeats on every page at full height */
+        .sidebar-bg {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 240px;
+            background: #0f766e;
+            z-index: 0;
+        }
+
         .sidebar {
             width: 240px;
             flex-shrink: 0;
-            background: #0f766e;
             color: #ecfdf5;
             padding: 28px 22px;
         }
 
-        .sidebar a { color: #99f6e4; word-break: break-all; }
+        .sidebar a { color: #99f6e4; overflow-wrap: anywhere; }
 
         .sidebar .name {
             font-size: 22px;
@@ -48,6 +60,8 @@
 
         .sidebar-section {
             margin-top: 22px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .sidebar-title {
@@ -79,14 +93,14 @@
 
         .sidebar-tag-list {
             display: flex;
-            flex-direction: column;
+            flex-wrap: wrap;
             gap: 4px;
         }
 
         .sidebar-tag {
             background: rgba(255, 255, 255, 0.1);
             color: #ecfdf5;
-            padding: 4px 10px;
+            padding: 3px 8px;
             border-radius: 4px;
             font-size: 10px;
         }
@@ -98,9 +112,9 @@
             background: #ffffff;
         }
 
+        /* A section may run onto the next page; its entries and title don't split */
         .section {
             margin-bottom: 18px;
-            page-break-inside: avoid;
         }
 
         .section-title {
@@ -112,16 +126,20 @@
             margin-bottom: 12px;
             padding-bottom: 4px;
             border-bottom: 2px solid #0f766e;
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         .summary-text {
             font-size: 11px;
             color: #374151;
             line-height: 1.7;
+            white-space: pre-line;
         }
 
         .entry {
             margin-bottom: 14px;
+            break-inside: avoid;
             page-break-inside: avoid;
             border-left: 3px solid #99f6e4;
             padding-left: 12px;
@@ -158,6 +176,7 @@
             font-size: 10.5px;
             color: #374151;
             margin-top: 4px;
+            white-space: pre-line;
         }
 
         .entry-highlights {
@@ -182,6 +201,11 @@
             color: #111827;
         }
 
+        .project-role {
+            color: #4b5563;
+            font-size: 11px;
+        }
+
         .project-tech {
             font-size: 10px;
             color: #0f766e;
@@ -193,6 +217,7 @@
             font-size: 10.5px;
             color: #374151;
             margin-top: 2px;
+            white-space: pre-line;
         }
 
         .cert-entry, .award-entry {
@@ -217,6 +242,7 @@
     </style>
 </head>
 <body>
+    <div class="sidebar-bg"></div>
     <div class="layout">
         <!-- Sidebar -->
         <aside class="sidebar">
@@ -228,9 +254,9 @@
                 {{#if email}}<div class="sidebar-row"><span class="label">Email</span>{{email}}</div>{{/if}}
                 {{#if phone}}<div class="sidebar-row"><span class="label">Phone</span>{{phone}}</div>{{/if}}
                 {{#if location}}<div class="sidebar-row"><span class="label">Location</span>{{location}}</div>{{/if}}
-                {{#if linkedin}}<div class="sidebar-row"><span class="label">LinkedIn</span><a href="{{linkedin}}">{{linkedin}}</a></div>{{/if}}
-                {{#if github}}<div class="sidebar-row"><span class="label">GitHub</span><a href="{{github}}">{{github}}</a></div>{{/if}}
-                {{#if portfolio}}<div class="sidebar-row"><span class="label">Portfolio</span><a href="{{portfolio}}">{{portfolio}}</a></div>{{/if}}
+                {{#if linkedin}}<div class="sidebar-row"><span class="label">LinkedIn</span><a href="{{linkedin}}">{{linkedinLabel}}</a></div>{{/if}}
+                {{#if github}}<div class="sidebar-row"><span class="label">GitHub</span><a href="{{github}}">{{githubLabel}}</a></div>{{/if}}
+                {{#if portfolio}}<div class="sidebar-row"><span class="label">Portfolio</span><a href="{{portfolio}}">{{portfolioLabel}}</a></div>{{/if}}
             </div>
 
             {{#if skills.length}}
@@ -302,7 +328,7 @@
                 <div class="project-entry">
                     <div>
                         <span class="project-name">{{name}}</span>
-                        {{#if role}}<span class="entry-subtitle"> – {{role}}</span>{{/if}}
+                        {{#if role}}<span class="project-role"> – {{role}}</span>{{/if}}
                         {{#if url}} · <a href="{{url}}">link</a>{{/if}}
                     </div>
                     {{#if technologies}}<div class="project-tech">{{#each technologies}}{{this}}{{#unless @last}} · {{/unless}}{{/each}}</div>{{/if}}

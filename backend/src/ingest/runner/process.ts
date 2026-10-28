@@ -138,6 +138,13 @@ export class ItemProcessor {
     liveChanges: 0,
   };
   readonly preview: PreviewItem[] = [];
+  /**
+   * Items left out without an issue row (outside India, the source's filters,
+   * too old), named for a push partner's answer; `droppedParsed` counts those
+   * that had parsed.
+   */
+  readonly dropped: Array<{ externalId: string; code: string; message: string }> = [];
+  droppedParsed = 0;
   readonly unmappedCounts: Record<string, Record<string, number>> = {};
   private caps!: CapTracker;
   private readonly nctx: NormaliseContext;
@@ -176,6 +183,11 @@ export class ItemProcessor {
     ingestItemsTotal.inc({ source: this.ctx.source.key, outcome });
   }
 
+  private noteDropped(externalId: string, code: string, message: string, parsed: boolean): void {
+    if (parsed) this.droppedParsed++;
+    if (this.dropped.length < 5_000) this.dropped.push({ externalId, code, message });
+  }
+
   private notePreview(
     job: NormalisedJob | null,
     raw: RawJob,
@@ -201,8 +213,10 @@ export class ItemProcessor {
       const result = normaliseJob(raw, this.nctx);
       if (!result.ok) {
         // Out of scope (another country) is counted only; a broken item is an issue.
-        if (result.code === 'COUNTRY_NOT_IN') this.issues.count(result.code);
-        else {
+        if (result.code === 'COUNTRY_NOT_IN') {
+          this.issues.count(result.code);
+          this.noteDropped(raw.externalId ?? '', result.code, result.message, false);
+        } else {
           this.issues.add({
             stage: 'PARSE',
             code: result.code,
@@ -266,6 +280,7 @@ export class ItemProcessor {
     });
     if (filtered?.filter) {
       this.issues.count(filtered.code);
+      this.noteDropped(job.externalId, filtered.code, filtered.message, true);
       this.count('filtered');
       this.notePreview(job, raw, 'FILTERED', filtered.code);
       return;
@@ -566,6 +581,12 @@ export class ItemProcessor {
     const postedAt = job.sourcePostedAt ? new Date(job.sourcePostedAt) : null;
     if (!withinMaxAge(postedAt, this.now, this.ctx.policy.expiry.maxAgeDays, this.now)) {
       this.issues.count('TOO_OLD');
+      this.noteDropped(
+        job.externalId,
+        'TOO_OLD',
+        `Posted more than ${this.ctx.policy.expiry.maxAgeDays} days ago`,
+        true
+      );
       this.seen.delete(job.externalId);
       this.count('filtered');
       return;

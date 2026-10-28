@@ -5,12 +5,13 @@ import {
   IngestOperation,
   IngestTrigger,
   JobBoardStatus,
+  JobSourceKind,
   JobSourceLegalBasis,
   Prisma,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
-import { connectorFor } from '../connectors/registry';
+import { connectorFor, usesBoards } from '../connectors/registry';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { upsertDiscoveredBoard } from '../discovery/discover';
 import { normaliseSeedWebsite } from '../discovery/seed-website';
@@ -182,30 +183,85 @@ export const boardCreateSchema = z.object({
   boardKey: z.string().trim().min(1).max(200),
   displayName: z.string().trim().max(200).optional(),
   careersUrl: z.string().url().max(500).optional(),
+  /** A careers site's sitemap and job-page pattern (the careers-site reader, D31) */
+  sitemapUrl: z.string().url().max(500).optional(),
+  urlPattern: z.string().trim().max(300).optional(),
   approve: z.boolean().default(false),
 });
 
-/** A super-admin adds a board by hand (an employer's account they know). */
+/** A careers site's board key: the registrable domain of what was typed (a URL or a domain). */
+function careersSiteKey(value: string): string {
+  const { domain } = normaliseSeedWebsite(value);
+  if (!domain) {
+    throw new AppError("Give the careers site's domain, like acme.com", 400, 'BOARD_KEY_INVALID');
+  }
+  if (detectJobBoard(`https://${domain}/`)) {
+    throw new AppError('That site is a job board (rule L2)', 400, 'JOB_BOARD_HOST');
+  }
+  return domain.toLowerCase();
+}
+
+function compiles(pattern: string): boolean {
+  try {
+    return new RegExp(pattern, 'i') instanceof RegExp;
+  } catch {
+    return false;
+  }
+}
+
+/** A careers-site board's settings, checked: sitemaps on its own domain, a pattern that compiles. */
+function careersSiteSettings(
+  domain: string,
+  sitemapUrls: string[],
+  urlPattern: string | null | undefined
+): { sitemapUrls: string[]; urlPattern?: string } {
+  for (const url of sitemapUrls) {
+    if (getDomain(url)?.toLowerCase() !== domain) {
+      throw new AppError(`A sitemap must be on ${domain}`, 400, 'SITEMAP_DOMAIN');
+    }
+  }
+  if (urlPattern && !compiles(urlPattern)) {
+    throw new AppError(
+      'The job page pattern is not a valid regular expression',
+      400,
+      'URL_PATTERN_INVALID'
+    );
+  }
+  return { sitemapUrls, ...(urlPattern ? { urlPattern } : {}) };
+}
+
+/** A super-admin adds a board by hand (an employer's account they know, or its careers site). */
 export async function createBoard(input: z.infer<typeof boardCreateSchema>, actorId: string) {
   const source = await prisma.jobSource.findUnique({ where: { id: input.sourceId } });
   if (!source) throw new AppError('Source not found', 404);
   const connector = connectorFor(source.kind);
-  if (!connector.multiBoard) throw new AppError(`${connector.label} has no boards`, 400);
+  if (!usesBoards(source)) throw new AppError(`${connector.label} has no boards`, 400);
   if (input.careersUrl && detectJobBoard(input.careersUrl)) {
     throw new AppError('That careers URL is on a job board (rule L2)', 400, 'JOB_BOARD_HOST');
   }
+  const careersSite = source.kind === JobSourceKind.JSONLD;
+  const boardKey = careersSite ? careersSiteKey(input.boardKey) : input.boardKey;
   const outcome = await upsertDiscoveredBoard(source.id, {
-    boardKey: input.boardKey,
+    boardKey,
     displayName: input.displayName ?? null,
     careersUrl: input.careersUrl ?? null,
-    primaryDomain: input.careersUrl ? getDomain(input.careersUrl) : null,
+    primaryDomain: careersSite ? boardKey : input.careersUrl ? getDomain(input.careersUrl) : null,
     discoveredVia: 'admin',
+    ...(careersSite
+      ? {
+          config: careersSiteSettings(
+            boardKey,
+            input.sitemapUrl ? [input.sitemapUrl] : [],
+            input.urlPattern
+          ),
+        }
+      : {}),
   });
   if (outcome === 'skipped') {
     throw new AppError('This board was rejected or opted out; it is not brought back', 409);
   }
   const board = await prisma.jobSourceBoard.findUniqueOrThrow({
-    where: { sourceId_boardKey: { sourceId: source.id, boardKey: input.boardKey } },
+    where: { sourceId_boardKey: { sourceId: source.id, boardKey } },
   });
   if (input.approve && board.status === JobBoardStatus.CANDIDATE) {
     await approveBoard(board.id, actorId);
@@ -231,11 +287,40 @@ export const boardUpdateSchema = z.object({
   companyId: z.string().uuid().nullable().optional(),
   postsForOthers: z.boolean().optional(),
   reviewNote: z.string().trim().max(2000).nullable().optional(),
+  /** A careers site's sitemaps (none: those its robots.txt lists, else /sitemap.xml) */
+  sitemapUrls: z.array(z.string().url().max(500)).max(20).optional(),
+  /** A careers site's job-page pattern (none: the usual job paths) */
+  urlPattern: z.string().trim().max(300).nullable().optional(),
 });
 
 export async function updateBoard(id: string, input: z.infer<typeof boardUpdateSchema>) {
   if (input.careersUrl && detectJobBoard(input.careersUrl)) {
     throw new AppError('That careers URL is on a job board (rule L2)', 400, 'JOB_BOARD_HOST');
+  }
+  let config: Prisma.InputJsonValue | undefined;
+  if (input.sitemapUrls !== undefined || input.urlPattern !== undefined) {
+    const board = await prisma.jobSourceBoard.findUnique({
+      where: { id },
+      select: { boardKey: true, config: true, source: { select: { kind: true } } },
+    });
+    if (!board) throw new AppError('Board not found', 404);
+    if (board.source.kind !== JobSourceKind.JSONLD) {
+      throw new AppError('Only a careers-site board has sitemaps and a job page pattern', 400);
+    }
+    // Discovery's findings stay; the sitemaps and the pattern are replaced.
+    const {
+      sitemapUrls: currentSitemaps,
+      urlPattern: currentPattern,
+      ...rest
+    } = (board.config ?? {}) as { sitemapUrls?: string[]; urlPattern?: string };
+    config = {
+      ...rest,
+      ...careersSiteSettings(
+        board.boardKey,
+        input.sitemapUrls ?? currentSitemaps ?? [],
+        input.urlPattern === undefined ? currentPattern : input.urlPattern
+      ),
+    };
   }
   if (input.companyId) {
     const company = await prisma.companyProfile.findUnique({
@@ -256,6 +341,7 @@ export async function updateBoard(id: string, input: z.infer<typeof boardUpdateS
       ...(input.companyId !== undefined ? { companyId: input.companyId } : {}),
       ...(input.postsForOthers !== undefined ? { postsForOthers: input.postsForOthers } : {}),
       ...(input.reviewNote !== undefined ? { reviewNote: input.reviewNote } : {}),
+      ...(config !== undefined ? { config } : {}),
     },
   });
 }

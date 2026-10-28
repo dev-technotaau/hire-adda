@@ -1,7 +1,7 @@
 import { EmployerNoticeStatus, JobBoardStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
-import { consentBoard, optOutBoard } from './notices';
+import { consentBoard, noticeSourceName, optOutBoard } from './notices';
 import { readToken } from './tokens';
 
 /**
@@ -33,7 +33,7 @@ async function noticeFor(token: string) {
           lastIndiaCount: true,
           noticePeriodEndsAt: true,
           legalBasis: true,
-          source: { select: { displayName: true } },
+          source: { select: { displayName: true, kind: true } },
         },
       },
     },
@@ -49,7 +49,7 @@ export async function noticeSummary(token: string) {
   const live = await prisma.externalJobLink.count({ where: { boardId: b.id, state: 'ACTIVE' } });
   return {
     company: b.displayName ?? b.boardKey,
-    source: b.source.displayName,
+    source: noticeSourceName(b),
     careersUrl: b.careersUrl,
     indiaJobs: b.lastIndiaCount ?? 0,
     liveJobs: live,

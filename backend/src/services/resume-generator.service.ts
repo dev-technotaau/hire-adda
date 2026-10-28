@@ -10,6 +10,7 @@ import {
   getResumeTemplate,
   type ResumeTemplateConfig,
 } from '../config/resume-templates';
+import { presentResumeData } from './resume-view';
 
 export interface ResumeData {
   fullName: string;
@@ -281,7 +282,8 @@ export class ResumeGeneratorService {
     let browser;
     try {
       const compiled = this.getCompiledTemplate(template);
-      const htmlContent = compiled(data);
+      // Dates, language levels and links as a resume reads them (resume-view.ts)
+      const htmlContent = compiled(presentResumeData(data));
 
       browser = await puppeteer.launch({
         args: ['--no-sandbox', '--disable-setuid-sandbox'],

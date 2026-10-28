@@ -75,6 +75,7 @@ const DISCOVERED_VIA_OPTIONS = [
   { value: 'workable-feed', label: 'Workable feed' },
   { value: 'fingerprint', label: 'Careers-page fingerprint' },
   { value: 'probe', label: 'Name probe' },
+  { value: 'census', label: 'Census (22 Oct)' },
   { value: 'employer', label: 'Connect your ATS' },
   { value: 'admin', label: 'Added by hand' },
 ];
@@ -108,12 +109,15 @@ export function BoardsPanel({
   sourceId: fixedSourceId,
   initialStatus = 'CANDIDATE',
   canAdd,
+  careersSites,
 }: {
   /** Show one source's boards only */
   sourceId?: string;
   initialStatus?: BoardStatus | 'ALL';
   /** The source is multi-board (boards can be added by hand) */
   canAdd?: boolean;
+  /** The source reads employers' own careers sites: a board is a site (D31) */
+  careersSites?: boolean;
 }) {
   const [status, setStatus] = useState<BoardStatus | 'ALL'>(initialStatus);
   const [sourceId, setSourceId] = useState(fixedSourceId ?? '');
@@ -711,7 +715,11 @@ export function BoardsPanel({
       {editing && <BoardEditModal board={editing} onClose={() => setEditing(null)} />}
       {viewing && <BoardDetailModal boardId={viewing} onClose={() => setViewing(null)} />}
       {adding && fixedSourceId && (
-        <BoardAddModal sourceId={fixedSourceId} onClose={() => setAdding(false)} />
+        <BoardAddModal
+          sourceId={fixedSourceId}
+          careersSites={careersSites}
+          onClose={() => setAdding(false)}
+        />
       )}
     </div>
   );
@@ -727,6 +735,25 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 }
 
 /** One board: its records by state, its recent runs, and its notices with their history. */
+/** A careers-site board's settings and what discovery saw there (D31). */
+function careersSiteOf(config: Record<string, unknown> | null) {
+  const c = config ?? {};
+  const found = c.discovery && typeof c.discovery === 'object' ? c.discovery : null;
+  return {
+    sitemapUrls: Array.isArray(c.sitemapUrls)
+      ? c.sitemapUrls.filter((u): u is string => typeof u === 'string')
+      : [],
+    urlPattern: typeof c.urlPattern === 'string' ? c.urlPattern : null,
+    discovery: found as {
+      jobPages?: number;
+      pagesRead?: number;
+      withMarkup?: number;
+      india?: number;
+      employer?: string | null;
+    } | null,
+  };
+}
+
 function BoardDetailModal({ boardId, onClose }: { boardId: string; onClose: () => void }) {
   const {
     data: d,
@@ -736,6 +763,7 @@ function BoardDetailModal({ boardId, onClose }: { boardId: string; onClose: () =
     queryKey: [XJ, 'board', boardId],
     queryFn: () => xjService.board(boardId),
   });
+  const site = d?.source.kind === 'JSONLD' ? careersSiteOf(d.config) : null;
   return (
     <Modal isOpen onClose={onClose} size="xl" title={d ? (d.displayName ?? d.boardKey) : 'Board'}>
       {isLoading ? (
@@ -790,6 +818,34 @@ function BoardDetailModal({ boardId, onClose }: { boardId: string; onClose: () =
             <DetailRow label="Discovered">
               {d.discoveredVia ?? 'By hand'} · {fmtDate(d.discoveredAt)}
             </DetailRow>
+            {site && (
+              <>
+                <DetailRow label="Sitemaps">
+                  {site.sitemapUrls.length > 0
+                    ? site.sitemapUrls.map((u) => (
+                        <div key={u} className="font-mono text-xs break-all">
+                          {u}
+                        </div>
+                      ))
+                    : "Its robots.txt's, else /sitemap.xml"}
+                </DetailRow>
+                <DetailRow label="Job pages">
+                  {site.urlPattern ? (
+                    <span className="font-mono text-xs break-all">{site.urlPattern}</span>
+                  ) : (
+                    'The usual job paths (/jobs/, /careers/…)'
+                  )}
+                </DetailRow>
+                {site.discovery && (
+                  <DetailRow label="Discovery found">
+                    {fmtNum(site.discovery.jobPages ?? 0)} job pages · JobPosting markup on{' '}
+                    {site.discovery.withMarkup ?? 0} of the {site.discovery.pagesRead ?? 0} read,
+                    with {site.discovery.india ?? 0} India jobs
+                    {site.discovery.employer ? ` · names ${site.discovery.employer}` : ''}
+                  </DetailRow>
+                )}
+              </>
+            )}
             <DetailRow label="Notice contact">{d.noticeContact ?? '—'}</DetailRow>
             <DetailRow label="Notice period ends">{fmtDate(d.noticePeriodEndsAt)}</DetailRow>
             {d.optedOutAt && (
@@ -961,6 +1017,7 @@ function IconButton({
 
 function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () => void }) {
   const { act, busy } = useAct();
+  const site = board.source.kind === 'JSONLD' ? careersSiteOf(board.config) : null;
   const [form, setForm] = useState({
     displayName: board.displayName ?? '',
     careersUrl: board.careersUrl ?? '',
@@ -969,6 +1026,8 @@ function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () 
     cadenceMinutes: board.cadenceMinutes?.toString() ?? '',
     postsForOthers: board.postsForOthers,
     reviewNote: board.reviewNote ?? '',
+    sitemapUrls: site?.sitemapUrls.join('\n') ?? '',
+    urlPattern: site?.urlPattern ?? '',
   });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -982,6 +1041,15 @@ function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () 
       cadenceMinutes: form.cadenceMinutes ? Number(form.cadenceMinutes) : null,
       postsForOthers: form.postsForOthers,
       reviewNote: form.reviewNote.trim() || null,
+      ...(site
+        ? {
+            sitemapUrls: form.sitemapUrls
+              .split('\n')
+              .map((u) => u.trim())
+              .filter(Boolean),
+            urlPattern: form.urlPattern.trim() || null,
+          }
+        : {}),
     };
     const done = await act('save', () => xjService.updateBoard(board.id, body), {
       success: 'Board saved',
@@ -1058,6 +1126,33 @@ function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () 
             ]}
           />
         </Field>
+        {site && (
+          <>
+            <Field
+              label="Sitemaps"
+              hint="One per line, on the site's domain. Empty: its robots.txt's, else /sitemap.xml."
+              className="sm:col-span-2"
+            >
+              <textarea
+                rows={2}
+                className={`${textareaCls} font-mono`}
+                value={form.sitemapUrls}
+                onChange={(e) => set('sitemapUrls', e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Job page pattern"
+              hint="A regular expression the job pages' URLs match. Empty: the usual job paths."
+              className="sm:col-span-2"
+            >
+              <input
+                className={`${inputCls} font-mono`}
+                value={form.urlPattern}
+                onChange={(e) => set('urlPattern', e.target.value)}
+              />
+            </Field>
+          </>
+        )}
         <Field label="Review note" className="sm:col-span-2">
           <textarea
             rows={2}
@@ -1071,11 +1166,21 @@ function BoardEditModal({ board, onClose }: { board: BoardListItem; onClose: () 
   );
 }
 
-function BoardAddModal({ sourceId, onClose }: { sourceId: string; onClose: () => void }) {
+function BoardAddModal({
+  sourceId,
+  careersSites,
+  onClose,
+}: {
+  sourceId: string;
+  careersSites?: boolean;
+  onClose: () => void;
+}) {
   const { act, busy } = useAct();
   const [boardKey, setBoardKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [careersUrl, setCareersUrl] = useState('');
+  const [sitemapUrl, setSitemapUrl] = useState('');
+  const [urlPattern, setUrlPattern] = useState('');
   const [approve, setApprove] = useState(false);
 
   async function save() {
@@ -1087,6 +1192,12 @@ function BoardAddModal({ sourceId, onClose }: { sourceId: string; onClose: () =>
           boardKey: boardKey.trim(),
           displayName: displayName.trim() || undefined,
           careersUrl: careersUrl.trim() || undefined,
+          ...(careersSites
+            ? {
+                sitemapUrl: sitemapUrl.trim() || undefined,
+                urlPattern: urlPattern.trim() || undefined,
+              }
+            : {}),
           approve,
         }),
       { success: approve ? 'Board added and approved' : 'Board added for review' },
@@ -1112,8 +1223,12 @@ function BoardAddModal({ sourceId, onClose }: { sourceId: string; onClose: () =>
     >
       <div className="space-y-4">
         <Field
-          label="Board key"
-          hint="The employer's account on the provider, as it appears in its board URL."
+          label={careersSites ? 'Careers site' : 'Board key'}
+          hint={
+            careersSites
+              ? "The employer's site, like acme.com: its job pages carry JobPosting markup."
+              : "The employer's account on the provider, as it appears in its board URL."
+          }
         >
           <input
             className={`${inputCls} font-mono`}
@@ -1121,6 +1236,30 @@ function BoardAddModal({ sourceId, onClose }: { sourceId: string; onClose: () =>
             onChange={(e) => setBoardKey(e.target.value)}
           />
         </Field>
+        {careersSites && (
+          <>
+            <Field
+              label="Sitemap"
+              hint="Optional: where its job pages are listed. Empty: its robots.txt's, else /sitemap.xml."
+            >
+              <input
+                className={`${inputCls} font-mono`}
+                value={sitemapUrl}
+                onChange={(e) => setSitemapUrl(e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Job page pattern"
+              hint="Optional: a regular expression the job pages' URLs match. Empty: the usual job paths."
+            >
+              <input
+                className={`${inputCls} font-mono`}
+                value={urlPattern}
+                onChange={(e) => setUrlPattern(e.target.value)}
+              />
+            </Field>
+          </>
+        )}
         <Field label="Display name">
           <input
             className={inputCls}

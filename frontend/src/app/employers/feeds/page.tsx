@@ -89,6 +89,14 @@ Content-Type: application/json
   "close": ["ACME-0977"]
 }`;
 
+const PUSH_RULES = [
+  'Up to 500 jobs and 5 MB a request. With long descriptions, send fewer jobs a request.',
+  'Jobs in India only: each job names at least one place in India. For a remote job, send { "text": "Remote", "country": "IN" } with "remote": true.',
+  'Only the fields below: a field we don’t know fails the whole request (400 VALIDATION_ERROR names it).',
+  'A job we leave out comes back in "rejected" with its reason: outside India (COUNTRY_NOT_IN), posted too long ago (TOO_OLD), an apply link that isn’t HTTPS (APPLY_URL_NOT_HTTPS), and so on.',
+  'Retry a 409, 429 or 503 later with the same Idempotency-Key.',
+];
+
 const RESPONSE_EXAMPLE = `{
   "success": true,
   "data": {
@@ -110,8 +118,8 @@ const FIELDS: Array<[string, string]> = [
   ['applyUrl *', 'Where candidates apply (HTTPS).'],
   ['url', 'The job’s page on your site, if it differs from applyUrl.'],
   [
-    'locations',
-    'A list of { text, city, region, country, postalCode }. Set "remote": true for remote jobs.',
+    'locations *',
+    'At least one place in India: a list of { text, city, region, country, postalCode }. For a remote job, { "text": "Remote", "country": "IN" } and "remote": true.',
   ],
   ['workplaceType', 'On-site, hybrid or remote, in your own words.'],
   ['employmentType', 'Full time, part time, contract, internship…'],
@@ -128,15 +136,32 @@ const FIELDS: Array<[string, string]> = [
 ];
 
 const ERRORS: Array<[string, string]> = [
-  ['400 VALIDATION_ERROR', 'The batch is malformed; details name each field.'],
-  ['401 PUSH_KEY_INVALID', 'The key is missing, malformed or unknown.'],
+  [
+    '400 VALIDATION_ERROR',
+    'The batch is malformed, or has a field we don’t know; details name each field.',
+  ],
+  ['400 INVALID_JSON', 'The body isn’t valid JSON.'],
+  [
+    '401 PUSH_KEY_INVALID',
+    'The key is missing, malformed or unknown (403 if it isn’t a push key).',
+  ],
   ['403 PUSH_IP_DENIED', 'The request came from an address that isn’t on your allow-list.'],
+  ['403 PUSH_SOURCE_INACTIVE', 'Your feed is paused, or not switched on yet: write to us.'],
   ['409 PUSH_IN_PROGRESS', 'A request with the same Idempotency-Key is still running.'],
+  ['413 PAYLOAD_TOO_LARGE', 'The body is over 5 MB: send fewer jobs a request.'],
   [
     '422 PUSH_MASS_CLOSE',
     'A full sync would close more than half your live jobs; resend with "confirmMassClose": true if that is right.',
   ],
   ['429 PUSH_RATE_LIMIT', 'Too many requests this minute (60 by default).'],
+  [
+    '429 PUSH_TOO_MANY_FAILURES',
+    'More than 30 failed requests from your address in 15 minutes: fix the cause, then wait.',
+  ],
+  [
+    '503 INGEST_OFF',
+    'We aren’t taking jobs in right now: retry later with the same Idempotency-Key.',
+  ],
 ];
 
 function Code({ children }: { children: string }) {
@@ -237,10 +262,10 @@ export default function EmployerFeedsPage() {
           <div id="push" className="scroll-mt-24">
             <h2 className="text-xl font-semibold text-[var(--text)]">The push API</h2>
             <p className="mt-3 text-[var(--text-secondary)]">
-              Send jobs as they change: a job is searchable within minutes. Every request carries
-              your key, either as <code>Authorization: Bearer ha_push_…</code> or as an{' '}
-              <code>X-API-Key</code> header. Keys are shown once; we keep only a hash. Your key can
-              be limited to your servers&apos; addresses.
+              Send jobs as they change: once your feed is live, a job is searchable within minutes.
+              Every request carries your key, either as <code>Authorization: Bearer ha_push_…</code>{' '}
+              or as an <code>X-API-Key</code> header. Keys are shown once; we keep only a hash. Your
+              key can be limited to your servers&apos; addresses.
             </p>
 
             <h3 className="mt-6 font-semibold text-[var(--text)]">Endpoints</h3>
@@ -254,7 +279,8 @@ export default function EmployerFeedsPage() {
                     <td className="py-2">
                       Add or update jobs (<code>&quot;mode&quot;: &quot;upsert&quot;</code>), or
                       send every open job (<code>&quot;full-sync&quot;</code>: the rest close). Up
-                      to 500 jobs a request; <code>close</code> lists ids of jobs that closed.
+                      to 500 jobs and 5 MB a request; <code>close</code> lists ids of jobs that
+                      closed.
                     </td>
                   </tr>
                   <tr>
@@ -270,7 +296,8 @@ export default function EmployerFeedsPage() {
                       GET /jobs/runs/{'{runId}'}
                     </td>
                     <td className="py-2">
-                      What happened to a batch: counts, and why any job was rejected.
+                      What happened to a batch: counts, each reason with how many jobs it left out,
+                      and the rejected jobs.
                     </td>
                   </tr>
                   <tr>
@@ -292,8 +319,18 @@ export default function EmployerFeedsPage() {
               Send an <code>Idempotency-Key</code> with every write: a retry with the same key
               within 24 hours gets the first answer instead of running twice.
             </p>
+            <h3 className="mt-6 font-semibold text-[var(--text)]">Rules for a request</h3>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[var(--text-secondary)]">
+              {PUSH_RULES.map((rule) => (
+                <li key={rule}>{rule}</li>
+              ))}
+            </ul>
             <h3 className="mt-6 font-semibold text-[var(--text)]">The answer</h3>
             <Code>{RESPONSE_EXAMPLE}</Code>
+            <p className="mt-3 text-[var(--text-secondary)]">
+              <code>accepted</code> counts the jobs we took in; <code>rejected</code> lists each job
+              we left out as <code>{'{ externalId, code, message }'}</code>.
+            </p>
 
             <h3 className="mt-6 font-semibold text-[var(--text)]">Job fields</h3>
             <p className="mt-2 text-sm text-[var(--text-muted)]">* required</p>

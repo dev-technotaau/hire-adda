@@ -1,9 +1,14 @@
-import { IngestRunStatus, JobBoardStatus } from '@prisma/client';
+import { IngestRunStatus, JobBoardStatus, JobSourceKind } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { ingestHttp } from '../http/client';
 import { FetchError, type FetchContext } from '../connectors/types';
-import { nameProbeBoards, postsForOthers, upsertDiscoveredBoard } from '../discovery/discover';
+import {
+  fingerprintSeeds,
+  nameProbeBoards,
+  postsForOthers,
+  upsertDiscoveredBoard,
+} from '../discovery/discover';
 import { approveBoard } from '../notices/boards';
 import type { RunContext } from './context';
 
@@ -11,7 +16,8 @@ import type { RunContext } from './context';
  * The DISCOVER operation of one source (task 1.8): its connector's own board
  * list (the Workable feed) or, for the public-API ATSs, name probes of the
  * seed list. Careers-page fingerprinting of the seeds runs once a day for
- * every ATS together (ingest/discovery/discover.ts, the dispatch queue).
+ * every ATS together (ingest/discovery/discover.ts, the dispatch queue); on
+ * the careers-site reader, discovering runs its next batch at once (D31).
  * Boards land as CANDIDATE; a source set to auto-approve discovered boards
  * approves them (listed, the employer notified) when they have enough India
  * jobs and don't post for other employers.
@@ -32,7 +38,14 @@ export async function discoverBoards(
   const http: Record<string, number> = {};
   let bytes = 0;
   try {
-    if (ctx.connector.listBoards) {
+    if (source.kind === JobSourceKind.JSONLD && ctx.capabilities.multiBoard) {
+      // Careers sites come from fingerprinting the seeds (D31): the next batch, now.
+      // It files any ATS boards it finds under their own sources too.
+      const result = await fingerprintSeeds({ workDir, batch: 50 });
+      if (result.skipped) throw new FetchError(result.skipped, 'rate_limited');
+      found = result.seeds;
+      created = result.careersSites;
+    } else if (ctx.connector.listBoards) {
       const fctx: FetchContext = {
         info: ctx.info,
         http: ingestHttp,

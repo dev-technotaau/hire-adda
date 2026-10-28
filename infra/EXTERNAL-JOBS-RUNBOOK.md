@@ -20,6 +20,16 @@ An external job and its company work like an employer's own on Hire Adda until t
 - **JobPosting markup needs the full description.** A public-careers-API job shows a snippet until counsel allows full text (Settings → `publicApiFullText`) or the employer consents, so it is indexed without markup.
 - **Unclaimed company pages** are indexed and listed in the directory, the sitemaps and the featured companies (after employers on Hire Adda, unless the homepage mode is mixed). Reviews are on, as on any company page (Settings → Reviews on unclaimed company pages).
 - **Boards go live when approved.** A public-API board's employer is sent the notice (listed now; opt out or consent with one click). A route or source can still set a notice period (policy → Boards) to wait first.
+- **Workday, Oracle Recruiting Cloud and Recruitee boards too** (owner decision D30, 28 Oct 2026): their sources run under the public careers API terms, so an approved board goes live with the same notice, and consent unlocks the full descriptions. Workday still needs counsel's clearance on its source (`counselClearanceRef` in the source's config). JazzHR waits for the employer to connect its ATS, because its API needs the employer's own key. Recruitee's public API needs a key from 10 Feb 2027 (scope §9.4); from then its unconnected boards fail their runs. To make one of these sources consent-first again, set its legal basis to Employer consent (Sources → source → Licence).
+- **Employers' own careers sites too** (owner decision D31, 28 Oct 2026): "Company careers sites" has one board per site, listed by default the same way.
+  - **Found by discovery:** when a seed employer's careers page links to no ATS, discovery reads the site's sitemap (its robots.txt Sitemap lines, else `/sitemap.xml`) and opens a few job pages. If they carry JobPosting markup, the site becomes a candidate board, with its sitemaps, its job-page pattern and what discovery saw (job pages, India jobs) on the board.
+  - **When:** the hourly website checks (Settings → Website checks a day; needs the code master on and the engine `RUNNING`), or **Run → Discover** on the source for the next 50 seeds at once. That run also files any ATS boards it finds under their own sources.
+  - **By hand:** the source's Boards tab → Add board: the site's domain, and optionally its sitemap and job-page pattern.
+  - **Approving a site** stands in for D21's per-site terms review: look at the site before you approve. Robots.txt is still checked on every request.
+  - A job closes when its own page says so (404, markup gone, `validThrough` passed), never just because it left the sitemap.
+  - An employer that connects its careers site ("Connect your ATS" → My careers site) consents its board.
+  - Setting the source's legal basis to Employer consent makes it consent-first, as for Workday: approving a site sends no notice, and only sites with consent run.
+- **Consent given by email or phone:** Employer Notices → the board's green shield (**Record consent**), with the reason and any evidence. It is logged as a manual opt-in under your name.
 - **An opt-out** (notice link, `/bot`, a request a super-admin actions) purges the employer's jobs, hides its unclaimed company page (it 404s and leaves search engines), and blocks its domain, or its name when it has none, across every source.
 - **Consent** shows the full descriptions with JobPosting markup (the ingest worker updates the live jobs).
 
@@ -29,7 +39,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 
 1. **Code master**: Remote Config `enableJobIngestion` (off by default). Off: nothing runs, not even dry runs.
 2. **The worker**: `kubectl -n hire-adda scale deploy/ingest-worker --replicas=0` stops everything (no alert fires for a deliberate scale to zero).
-3. **Engine state** (Settings): `STOPPED` (the default: runs in progress are cancelled, only dry runs and connection tests go), `PAUSED` (nothing new starts on a schedule; runs a person starts still go), `RUNNING`.
+3. **Engine state** (Overview): `STOPPED` (the default: runs in progress are cancelled, only dry runs and connection tests go), `PAUSED` (nothing new starts on a schedule; runs a person starts still go), `RUNNING`.
 4. **Counsel cleared** (Settings): until it is recorded, nothing goes live (records wait with reason `COUNSEL_GATE`). Dry runs work.
 5. **Hide all external jobs** (Overview): soft-hides every live external job at once. Reversible; their pages stay up with a "Temporarily unavailable" notice.
 6. **Go-live share** (Settings, `publishSharePct`): the share of eligible records published, by a stable hash. Starts at **10%**. Lowering it hides the records that fall outside it (the page asks first).
@@ -39,7 +49,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 ## Go-live checklist (once)
 
 - [ ] **Deploy.** CD applied the migration before the image. `kubectl -n hire-adda get deploy ingest-worker` shows 1/1 ready, and its log says `Ingest worker started: … workers`.
-- [ ] **Census employers.** On its first start the worker imports the census list as discovery seeds, once: its log says `Census employers imported as discovery seeds (2026-10-22): … added`, and Boards → Discovery seeds shows them with origin `census` (see Board discovery).
+- [ ] **Census employers.** On its first start the worker imports the census list as discovery seeds, once: its log says `Census employers imported as discovery seeds (2026-10-22): … added`, and Boards → Discovery seeds shows them with origin `census` (see Board discovery). It also files the census's boards for review: `Census boards filed for review (2026-10-22): … added`.
 - [x] **Grafana dashboard** (created 24 Oct 2026; "Hire Adda — External Jobs" in Grafana's Hire Adda folder). CD doesn't apply dashboards, only Ansible's post-install does, so to recreate or update it by hand:
   ```bash
   cd /root/hire_adda/infra/k8s/monitoring/grafana-dashboards   # synced by CD
@@ -93,10 +103,11 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 Boards are found three ways, and every one lands in Boards → To review for a super-admin to approve:
 
 - **The census list**: 6,415 employers the census gathered (Wikipedia's lists of Indian companies, NSE listings), imported by the worker on its first start with origin `census` (`backend/src/data/census-seeds.json`). Employers already on record, by domain or name, are skipped.
-- **Discovery on its own**: the Workable feed and name probes (source runs), and careers-page fingerprinting of every seed, 150 a day at 03:30 IST. All of it needs the code master on and the engine `RUNNING`.
+- **The census's boards**: the 564 boards the census found on ATSs the engine reads, filed once by the worker as candidates (Found via → Census, with the census's job and India counts; `backend/src/data/census-boards.json`). They are the boards an employer's own careers page links to (414), Workable employers (78) and the name guesses that held India jobs (72). A guess whose company name differs from the seed's comes without a website, so set its notice contact before approving it. 262 of them had India jobs (4,371 in all): sort To review by India jobs.
+- **Discovery on its own**: the Workable feed and name probes (source runs), and website checks of every seed: hourly, Settings → **Website checks a day** (1,200 by default: 50 an hour, four sites at a time). All of it needs the code master on and the engine `RUNNING`.
 - **By hand**: Boards → Discovery seeds → **Add employers**, one per line (`name, website`), up to 5,000 at a time (origin `admin`).
 
-To go through the census list again (only employers not on record are added): `kubectl -n hire-adda exec deploy/ingest-worker -- node dist/scripts/import-census-seeds.js --force`.
+To go through the census list and its boards again (only those not on record are added): `kubectl -n hire-adda exec deploy/ingest-worker -- node dist/scripts/import-census-seeds.js --force`.
 
 ## Alerts
 

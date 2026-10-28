@@ -15,7 +15,7 @@
             padding: 36px 40px;
         }
 
-        a { color: #7c2d12; text-decoration: none; }
+        a { color: #7c2d12; text-decoration: none; overflow-wrap: anywhere; }
 
         /* ── Header ── */
         .header {
@@ -56,11 +56,12 @@
         .contact-info .sep { color: #a8a29e; }
 
         /* ── Sections ── */
+        /* A section may run onto the next page; its entries and title don't split */
         .section {
             margin-bottom: 22px;
-            page-break-inside: avoid;
         }
 
+        /* Rules either side of the title, beside it whatever its length */
         .section-title {
             font-size: 13.5px;
             font-weight: 700;
@@ -68,22 +69,22 @@
             text-transform: uppercase;
             letter-spacing: 3px;
             margin-bottom: 12px;
-            text-align: center;
-            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         .section-title::before,
         .section-title::after {
             content: '';
-            position: absolute;
-            top: 50%;
             width: 80px;
             height: 1px;
             background: #d6d3d1;
+            flex-shrink: 0;
         }
-
-        .section-title::before { left: 50%; transform: translateX(-160px); }
-        .section-title::after { right: 50%; transform: translateX(160px); }
 
         .summary-text {
             font-size: 11.5px;
@@ -91,10 +92,12 @@
             line-height: 1.8;
             text-align: justify;
             font-style: italic;
+            white-space: pre-line;
         }
 
         .entry {
             margin-bottom: 16px;
+            break-inside: avoid;
             page-break-inside: avoid;
         }
 
@@ -136,6 +139,7 @@
             color: #292524;
             margin-top: 4px;
             line-height: 1.7;
+            white-space: pre-line;
         }
 
         .entry-highlights {
@@ -158,6 +162,8 @@
             font-size: 11px;
             color: #292524;
             line-height: 1.9;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .skills-list .skill { display: inline-block; padding: 0 8px; }
@@ -167,6 +173,8 @@
         /* ── Other ── */
         .cert-entry, .award-entry, .project-entry {
             margin-bottom: 8px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .cert-name, .award-title, .project-name {
@@ -193,7 +201,7 @@
             font-style: italic;
         }
 
-        .lang-list { text-align: center; font-size: 11px; line-height: 1.9; }
+        .lang-list { text-align: center; font-size: 11px; line-height: 1.9; break-inside: avoid; page-break-inside: avoid; }
         .lang-list .lang { display: inline-block; padding: 0 12px; }
         .lang-list .prof { color: #78716c; font-style: italic; font-size: 10.5px; }
     </style>
@@ -282,7 +290,7 @@
         <div class="section-title">Selected Projects</div>
         {{#each projects}}
         <div class="project-entry">
-            <span class="project-name">{{name}}</span>{{#if role}} <span class="project-role">— {{role}}</span>{{/if}}{{#if url}} · <a href="{{url}}">{{url}}</a>{{/if}}
+            <span class="project-name">{{name}}</span>{{#if role}} <span class="project-role">— {{role}}</span>{{/if}}{{#if url}} · <a href="{{url}}">{{urlLabel}}</a>{{/if}}
             {{#if technologies}}<div class="project-tech">{{#each technologies}}{{this}}{{#unless @last}} · {{/unless}}{{/each}}</div>{{/if}}
             {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
         </div>

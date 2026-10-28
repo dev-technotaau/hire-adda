@@ -2,12 +2,15 @@ import { getDomain } from 'tldts';
 import { JobBoardStatus, JobSourceKind, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
+import { withLock } from '../../utils/distributed-lock';
 import { ingestHttp } from '../http/client';
 import { connectorFor } from '../connectors/registry';
 import type { FetchContext } from '../connectors/types';
 import type { BoardRef, RawJob } from '../types';
 import { isIndiaJob } from '../geo/india-location';
+import { loadBlocklist } from '../pipeline/blocklist';
 import type { AtsKind } from './ats-fingerprints';
+import { careersSiteSource, findCareersSite, type CareersSiteFinding } from './careers-site';
 import { fingerprintWebsite } from './fingerprint';
 import { slugVariants } from './names';
 
@@ -147,7 +150,7 @@ export async function upsertDiscoveredBoard(
 ): Promise<'created' | 'updated' | 'skipped'> {
   const existing = await prisma.jobSourceBoard.findUnique({
     where: { sourceId_boardKey: { sourceId, boardKey: ref.boardKey } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, config: true },
   });
   if (existing) {
     if (
@@ -164,6 +167,11 @@ export async function upsertDiscoveredBoard(
         ...(ref.primaryDomain ? { primaryDomain: ref.primaryDomain } : {}),
         ...(ref.indiaJobs !== undefined ? { lastIndiaCount: ref.indiaJobs } : {}),
         ...(ref.freshIndiaJobs !== undefined ? { lastFreshIndiaCount: ref.freshIndiaJobs } : {}),
+        ...(ref.jobCount !== undefined ? { lastJobCount: ref.jobCount } : {}),
+        // A board's own settings (a person's edits) are never overwritten.
+        ...(ref.config && existing.config === null
+          ? { config: ref.config as Prisma.InputJsonValue }
+          : {}),
       },
     });
     return 'updated';
@@ -181,6 +189,8 @@ export async function upsertDiscoveredBoard(
         postsForOthers: ref.postsForOthers ?? postsForOthers(ref.displayName),
         lastIndiaCount: ref.indiaJobs ?? null,
         lastFreshIndiaCount: ref.freshIndiaJobs ?? null,
+        lastJobCount: ref.jobCount ?? null,
+        ...(ref.config ? { config: ref.config as Prisma.InputJsonValue } : {}),
       },
     });
     return 'created';
@@ -192,14 +202,46 @@ export async function upsertDiscoveredBoard(
   }
 }
 
+/** Websites checked at once: each is its own host, paced by the engine's HTTP client. */
+const FINGERPRINT_PARALLEL = 4;
+const FINGERPRINT_LOCK = 'ingest:discovery-fingerprint';
+
+/** Run `fn` over `items`, at most `limit` at a time. */
+async function eachLimit<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<void>
+): Promise<void> {
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < items.length) await fn(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+}
+
 /**
  * Fingerprint the seeds due for it (never, or more than 30 days ago) and file
- * every ATS board found under the source that reads it. Daily, a batch at a time.
+ * every ATS board found under the source that reads it. An employer with no
+ * ATS whose own careers site carries JobPosting markup becomes a board of the
+ * careers-site reader (D31), unless it opted out. Hourly, a batch at a time
+ * (Settings → website checks a day), a few websites at once; one batch runs
+ * at a time, so a slow one is never doubled by the next.
  */
 export async function fingerprintSeeds(opts: {
   batch?: number;
   workDir: string;
-}): Promise<{ seeds: number; boards: number }> {
+}): Promise<{ seeds: number; boards: number; careersSites: number; skipped?: string }> {
+  const done = await withLock(FINGERPRINT_LOCK, 2 * 60 * 60, () =>
+    fingerprintBatch(opts.batch ?? 150)
+  );
+  return (
+    done ?? { seeds: 0, boards: 0, careersSites: 0, skipped: 'Another website check is running' }
+  );
+}
+
+async function fingerprintBatch(
+  batch: number
+): Promise<{ seeds: number; boards: number; careersSites: number }> {
   const due = await prisma.ingestDiscoverySeed.findMany({
     where: {
       website: { not: null },
@@ -209,9 +251,9 @@ export async function fingerprintSeeds(opts: {
       ],
     },
     orderBy: [{ lastFingerprintAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
-    take: opts.batch ?? 150,
+    take: batch,
   });
-  if (due.length === 0) return { seeds: 0, boards: 0 };
+  if (due.length === 0) return { seeds: 0, boards: 0, careersSites: 0 };
   const sources = await prisma.jobSource.findMany({
     where: {
       kind: { in: Object.values(ATS_SOURCE_KIND) as JobSourceKind[] },
@@ -220,47 +262,111 @@ export async function fingerprintSeeds(opts: {
     select: { id: true, key: true, kind: true, config: true },
   });
   const sourceByKind = new Map(sources.map((s) => [s.kind, s]));
+  const careers = await careersSiteSource();
+  const blocklist = careers ? await loadBlocklist(null) : null;
   let boards = 0;
-  for (const seed of due) {
-    let result;
+  let careersSites = 0;
+  await eachLimit(due, FINGERPRINT_PARALLEL, async (seed) => {
     try {
-      result = await fingerprintWebsite(ingestHttp, seed.website!);
+      let result;
+      try {
+        result = await fingerprintWebsite(ingestHttp, seed.website!);
+      } catch (err) {
+        logger.debug('Fingerprinting failed', {
+          seed: seed.name,
+          err: err instanceof Error ? err.message : err,
+        });
+        result = { status: 'unreachable' as const, ats: [], jobBoards: [] };
+      }
+      const careersUrl = 'careersUrl' in result ? (result.careersUrl ?? null) : null;
+      // No ATS: its own careers site, when it has one with the markup (D31).
+      const checkSite =
+        careers &&
+        result.status === 'ok' &&
+        result.ats.length === 0 &&
+        !blocklist?.companyDomain(seed.domain);
+      let site: CareersSiteFinding | null = null;
+      if (checkSite) {
+        site = await findCareersSite(ingestHttp, {
+          website: ('homeUrl' in result ? result.homeUrl : undefined) ?? seed.website!,
+          careersUrl,
+        }).catch((err: unknown) => {
+          logger.debug('Careers-site check failed', {
+            seed: seed.name,
+            err: err instanceof Error ? err.message : err,
+          });
+          return null;
+        });
+        // Its site may live on another domain than the seed's (a redirect): never an opted-out one.
+        if (site && blocklist?.companyDomain(site.domain)) site = null;
+      }
+      await prisma.ingestDiscoverySeed.update({
+        where: { id: seed.id },
+        data: {
+          lastFingerprintAt: new Date(),
+          lastStatus: result.status,
+          atsRefs: [
+            ...result.ats.map((r) => ({ ats: r.ats, board: r.board, url: r.url })),
+            ...(site
+              ? [{ ats: 'CAREERS_SITE', board: site.domain, url: site.sitemapUrls[0] }]
+              : []),
+          ] as Prisma.InputJsonValue,
+          jobBoards: result.jobBoards,
+          careersUrl,
+          ...(checkSite && !seed.probedKinds.includes(JobSourceKind.JSONLD)
+            ? { probedKinds: { push: JobSourceKind.JSONLD }, lastProbeAt: new Date() }
+            : {}),
+        },
+      });
+      if (site && careers) {
+        const outcome = await upsertDiscoveredBoard(careers.id, {
+          boardKey: site.domain,
+          displayName: seed.name,
+          careersUrl: careersUrl ?? seed.website,
+          primaryDomain: site.domain,
+          discoveredVia: 'fingerprint',
+          jobCount: site.jobPages,
+          indiaJobs: site.indiaEstimate,
+          freshIndiaJobs: site.freshIndiaEstimate,
+          config: {
+            sitemapUrls: site.sitemapUrls,
+            urlPattern: site.urlPattern,
+            discovery: {
+              at: new Date().toISOString(),
+              jobPages: site.jobPages,
+              pagesRead: site.pagesRead,
+              withMarkup: site.withMarkup,
+              postings: site.postings,
+              india: site.india,
+              freshIndia: site.freshIndia,
+              employer: site.employer,
+            },
+          },
+        });
+        if (outcome === 'created') careersSites++;
+      }
+      for (const ref of result.ats) {
+        const kind = ATS_SOURCE_KIND[ref.ats];
+        const source = kind ? sourceByKind.get(kind) : undefined;
+        if (!source) continue;
+        const outcome = await upsertDiscoveredBoard(source.id, {
+          boardKey: ref.board,
+          displayName: seed.name,
+          careersUrl: careersUrl ?? seed.website,
+          primaryDomain: seed.domain,
+          discoveredVia: 'fingerprint',
+        });
+        if (outcome === 'created') boards++;
+      }
     } catch (err) {
-      logger.debug('Fingerprinting failed', {
+      // One employer's trouble (a database error) never stops the batch.
+      logger.warn('Discovery could not check an employer', {
         seed: seed.name,
         err: err instanceof Error ? err.message : err,
       });
-      result = { status: 'unreachable' as const, ats: [], jobBoards: [] };
     }
-    await prisma.ingestDiscoverySeed.update({
-      where: { id: seed.id },
-      data: {
-        lastFingerprintAt: new Date(),
-        lastStatus: result.status,
-        atsRefs: result.ats.map((r) => ({
-          ats: r.ats,
-          board: r.board,
-          url: r.url,
-        })) as Prisma.InputJsonValue,
-        jobBoards: result.jobBoards,
-        careersUrl: 'careersUrl' in result ? (result.careersUrl ?? null) : null,
-      },
-    });
-    for (const ref of result.ats) {
-      const kind = ATS_SOURCE_KIND[ref.ats];
-      const source = kind ? sourceByKind.get(kind) : undefined;
-      if (!source) continue;
-      const outcome = await upsertDiscoveredBoard(source.id, {
-        boardKey: ref.board,
-        displayName: seed.name,
-        careersUrl: 'careersUrl' in result ? (result.careersUrl ?? seed.website) : seed.website,
-        primaryDomain: seed.domain,
-        discoveredVia: 'fingerprint',
-      });
-      if (outcome === 'created') boards++;
-    }
-  }
-  return { seeds: due.length, boards };
+  });
+  return { seeds: due.length, boards, careersSites };
 }
 
 /**

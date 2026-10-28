@@ -309,7 +309,8 @@ export const partnerFailureLimiter = rateLimit({
   message: {
     success: false,
     error: {
-      code: 'PUSH_RATE_LIMIT',
+      // Not PUSH_RATE_LIMIT (a key's requests a minute): a partner tells the two apart.
+      code: 'PUSH_TOO_MANY_FAILURES',
       message: 'Too many failed requests from this address, try again later.',
     },
   },

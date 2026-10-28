@@ -92,6 +92,19 @@ const SECTIONS: Section[] = [
     links: [
       { label: 'All Jobs', href: '/jobs', description: 'Public job board with filters and search' },
       {
+        label: 'Job Posting',
+        href: '/jobs/frontend-developer-a1b2c3d4',
+        description: 'Pattern: /jobs/{title}-{id} — one job, its details and how to apply',
+        badge: 'pattern',
+      },
+      {
+        label: 'In-demand Jobs',
+        href: '/jobs/work-from-home',
+        description:
+          'Pattern: /jobs/{set} — e.g. /jobs/work-from-home, /jobs/remote-jobs, /jobs/internship',
+        badge: 'pattern',
+      },
+      {
         label: 'Jobs by City',
         href: '/jobs/in/bangalore',
         description: 'Pattern: /jobs/in/{city} — e.g. /jobs/in/bangalore, /jobs/in/delhi',
@@ -105,8 +118,8 @@ const SECTIONS: Section[] = [
       },
       {
         label: 'Jobs by Role + Experience',
-        href: '/jobs/data-scientist-jobs-5-years-experience',
-        description: 'Pattern: /jobs/{role}-jobs-{n}-years-experience',
+        href: '/jobs/data-scientist-jobs-for-5-years-experience',
+        description: 'Pattern: /jobs/{role}-jobs-for-{n}-years-experience',
         badge: 'pattern',
       },
       {
@@ -368,8 +381,18 @@ const SECTIONS: Section[] = [
     title: 'For Employers',
     accent: 'text-accent bg-accent-light',
     description:
-      'Features available once you sign in as an employer. All links redirect to login if you are not yet authenticated.',
+      'Public pages for employers, then the features available once you sign in as an employer (those redirect to login if you are not yet authenticated).',
     links: [
+      {
+        label: 'Job Feeds & Push API',
+        href: '/employers/feeds',
+        description: 'Send us your jobs as an XML or JSON feed, or through our API',
+      },
+      {
+        label: 'HireAddaBot',
+        href: '/bot',
+        description: 'How our crawler reads careers pages, and how to opt out',
+      },
       {
         label: 'Employer Dashboard',
         href: '/employer',

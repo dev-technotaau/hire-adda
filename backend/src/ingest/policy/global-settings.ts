@@ -68,6 +68,8 @@ export const globalSettingsSchema = z.object({
     searchConsoleHealthy: z.boolean(),
   }),
   livenessBudgetPerDay: z.number().int().min(0).max(1_000_000),
+  /** Board discovery: employers' websites checked a day, in hourly batches; 0 stops it */
+  discoveryWebsitesPerDay: z.number().int().min(0).max(24_000),
   /** No scheduled run starts in quiet hours (IST); manual runs still do */
   quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
   /**
@@ -124,6 +126,8 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
     searchConsoleHealthy: true,
   },
   livenessBudgetPerDay: 20_000,
+  // 50 an hour: the census list's 3,620 websites in about three days.
+  discoveryWebsitesPerDay: 1_200,
   quietHours: { enabled: false, start: '23:00', end: '06:00' },
   unclaimedReviews: 'on',
   hideAll: { active: false, at: null, by: null },

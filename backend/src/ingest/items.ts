@@ -144,12 +144,23 @@ export async function processInbound(args: {
   void publishRunSummary(run.id);
   return {
     runId: run.id,
-    accepted: processor.counters.parsed - processor.counters.rejected,
-    rejected: rejectedIssues.map((i) => ({
-      externalId: i.externalId ?? '',
-      code: i.code,
-      message: i.message,
-    })),
+    // What reached the warehouse: not the items left out (filters, too old) or that failed.
+    accepted: Math.max(
+      0,
+      processor.counters.parsed -
+        processor.counters.rejected -
+        processor.droppedParsed -
+        (issues.counts.PERSIST_FAILED ?? 0)
+    ),
+    rejected: [
+      ...rejectedIssues.map((i) => ({
+        externalId: i.externalId ?? '',
+        code: i.code,
+        message: i.message,
+      })),
+      // Outside India, the source's filters, too old: counted only, so named here.
+      ...processor.dropped,
+    ],
     closed,
   };
 }

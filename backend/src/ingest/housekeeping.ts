@@ -59,7 +59,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'resolve-closed-reports', pattern: '41 * * * *' },
   { name: 'daily-stats', pattern: '25 0 * * *' },
   { name: 'retention', pattern: '15 3 * * *' },
-  { name: 'discovery-fingerprint', pattern: '30 3 * * *' },
+  // Hourly: a twenty-fourth of Settings → website checks a day each time
+  { name: 'discovery-fingerprint', pattern: '35 * * * *' },
   { name: 'dead-link-sample', pattern: '30 4 * * *' },
   { name: 'licence-check', pattern: '0 10 * * *' },
   { name: 'weekly-report', pattern: '0 9 * * 1' },
@@ -131,9 +132,11 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       // run does: the code master on and the engine RUNNING.
       const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
       if (!allowed.ok) return { seeds: 0, boards: 0, skipped: allowed.reason };
+      const batch = Math.ceil((await getGlobalSettings()).discoveryWebsitesPerDay / 24);
+      if (batch === 0) return { seeds: 0, boards: 0, skipped: 'Website checks are off (Settings)' };
       const dir = workDir(name);
       try {
-        return await fingerprintSeeds({ workDir: dir });
+        return await fingerprintSeeds({ workDir: dir, batch });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }

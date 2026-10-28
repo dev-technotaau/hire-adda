@@ -191,8 +191,12 @@ export interface BoardRef {
   /** Jobs in India and fresh ones, when discovery counted them */
   indiaJobs?: number;
   freshIndiaJobs?: number;
+  /** Jobs on the board, when discovery counted them (a careers site's job pages) */
+  jobCount?: number;
   postsForOthers?: boolean;
   meta?: Record<string, unknown>;
+  /** A careers-site board's settings: kept when the board already has its own */
+  config?: Record<string, unknown> | null;
 }
 
 /** The outcome of a connection test. */
@@ -225,5 +229,7 @@ export interface ConnectorRunInfo {
     careersUrl: string | null;
     primaryDomain: string | null;
     displayName: string | null;
+    /** A careers-site board's own settings (its sitemaps and job-page pattern) */
+    config?: Record<string, unknown> | null;
   } | null;
 }

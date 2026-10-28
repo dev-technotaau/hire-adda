@@ -151,6 +151,7 @@ function draftOf(s: GlobalSettings): Draft {
     categoryCaps: { ...s.categoryCaps },
     seo: { ...s.seo },
     livenessBudgetPerDay: s.livenessBudgetPerDay,
+    discoveryWebsitesPerDay: s.discoveryWebsitesPerDay,
     quietHours: { ...s.quietHours },
     unclaimedReviews: s.unclaimedReviews,
     dailyDigestHourIst: s.dailyDigestHourIst,
@@ -475,6 +476,27 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
                 setD({
                   ...d,
                   livenessBudgetPerDay: Math.round(num(e.target.value, d.livenessBudgetPerDay)),
+                })
+              }
+            />
+          </Field>
+          <Field
+            label="Website checks a day"
+            hint="Board discovery reads employers' websites for ATS links and careers sites, hourly, a few at a time. 0 stops it."
+          >
+            <input
+              type="number"
+              min={0}
+              max={24000}
+              className={inputCls}
+              disabled={disabled}
+              value={d.discoveryWebsitesPerDay}
+              onChange={(e) =>
+                setD({
+                  ...d,
+                  discoveryWebsitesPerDay: Math.round(
+                    num(e.target.value, d.discoveryWebsitesPerDay),
+                  ),
                 })
               }
             />

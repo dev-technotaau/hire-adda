@@ -6546,7 +6546,7 @@ model JobSourceBoard {
   status              JobBoardStatus       @default(CANDIDATE)
   /// EMPLOYER_CONSENT once the employer consents; null takes the source's
   legalBasis          JobSourceLegalBasis?
-  /// workable-feed | probe | fingerprint | employer | admin | registration
+  /// workable-feed | probe | fingerprint | employer | admin | registration | census
   discoveredVia       String?
   discoveredAt        DateTime             @default(now())
   careersUrl          String?
@@ -6568,6 +6568,8 @@ model JobSourceBoard {
   connectedBy         String?
   /// The employer's own key for this board (Recruitee, JazzHR): AES-256-GCM, write-only
   credentialsEnc      String?
+  /// A careers-site board (JSON-LD "sites" mode, D31): { sitemapUrls, urlPattern, discovery }
+  config              Json?
   optedOutAt          DateTime?
   optOutReason        String?
   cadenceMinutes      Int?

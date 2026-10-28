@@ -266,6 +266,9 @@ export const xjService = {
     boardKey: string;
     displayName?: string;
     careersUrl?: string;
+    /** A careers site's sitemap and job-page pattern */
+    sitemapUrl?: string;
+    urlPattern?: string;
     approve?: boolean;
   }) => post<BoardListItem>('/boards', body),
   updateBoard: (id: string, body: BoardUpdate) => patch<BoardListItem>(`/boards/${id}`, body),

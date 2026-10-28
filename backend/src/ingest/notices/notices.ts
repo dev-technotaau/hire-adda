@@ -9,6 +9,7 @@ import {
   IngestBlocklistType,
   JobBoardStatus,
   JobSourceCategory,
+  JobSourceKind,
   JobSourceLegalBasis,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
@@ -150,7 +151,7 @@ export async function renderNotice(
 ) {
   const notice = await prisma.employerNotice.findUnique({
     where: { id: noticeId },
-    include: { board: { include: { source: { select: { displayName: true } } } } },
+    include: { board: { include: { source: { select: { displayName: true, kind: true } } } } },
   });
   if (!notice) throw new AppError('Notice not found', 404);
   const template = override ?? (await approvedNoticeVersion());
@@ -175,6 +176,20 @@ export async function renderNotice(
   };
 }
 
+/** Where a board's jobs come from, as the employer reads it: a careers site by its address (D31). */
+export function noticeSourceName(board: {
+  boardKey: string;
+  careersUrl: string | null;
+  source: { displayName: string; kind?: JobSourceKind };
+}): string {
+  if (board.source.kind !== JobSourceKind.JSONLD) return board.source.displayName;
+  try {
+    return board.careersUrl ? new URL(board.careersUrl).host.replace(/^www\./, '') : board.boardKey;
+  } catch {
+    return board.boardKey;
+  }
+}
+
 /** The variables a board's notice fills in; `token` signs its opt-out and consent links. */
 export async function noticeVars(
   board: {
@@ -183,7 +198,7 @@ export async function noticeVars(
     boardKey: string;
     lastIndiaCount: number | null;
     careersUrl: string | null;
-    source: { displayName: string };
+    source: { displayName: string; kind?: JobSourceKind };
   },
   token: string
 ): Promise<Record<string, string>> {
@@ -199,7 +214,7 @@ export async function noticeVars(
     .then((b) => b?.company ?? null);
   return {
     company_name: companyName,
-    source_name: board.source.displayName,
+    source_name: noticeSourceName(board),
     india_jobs: String(board.lastIndiaCount ?? 0),
     careers_url: board.careersUrl ?? '',
     listing_url:

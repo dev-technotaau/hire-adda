@@ -25,13 +25,19 @@ import {
  * only, added per employer, consent first. The sitemap lists job pages; each
  * page is read for its JobPosting JSON-LD, the markup employers publish for
  * Google. A page without it is skipped, never parsed as HTML (D25).
+ * Sites mode (D31): the source reads one board per employer careers site,
+ * found by discovery or added by hand, listed by default like a public-API
+ * board. A board's job pages come from its sitemaps (its own, else those its
+ * robots.txt lists, else /sitemap.xml) and its job-page pattern. A job closes
+ * when its own page says so, never by absence: a sitemap may be partial.
  * Feed mode (R3 pull feeds): a JSON document of JobPosting objects.
  * The same reader serves Workday careers sites (WORKDAY_SITEMAP, D7).
  */
 
 export const jsonLdConfigSchema = z
   .object({
-    mode: z.enum(['sitemap', 'feed']).default('sitemap'),
+    /** sitemap: one site; sites: one board per careers site (D31); feed: a JSON feed */
+    mode: z.enum(['sitemap', 'feed', 'sites']).default('sitemap'),
     /** Sitemap mode: sitemap or sitemap-index URLs on the allowed domains */
     sitemapUrls: z.array(z.string().url()).max(20).default([]),
     /** Only page URLs matching this pattern are read (e.g. "/jobs/") */
@@ -43,17 +49,72 @@ export const jsonLdConfigSchema = z
     /** Feed mode: a JSON array of JobPosting, or an object holding one */
     feedUrl: z.string().url().optional(),
     itemsPath: z.string().max(200).default('$'),
-    /** Pages read per run at most (a sitemap can be huge) */
+    /** Pages read per run at most (a sitemap can be huge); per board in sites mode */
     maxPages: z.number().int().min(1).max(20_000).default(2_000),
+    /** Sites mode: the careers site a connection test reads (its domain) */
+    testBoardKey: z.string().max(200).optional(),
     auth: authConfigSchema,
   })
   .passthrough();
 
 export type JsonLdConfig = z.infer<typeof jsonLdConfigSchema>;
 
+/** A careers-site board's settings (sites mode): where its job pages are listed. */
+export const careersSiteBoardSchema = z
+  .object({
+    /** The site's sitemaps; empty: those its robots.txt lists, else /sitemap.xml */
+    sitemapUrls: z.array(z.string().url()).max(20).default([]),
+    /** Only page URLs matching this pattern are job pages; empty: the usual job paths */
+    urlPattern: z.string().max(300).optional(),
+  })
+  .passthrough();
+
+const JOB_SEGMENT =
+  '(jobs?|careers?|vacanc(y|ies)|openings?|positions?|requisitions?|opportunit(y|ies)|join-?us)';
+/** The path segment a careers site's job pages sit under ("/careers/", "/jobs/"…). */
+export const JOB_SECTION = new RegExp(`/${JOB_SEGMENT}/`, 'i');
+/** Job-page paths most careers sites use, for a board without a pattern of its own. */
+export const JOB_PAGE_PATH = new RegExp(`/${JOB_SEGMENT}/[^?#]*[a-z0-9]`, 'i');
+
 function allowed(url: string, domains: string[]): boolean {
   const domain = getDomain(url)?.toLowerCase();
   return Boolean(domain && domains.some((d) => (getDomain(d) ?? d).toLowerCase() === domain));
+}
+
+function urlPatternOf(pattern: string): RegExp {
+  try {
+    return new RegExp(pattern, 'i');
+  } catch {
+    throw new FetchError('The URL pattern is not a valid regular expression', 'config');
+  }
+}
+
+/**
+ * A careers site's sitemaps: the board's own; else the Sitemap lines in the
+ * robots.txt of its careers page's host and of its domain; else /sitemap.xml.
+ */
+export async function siteSitemaps(
+  http: FetchContext['http'],
+  site: { domain: string; careersUrl?: string | null },
+  own: string[] = []
+): Promise<string[]> {
+  if (own.length) return own;
+  const origins = new Set<string>();
+  if (site.careersUrl) {
+    try {
+      origins.add(new URL(site.careersUrl).origin);
+    } catch {
+      // not a URL
+    }
+  }
+  origins.add(`https://${site.domain}`);
+  const listed: string[] = [];
+  for (const origin of origins) {
+    for (const url of await http.sitemaps(origin)) {
+      if (allowed(url, [site.domain]) && !listed.includes(url)) listed.push(url);
+    }
+  }
+  return listed.length ? listed.slice(0, 20) : [`https://${site.domain}/sitemap.xml`];
 }
 
 /** Job page URLs from sitemaps (following sitemap indexes one level deep). */
@@ -123,12 +184,68 @@ export async function readJobPage(ctx: FetchContext, url: string): Promise<RawJo
   });
 }
 
+/**
+ * Sites mode: one careers-site board's job pages. A page that can't be read is
+ * an issue, not the end of the run, unless the site refuses us (the circuit
+ * opens) or no page could be read at all.
+ */
+async function* readCareersSite(
+  ctx: FetchContext,
+  config: JsonLdConfig,
+  max: number
+): AsyncIterable<RawJob> {
+  const board = ctx.info.board;
+  if (!board) throw new FetchError('A careers-site run needs a board (the site)', 'config');
+  const site = careersSiteBoardSchema.parse(board.config ?? {});
+  const domain = (getDomain(board.boardKey) ?? board.boardKey).toLowerCase();
+  const roots = await siteSitemaps(
+    ctx.http,
+    { domain, careersUrl: board.careersUrl },
+    site.sitemapUrls
+  );
+  const pages = await sitemapUrls(ctx, roots, {
+    domains: [domain],
+    pattern: site.urlPattern ? urlPatternOf(site.urlPattern) : JOB_PAGE_PATH,
+    max: Math.min(config.maxPages, max === Infinity ? config.maxPages : max * 2),
+  });
+  let yielded = 0;
+  let unreadable = 0;
+  for (const page of pages) {
+    let items: RawJob[] | 'gone';
+    try {
+      items = await readJobPage(ctx, page.url);
+    } catch (err) {
+      if (err instanceof FetchError && err.blocked) throw err;
+      unreadable++;
+      ctx.issue({
+        stage: 'FETCH',
+        code: 'PAGE_UNREADABLE',
+        message: err instanceof Error ? err.message : String(err),
+        externalId: page.url,
+      });
+      continue;
+    }
+    if (items === 'gone') continue;
+    for (const item of items) {
+      if (yielded++ >= max) return;
+      yield item;
+    }
+  }
+  if (pages.length > 0 && unreadable === pages.length) {
+    throw new FetchError(`None of the ${pages.length} job pages could be read`, 'network_error');
+  }
+}
+
 export async function* readJsonLdSource(
   ctx: FetchContext,
   config: JsonLdConfig,
   limit?: number
 ): AsyncIterable<RawJob> {
   const max = limit ?? ctx.itemLimit ?? Infinity;
+  if (config.mode === 'sites') {
+    yield* readCareersSite(ctx, config, max);
+    return;
+  }
   let yielded = 0;
   if (config.mode === 'feed') {
     if (!config.feedUrl) throw new FetchError('A JobPosting feed needs its URL', 'config');
@@ -176,14 +293,7 @@ export async function* readJsonLdSource(
       'config'
     );
   }
-  let pattern: RegExp | undefined;
-  if (config.urlPattern) {
-    try {
-      pattern = new RegExp(config.urlPattern, 'i');
-    } catch {
-      throw new FetchError('The URL pattern is not a valid regular expression', 'config');
-    }
-  }
+  const pattern = config.urlPattern ? urlPatternOf(config.urlPattern) : undefined;
   const pages = await sitemapUrls(ctx, config.sitemapUrls, {
     domains: config.allowedDomains,
     pattern,
@@ -213,27 +323,59 @@ export async function* readJsonLdSource(
 export const jsonLdConnector: SourceConnector = {
   kind: JobSourceKind.JSONLD,
   mediums: [JobSourceMedium.SITEMAP_JSONLD],
-  label: 'schema.org JobPosting (careers-site sitemap or JSON feed)',
+  label: 'schema.org JobPosting (careers sites, a sitemap or a JSON feed)',
   available: true,
   configSchema: jsonLdConfigSchema,
   credentialFields: AUTH_CREDENTIAL_FIELDS,
+  // The kind is one site or feed per source; sites mode reads boards (its capabilities say so).
   multiBoard: false,
-  capabilities: () => ({
-    snapshot: 'complete',
-    expirySignal: 'absence',
-    fullDescription: true,
-    multiBoard: false,
-    clickUrlIsTracking: false,
-  }),
+  capabilities: (config) =>
+    config.mode === 'sites'
+      ? {
+          snapshot: 'delta',
+          expirySignal: 'explicit',
+          fullDescription: true,
+          multiBoard: true,
+          clickUrlIsTracking: false,
+        }
+      : {
+          snapshot: 'complete',
+          expirySignal: 'absence',
+          fullDescription: true,
+          multiBoard: false,
+          clickUrlIsTracking: false,
+        },
   fetch: (ctx) => readJsonLdSource(ctx, jsonLdConfigSchema.parse(ctx.info.config)),
   async testConnection(ctx) {
     const parsed = jsonLdConfigSchema.safeParse(ctx.info.config);
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? 'Invalid config' };
     }
+    // Sites mode reads one board: the one asked about, else the configured test site.
+    const site = parsed.data.mode === 'sites' && !ctx.info.board ? parsed.data.testBoardKey : null;
+    if (parsed.data.mode === 'sites' && !ctx.info.board && !site) {
+      return { ok: false, message: 'Give a careers site (its domain) to test with' };
+    }
+    const testCtx: FetchContext = site
+      ? {
+          ...ctx,
+          info: {
+            ...ctx.info,
+            board: {
+              id: 'test',
+              boardKey: site,
+              etag: null,
+              lastModified: null,
+              careersUrl: null,
+              primaryDomain: null,
+              displayName: null,
+            },
+          },
+        }
+      : ctx;
     try {
       const items: RawJob[] = [];
-      for await (const item of readJsonLdSource(ctx, parsed.data, 10)) items.push(item);
+      for await (const item of readJsonLdSource(testCtx, parsed.data, 10)) items.push(item);
       return {
         ok: items.length > 0,
         message: items.length
@@ -246,4 +388,5 @@ export const jsonLdConnector: SourceConnector = {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   },
+  boardUrl: (boardKey) => `https://${boardKey}`,
 };

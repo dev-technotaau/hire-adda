@@ -5,7 +5,7 @@ import path from 'path';
 import { BOT_FROM, BOT_USER_AGENT } from './identity';
 import { bucketFor, getCooldown, reserveSlot, setCooldown, sleep } from './pacing';
 import { circuitAllows, recordOutcome, tripCircuit } from './circuit';
-import { checkRobots } from './robots';
+import { checkRobots, robotsSitemaps } from './robots';
 import { unsafeUrlReason } from './safe-host';
 import { ingestHttpRequests } from '../metrics';
 
@@ -204,6 +204,12 @@ export class IngestHttpClient {
     if (unsafe) return { ok: false, reason: unsafe };
     const robots = await checkRobots(url, (u) => this.raw(u, robotsOptions, 0));
     return robots.ok ? { ok: true } : { ok: false, reason: robots.reason ?? robots.outcome };
+  }
+
+  /** The sitemaps `url`'s host lists in its robots.txt (none on a safe-host refusal). */
+  async sitemaps(url: string): Promise<string[]> {
+    if (await unsafeUrlReason(url)) return [];
+    return robotsSitemaps(url, (u) => this.raw(u, robotsOptions, 0));
   }
 
   /**

@@ -104,6 +104,8 @@ function SeedsPanel() {
     Array.isArray(s.atsRefs)
       ? (s.atsRefs as Array<{ ats?: string; board?: string; url?: string }>)
       : [];
+  // An employer's own careers site with JobPosting markup (D31), else the ATS
+  const atsName = (ats?: string) => (ats === 'CAREERS_SITE' ? 'Careers site' : (ats ?? '?'));
   const columns: DataTableColumn<SeedRow>[] = [
     {
       id: 'employer',
@@ -148,12 +150,12 @@ function SeedsPanel() {
       header: 'Found',
       value: (s) =>
         refsOf(s)
-          .map((r) => `${r.ats ?? '?'}: ${r.board ?? '?'}`)
+          .map((r) => `${atsName(r.ats)}: ${r.board ?? '?'}`)
           .join(', ') || 'No ATS',
       exportValue: (s) =>
         [
           refsOf(s)
-            .map((r) => `${r.ats ?? '?'}: ${r.board ?? '?'}`)
+            .map((r) => `${atsName(r.ats)}: ${r.board ?? '?'}`)
             .join(', ') || 'No ATS',
           s.jobBoards.length ? `Job boards: ${s.jobBoards.join(', ')}` : null,
         ]
@@ -175,10 +177,10 @@ function SeedsPanel() {
                       rel="noopener noreferrer nofollow"
                       className="hover:underline"
                     >
-                      {r.ats ?? '?'}: {r.board ?? '?'}
+                      {atsName(r.ats)}: {r.board ?? '?'}
                     </a>
                   ) : (
-                    `${r.ats ?? '?'}: ${r.board ?? '?'}`
+                    `${atsName(r.ats)}: ${r.board ?? '?'}`
                   )}
                 </div>
               ))

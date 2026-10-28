@@ -82,7 +82,7 @@ export async function runStaleFuse(): Promise<{
       settings.state === 'PAUSED' ||
       source.status === JobSourceStatus.PAUSED ||
       source.route.status === JobRouteStatus.PAUSED;
-    if (connector.multiBoard) {
+    if (caps.multiBoard) {
       const boards = await prisma.jobSourceBoard.findMany({
         where: {
           sourceId: source.id,

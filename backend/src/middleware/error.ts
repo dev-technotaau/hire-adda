@@ -70,6 +70,45 @@ const handlePrismaError = (err: Error): AppError => {
   return new AppError('An unexpected error occurred', 500);
 };
 
+function sizeText(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${Math.round(bytes / (1024 * 1024))} MB`
+    : `${Math.round(bytes / 1024)} KB`;
+}
+
+/**
+ * A body parser's refusal (express.json, urlencoded): the client sent a bad
+ * body, so it gets a 4xx it can act on, not a 500. Null for anything else.
+ */
+const handleBodyParserError = (err: { type?: unknown; limit?: unknown }): AppError | null => {
+  switch (err?.type) {
+    case 'entity.parse.failed':
+      return new AppError('The request body is not valid JSON', 400, 'INVALID_JSON');
+    case 'entity.too.large':
+      return new AppError(
+        typeof err.limit === 'number'
+          ? `The request body is larger than ${sizeText(err.limit)}`
+          : 'The request body is too large',
+        413,
+        'PAYLOAD_TOO_LARGE'
+      );
+    case 'parameters.too.many':
+      return new AppError('The request has too many parameters', 413, 'PAYLOAD_TOO_LARGE');
+    case 'encoding.unsupported':
+    case 'charset.unsupported':
+      return new AppError(
+        'The request body encoding is not supported',
+        415,
+        'UNSUPPORTED_ENCODING'
+      );
+    case 'request.aborted':
+    case 'request.size.invalid':
+      return new AppError('The request body was incomplete', 400, 'INVALID_BODY');
+    default:
+      return null;
+  }
+};
+
 /**
  * Check if an error is a Prisma error
  */
@@ -88,6 +127,8 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
     const prismaError = handlePrismaError(err);
     err = prismaError;
   }
+  const bodyError = handleBodyParserError(err);
+  if (bodyError) err = bodyError;
 
   // NEVER assign onto the caught error. Some library errors expose these as
   // getter-only accessors — notably the OpenSearch client's ResponseError,

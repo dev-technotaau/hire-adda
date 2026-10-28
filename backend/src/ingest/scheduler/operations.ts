@@ -95,7 +95,7 @@ export function operationDefaults(
           windowEnd: '06:00',
         };
       }
-      return { ...base, enabled: connector.multiBoard, intervalMinutes: 7 * 1440 };
+      return { ...base, enabled: caps.multiBoard, intervalMinutes: 7 * 1440 };
     case IngestOperation.FETCH_NEW: {
       const upload =
         source.medium === JobSourceMedium.FILE_IMPORT &&

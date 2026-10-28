@@ -153,6 +153,7 @@ export async function loadRunContext(run: JobIngestRun): Promise<RunContext> {
             careersUrl: board.careersUrl,
             primaryDomain: board.primaryDomain,
             displayName: board.displayName,
+            config: (board.config ?? null) as Record<string, unknown> | null,
           }
         : null,
     },

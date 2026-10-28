@@ -823,6 +823,8 @@ export interface Board {
   consentAt: string | null;
   consentBy: string | null;
   connectedBy: string | null;
+  /** A careers-site board's settings: { sitemapUrls, urlPattern, discovery } (D31) */
+  config: Record<string, unknown> | null;
   optedOutAt: string | null;
   optOutReason: string | null;
   cadenceMinutes: number | null;
@@ -869,6 +871,10 @@ export interface BoardUpdate {
   companyId?: string | null;
   postsForOthers?: boolean;
   reviewNote?: string | null;
+  /** A careers site's sitemaps (none: its robots.txt's, else /sitemap.xml) */
+  sitemapUrls?: string[];
+  /** A careers site's job-page pattern (none: the usual job paths) */
+  urlPattern?: string | null;
 }
 
 export type BoardActionName = 'approve' | 'reject' | 'pause' | 'resume' | 'run' | 'purge';
@@ -1794,6 +1800,8 @@ export interface GlobalSettings {
     searchConsoleHealthy: boolean;
   };
   livenessBudgetPerDay: number;
+  /** Board discovery: employers' websites checked a day, hourly; 0 stops it */
+  discoveryWebsitesPerDay: number;
   quietHours: { enabled: boolean; start: string; end: string };
   unclaimedReviews: 'on' | 'premoderated' | 'off';
   hideAll: HideAllState;
@@ -1812,6 +1820,7 @@ export type SettingsPatch = Partial<{
   categoryCaps: Record<string, number>;
   seo: Partial<GlobalSettings['seo']>;
   livenessBudgetPerDay: number;
+  discoveryWebsitesPerDay: number;
   quietHours: Partial<GlobalSettings['quietHours']>;
   unclaimedReviews: GlobalSettings['unclaimedReviews'];
   dailyDigestHourIst: number;

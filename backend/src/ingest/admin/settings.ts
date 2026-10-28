@@ -38,6 +38,7 @@ export const settingsPatchSchema = z
     categoryCaps: shape.categoryCaps,
     seo: shape.seo.partial(),
     livenessBudgetPerDay: shape.livenessBudgetPerDay,
+    discoveryWebsitesPerDay: shape.discoveryWebsitesPerDay,
     quietHours: shape.quietHours.partial(),
     unclaimedReviews: shape.unclaimedReviews,
     dailyDigestHourIst: shape.dailyDigestHourIst,

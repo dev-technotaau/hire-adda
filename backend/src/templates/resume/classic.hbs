@@ -14,7 +14,7 @@
             margin: 0 auto;
         }
 
-        a { color: #2563eb; text-decoration: none; }
+        a { color: #2563eb; text-decoration: none; overflow-wrap: anywhere; }
 
         /* ── Header ── */
         .header {
@@ -62,17 +62,18 @@
             gap: 5px;
         }
 
+        /* Icons are inline SVG: the server's fonts have no symbols, only colour emoji */
         .contact-icon {
-            font-size: 11px;
-            width: 14px;
-            text-align: center;
+            width: 11px;
+            height: 11px;
+            flex-shrink: 0;
             color: #6b7280;
         }
 
         /* ── Sections ── */
+        /* A section may run onto the next page; its entries and title don't split */
         .section {
             margin-bottom: 16px;
-            page-break-inside: avoid;
         }
 
         .section-title {
@@ -87,10 +88,14 @@
             display: flex;
             align-items: center;
             gap: 6px;
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         .section-icon {
-            font-size: 12px;
+            width: 12px;
+            height: 12px;
+            flex-shrink: 0;
             color: #2563eb;
         }
 
@@ -99,11 +104,13 @@
             font-size: 11px;
             color: #374151;
             line-height: 1.6;
+            white-space: pre-line;
         }
 
         /* ── Experience / Education ── */
         .entry {
             margin-bottom: 12px;
+            break-inside: avoid;
             page-break-inside: avoid;
         }
 
@@ -139,6 +146,7 @@
             color: #374151;
             margin-top: 3px;
             line-height: 1.5;
+            white-space: pre-line;
         }
 
         .entry-highlights {
@@ -165,6 +173,8 @@
             display: flex;
             flex-wrap: wrap;
             gap: 6px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .skill-tag {
@@ -230,6 +240,7 @@
             font-size: 10.5px;
             color: #374151;
             margin-top: 2px;
+            white-space: pre-line;
         }
 
         /* ── Languages ── */
@@ -237,6 +248,8 @@
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .lang-item {
@@ -267,9 +280,9 @@
                 {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
             </div>
             <div class="contact-info">
-                {{#if email}}<div class="contact-row"><span class="contact-icon">&#9993;</span> {{email}}</div>{{/if}}
-                {{#if phone}}<div class="contact-row"><span class="contact-icon">&#9742;</span> {{phone}}</div>{{/if}}
-                {{#if location}}<div class="contact-row"><span class="contact-icon">&#9679;</span> {{location}}</div>{{/if}}
+                {{#if email}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> {{email}}</div>{{/if}}
+                {{#if phone}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg> {{phone}}</div>{{/if}}
+                {{#if location}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10.5a6 6 0 0 1 12 0C18 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> {{location}}</div>{{/if}}
                 {{#if linkedin}}<div class="contact-row"><a href="{{linkedin}}">LinkedIn</a></div>{{/if}}
                 {{#if github}}<div class="contact-row"><a href="{{github}}">GitHub</a></div>{{/if}}
                 {{#if portfolio}}<div class="contact-row"><a href="{{portfolio}}">Portfolio</a></div>{{/if}}
@@ -280,7 +293,7 @@
     <!-- Professional Summary -->
     {{#if summary}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#9998;</span> Professional Summary</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg> Professional Summary</div>
         <p class="summary-text">{{summary}}</p>
     </div>
     {{/if}}
@@ -288,14 +301,13 @@
     <!-- Experience -->
     {{#if experience.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#9881;</span> Experience</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg> Experience</div>
         {{#each experience}}
         <div class="entry">
             <div class="entry-header">
                 <div>
                     <span class="entry-title">{{title}}</span>
-                    <span class="entry-subtitle"> &mdash; {{company}}</span>
-                    {{#if location}}<span class="entry-subtitle">, {{location}}</span>{{/if}}
+                    <span class="entry-subtitle"> &mdash; {{company}}{{#if location}}, {{location}}{{/if}}</span>
                 </div>
                 <div class="entry-date">{{startDate}} &ndash; {{endDate}}</div>
             </div>
@@ -315,7 +327,7 @@
     <!-- Education -->
     {{#if education.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#127891;</span> Education</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5L12 5l10 4.5L12 14z"/><path d="M6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5M22 9.5v5"/></svg> Education</div>
         {{#each education}}
         <div class="entry">
             <div class="entry-header">
@@ -335,7 +347,7 @@
     <!-- Skills -->
     {{#if skills.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#9733;</span> Skills</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg> Skills</div>
         <div class="skills-list">
             {{#each skills}}
             <span class="skill-tag">{{this}}</span>
@@ -347,7 +359,7 @@
     <!-- Certifications -->
     {{#if certifications.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#10004;</span> Certifications</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg> Certifications</div>
         {{#each certifications}}
         <div class="cert-entry">
             <div>
@@ -367,7 +379,7 @@
     <!-- Projects -->
     {{#if projects.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#128187;</span> Projects</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg> Projects</div>
         {{#each projects}}
         <div class="project-entry">
             <div>
@@ -385,7 +397,7 @@
     <!-- Awards -->
     {{#if awards.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#127942;</span> Awards</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 13.9L7 22l5-3 5 3-1.5-8.1"/></svg> Awards</div>
         {{#each awards}}
         <div class="award-entry">
             <div>
@@ -402,7 +414,7 @@
     <!-- Languages -->
     {{#if languages.length}}
     <div class="section">
-        <div class="section-title"><span class="section-icon">&#127760;</span> Languages</div>
+        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3.2 2.8 14.8 0 18M12 3c-2.8 3.2-2.8 14.8 0 18"/></svg> Languages</div>
         <div class="lang-list">
             {{#each languages}}
             <div class="lang-item">

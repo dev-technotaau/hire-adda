@@ -5,7 +5,7 @@
 # URL we want indexable by AI engines. This file is the "deep crawl"
 # manifest.
 #
-# Updated: 2026-05-09
+# Updated: 2026-10-28
 # Operator: Opportunity Makers Group (parent of TechnoTaau Technologies)
 # Policy:   See /llms.txt for the full ingest policy. TL;DR — citation,
 #           answer-composition AND training-corpus ingestion are allowed
@@ -20,10 +20,15 @@
 - [Home](https://hireadda.in/)
 - [About Hire Adda](https://hireadda.in/about)
 - [Contact](https://hireadda.in/contact)
+- [Hiring enquiry](https://hireadda.in/hiring-enquiry)
 - [Help Center](https://hireadda.in/help)
 - [Pricing](https://hireadda.in/pricing)
 - [Pricing — Employers](https://hireadda.in/pricing/employer)
 - [Pricing — Candidates](https://hireadda.in/pricing/candidate)
+- [Plan detail](https://hireadda.in/pricing/{slug})
+- [Enterprise quote](https://hireadda.in/billing/quote)
+- [Job feeds and the push API for employers](https://hireadda.in/employers/feeds)
+- [HireAddaBot, our job crawler](https://hireadda.in/bot)
 - [Site Map](https://hireadda.in/site-map)
 
 # ────────────────────────────────────────────────────────────────────
@@ -31,9 +36,11 @@
 # ────────────────────────────────────────────────────────────────────
 
 - [Jobs index](https://hireadda.in/jobs)
+- [Job posting](https://hireadda.in/jobs/{title}-{id})
+- [In-demand jobs](https://hireadda.in/jobs/{set}) — e.g. work-from-home, remote-jobs, internship
 - [Jobs by city](https://hireadda.in/jobs/in/{city-kebab})
 - [Jobs by role + city](https://hireadda.in/jobs/{role}-jobs-in-{city-kebab})
-- [Jobs by role + experience](https://hireadda.in/jobs/{role}-jobs-{n}-years-experience)
+- [Jobs by role + experience](https://hireadda.in/jobs/{role}-jobs-for-{n}-years-experience)
 - [Jobs by category](https://hireadda.in/jobs/category/{kebab})
 - [Jobs by department](https://hireadda.in/jobs/department/{kebab})
 - [Jobs by qualification](https://hireadda.in/jobs/qualification/{kebab})

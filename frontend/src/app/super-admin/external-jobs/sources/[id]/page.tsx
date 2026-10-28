@@ -463,7 +463,14 @@ export default function SourceDetailPage() {
           <OperationsTab detail={d} canEdit={can(PERM.EXTERNAL_JOBS_SCHEDULES_EDIT)} />
         </Section>
       )}
-      {tab === 'boards' && multiBoard && <BoardsPanel sourceId={s.id} initialStatus="ALL" canAdd />}
+      {tab === 'boards' && multiBoard && (
+        <BoardsPanel
+          sourceId={s.id}
+          initialStatus="ALL"
+          canAdd
+          careersSites={s.kind === 'JSONLD'}
+        />
+      )}
       {tab === 'import' && (
         <Section>
           <ImportTab detail={d} canRun={canRun} />

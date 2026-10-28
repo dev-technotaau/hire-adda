@@ -12,7 +12,7 @@ import {
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { withLock } from '../../utils/distributed-lock';
-import { connectorFor, legalGate } from '../connectors/registry';
+import { legalGate, usesBoards } from '../connectors/registry';
 import { codeMasterOn } from '../engine';
 import { effectivePublishMode } from '../runner/context';
 import { getGlobalSettings } from '../policy/global-settings';
@@ -105,7 +105,6 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
         out.skipped.push(`${source.key}:${op.operation}: daily quantity reached`);
         continue;
       }
-      const connector = connectorFor(source.kind);
       const gate = legalGate(source);
       if (gate) {
         await prisma.jobSourceOperation.update({
@@ -116,7 +115,7 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
         continue;
       }
 
-      if (connector.multiBoard && BOARD_OPERATIONS.includes(op.operation)) {
+      if (usesBoards(source) && BOARD_OPERATIONS.includes(op.operation)) {
         const running = await prisma.jobIngestRun.count({
           where: {
             sourceId: source.id,

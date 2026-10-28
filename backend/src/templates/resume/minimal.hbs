@@ -16,7 +16,7 @@
             padding: 56px 48px;
         }
 
-        a { color: #18181b; text-decoration: underline; text-decoration-color: #d4d4d8; text-underline-offset: 2px; }
+        a { color: #18181b; text-decoration: underline; text-decoration-color: #d4d4d8; text-underline-offset: 2px; overflow-wrap: anywhere; }
 
         /* ── Header ── */
         .header {
@@ -61,9 +61,9 @@
         }
 
         /* ── Sections ── */
+        /* A section may run onto the next page; its entries and title don't split */
         .section {
             margin-bottom: 28px;
-            page-break-inside: avoid;
         }
 
         .section-title {
@@ -73,6 +73,8 @@
             text-transform: uppercase;
             letter-spacing: 3px;
             margin-bottom: 14px;
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         .summary-text {
@@ -81,11 +83,13 @@
             line-height: 1.75;
             font-weight: 300;
             max-width: 640px;
+            white-space: pre-line;
         }
 
         /* ── Entries ── */
         .entry {
             margin-bottom: 18px;
+            break-inside: avoid;
             page-break-inside: avoid;
             display: grid;
             grid-template-columns: 88px 1fr;
@@ -124,6 +128,7 @@
             margin-top: 6px;
             line-height: 1.65;
             font-weight: 300;
+            white-space: pre-line;
         }
 
         .entry-highlights {
@@ -146,6 +151,8 @@
             color: #27272a;
             line-height: 1.9;
             font-weight: 300;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .skills-list .skill { display: inline; }
@@ -162,12 +169,15 @@
             color: #27272a;
             font-weight: 300;
             line-height: 1.6;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .small-entry strong { font-weight: 500; color: #09090b; }
         .small-entry .meta { color: #71717a; }
+        .small-entry .desc { white-space: pre-line; }
 
-        .lang-list { font-size: 11px; line-height: 1.8; font-weight: 300; }
+        .lang-list { font-size: 11px; line-height: 1.8; font-weight: 300; break-inside: avoid; page-break-inside: avoid; }
         .lang-list .lang { display: inline; }
         .lang-list .lang:not(:last-child)::after { content: ' / '; color: #d4d4d8; }
         .lang-list .prof { color: #71717a; font-size: 10px; }
@@ -244,9 +254,9 @@
         <div class="section-title">Projects</div>
         {{#each projects}}
         <div class="small-entry">
-            <strong>{{name}}</strong>{{#if role}} <span class="meta">— {{role}}</span>{{/if}}{{#if url}} · <a href="{{url}}">{{url}}</a>{{/if}}
+            <strong>{{name}}</strong>{{#if role}} <span class="meta">— {{role}}</span>{{/if}}{{#if url}} · <a href="{{url}}">{{urlLabel}}</a>{{/if}}
             {{#if technologies}}<div class="meta">{{#each technologies}}{{this}}{{#unless @last}} / {{/unless}}{{/each}}</div>{{/if}}
-            {{#if description}}<div>{{description}}</div>{{/if}}
+            {{#if description}}<div class="desc">{{description}}</div>{{/if}}
         </div>
         {{/each}}
     </section>
@@ -269,7 +279,7 @@
         {{#each awards}}
         <div class="small-entry">
             <strong>{{title}}</strong>{{#if issuer}} <span class="meta">— {{issuer}}</span>{{/if}}{{#if date}} <span class="meta">({{date}})</span>{{/if}}
-            {{#if description}}<div>{{description}}</div>{{/if}}
+            {{#if description}}<div class="desc">{{description}}</div>{{/if}}
         </div>
         {{/each}}
     </section>

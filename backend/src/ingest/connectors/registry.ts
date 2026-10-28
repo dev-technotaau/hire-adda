@@ -75,7 +75,21 @@ export function allConnectors(): SourceConnector[] {
   return Object.values(CONNECTORS);
 }
 
-/** Kinds that need the employer's consent on each board before any run. */
+/**
+ * Whether a source reads boards: a multi-board kind, or a reader its config
+ * splits into boards (the careers-site reader in "sites" mode, D31).
+ */
+export function usesBoards(source: Pick<JobSource, 'kind' | 'config'>): boolean {
+  return connectorFor(source.kind).capabilities((source.config ?? {}) as Record<string, unknown>)
+    .multiBoard;
+}
+
+/**
+ * Kinds that need the employer's consent on each board before any run, unless
+ * their source lists boards by default under the public careers API terms
+ * (D30: the notice, opt-out and consent, as for R1). The careers-site reader
+ * (JSON-LD in sites mode, D31) follows the same rule.
+ */
 const CONSENT_ONLY = new Set<JobSourceKind>([
   JobSourceKind.WORKDAY_SITEMAP,
   JobSourceKind.ORACLE_RECRUITING,
@@ -124,10 +138,14 @@ export function legalGate(
       return "SmartRecruiters runs only under its partner programme or an employer's consent (§4.4)";
     }
   }
-  if (CONSENT_ONLY.has(source.kind)) {
+  const careersSites = source.kind === JobSourceKind.JSONLD && config.mode === 'sites';
+  if (CONSENT_ONLY.has(source.kind) || careersSites) {
     if (!board) return null;
-    if (board.legalBasis !== JobSourceLegalBasis.EMPLOYER_CONSENT || !board.consentAt) {
-      return "This kind runs only for an employer who consented; record the board's consent first";
+    const consented = board.legalBasis === JobSourceLegalBasis.EMPLOYER_CONSENT && board.consentAt;
+    const listedByDefault =
+      (board.legalBasis ?? source.legalBasis) === JobSourceLegalBasis.PUBLIC_CAREERS_API;
+    if (!consented && !listedByDefault) {
+      return "This source runs only for an employer who consented: record the board's consent, or set the source's legal basis to Public careers API to list its boards by default";
     }
     if (source.kind === JobSourceKind.WORKDAY_SITEMAP && !config.counselClearanceRef) {
       return "Workday needs counsel's clearance of its site terms on record (D7)";

@@ -1,3 +1,4 @@
+import { getDomain } from 'tldts';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import {
@@ -14,6 +15,7 @@ import logger from '../config/logger';
 import { AppError } from '../middleware/error';
 import { encryptField, isEncryptionEnabled } from '../utils/encryption';
 import { detectJobBoard } from './discovery/ats-fingerprints';
+import { careersSiteSource } from './discovery/careers-site';
 import { connectorFor } from './connectors/registry';
 import { ensureOperations, createRun } from './scheduler/operations';
 import { ExternalCloseReason, closeRecord } from './persist/lifecycle';
@@ -27,7 +29,10 @@ import { addCompanyAlias } from './companies/resolve';
  * employer's own company, read-only (edited at the source). A board on a
  * provider Hire Adda already reads joins that source at once; a feed or a
  * key-based provider becomes its own source, which a super-admin activates
- * after its dry run. Disconnecting stops syncing and closes those jobs.
+ * after its dry run. A careers site (its sitemap) is a board of the
+ * careers-site reader when there is one (D31): the board discovery may have
+ * listed already, now consented. Disconnecting stops syncing and closes
+ * those jobs.
  */
 
 /** feed+oauth: a feed read with OAuth 2.0 client credentials (iCIMS, §5.2) */
@@ -264,6 +269,29 @@ function boardKeyFrom(option: ConnectOption, value: string): string {
   return raw;
 }
 
+/** A careers site from its sitemap's address: the site's domain, and the sitemap. */
+function careersSiteFrom(value: string): { domain: string; sitemapUrl: string } {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new AppError(
+      "Give the full address of your careers site's sitemap, starting https://",
+      400,
+      'ATS_CONNECT_VALUE'
+    );
+  }
+  if (url.protocol !== 'https:') {
+    throw new AppError('The sitemap must be served over HTTPS', 400, 'ATS_CONNECT_VALUE');
+  }
+  if (detectJobBoard(url.toString())) {
+    throw new AppError('That address is on a job board, not your own site', 400, 'JOB_BOARD_HOST');
+  }
+  const domain = getDomain(url.hostname)?.toLowerCase();
+  if (!domain) throw new AppError('That address has no domain', 400, 'ATS_CONNECT_VALUE');
+  return { domain, sitemapUrl: url.toString() };
+}
+
 export function connectOptions() {
   return CONNECT_OPTIONS.map(({ ats, label, input, hint, keyLabel }) => ({
     ats,
@@ -391,8 +419,10 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
   }
   const now = new Date();
   let result: { id: string; type: 'board' | 'feed' };
+  // An employer's own careers site is a board of the careers-site reader, when there is one (D31).
+  const careersSites = option.kind === JobSourceKind.JSONLD ? await careersSiteSource() : null;
 
-  if (option.input === 'feed' || option.input === 'feed+oauth') {
+  if ((option.input === 'feed' || option.input === 'feed+oauth') && !careersSites) {
     let url: URL;
     try {
       url = new URL(input.value);
@@ -495,20 +525,38 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
       link: `/super-admin/external-jobs/sources/${source.id}`,
     });
   } else {
-    const boardKey = boardKeyFrom(option, input.value);
-    const source = await prisma.jobSource.findFirst({
-      where: {
-        kind: option.kind,
-        status: { notIn: [JobSourceStatus.REMOVED, JobSourceStatus.PURGING] },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
+    const site = careersSites ? careersSiteFrom(input.value) : null;
+    const boardKey = site ? site.domain : boardKeyFrom(option, input.value);
+    const source =
+      careersSites ??
+      (await prisma.jobSource.findFirst({
+        where: {
+          kind: option.kind,
+          status: { notIn: [JobSourceStatus.REMOVED, JobSourceStatus.PURGING] },
+        },
+        orderBy: { createdAt: 'asc' },
+      }));
     if (!source) {
       throw new AppError(
         `Hire Adda doesn't read ${option.label} yet`,
         409,
         'ATS_CONNECT_UNAVAILABLE'
       );
+    }
+    // A careers site reads the sitemap the employer gave: every page in it, unless
+    // discovery already found the pattern its job pages follow.
+    let siteConfig: Prisma.InputJsonValue | null = null;
+    if (site) {
+      const found = await prisma.jobSourceBoard.findUnique({
+        where: { sourceId_boardKey: { sourceId: source.id, boardKey } },
+        select: { config: true },
+      });
+      const current = (found?.config ?? {}) as Record<string, unknown>;
+      siteConfig = {
+        ...current,
+        sitemapUrls: [site.sitemapUrl],
+        urlPattern: typeof current.urlPattern === 'string' ? current.urlPattern : '.',
+      } as Prisma.InputJsonValue;
     }
     const board = await prisma.jobSourceBoard.upsert({
       where: { sourceId_boardKey: { sourceId: source.id, boardKey } },
@@ -523,8 +571,9 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
         consentAt: now,
         consentBy: userId,
         connectedBy: userId,
-        primaryDomain: company.primaryDomain,
+        primaryDomain: site ? site.domain : company.primaryDomain,
         nextRunAt: now,
+        ...(siteConfig ? { config: siteConfig } : {}),
         ...(input.apiKey
           ? {
               credentialsEnc: encryptField(
@@ -548,6 +597,7 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
         rejectedAt: null,
         rejectedBy: null,
         nextRunAt: now,
+        ...(siteConfig ? { config: siteConfig } : {}),
         ...(input.apiKey
           ? {
               credentialsEnc: encryptField(

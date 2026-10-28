@@ -210,6 +210,8 @@ export async function pushRunStatus(source: JobSource, runId: string) {
       staged: true,
       rejected: true,
       closed: true,
+      // Every reason a job was left out, counted (outside India and too old included)
+      rejectCounts: true,
     },
   });
   if (!run) throw new AppError('Run not found', 404, 'NOT_FOUND');

@@ -11,7 +11,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
-import { connectorFor } from '../connectors/registry';
+import { usesBoards } from '../connectors/registry';
 import { effectivePublishMode } from '../runner/context';
 import { nextRunAfter, parseCron } from '../scheduler/schedule';
 
@@ -63,7 +63,6 @@ export async function updateOperation(
     include: { source: true },
   });
   if (!op) throw new AppError('Operation not found', 404);
-  const connector = connectorFor(op.source.kind);
   const merged = {
     ...op,
     ...input,
@@ -86,7 +85,7 @@ export async function updateOperation(
       );
     }
   } else {
-    const floor = minInterval(op.operation, connector.multiBoard);
+    const floor = minInterval(op.operation, usesBoards(op.source));
     if (!merged.intervalMinutes || merged.intervalMinutes < floor) {
       throw new AppError(`The interval must be at least ${floor} minutes for this operation`, 400);
     }

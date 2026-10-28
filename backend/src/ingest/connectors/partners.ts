@@ -20,14 +20,15 @@ import {
 } from './types';
 
 /**
- * Partner programmes, consent-only connectors and licensed aggregators
+ * Partner programmes, careers-site connectors and licensed aggregators
  * (free-routes §4.4, §4.6, §5.1–§5.3, §7.2, §9.3–§9.4)
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Each runs only once its legal gate is recorded (the registry's preflight):
- * a partner agreement, the employer's consent on the board, counsel's
- * clearance, or a signed publisher agreement. Until then the source can be
- * set up and tested, but no run fetches.
+ * a partner agreement, the employer's consent on the board (unless the
+ * source lists its boards by default, D30), counsel's clearance, or a signed
+ * publisher agreement. Until then the source can be set up and tested, but
+ * no run fetches.
  */
 
 async function testRead(
@@ -283,7 +284,7 @@ export const icimsConnector: SourceConnector = {
   },
 };
 
-// ── Recruitee (D23: consent, the employer's own token) ──────────────────
+// ── Recruitee (D30: listed by default; the employer's token if connected) ─
 
 async function* recruitee(ctx: FetchContext, company: string): AsyncIterable<RawJob> {
   const token = ctx.info.credentials?.token;
@@ -326,7 +327,7 @@ async function* recruitee(ctx: FetchContext, company: string): AsyncIterable<Raw
 export const recruiteeConnector: SourceConnector = {
   kind: JobSourceKind.RECRUITEE,
   mediums: [JobSourceMedium.JSON_API],
-  label: 'Recruitee (with consent)',
+  label: 'Recruitee',
   available: true,
   configSchema: z.object({ testBoardKey: z.string().max(100).optional() }).passthrough(),
   credentialFields: [{ key: 'token', label: "The employer's Recruitee API token", secret: true }],
@@ -402,7 +403,7 @@ export const jazzhrConnector: SourceConnector = {
   },
 };
 
-// ── Oracle Recruiting Cloud (D22: consent only) ─────────────────────────
+// ── Oracle Recruiting Cloud (D30: listed by default) ─────────────────────
 
 async function* oracle(ctx: FetchContext, boardKey: string): AsyncIterable<RawJob> {
   const [host, site] = boardKey.split('|');
@@ -458,7 +459,7 @@ async function* oracle(ctx: FetchContext, boardKey: string): AsyncIterable<RawJo
 export const oracleConnector: SourceConnector = {
   kind: JobSourceKind.ORACLE_RECRUITING,
   mediums: [JobSourceMedium.JSON_API],
-  label: 'Oracle Recruiting Cloud (with consent)',
+  label: 'Oracle Recruiting Cloud',
   available: true,
   configSchema: z.object({ testBoardKey: z.string().max(300).optional() }).passthrough(),
   multiBoard: true,
@@ -477,7 +478,7 @@ export const oracleConnector: SourceConnector = {
   },
 };
 
-// ── Workday careers sites (D7: consent + counsel; sitemap and JSON-LD only) ─
+// ── Workday careers sites (D7: counsel's clearance; D30: listed by default) ─
 
 async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJob> {
   const [tenant, wd, site] = boardKey.split('|');
@@ -505,7 +506,7 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
 export const workdayConnector: SourceConnector = {
   kind: JobSourceKind.WORKDAY_SITEMAP,
   mediums: [JobSourceMedium.SITEMAP_JSONLD],
-  label: 'Workday careers sites (with consent)',
+  label: 'Workday careers sites',
   available: true,
   configSchema: z
     .object({
