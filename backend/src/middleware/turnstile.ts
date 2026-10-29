@@ -37,7 +37,6 @@ export const verifyTurnstile = async (req: Request, _res: Response, next: NextFu
     formData.append('response', token as string);
     if (ip) formData.append('remoteip', ip);
 
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
       body: formData,

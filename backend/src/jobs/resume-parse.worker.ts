@@ -35,7 +35,6 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
 
           try {
             // Fetch the resume file
-            // eslint-disable-next-line n/no-unsupported-features/node-builtins
             const response = await fetch(resumeUrl, {
               signal: AbortSignal.timeout(30000),
             });

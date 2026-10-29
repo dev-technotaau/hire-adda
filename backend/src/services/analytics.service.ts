@@ -25,7 +25,6 @@ export const trackEvent = async (clientId: string, event: AnalyticsEvent) => {
   }
 
   try {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const response = await fetch(
       `https://www.google-analytics.com/mp/collect?measurement_id=${measurementId}&api_secret=${apiSecret}`,
       {

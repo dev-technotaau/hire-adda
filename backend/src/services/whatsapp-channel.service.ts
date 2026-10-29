@@ -49,7 +49,6 @@ export async function syncChannelHealth() {
   // both and prefer whichever Meta provides.
   const fields =
     'quality_rating,messaging_limit_tier,throughput,display_phone_number,verified_name';
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(
     `https://graph.facebook.com/${graphVersion()}/${channel.phoneNumberId}?fields=${fields}`,
     { headers: { Authorization: `Bearer ${token}` } }

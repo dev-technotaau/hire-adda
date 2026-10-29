@@ -1,5 +1,7 @@
-# Build stage
-FROM node:22-slim AS builder
+# Build stage. Both stages pin Debian 12 (bookworm): Chromium (the PDFs) and
+# the PostgreSQL apt repo follow the Debian release, so a Node upgrade (24, from
+# 22 in Oct 2026) moves only Node.
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -36,7 +38,7 @@ RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
 RUN npm prune --omit=dev
 
 # Production stage
-FROM node:22-slim AS production
+FROM node:24-bookworm-slim AS production
 
 WORKDIR /app
 
@@ -60,9 +62,9 @@ RUN apt-get update \
 # pg_dump for the in-app nightly database backup (jobs/backup.worker.ts),
 # version-matched to the server (PostgreSQL 16) from the PostgreSQL apt repo.
 # Debian's own client is another major version, and pg_dump refuses to dump a
-# server newer than itself. The codename comes from the base image, so this
-# follows node:22-slim across Debian releases. The PATH entry puts the v16
-# binaries ahead of Debian's version-picking wrapper.
+# server newer than itself. The codename comes from the base image (bookworm,
+# pinned in its tag). The PATH entry puts the v16 binaries ahead of Debian's
+# version-picking wrapper.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && install -d /usr/share/postgresql-common/pgdg \

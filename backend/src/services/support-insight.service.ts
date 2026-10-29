@@ -72,7 +72,6 @@ async function safeGet(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      // eslint-disable-next-line n/no-unsupported-features/node-builtins
       const res = await fetch(current, {
         redirect: 'manual',
         signal: controller.signal,

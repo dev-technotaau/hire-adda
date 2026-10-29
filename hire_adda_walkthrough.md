@@ -1010,8 +1010,8 @@ Every process that runs in production, and what it is:
 | :-------------------- | :-------------------------------------------------------------------------------- | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Cloudflare            | managed                                                                           | 443                         | DNS, TLS edge, WAF, caching in front of both `hireadda.in` and `api.hireadda.in`                                                                                                                              |
 | ingress-nginx         | K3s ingress controller                                                            | 80/443                      | Host routing (`api-ingress`, `api-auth-ingress`, `frontend-ingress`, `otel-ingress`, `mail-ingress`, `grafana-ingress`, `logs-ingress`), ModSecurity (enforcing on `api.hireadda.in`, DetectionOnly globally) |
-| Frontend              | `ghcr.io/dev-technotaau/hire-adda-frontend`, Node 22 Alpine, Next.js `standalone` | 3000                        | SSR/ISR pages, the BFF route handlers, `src/proxy.ts` edge middleware                                                                                                                                         |
-| Backend               | `ghcr.io/dev-technotaau/hire-adda-backend`, Node 22 slim + system Chromium        | 5000                        | Express 5 API, Socket.IO server, BullMQ workers (leader only), Kafka consumers (leader only), IMAP poller (leader only)                                                                                       |
+| Frontend              | `ghcr.io/dev-technotaau/hire-adda-frontend`, Node 24 Alpine, Next.js `standalone` | 3000                        | SSR/ISR pages, the BFF route handlers, `src/proxy.ts` edge middleware                                                                                                                                         |
+| Backend               | `ghcr.io/dev-technotaau/hire-adda-backend`, Node 24 slim + system Chromium        | 5000                        | Express 5 API, Socket.IO server, BullMQ workers (leader only), Kafka consumers (leader only), IMAP poller (leader only)                                                                                       |
 | PostgreSQL            | `postgres:16-alpine`                                                              | 5432                        | Primary datastore, 150 Prisma models                                                                                                                                                                          |
 | Redis                 | `redis:7-alpine`                                                                  | 6379                        | Cache, rate-limit and DDoS counters, BullMQ broker, Socket.IO pub/sub adapter, worker-leader lock, online-presence sets                                                                                       |
 | OpenSearch            | `opensearchproject/opensearch:2.18.0`                                             | 9200                        | Full-text and geo search over 4 indices                                                                                                                                                                       |
@@ -1550,7 +1550,7 @@ hire_adda/
 
 ### 1.15 Backend Dependencies
 
-`backend/package.json` declares `"engines": { "node": ">=20.0.0" }`, `"type": "commonjs"`, `main: dist/index.js`. Two `overrides` are pinned: `bullmq.ioredis` is forced onto the top-level `ioredis` so only one Redis client version exists, and `websocket-driver` is floored at `>=0.7.5`.
+`backend/package.json` declares `"engines": { "node": ">=24" }`, `"type": "commonjs"`, `main: dist/index.js`. Two `overrides` are pinned: `bullmq.ioredis` is forced onto the top-level `ioredis` so only one Redis client version exists, and `websocket-driver` is floored at `>=0.7.5`.
 
 #### Runtime dependencies
 
@@ -1766,7 +1766,7 @@ hire_adda/
 
 ### 1.17 Language, Runtime and Build Tooling
 
-**Node.js.** The backend declares `engines: { node: ">=20.0.0" }`; CI runs the full matrix on **20.x and 22.x** for both applications; both production images are built on **Node 22** (`node:22-slim` for the backend so system Chromium is available to Puppeteer, `node:22-alpine` for the frontend).
+**Node.js.** Everything runs **Node 24**: both applications declare `engines: { node: ">=24" }`, `backend/.nvmrc` pins `24`, CI runs on **24.x**, and both production images are built on it with the OS pinned in the tag (`node:24-bookworm-slim` for the backend, Debian 12 so system Chromium for Puppeteer and the PostgreSQL 16 client only change with the Debian release; `node:24-alpine3.24` for the frontend). They moved from Node 22 (images) and 20/22 (CI) in October 2026; Node 20 reached end-of-life in April 2026.
 
 **TypeScript.** Backend on **5.9.3**, frontend on **5.x**. Both compile in `strict` mode.
 
@@ -1793,7 +1793,7 @@ Database scripts all go through `dotenv --` so the `.env` is loaded before Prism
 
 **Docker builds.** `infra/docker/backend.Dockerfile` is a two-stage build: the builder sets `PUPPETEER_SKIP_DOWNLOAD=true` (system Chromium is installed by apt in the production stage, so the bundled ~300 MB Chrome download is waste), runs `npm ci` (whose `postinstall` triggers `prisma generate`), builds with the Sentry token supplied as a BuildKit secret rather than baked into a layer, then `npm prune --omit=dev`; the production stage installs Chromium plus explicit fonts. `infra/docker/frontend.Dockerfile` takes 43 `NEXT_PUBLIC_*` build args, since Next.js inlines them into the static output at build time.
 
-**CI** (`.github/workflows/ci.yml`) runs five jobs: **Backend** (lint → type-check → tests → build, Node 20.x and 22.x), **Frontend** (lint → type-check → tests → build → structured-data SEO validation on 20.x, Node 20.x and 22.x), **Security Audit** (`npm audit` on both packages), **Container Security Scan** (builds both images and scans them), and **Commit Lint** (validates every commit in the PR). CD builds and pushes GHCR images and applies `prisma migrate deploy` automatically.
+**CI** (`.github/workflows/ci.yml`) runs five jobs: **Backend** (lint → type-check → tests → build, Node 24.x), **Frontend** (lint → type-check → tests → build → structured-data SEO validation, Node 24.x), **Security Audit** (`npm audit` on both packages), **Container Security Scan** (builds both images and scans them), and **Commit Lint** (validates every commit in the PR). CD builds and pushes GHCR images and applies `prisma migrate deploy` automatically.
 
 ### 1.18 Makefile Targets
 
@@ -53256,7 +53256,7 @@ CI runs on both `main` and `develop`, for pushes and pull requests, and cancels 
 
 #### 33.3.1 Job `backend`
 
-Matrix: `node-version: [20.x, 22.x]` on `ubuntu-latest`. Steps, in order:
+Matrix: `node-version: [24.x]` on `ubuntu-latest`, the version the production images run. Steps, in order:
 
 1. `actions/checkout@v6`
 2. `actions/setup-node@v4` with `cache: npm` and `cache-dependency-path: backend/package-lock.json`
@@ -53298,7 +53298,7 @@ The `copyfiles` stage is what puts the Handlebars email templates, inline SVGs, 
 
 #### 33.3.2 Job `frontend`
 
-Same matrix (`20.x`, `22.x`) and same first four steps against `./frontend`, with `cache-dependency-path: frontend/package-lock.json`. Then:
+Same matrix (`24.x`) and same first four steps against `./frontend`, with `cache-dependency-path: frontend/package-lock.json`. Then:
 
 - `npm test -- --ci --passWithNoTests` with `NODE_ENV: test`
 - `npm run build` → `next build --webpack`
@@ -53318,7 +53318,7 @@ The heap bump is documented inline in both `ci.yml` and `infra/docker/frontend.D
 
 ##### SEO structured-data validation
 
-A fifth step runs only on the `20.x` leg of the matrix (`if: matrix.node-version == '20.x'`), since the output is identical across Node versions and the server-boot cost is not worth paying twice:
+A fifth step runs only on the `24.x` leg of the matrix (`if: matrix.node-version == '24.x'`), since the output is identical across Node versions and the server-boot cost is not worth paying twice if the matrix ever widens:
 
 ```bash
 npm run start &
@@ -53339,10 +53339,10 @@ It boots `next start` in the background, polls the root URL for up to 30 seconds
 
 #### 33.3.3 Job `security` (Security Audit)
 
-Runs on Node 20.x with two steps, and does **not** install dependencies first — both auditors read the lockfile.
+Runs on Node 24.x with two steps, and does **not** install dependencies first — both auditors read the lockfile.
 
 - **Backend**: `npx --yes audit-ci@^7 --critical --allowlist GHSA-298w-vvm4-ww55`. `audit-ci` is used instead of bare `npm audit` because npm has no per-advisory allowlist primitive. Only `critical` severity blocks CI. The single allowlisted advisory is _"Malware in @opensearch-project/opensearch"_, whose affected range is the catch-all `>=0`; the upstream maintainer advisory (GHSA-27f5-xjrr-q9ff) scopes the compromise to versions 3.5.3, 3.6.2, 3.7.0 and 3.8.0, published 2026-05-12 from a hijacked maintainer account. The project pins `^2.12.0`, which predates the compromise, so the catch-all range is a false positive — with an inline note to re-evaluate if the dependency is ever bumped to 3.x.
-- **Frontend**: `npm audit --audit-level=critical --production`.
+- **Frontend**: `npm audit --audit-level=critical --omit=dev`.
 
 #### 33.3.4 Job `container-security` (Container Security Scan)
 
@@ -54231,12 +54231,12 @@ The new version comes up behind the `-preview` Service, the absolute-threshold A
 
 #### 33.11.1 Backend — `infra/docker/backend.Dockerfile`
 
-A two-stage build on `node:22-slim` (Debian, not Alpine — Chromium's dependency tree is far better served by Debian packages).
+A two-stage build on `node:24-bookworm-slim` (Debian, not Alpine — Chromium's dependency tree is far better served by Debian packages). The tag pins Debian 12, so Chromium and the PostgreSQL 16 client change only with the Debian release, never with a Node upgrade.
 
 **Stage `builder`:**
 
 ```dockerfile
-FROM node:22-slim AS builder
+FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 ENV PUPPETEER_SKIP_DOWNLOAD=true
 COPY package.json package-lock.json ./
@@ -54254,7 +54254,7 @@ Layer ordering is deliberate: `package.json`, `package-lock.json` and `prisma/` 
 **Stage `production`:**
 
 ```dockerfile
-FROM node:22-slim AS production
+FROM node:24-bookworm-slim AS production
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -54288,7 +54288,7 @@ The `HEALTHCHECK` uses `node -e` rather than curl or wget, because neither is in
 
 #### 33.11.2 Frontend — `infra/docker/frontend.Dockerfile`
 
-Two stages on `node:22-alpine`.
+Two stages on `node:24-alpine3.24` (the tag pins the Alpine release).
 
 **Stage `builder`** copies `package.json` and `package-lock.json`, runs `npm ci`, copies the source, then declares **50 `ARG` lines** — every `NEXT_PUBLIC_*` value the CD workflow passes, grouped and commented in the file as: core URLs and support email, OAuth client IDs, WebAuthn RP ID, the nine Firebase vars, core analytics (`GA`, `GTM`, `FB_PIXEL`), behavioural analytics (Clarity, Contentsquare — annotated "free"), eight ad pixels (LinkedIn, Pinterest, Reddit, Twitter, TikTok, Quora, Bing UET, Snap), product analytics (PostHog key + host), the Cloudflare Web Analytics beacon, Adobe Experience Platform Launch ("optional, paid"), `NEXT_PUBLIC_SITE_LAST_MODIFIED`, Turnstile, Sentry DSN, mock-data and maintenance-mode flags, Cloudinary, R2, VAPID, Nominatim and Razorpay.
 
@@ -54306,7 +54306,7 @@ The comment above `NODE_OPTIONS` is worth quoting for the reasoning it preserves
 **Stage `runner`:**
 
 ```dockerfile
-FROM node:22-alpine AS runner
+FROM node:24-alpine3.24 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup --system --gid 1001 nodejs
@@ -54329,7 +54329,7 @@ Because `NEXT_PUBLIC_*` values are inlined at build time, the frontend image is 
 
 #### 33.11.3 Development images
 
-Two much simpler Dockerfiles back the hot-reload workflow, both on `node:20-alpine`:
+Two much simpler Dockerfiles back the hot-reload workflow, both on `node:24-alpine3.24`:
 
 - `infra/docker/backend.dev.Dockerfile` — `npm install`, copies `prisma/` and runs `npx prisma generate`, copies the source (immediately shadowed by a volume mount), `EXPOSE 5000`, `CMD ["npm", "run", "dev"]` → nodemon
 - `infra/docker/frontend.dev.Dockerfile` — `npm install`, copies the source, `EXPOSE 3000`, `CMD ["npm", "run", "dev"]` → `next dev`

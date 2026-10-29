@@ -63,7 +63,6 @@ function creds(): { waba: string; token: string } | null {
 }
 
 async function graphGet(url: string, token: string): Promise<any> {
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error?.message ?? `Graph error ${res.status}`);

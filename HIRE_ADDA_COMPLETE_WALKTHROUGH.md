@@ -25857,7 +25857,7 @@ Every push to the main and development branches, and every review request agains
 
 #### 48.5.1 The API check
 
-The job installs dependencies, generates the database client, runs the linter, runs a full type-check with no output produced (the compiler is used purely as a verifier), runs the test suite, and then performs a complete production build. It does all of this twice in parallel — once on Node.js 20 and once on Node.js 22 — so the platform is proven to work on both the version it declares as its minimum and the version its production images actually run.
+The job installs dependencies, generates the database client, runs the linter, runs a full type-check with no output produced (the compiler is used purely as a verifier), runs the test suite, and then performs a complete production build. It does all of this on Node.js 24, which is both the version the platform declares as its minimum and the version its production images actually run, so what is checked is exactly what ships.
 
 The test run supplies a complete synthetic configuration so that the 247-key start-up validation passes without a live database, and switches the cache off so that the 26 background job queues do not attempt to open connections during the run. This is why the tests are fast and need no infrastructure.
 
@@ -25987,7 +25987,7 @@ Three overrides are pinned deliberately:
 - A WebSocket transport library is floored above a version with a known vulnerability, in both applications.
 - The web application declares optional platform-specific CSS compilation binaries for both common Linux container flavours, so the build succeeds regardless of which base image it runs on.
 
-The API declares Node.js 20 as its minimum supported version, and continuous integration proves both Node.js 20 and 22 on every change, so the declared minimum is a tested claim rather than an assumption.
+Both applications declare Node.js 24 as their minimum supported version, the same version the production images run and continuous integration checks on every change, so the declared minimum is a tested claim rather than an assumption.
 
 Dependency advisories are checked on every push and every review request; container images are scanned on every main-branch build. Both are described in §48.5.
 

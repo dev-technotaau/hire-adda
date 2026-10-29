@@ -315,7 +315,6 @@ export async function fetchResumeBuffer(url: string): Promise<Buffer> {
   const key = extractR2KeyFromUrl(url);
   if (key) return downloadFileFromR2(key);
   // Legacy / non-R2 (e.g. Cloudinary) public URL — fetch over HTTP.
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(url);
   if (!res.ok) {
     throw new AppError('Could not fetch the resume file from storage.', 502, 'RESUME_FETCH_FAILED');

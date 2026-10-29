@@ -30,7 +30,7 @@
 
 
 /* LANGUAGES & RUNTIME */
-    TypeScript 5 · Node.js 20 / 22 · JavaScript (ES2024)
+    TypeScript 5 · Node.js 24 · JavaScript (ES2024)
 
 
 /* FRONTEND */

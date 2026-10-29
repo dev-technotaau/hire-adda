@@ -1,5 +1,6 @@
-# Build Stage
-FROM node:22-alpine AS builder
+# Build Stage. Both stages pin Alpine 3.24, so a Node upgrade (24, from 22 in
+# Oct 2026) moves only Node.
+FROM node:24-alpine3.24 AS builder
 WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json ./
@@ -88,7 +89,7 @@ RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
     npm run build
 
 # Production Stage
-FROM node:22-alpine AS runner
+FROM node:24-alpine3.24 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 

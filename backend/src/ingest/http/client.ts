@@ -1,5 +1,3 @@
-/* eslint-disable n/no-unsupported-features/node-builtins -- fetch, Headers and Response are
-   stable from Node 20.18 (the image runs Node 24); the client is built on them. */
 import fs from 'fs';
 import path from 'path';
 import { BOT_FROM, BOT_USER_AGENT } from './identity';

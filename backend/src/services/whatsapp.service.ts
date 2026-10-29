@@ -40,7 +40,6 @@ export const sendWhatsAppMessage = async (
     },
   };
 
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -183,10 +182,8 @@ export async function sendWhatsappRaw(message: Record<string, any>): Promise<WaS
   // the worker indefinitely.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   let response: Response;
   try {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     response = await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -266,7 +263,6 @@ export async function sendReadReceipt(messageId: string): Promise<void> {
   if (!phoneId || !token || !messageId) return;
   const url = `https://graph.facebook.com/${graphVersion()}/${phoneId}/messages`;
   try {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -291,11 +287,9 @@ export async function uploadMediaToMeta(
   const token = env.META_WHATSAPP_TOKEN;
   if (!phoneId || !token) return null;
   const url = `https://graph.facebook.com/${graphVersion()}/${phoneId}/media`;
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('file', new Blob([new Uint8Array(buffer)], { type: mime }), filename);
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const response = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },

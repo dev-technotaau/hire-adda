@@ -31,7 +31,6 @@ async function geolocateIp(ip: string): Promise<GeoResult> {
   }
 
   try {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const response = await fetch(`http://ip-api.com/json/${ip}?fields=status,country,city,lat,lon`);
     const data = await response.json();
     if (data.status === 'success') {

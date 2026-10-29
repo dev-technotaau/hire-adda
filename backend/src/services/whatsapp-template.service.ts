@@ -120,7 +120,6 @@ export async function syncFromMeta(): Promise<{ synced: number }> {
   let synced = 0;
 
   while (url) {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     const data: any = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -171,7 +170,6 @@ export async function createTemplate(input: {
   createdBy: string;
 }) {
   const { wabaId, token } = metaConfig();
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(`${GRAPH}/${graphVersion()}/${wabaId}/message_templates`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -232,7 +230,6 @@ export async function uploadHeaderSampleHandle(buffer: Buffer, mime: string): Pr
   }
 
   // Step 1 — create an upload session (declares the file length + type).
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const sessionRes = await fetch(
     `${GRAPH}/${graphVersion()}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mime)}`,
     // Token via the Authorization header (NOT the URL query) so it can't leak
@@ -251,7 +248,6 @@ export async function uploadHeaderSampleHandle(buffer: Buffer, mime: string): Pr
   const sessionId: string = sessionData.id;
 
   // Step 2 — upload the bytes to the session; Meta returns the file handle `h`.
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const uploadRes = await fetch(`${GRAPH}/${graphVersion()}/${sessionId}`, {
     method: 'POST',
     headers: { Authorization: `OAuth ${token}`, file_offset: '0' },

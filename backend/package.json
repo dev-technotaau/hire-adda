@@ -4,7 +4,7 @@
   "description": "Hire Adda Backend API",
   "private": true,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24"
   },
   "main": "dist/index.js",
   "scripts": {

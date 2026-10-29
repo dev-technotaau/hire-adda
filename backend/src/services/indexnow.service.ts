@@ -60,9 +60,6 @@ export async function pingIndexNow(
   await Promise.all(
     (opts.endpoints ?? ENDPOINTS).map(async (endpoint) => {
       try {
-        // Node 20 LTS has stable global fetch; plugin-n flags it as experimental
-        // only because its built-in support matrix is pinned to >=21.
-        // eslint-disable-next-line n/no-unsupported-features/node-builtins
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: {

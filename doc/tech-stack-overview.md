@@ -121,11 +121,11 @@ Hire Adda is an enterprise-grade, full-stack job portal platform purpose-built f
 
 ### Core Framework
 
-| Technology     | Version     | Purpose                               |
-| -------------- | ----------- | ------------------------------------- |
-| **Node.js**    | 20.x / 22.x | Runtime (tested on both LTS versions) |
-| **Express**    | 5.2.1       | HTTP framework (latest major release) |
-| **TypeScript** | 5.9.3       | Type-safe development                 |
+| Technology     | Version | Purpose                                                 |
+| -------------- | ------- | ------------------------------------------------------- |
+| **Node.js**    | 24.x    | Runtime (LTS; the version CI tests and production runs) |
+| **Express**    | 5.2.1   | HTTP framework (latest major release)                   |
+| **TypeScript** | 5.9.3   | Type-safe development                                   |
 
 ### Backend Architecture Breakdown
 
@@ -615,13 +615,13 @@ The platform supports **6 notification channels**, each with dedicated BullMQ qu
 
 ### GitHub Actions CI Pipeline
 
-| Job                    | Runs On                         | Steps                                                    |
-| ---------------------- | ------------------------------- | -------------------------------------------------------- |
-| **Backend**            | ubuntu-latest (Node 20.x, 22.x) | Install → Lint → Type Check → Test → Build               |
-| **Frontend**           | ubuntu-latest (Node 20.x, 22.x) | Install → Lint → Type Check → Test → Build               |
-| **Security Audit**     | ubuntu-latest (Node 20.x)       | npm audit --audit-level=high (both workspaces)           |
-| **Container Security** | ubuntu-latest (main only)       | Docker build → Trivy vulnerability scan (CRITICAL, HIGH) |
-| **Commit Lint**        | ubuntu-latest (PRs only)        | commitlint (Conventional Commits)                        |
+| Job                    | Runs On                   | Steps                                                    |
+| ---------------------- | ------------------------- | -------------------------------------------------------- |
+| **Backend**            | ubuntu-latest (Node 24.x) | Install → Lint → Type Check → Test → Build               |
+| **Frontend**           | ubuntu-latest (Node 24.x) | Install → Lint → Type Check → Test → Build               |
+| **Security Audit**     | ubuntu-latest (Node 24.x) | npm audit, critical severity blocks (both workspaces)    |
+| **Container Security** | ubuntu-latest (main only) | Docker build → Trivy vulnerability scan (CRITICAL, HIGH) |
+| **Commit Lint**        | ubuntu-latest (PRs only)  | commitlint (Conventional Commits)                        |
 
 ### Triggers
 

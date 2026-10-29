@@ -13,7 +13,6 @@ import { AppError } from '../middleware/error';
 async function getMediaMeta(mediaId: string): Promise<{ url: string; mime: string } | null> {
   const token = env.META_WHATSAPP_TOKEN;
   if (!token) return null;
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(`https://graph.facebook.com/${graphVersion()}/${mediaId}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -49,7 +48,6 @@ export async function archiveInboundMedia(
     const meta = await getMediaMeta(mediaId);
     if (!meta) return null;
     const token = env.META_WHATSAPP_TOKEN as string;
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const media = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } });
     if (!media.ok) return null;
     const buf = Buffer.from(await media.arrayBuffer());
@@ -101,7 +99,6 @@ export async function streamMedia(mediaId: string, res: Response): Promise<void>
     return;
   }
   const token = env.META_WHATSAPP_TOKEN as string;
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const media = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } });
   if (!media.ok || !media.body) {
     res.status(502).json({ success: false, error: { message: 'Failed to fetch media' } });

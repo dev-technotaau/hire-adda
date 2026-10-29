@@ -19,9 +19,11 @@ jobs:
     # ("JavaScript heap out of memory", exit 134); every step gets headroom.
     env:
       NODE_OPTIONS: --max-old-space-size=6144
+    # The version the production images run (infra/docker/*.Dockerfile) and
+    # backend/.nvmrc pins. Keep all three in step.
     strategy:
       matrix:
-        node-version: [20.x, 22.x]
+        node-version: [24.x]
 
     steps:
       - uses: actions/checkout@v6
@@ -71,9 +73,10 @@ jobs:
     # Same headroom as the backend job: lint, tsc and next build grow with the app.
     env:
       NODE_OPTIONS: --max-old-space-size=6144
+    # Same version as the backend job and the production images.
     strategy:
       matrix:
-        node-version: [20.x, 22.x]
+        node-version: [24.x]
 
     steps:
       - uses: actions/checkout@v6
@@ -125,10 +128,10 @@ jobs:
       # blocks, and validates JSON syntax + @context + @type + required
       # fields + placeholder markers. Fails the build on any error.
       #
-      # Run only on the 20.x leg of the matrix — the output is identical
+      # Run only on the 24.x leg of the matrix — the output is identical
       # across Node versions and we don't need to re-pay the server-boot cost.
       - name: SEO — validate structured data
-        if: matrix.node-version == '20.x'
+        if: matrix.node-version == '24.x'
         working-directory: ./frontend
         run: |
           npm run start &
@@ -155,10 +158,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Use Node.js 20.x
+      - name: Use Node.js 24.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
 
       - name: Audit backend
         working-directory: ./backend
@@ -176,7 +179,7 @@ jobs:
 
       - name: Audit frontend
         working-directory: ./frontend
-        run: npm audit --audit-level=critical --production
+        run: npm audit --audit-level=critical --omit=dev
 
   # ─── Container Security ────────────────────────────────
   container-security:
@@ -233,10 +236,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Use Node.js 20.x
+      - name: Use Node.js 24.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: npm
 
       - name: Install commitlint

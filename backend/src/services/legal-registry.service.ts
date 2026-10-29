@@ -168,7 +168,6 @@ async function fetchFromCashfree(
     env.CASHFREE_VERIFICATION_ENV === 'sandbox'
       ? 'https://sandbox.cashfree.com/verification'
       : 'https://api.cashfree.com/verification';
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(`${base}/gstin`, {
     method: 'POST',
     headers: {
@@ -244,7 +243,6 @@ async function fetchFromCashfree(
  * isn't charged; a 502 is their upstream failing, safe to retry.
  */
 async function fetchFromGstinApi(gstin: string): Promise<FetchResult> {
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch(
     `https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}?include=profile`,
     {

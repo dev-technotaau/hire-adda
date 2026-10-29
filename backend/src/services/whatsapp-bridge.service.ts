@@ -30,7 +30,6 @@ export async function fanOutInboundToChatwoot(rawBody: Buffer): Promise<void> {
   const base = (env.CHATWOOT_BASE_URL ?? '').replace(/\/$/, '');
   const phone = env.CHATWOOT_INBOUND_PHONE ?? '';
   try {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     await fetch(`${base}/webhooks/whatsapp/${phone}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,3 @@
-/* eslint-disable n/no-unsupported-features/node-builtins -- fetch, Headers and Response are
-   stable from Node 20.18 (the image runs Node 24); this client is built on them. */
 import robotsParser from 'robots-parser';
 import { getDomain } from 'tldts';
 

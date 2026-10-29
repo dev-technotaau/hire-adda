@@ -113,7 +113,6 @@ async function accessToken(): Promise<string | null> {
     .createSign('RSA-SHA256')
     .update(unsigned)
     .sign(sa.private_key, 'base64url');
-  // eslint-disable-next-line n/no-unsupported-features/node-builtins
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -145,7 +144,6 @@ export async function flushGoogleIndexing(): Promise<{ sent: number; left: numbe
     if (!bearer) return { sent: 0, left: items.length };
     for (const item of items) {
       const [type, url] = item.split('|');
-      // eslint-disable-next-line n/no-unsupported-features/node-builtins
       const res = await fetch('https://indexing.googleapis.com/v3/urlNotifications:publish', {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },

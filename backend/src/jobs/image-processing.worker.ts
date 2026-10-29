@@ -33,7 +33,6 @@ export function createImageProcessingWorker(): Worker<ImageJobData> {
 
             // Download the original image
             const response = await Promise.race([
-              // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fetch is stable in Node 20.18
               fetch(imageUrl),
               new Promise<never>((_resolve, reject) =>
                 setTimeout(() => reject(new Error('Image download timeout after 30s')), 30_000)

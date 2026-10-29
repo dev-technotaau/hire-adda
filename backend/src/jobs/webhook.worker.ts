@@ -46,7 +46,6 @@ export function createWebhookWorker(): Worker<WebhookJobData> {
           let error: string | undefined;
 
           try {
-            // eslint-disable-next-line n/no-unsupported-features/node-builtins
             const response = await fetch(url, {
               method: 'POST',
               headers: {
@@ -56,7 +55,7 @@ export function createWebhookWorker(): Worker<WebhookJobData> {
                 'x-webhook-delivery': job.id || '',
               },
               body,
-              signal: AbortSignal.timeout(10000), // eslint-disable-line n/no-unsupported-features/node-builtins
+              signal: AbortSignal.timeout(10000),
             });
 
             statusCode = response.status;

@@ -1,6 +1,6 @@
 # ============================================================
 # Backend API — Argo Rollout (Canary with Prometheus analysis)
-# Express 5 + Node 20 + BullMQ workers + Socket.IO
+# Express 5 + Node 24 + BullMQ workers + Socket.IO
 # ============================================================
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout

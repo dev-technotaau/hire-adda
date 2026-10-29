@@ -81,7 +81,6 @@ class NominatimProvider implements GeocodingProvider {
       addressdetails: '1',
     })}`;
 
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const response = await fetch(url, {
       headers: { 'User-Agent': this.userAgent },
     });
@@ -130,7 +129,6 @@ class GoogleProvider implements GeocodingProvider {
       key: this.apiKey,
     })}`;
 
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins
     const response = await fetch(url);
     if (!response.ok) {
       logger.error(`Google geocoding failed: ${response.status}`);
