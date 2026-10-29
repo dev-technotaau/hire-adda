@@ -25,6 +25,7 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { ticketService } from '@/services/ticket.service';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useUrlSearch } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { QUERY_KEYS } from '@/constants/config';
 import { SUPPORT_CATEGORIES, TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
@@ -276,7 +277,8 @@ export default function CannedRepliesPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canManage = can(PERM.SUPPORT_MACROS_MANAGE);
-  const [search, setSearch] = useState('');
+  // The search lives in the address, so coming back from a ticket keeps it
+  const [search, setSearch] = useUrlSearch('q');
   const [editing, setEditing] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 

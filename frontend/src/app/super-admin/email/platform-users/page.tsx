@@ -12,6 +12,13 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { showToast } from '@/components/ui/Toast';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
 import {
+  useUrlFlag,
+  useUrlList,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlSearch,
+} from '@/hooks/use-url-state';
+import {
   BulkBar,
   BulkButton,
   HeaderCheckbox,
@@ -22,11 +29,13 @@ const ROLES = ['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN'];
 
 export default function SuperAdminEmailPlatformUsersPage() {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [roles, setRoles] = useState<string[]>([]);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // The search, filters and page live in the address, so a reload or coming
+  // back keeps them
+  const [q, setQ] = useUrlSearch('q');
+  const [roles, setRoles] = useUrlList<string>('role', ROLES);
+  const [verifiedOnly, setVerifiedOnly] = useUrlFlag('verified');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [syncing, setSyncing] = useState(false);
   const [syncingSel, setSyncingSel] = useState(false);
   const [addToSetOpen, setAddToSetOpen] = useState(false);

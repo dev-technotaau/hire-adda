@@ -16,6 +16,7 @@ import {
   Loading,
   Notice,
   Pager,
+  PAGER_SIZES,
   SearchBox,
   Section,
   T,
@@ -28,7 +29,6 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
 import {
   CaseStatusBadge,
@@ -36,13 +36,15 @@ import {
   SeverityBadge,
 } from '@/components/company-integrity/admin/IntegrityBadges';
 import { PERM } from '@/constants/permissions';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { superAdminIntegrityService } from '@/services/company-integrity.service';
 import {
   CASE_KIND_LABEL,
@@ -166,21 +168,28 @@ const STATUS_TABS: Array<{ key: string; label: string; statuses: CaseStatus[] }>
   { key: 'dismissed', label: 'Dismissed', statuses: ['DISMISSED'] },
   { key: 'all', label: 'All', statuses: ['OPEN', 'RESOLVED', 'DISMISSED'] },
 ];
+const CASE_STATUS_KEYS = STATUS_TABS.map((s) => s.key);
+const SEVERITY_KEYS = ['', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+const CASE_KIND_KEYS = ['', ...Object.keys(CASE_KIND_LABEL)];
+const CASE_SOURCE_KEYS = ['', ...Object.keys(CASE_SOURCE_LABEL)];
+const CASE_ORDERS = ['severity', 'newest', 'oldest'] as const;
+type CaseOrder = (typeof CASE_ORDERS)[number];
 
 function CasesTab() {
   const { can } = useCan();
-  const [status, setStatus] = useState('open');
-  const [severity, setSeverity] = useState('');
-  const [kind, setKind] = useState('');
-  const [source, setSource] = useState('');
-  const [sort, setSort] = useState<'severity' | 'newest' | 'oldest'>('severity');
+  // Kept in the address (the search after a pause); switching the console
+  // tab starts the next one clean
+  const [status, setStatus] = useUrlParam<string>('status', 'open', CASE_STATUS_KEYS);
+  const [severity, setSeverity] = useUrlParam('severity', '', SEVERITY_KEYS);
+  const [kind, setKind] = useUrlParam('kind', '', CASE_KIND_KEYS);
+  const [source, setSource] = useUrlParam('source', '', CASE_SOURCE_KEYS);
+  const [sort, setSort] = useUrlParam<CaseOrder>('order', 'severity', CASE_ORDERS);
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(25);
+  const [columnSort, setColumnSort] = useUrlServerSort();
+  const [q, setQ, search] = useUrlSearch('q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 25, PAGER_SIZES);
   const [creating, setCreating] = useState(false);
-  const search = useDebounced(q);
   const statuses = STATUS_TABS.find((s) => s.key === status)?.statuses ?? ['OPEN'];
 
   const { data, isLoading, error } = useQuery({
@@ -371,7 +380,7 @@ function CasesTab() {
         <FilterSelect
           value={sort}
           onChange={(v) => {
-            setSort((v || 'severity') as 'severity' | 'newest' | 'oldest');
+            setSort((v || 'severity') as CaseOrder);
             setColumnSort(null);
           }}
           placeholder="Most severe first"
@@ -547,9 +556,13 @@ function CreateCaseModal({ onClose }: { onClose: () => void }) {
 function MatchesTab() {
   const { can } = useCan();
   const { act, busy } = useAct();
-  const [status, setStatus] = useState<'OPEN' | 'MERGED' | 'DISMISSED'>('OPEN');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [status, setStatus] = useUrlParam<'OPEN' | 'MERGED' | 'DISMISSED'>('status', 'OPEN', [
+    'OPEN',
+    'MERGED',
+    'DISMISSED',
+  ]);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [sort, setSort] = useUrlServerSort();
   const { data, isLoading, error } = useQuery({
     queryKey: ['xj', 'integrity', 'matches', { status, page, sort }],
     queryFn: () =>
@@ -782,16 +795,17 @@ const BLOCK_TYPES: Array<{ value: BlockType; label: string; hint: string }> = [
   { value: 'EMAIL', label: 'Email address', hint: 'One address' },
   { value: 'NAME', label: 'Company name', hint: 'Block it, or protect a brand (Review)' },
 ];
+const BLOCK_TYPE_KEYS = ['', ...BLOCK_TYPES.map((t) => t.value)];
 
 function BlocklistTab() {
   const { can } = useCan();
   const { act, busy } = useAct();
-  const [type, setType] = useState('');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
+  // Kept in the address (the search after a pause), like the cases
+  const [type, setType] = useUrlParam('type', '', BLOCK_TYPE_KEYS);
+  const [q, setQ, search] = useUrlSearch('q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('page', 1);
   const [adding, setAdding] = useState(false);
-  const [sort, setSort] = useState<ServerSort | null>(null);
-  const search = useDebounced(q);
+  const [sort, setSort] = useUrlServerSort();
   const { data, isLoading, error } = useQuery({
     queryKey: ['xj', 'integrity', 'blocklist', { type, search, page, sort }],
     queryFn: () =>

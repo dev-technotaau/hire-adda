@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Briefcase, Building2, Clock, MapPin, AlertCircle, Phone, Crown } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -19,6 +18,7 @@ import ExternalApplicationsList from '@/components/candidate/ExternalApplication
 import { showToast } from '@/components/ui/Toast';
 import { useAppliedJobs, useWithdrawApplication } from '@/hooks/use-jobs';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useUrlNumber, useUrlPageSize, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import { FEATURE_KEYS } from '@/types/entitlement';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
@@ -50,14 +50,22 @@ const statusTabs = [
   { key: 'ELSEWHERE', label: 'Applied elsewhere' },
 ];
 
+/** The open tab in the address, lower-case (`?tab=elsewhere`); "All" leaves it out. */
+const tabToUrl = (tab: string): UrlPatch => ({ tab: tab === 'ALL' ? null : tab.toLowerCase() });
+
 export default function ApplicationsPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
-  // ?tab=elsewhere opens "Applied elsewhere" (linked from external job pages).
-  const searchParams = useSearchParams();
-  const [statusFilter, setStatusFilter] = useState(
-    searchParams.get('tab') === 'elsewhere' ? 'ELSEWHERE' : 'ALL',
-  );
+  // The page is kept in the address as well (?page=, ?size=)
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.APPLICATIONS_PER_PAGE);
+  // ?tab=elsewhere opens "Applied elsewhere" (linked from external job pages);
+  // every tab is kept there, so a reload or Back reopens it.
+  const [statusFilter, setStatusFilter] = useUrlState({
+    read: (params) => {
+      const tab = params.get('tab')?.toUpperCase();
+      return statusTabs.some((t) => t.key === tab) ? (tab as string) : 'ALL';
+    },
+    write: tabToUrl,
+  });
   const elsewhere = statusFilter === 'ELSEWHERE';
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
 

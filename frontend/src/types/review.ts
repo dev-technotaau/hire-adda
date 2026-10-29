@@ -191,4 +191,6 @@ export interface ListReviewsParams {
   designation?: string;
   isDetailed?: boolean;
   status?: ReviewStatus | 'ALL';
+  /** One review by id (the employer and staff lists only), for a highlighted review. */
+  reviewId?: string;
 }

@@ -10,6 +10,7 @@ import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import RefundRequestPanel from '@/components/billing/RefundRequestPanel';
 import { useBillingAccess } from '@/hooks/use-billing-access';
+import { useListHref } from '@/hooks/use-url-state';
 import { orderService } from '@/services/order.service';
 import { formatPaise } from '@/types/billing';
 import { ROUTES } from '@/constants/routes';
@@ -45,6 +46,8 @@ export default function OrderDetailPage() {
   // On a company's team: paying, cancelling and buying need "Buy and manage plans"
   const billing = useBillingAccess();
   const params = useParams();
+  // "Back to orders" returns to the list as it was left
+  const ordersHref = useListHref('/billing/orders');
   const search = useSearchParams();
   const router = useRouter();
   const id = String(params?.id ?? '');
@@ -103,10 +106,7 @@ export default function OrderDetailPage() {
         <div className="mx-auto max-w-2xl px-4 py-12">
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Order not found.'}</p>
-            <Link
-              href="/billing/orders"
-              className="text-primary mt-4 inline-flex items-center gap-2"
-            >
+            <Link href={ordersHref} className="text-primary mt-4 inline-flex items-center gap-2">
               <ArrowLeft className="h-4 w-4" /> Back to orders
             </Link>
           </Card>
@@ -125,7 +125,7 @@ export default function OrderDetailPage() {
     <DashboardLayout>
       <div className="mx-auto max-w-4xl px-4 py-10">
         <Link
-          href="/billing/orders"
+          href={ordersHref}
           className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
         >
           <ArrowLeft className="h-4 w-4" /> Back to orders

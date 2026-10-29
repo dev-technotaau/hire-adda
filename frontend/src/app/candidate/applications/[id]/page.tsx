@@ -31,6 +31,7 @@ import RecruiterContactCard, {
 } from '@/components/jobs/RecruiterContactCard';
 import { useApplication, useWithdrawApplication } from '@/hooks/use-jobs';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useListHref } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS } from '@/constants/config';
 import { FEATURE_KEYS } from '@/types/entitlement';
@@ -79,6 +80,8 @@ function canWithdraw(status: string): boolean {
 export default function CandidateApplicationDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to applications" returns to the list as it was left
+  const applicationsHref = useListHref(ROUTES.CANDIDATE.APPLICATIONS);
   const { data, isLoading, error } = useApplication(id);
   const withdrawMutation = useWithdrawApplication();
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -132,10 +135,7 @@ export default function CandidateApplicationDetailPage() {
         {/* Header */}
         <div className="flex items-center gap-3">
           <Tooltip content="Back to applications">
-            <Link
-              href={ROUTES.CANDIDATE.APPLICATIONS}
-              className="rounded-lg p-2 hover:bg-[var(--bg-secondary)]"
-            >
+            <Link href={applicationsHref} className="rounded-lg p-2 hover:bg-[var(--bg-secondary)]">
               <ArrowLeft className="h-5 w-5 text-[var(--text-muted)]" />
             </Link>
           </Tooltip>
@@ -414,7 +414,7 @@ export default function CandidateApplicationDetailPage() {
                     Withdraw Application
                   </Button>
                 )}
-                <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
+                <Link href={applicationsHref}>
                   <Button variant="outline" className="w-full" tooltip="Back to applications list">
                     Back to Applications
                   </Button>

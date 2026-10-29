@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Tooltip from '@/components/ui/Tooltip';
+import { useUrlSearch } from '@/hooks/use-url-state';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 
@@ -26,7 +27,8 @@ export default function EmailTemplatesPage() {
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [testEmail, setTestEmail] = useState('');
   const [testSent, setTestSent] = useState(false);
-  const [filter, setFilter] = useState('');
+  // Kept in the address, so a reload or coming back keeps the search
+  const [filter, setFilter] = useUrlSearch('q', { delay: 300 });
 
   const { data: templatesData, isLoading } = useQuery({
     queryKey: ['admin', 'email-templates'],

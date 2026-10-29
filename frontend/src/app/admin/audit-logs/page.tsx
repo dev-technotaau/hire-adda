@@ -15,13 +15,16 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
 import { adminService } from '@/services/admin.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { formatDate } from '@/lib/utils';
 import type { AuditLog, AuditLogFilters } from '@/types/admin';
 
@@ -184,18 +187,22 @@ const entityOptions = [
   { value: 'EmployerTeamMember', label: 'Team Seat' },
   { value: 'AssistedHiringRequest', label: 'Assisted Hiring Request' },
 ];
+const ACTION_VALUES = actionOptions.map((o) => o.value);
+const ENTITY_VALUES = entityOptions.map((o) => o.value);
 
 export default function AuditLogsPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.AUDIT_LOGS_PER_PAGE);
-  const [action, setAction] = useState('');
-  const [entity, setEntity] = useState('');
-  const [performedBy, setPerformedBy] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  // The log's filters, sort and page are kept in the address, so a reload or
+  // coming back finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.AUDIT_LOGS_PER_PAGE);
+  const [action, setAction] = useUrlParam('action', '', ACTION_VALUES);
+  const [entity, setEntity] = useUrlParam('entity', '', ENTITY_VALUES);
+  const [performedBy, setPerformedBy] = useUrlSearch('by');
+  const [startDate, setStartDate] = useUrlDate('from');
+  const [endDate, setEndDate] = useUrlDate('to');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [detailsModal, setDetailsModal] = useState<AuditLog | null>(null);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort();
 
   const filters: AuditLogFilters = {
     page,

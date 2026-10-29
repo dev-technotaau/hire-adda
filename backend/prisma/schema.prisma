@@ -838,6 +838,9 @@ model CompanyProfile {
   logoVariants    Json? // { thumbnail, small, medium, original } URLs
   coverImage      String? // Banner image (Cloudinary URL)
   coverVariants   Json? // { thumbnail, small, medium, original } URLs
+  /// External jobs engine: where an unclaimed profile's logo came from and how
+  /// its cover was made (ingest/companies/branding.ts). Null until branded
+  externalBranding Json?
   companyVideoUrl String? // Company intro/culture video URL
   industry        String?
   subIndustry     String? // e.g., "SaaS", "Payments", "Cloud Infrastructure"

@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { setOpenConv } from '@/lib/wa-open-conv';
 import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import Pagination from '@/components/ui/Pagination';
 import type { WaPlatformUser } from '@/types/whatsapp';
 
@@ -38,6 +39,7 @@ const ROLE_STYLE: Record<string, string> = {
   ADMIN: 'bg-amber-100 text-amber-700',
   SUPER_ADMIN: 'bg-emerald-100 text-emerald-700',
 };
+const ROLE_VALUES = ROLE_OPTIONS.map((o) => o.value);
 
 function displayName(u: WaPlatformUser): string {
   return `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.email;
@@ -45,10 +47,12 @@ function displayName(u: WaPlatformUser): string {
 
 export default function SuperAdminWhatsappPlatformUsersPage() {
   const router = useRouter();
-  const [search, setSearch] = useState('');
-  const [role, setRole] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // Search, filter and page live in the address (the search after a pause),
+  // so a reload or coming back finds the list as it was left
+  const [search, setSearch] = useUrlSearch('q');
+  const [role, setRole] = useUrlParam('role', '', ROLE_VALUES);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [messaging, setMessaging] = useState<WaPlatformUser | null>(null);
 
   const { data, isLoading } = useQuery({

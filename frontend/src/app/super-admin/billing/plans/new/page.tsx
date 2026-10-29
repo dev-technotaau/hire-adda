@@ -11,6 +11,7 @@ import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { Plan, AdminPlan } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 // Admins reach this page when granted 'billing.plans.create'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -28,6 +29,8 @@ const CATEGORIES = [
 const CYCLES = ['ONE_TIME', 'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'CUSTOM'] as const;
 
 export default function NewPlanPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/plans');
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,10 +76,7 @@ export default function NewPlanPage() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.create">
       <div className="mx-auto max-w-3xl px-6 py-8">
         <BillingNav active="plans" />
-        <Link
-          href="/super-admin/billing/plans"
-          className="text-primary mt-6 inline-flex items-center gap-2 text-sm"
-        >
+        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
           <ArrowLeft className="h-4 w-4" /> Back to plans
         </Link>
         <h1 className="mt-4 mb-6 text-3xl font-bold text-[var(--text)]">Create plan</h1>
@@ -231,7 +231,7 @@ export default function NewPlanPage() {
             >
               Create plan (DRAFT)
             </Button>
-            <Link href="/super-admin/billing/plans">
+            <Link href={listHref}>
               <Button variant="outline">Cancel</Button>
             </Link>
           </div>

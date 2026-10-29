@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import {
   Bell,
@@ -27,6 +26,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import HandledNote from '@/components/notifications/HandledNote';
 import { useNotifications, useMarkAsRead, useMarkAllAsRead } from '@/hooks/use-notifications';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { PAGINATION } from '@/constants/config';
@@ -92,11 +92,20 @@ const SUPER_ADMIN_CATEGORY_TABS: TabDef[] = [
   { key: 'CAT:review_auto_flagged', label: 'Auto-flagged reviews', icon: ShieldAlert },
   ASSISTED_HIRING_TAB,
 ];
+/** Every tab any role can see; the address may only pick one of these. */
+const ALL_TAB_KEYS = [
+  ...COMMON_TABS,
+  ...CANDIDATE_CATEGORY_TABS,
+  ...EMPLOYER_CATEGORY_TABS,
+  ...SUPER_ADMIN_CATEGORY_TABS,
+  ...TYPE_TABS,
+].map((t) => t.key);
 
 export default function NotificationsPage() {
-  const [filter, setFilter] = useState('ALL');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.NOTIFICATIONS_PER_PAGE);
+  // The tab and page live in the address, so a reload or Back keeps them
+  const [filter, setFilter] = useUrlParam<string>('tab', 'ALL', ALL_TAB_KEYS);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.NOTIFICATIONS_PER_PAGE);
   const role = useAuthStore((s) => s.user?.role);
 
   // Role-aware tab list — candidates see follow-related categories;

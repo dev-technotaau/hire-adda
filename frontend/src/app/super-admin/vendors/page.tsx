@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Building2, ArrowRight, BadgeCheck, EyeOff, Star, Mail } from 'lucide-react';
@@ -13,23 +12,28 @@ import EmptyState from '@/components/ui/EmptyState';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 
 type FilterTrio = 'any' | 'yes' | 'no';
+const TRIO: readonly FilterTrio[] = ['any', 'yes', 'no'];
 
 export default function SuperAdminVendorsPage() {
-  const [query, setQuery] = useState('');
-  const [verified, setVerified] = useState<FilterTrio>('any');
-  const [pub, setPub] = useState<FilterTrio>('any');
-  const [activeSub, setActiveSub] = useState<FilterTrio>('any');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // Search, filters, sort and page live in the address, so a reload or coming
+  // back from a vendor finds the list as it was left
+  const [query, setQuery] = useUrlSearch('q');
+  const [verified, setVerified] = useUrlParam<FilterTrio>('verified', 'any', TRIO);
+  const [pub, setPub] = useUrlParam<FilterTrio>('public', 'any', TRIO);
+  const [activeSub, setActiveSub] = useUrlParam<FilterTrio>('subscribed', 'any', TRIO);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 25);
+  const [sort, setSort] = useUrlServerSort();
 
   const trio = (v: FilterTrio): boolean | undefined =>
     v === 'yes' ? true : v === 'no' ? false : undefined;

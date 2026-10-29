@@ -14,6 +14,7 @@ import { useResourceLock } from '@/hooks/use-resource-lock';
 import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 // Admins reach this page when granted 'billing.plans.edit'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -21,6 +22,8 @@ import { formatPaise, type AdminPlan } from '@/types/billing';
 const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 export default function EditPlanPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/plans');
   const params = useParams();
   const router = useRouter();
   const id = String(params?.id ?? '');
@@ -151,7 +154,7 @@ export default function EditPlanPage() {
             through every field's onChange. */}
         <div onFocusCapture={() => claimEdit()}>
           <Link
-            href="/super-admin/billing/plans"
+            href={listHref}
             className="text-primary mt-6 inline-flex items-center gap-2 text-sm"
           >
             <ArrowLeft className="h-4 w-4" /> Back to plans
@@ -290,7 +293,7 @@ export default function EditPlanPage() {
               >
                 Save
               </Button>
-              <Link href="/super-admin/billing/plans">
+              <Link href={listHref}>
                 <Button variant="outline">Cancel</Button>
               </Link>
             </div>

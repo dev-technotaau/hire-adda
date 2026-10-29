@@ -206,6 +206,9 @@ export function sanitiseCompanyForPublic(company: any): any {
     integrityUpdatedAt: _integrityAt,
     integrityUpdatedBy: _integrityBy,
     integrityPrevPublic: _integrityPrev,
+    // Where the external jobs engine got the logo, its record ids, and the
+    // super-admin who removed or replaced an image (ingest/companies/branding.ts)
+    externalBranding: _branding,
     ...safe
   } = company;
   return safe;

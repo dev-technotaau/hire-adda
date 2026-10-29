@@ -31,6 +31,13 @@ import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { JOB_STATUS_LABELS } from '@/constants/enums';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+} from '@/hooks/use-url-state';
 import { formatDate, jobPostedAt } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 import Tooltip from '@/components/ui/Tooltip';
@@ -44,6 +51,7 @@ const statusOptions = [
   { value: 'DRAFT', label: 'Draft' },
   { value: 'EXPIRED', label: 'Expired' },
 ];
+const STATUS_VALUES = statusOptions.map((o) => o.value);
 
 const getStatusBadgeVariant = (status: string): BadgeVariant => {
   switch (status) {
@@ -64,12 +72,14 @@ const getStatusBadgeVariant = (status: string): BadgeVariant => {
 
 export default function JobModerationPage() {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [keyword, setKeyword] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  // The list's search, filters and page are kept in the address, so a reload
+  // or coming back from a job finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [keyword, setKeyword] = useUrlSearch('q');
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', STATUS_VALUES);
+  const [dateFrom, setDateFrom] = useUrlDate('from');
+  const [dateTo, setDateTo] = useUrlDate('to');
 
   // Modals
   const [rejectTarget, setRejectTarget] = useState<any>(null);

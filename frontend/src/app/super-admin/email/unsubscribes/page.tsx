@@ -13,11 +13,13 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   BulkBar,
   BulkButton,
@@ -30,11 +32,13 @@ const METHOD_OPTIONS = ['link', 'one_click', 'reply_stop', 'manual'] as const;
 
 export default function SuperAdminEmailUnsubscribesPage() {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [method, setMethod] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // Search, filter, sort and page live in the address, so a reload or coming
+  // back finds the list as it was left
+  const [q, setQ] = useUrlSearch('q');
+  const [method, setMethod] = useUrlParam<string>('method', '', ['', ...METHOD_OPTIONS]);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
+  const [sort, setSort] = useUrlServerSort();
   const sel = useBulkSelect();
   const [confirmResubscribe, setConfirmResubscribe] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

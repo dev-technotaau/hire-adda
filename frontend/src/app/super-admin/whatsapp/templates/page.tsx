@@ -20,6 +20,7 @@ import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import Pagination from '@/components/ui/Pagination';
 import TemplateBuilder from '@/components/super-admin/whatsapp/TemplateBuilder';
 import type {
@@ -35,6 +36,7 @@ const CATEGORY_OPTIONS = [
   { value: 'MARKETING', label: 'Marketing (promotional)' },
   { value: 'AUTHENTICATION', label: 'Authentication (OTP)' },
 ];
+const CATEGORY_VALUES = ['', ...CATEGORY_OPTIONS.map((o) => o.value)];
 
 const STATUS_STYLE: Record<WaTemplateStatus, string> = {
   APPROVED: 'bg-emerald-100 text-emerald-700',
@@ -239,10 +241,12 @@ export default function SuperAdminWhatsappTemplatesPage() {
   const qc = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [analyticsFor, setAnalyticsFor] = useState<WaTemplate | null>(null);
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // Search, filter and page live in the address (the search after a pause),
+  // so a reload or coming back finds the list as it was left
+  const [search, setSearch] = useUrlSearch('q');
+  const [categoryFilter, setCategoryFilter] = useUrlParam('category', '', CATEGORY_VALUES);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 20);
 
   const { data, isLoading } = useQuery({
     queryKey: ['wa-templates', search, categoryFilter, page, limit],

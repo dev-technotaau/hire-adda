@@ -2,6 +2,13 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, RotateCcw, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -9,12 +16,12 @@ import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
-import type { BoardStatus } from '@/types/external-jobs';
 import {
   CountTabs,
   Field,
   FilterSelect,
   Pager,
+  PAGER_SIZES,
   SearchBox,
   T,
   T_DATA_TABLE,
@@ -26,15 +33,9 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
 import { BoardsPanel } from '@/components/super-admin/external-jobs/BoardsPanel';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 /**
  * Boards across every multi-board source (free-routes §4.7): the candidate
@@ -42,10 +43,7 @@ import {
  */
 export default function BoardsPage() {
   const params = useSearchParams();
-  const [tab, setTab] = useState<'boards' | 'seeds'>(
-    params.get('tab') === 'seeds' ? 'seeds' : 'boards',
-  );
-  const status = (params.get('status') as BoardStatus | null) ?? 'CANDIDATE';
+  const [tab, setTab] = useUrlParam<'boards' | 'seeds'>('tab', 'boards', ['boards', 'seeds']);
   const sourceId = params.get('sourceId') ?? undefined;
   return (
     <XjPage
@@ -65,7 +63,8 @@ export default function BoardsPage() {
         sourceId ? (
           <BoardsPanel sourceId={sourceId} initialStatus="ALL" />
         ) : (
-          <BoardsPanel initialStatus={status} />
+          // ?status= deep links are read by the panel itself
+          <BoardsPanel initialStatus="CANDIDATE" />
         )
       ) : (
         <SeedsPanel />
@@ -75,14 +74,15 @@ export default function BoardsPage() {
 }
 
 function SeedsPanel() {
-  const [q, setQ] = useState('');
-  const [found, setFound] = useState('');
-  const [origin, setOrigin] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // Kept in the address under seeds.* (the boards tab keeps its own), the
+  // search after a pause
+  const [q, setQ, query] = useUrlSearch('seeds.q', { delay: 350 });
+  const [found, setFound] = useUrlParam('seeds.found', '', ['', 'ats', 'none', 'jobboards']);
+  const [origin, setOrigin] = useUrlParam('seeds.origin', '');
+  const [page, setPage] = useUrlNumber('seeds.page', 1);
+  const [limit, setLimit] = useUrlPageSize('seeds.size', 50, PAGER_SIZES);
   const [adding, setAdding] = useState(false);
-  const [sort, setSort] = useState<ServerSort | null>(null);
-  const query = useDebounced(q);
+  const [sort, setSort] = useUrlServerSort('seeds.sort');
   const { act, busy } = useAct();
   const { can } = useCan();
   const canEdit = can(PERM.EXTERNAL_JOBS_BOARDS_EDIT);

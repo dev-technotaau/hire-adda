@@ -5,6 +5,7 @@ import { Save, Undo2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import { FUNCTIONAL_AREA_LABELS, JOB_TYPE_LABELS } from '@/constants/enums';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { cn } from '@/lib/utils';
 import type {
   FieldPolicy,
@@ -410,6 +411,7 @@ export const POLICY_SECTIONS: Array<{
     ],
   },
 ];
+const SECTION_KEYS = POLICY_SECTIONS.map((s) => s.key);
 
 // ── Path helpers ─────────────────────────────────────────────────────────
 
@@ -495,7 +497,8 @@ export function PolicyEditor({
 }) {
   const initial = useMemo(() => (value ?? {}) as Obj, [value]);
   const [draft, setDraft] = useState<Obj>(initial);
-  const [section, setSection] = useState<SectionKey>('permissions');
+  // The open section is the page's second tab level, kept in the address (?sub=)
+  const [section, setSection] = useUrlParam<SectionKey>('sub', 'permissions', SECTION_KEYS);
   // A saved policy comes back as a new value: start the draft from it.
   const [base, setBase] = useState(initial);
   if (base !== initial) {

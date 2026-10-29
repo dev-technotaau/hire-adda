@@ -22,6 +22,7 @@ import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import Can from '@/components/common/Can';
 import { showToast } from '@/components/ui/Toast';
 import { PERM } from '@/constants/permissions';
@@ -55,6 +56,11 @@ const STATUS_OPTIONS = [
   { value: 'APPROVED', label: 'Approved' },
   { value: 'REJECTED', label: 'Declined' },
   { value: 'CANCELLED', label: 'Withdrawn' },
+];
+/** '' is "All statuses" (an empty ?status=); no key is the default, pending. */
+const STATUS_VALUES: Array<RefundRequestStatus | ''> = [
+  '',
+  ...STATUS_OPTIONS.map((o) => o.value as RefundRequestStatus),
 ];
 
 function fullName(u: { firstName: string | null; lastName: string | null; email: string }): string {
@@ -122,9 +128,14 @@ export default function SuperAdminRefundRequests() {
   const [items, setItems] = useState<AdminRefundRequestRow[]>([]);
   const [total, setTotal] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
-  const [status, setStatus] = useState<RefundRequestStatus | ''>('PENDING');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(25);
+  // The filter and page live in the address, so a reload or coming back keeps them
+  const [status, setStatus] = useUrlParam<RefundRequestStatus | ''>(
+    'status',
+    'PENDING',
+    STATUS_VALUES,
+  );
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 25);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

@@ -28,6 +28,7 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import type { EmailSubscribeStatus } from '@/types/email';
+import { useListHref } from '@/hooks/use-url-state';
 
 const SUBSCRIBE_STATUSES: EmailSubscribeStatus[] = [
   'SUBSCRIBED',
@@ -75,6 +76,8 @@ function stringifyValue(value: unknown): string {
 }
 
 export default function SuperAdminEmailContactDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref(ROUTES.SUPER_ADMIN.EMAIL_CONTACTS);
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
 
@@ -180,7 +183,7 @@ export default function SuperAdminEmailContactDetailPage() {
     >
       <div className="space-y-4">
         <Link
-          href={ROUTES.SUPER_ADMIN.EMAIL_CONTACTS}
+          href={listHref}
           className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
         >
           <ArrowLeft className="h-4 w-4" /> Back to contacts

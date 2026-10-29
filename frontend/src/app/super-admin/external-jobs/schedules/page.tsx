@@ -8,6 +8,7 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { ROUTES } from '@/constants/routes';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { Operation, ScheduleOperation } from '@/types/external-jobs';
@@ -55,7 +56,10 @@ export default function SchedulesPage() {
   const [sourceId, setSourceId] = useState('');
   const [operation, setOperation] = useState('');
   const [days, setDays] = useState(7);
-  const [view, setView] = useState<'operations' | 'calendar'>('operations');
+  const [view, setView] = useUrlParam<'operations' | 'calendar'>('tab', 'operations', [
+    'operations',
+    'calendar',
+  ]);
   const [editing, setEditing] = useState<ScheduleOperation | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const routeOptions = useRouteOptions();

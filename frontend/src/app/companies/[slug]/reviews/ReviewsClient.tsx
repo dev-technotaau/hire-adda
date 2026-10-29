@@ -21,6 +21,7 @@ import ReviewStatModal from '@/components/reviews/ReviewStatModal';
 import ReviewFiltersBar from '@/components/reviews/ReviewFiltersBar';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import Pagination from '@/components/ui/Pagination';
+import { useRememberAddress } from '@/hooks/use-url-state';
 import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import { companyReviewService } from '@/services/company-review.service';
@@ -75,6 +76,8 @@ export default function ReviewsClient({
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Remember the chip, sort and page for the review form's "Back to reviews"
+  useRememberAddress();
 
   const chip = parseChip(searchParams?.get('chip'));
   const sort = parseSort(searchParams?.get('sort'));

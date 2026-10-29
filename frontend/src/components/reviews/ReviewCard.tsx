@@ -129,7 +129,8 @@ export default function ReviewCard({
       id={`review-${review.id}`}
       className={cn(
         'relative rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5',
-        highlight && 'ring-2 ring-[var(--primary)]',
+        // Scrolled to below the sticky header, not under it
+        highlight && 'scroll-mt-24 ring-2 ring-[var(--primary)]',
       )}
     >
       {/* Top-right badges */}

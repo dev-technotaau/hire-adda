@@ -58,6 +58,8 @@ export interface IngestRequest {
   retries?: number;
   /** A super-admin's per-host rate for this operation (requests a minute) */
   ratePerMinute?: number | null;
+  /** Keep the raw bytes in `data` (an image); `body` is still the text */
+  binary?: boolean;
 }
 
 export interface IngestResponse {
@@ -66,6 +68,8 @@ export interface IngestResponse {
   /** The URL finally fetched, after redirects */
   url: string;
   body: string;
+  /** The raw bytes, when the request asked for `binary` */
+  data?: Buffer;
   bytes: number;
   headers?: Headers;
   etag?: string | null;
@@ -137,7 +141,7 @@ class Semaphore {
 async function readCapped(
   res: Response,
   maxBytes: number
-): Promise<{ text: string; truncated: boolean; bytes: number }> {
+): Promise<{ text: string; truncated: boolean; bytes: number; buffer?: Buffer }> {
   if (!res.body) return { text: '', truncated: false, bytes: 0 };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -152,7 +156,8 @@ async function readCapped(
     }
     chunks.push(value);
   }
-  return { text: Buffer.concat(chunks).toString('utf8'), truncated: false, bytes };
+  const buffer = Buffer.concat(chunks);
+  return { text: buffer.toString('utf8'), truncated: false, bytes, buffer };
 }
 
 export class IngestHttpClient {
@@ -454,7 +459,7 @@ export class IngestHttpClient {
         };
       }
 
-      let read: { text: string; truncated: boolean; bytes: number };
+      let read: { text: string; truncated: boolean; bytes: number; buffer?: Buffer };
       try {
         read =
           res.status >= 300 && res.status < 400
@@ -563,6 +568,7 @@ export class IngestHttpClient {
         status: res.status,
         url,
         body: read.text,
+        data: options.binary ? read.buffer : undefined,
         bytes: read.bytes,
         headers: res.headers,
         etag,

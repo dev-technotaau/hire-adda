@@ -23,7 +23,8 @@ import { useUIStore } from '@/store/ui.store';
  *   · Opens expanded, then auto-collapses after 10s.
  *   · Collapsed it is a slim tab flush with the bottom edge, carrying a live
  *     pulse so it keeps drawing the eye.
- *   · Hovering the collapsed tab re-opens it; leaving collapses it again.
+ *   · Clicking the collapsed tab re-opens it; moving the pointer off collapses
+ *     it again. Hovering alone doesn't open it.
  *   · An explicit chevron button collapses it while expanded.
  *
  * WHY THE MODULE-LEVEL `introPlayed` FLAG
@@ -210,10 +211,16 @@ export default function WhatsAppChannelCta() {
          folds the same channel invite into the bottom-RIGHT floating button as
          a menu plus a slide-out teaser pill. Tablet and desktop keep this
          drawer and every behaviour documented above, unchanged. */
-      className="fixed bottom-0 left-6 z-40 hidden w-[19.5rem] max-w-[calc(100vw-3rem)] pb-[env(safe-area-inset-bottom)] md:block print:hidden"
+      /* `pointer-events-none` — this box stays as tall as the OPEN drawer even
+         while the panel is slid down, so its empty top would otherwise sit over
+         the page and swallow clicks above the collapsed tab. The sliding panel
+         turns events back on (`pointer-events-auto`), and its mouse events
+         still reach the enter/leave handlers below. */
+      className="pointer-events-none fixed bottom-0 left-6 z-40 hidden w-[19.5rem] max-w-[calc(100vw-3rem)] pb-[env(safe-area-inset-bottom)] md:block print:hidden"
       onMouseEnter={() => {
+        // Hover only records the pointer, for the intro timer and the close
+        // below. Opening takes a click on the tab (the chevron button).
         hoveringRef.current = true;
-        setExpanded(true);
       }}
       onMouseLeave={() => {
         hoveringRef.current = false;
@@ -224,7 +231,7 @@ export default function WhatsAppChannelCta() {
     >
       <div
         className={cn(
-          'origin-bottom transition-transform duration-500 ease-out motion-reduce:transition-none',
+          'pointer-events-auto origin-bottom transition-transform duration-500 ease-out motion-reduce:transition-none',
         )}
         style={{ transform: expanded ? 'translateY(0)' : `translateY(calc(100% - ${TAB_HEIGHT}))` }}
       >
@@ -234,7 +241,7 @@ export default function WhatsAppChannelCta() {
                 survives on screen. With the handle last it slid off with the
                 rest and left nothing visible. ── */}
           <div
-            className="flex items-center gap-2.5 border-b border-[#dcf0e5] bg-gradient-to-r from-[#f2fbf6] to-white px-4"
+            className="relative flex items-center gap-2.5 border-b border-[#dcf0e5] bg-gradient-to-r from-[#f2fbf6] to-white px-4"
             style={{ height: TAB_HEIGHT }}
           >
             <span className="relative flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[#25D366]">
@@ -252,7 +259,8 @@ export default function WhatsAppChannelCta() {
               Join WhatsApp Channel
             </span>
             {/* Doubles as the collapse control while open and the expand
-                control on touch devices, which never fire hover. */}
+                control while collapsed. Collapsed, its `::after` stretches over
+                the whole tab, so a click anywhere on the tab opens the drawer. */}
             <button
               type="button"
               onClick={expanded ? collapseNow : () => setExpanded(true)}
@@ -260,7 +268,10 @@ export default function WhatsAppChannelCta() {
                 expanded ? 'Minimise WhatsApp channel invite' : 'Open WhatsApp channel invite'
               }
               aria-expanded={expanded}
-              className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full text-[#128C7E] transition-colors hover:bg-[#dcf6e6] hover:text-[#075E54]"
+              className={cn(
+                'inline-flex h-7 w-7 flex-none items-center justify-center rounded-full text-[#128C7E] transition-colors hover:bg-[#dcf6e6] hover:text-[#075E54]',
+                !expanded && 'after:absolute after:inset-0',
+              )}
             >
               {expanded ? (
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />

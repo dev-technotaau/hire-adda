@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, AlertCircle, Clock, Filter } from 'lucide-react';
 import Card from '@/components/ui/Card';
@@ -11,6 +10,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Pagination from '@/components/ui/Pagination';
 import Select from '@/components/ui/Select';
 import { adminPermissionService } from '@/services/admin-permission.service';
+import { useUrlFlag, useUrlNumber, useUrlParam } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +20,7 @@ const WINDOWS = [
   { value: '168', label: 'Last 7 days' },
   { value: '720', label: 'Last 30 days' },
 ];
+const WINDOW_VALUES = WINDOWS.map((w) => w.value);
 
 /**
  * The cross-admin activity feed.
@@ -35,10 +36,12 @@ const WINDOWS = [
  * grouping is meaningful and ids don't leak into a high-volume table.
  */
 export default function ActivityTab() {
-  const [hours, setHours] = useState('24');
-  const [page, setPage] = useState(1);
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const [domain, setDomain] = useState('');
+  // Kept in the address under activity.* (the other tabs keep their own), so
+  // a reload keeps the filters and page
+  const [hours, setHours] = useUrlParam('activity.window', '24', WINDOW_VALUES);
+  const [page, setPage] = useUrlNumber('activity.page', 1);
+  const [errorsOnly, setErrorsOnly] = useUrlFlag('activity.errors');
+  const [domain, setDomain] = useUrlParam('activity.area', '');
 
   const { data: stats } = useQuery({
     queryKey: ['admin-control', 'activity-stats', hours],

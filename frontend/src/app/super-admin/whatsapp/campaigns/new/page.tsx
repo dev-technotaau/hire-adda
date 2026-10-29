@@ -22,6 +22,7 @@ import CampaignVariantBuilder, {
 } from '@/components/super-admin/whatsapp/CampaignVariantBuilder';
 import type { WaTemplate, WaSequenceStep } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
+import { useListHref } from '@/hooks/use-url-state';
 
 type CampaignType = 'BROADCAST' | 'SEQUENCE';
 
@@ -51,6 +52,8 @@ function bodyVarCount(t?: WaTemplate | null): number {
 }
 
 export default function NewCampaignPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref(ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS);
   const router = useRouter();
   const [campaignType, setCampaignType] = useState<CampaignType>('BROADCAST');
   const [name, setName] = useState('');
@@ -249,7 +252,7 @@ export default function NewCampaignPage() {
     >
       <div className="space-y-6">
         <Link
-          href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS}
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
         >
           <ArrowLeft className="h-4 w-4" /> Back to campaigns

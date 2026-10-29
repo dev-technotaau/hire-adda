@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -28,12 +27,14 @@ import {
   type SaTeamRow,
   type SaTeamSort,
 } from '@/services/super-admin-teams.service';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import { ROLE_LABEL, type TeamRole } from '@/constants/team-permissions';
 
@@ -59,13 +60,23 @@ const ROLE_ORDER: TeamRole[] = [
 ];
 
 export default function SuperAdminTeamsPage() {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<SaTeamFilter>('all');
-  const [sort, setSort] = useState<SaTeamSort>('recent');
+  // Search, filter, sort and page live in the address, so a reload or coming
+  // back from a team finds the list as it was left
+  const [query, setQuery] = useUrlSearch('q');
+  const [filter, setFilter] = useUrlParam<SaTeamFilter>(
+    'filter',
+    'all',
+    FILTERS.map((f) => f.key),
+  );
+  const [sort, setSort] = useUrlParam<SaTeamSort>(
+    'order',
+    'recent',
+    SORTS.map((s) => s.value as SaTeamSort),
+  );
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [columnSort, setColumnSort] = useUrlServerSort();
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 25);
 
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin', 'teams', { query, filter, sort, columnSort, page, pageSize }],

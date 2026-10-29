@@ -6,7 +6,8 @@ import { AppError } from '../../middleware/error';
 import { addCompanyAlias, createUnclaimedCompany } from '../companies/resolve';
 import { normaliseCompanyName } from '../pipeline/dedupe-keys';
 import { effectivePublishMode } from '../runner/context';
-import { normalisedOf, publishExisting, rejectRecord, rehostLogo } from '../warehouse/actions';
+import { normalisedOf, publishExisting, rejectRecord } from '../warehouse/actions';
+import { brandNewCompany } from '../companies/branding';
 import { reprocessRecords } from '../warehouse/edit';
 import { topUnmapped } from './rules';
 import { countsBy, pageArgs, paged, tableSort } from './util';
@@ -155,13 +156,20 @@ export async function decideCompany(
       name,
       domain: job.companyDomain,
       website: job.companyWebsite,
-      logo: await rehostLogo(job.companyLogoUrl),
       industry: job.companyIndustry ?? job.industry,
       companySize: job.companySize,
       city: job.city,
       state: job.region,
       sourceKey: link.source.key,
       boardKey: link.board?.boardKey ?? null,
+    });
+    // Its logo where the record's source allows one, and its cover (companies/branding.ts).
+    await brandNewCompany(companyId, {
+      id: link.id,
+      sourceId: link.sourceId,
+      boardId: link.boardId,
+      sourceUrl: link.sourceUrl,
+      normalised: link.normalised,
     });
   }
   if (link.board) {

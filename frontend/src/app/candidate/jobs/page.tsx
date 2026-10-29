@@ -70,6 +70,7 @@ import {
 } from '@/hooks/use-field-history';
 import { useAuthStore } from '@/store/auth.store';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useRememberAddress } from '@/hooks/use-url-state';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { savedSearchService } from '@/services/saved-search.service';
 import { candidateService } from '@/services/candidate.service';
@@ -513,6 +514,8 @@ function filtersToSearchParams(filters: JobSearchFilters, postedDays: string): U
 export default function JobSearchPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  // The search lives in the address; remember it for the job page's "Back to Jobs"
+  useRememberAddress();
   const { hasFeature } = useEntitlements();
   const upgrade = useUpgradeModal();
   const isPremiumCandidate = hasFeature('feature.candidate_top_visibility');

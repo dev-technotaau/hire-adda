@@ -14,6 +14,7 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminSettlementDetail {
   id: string;
@@ -95,6 +96,8 @@ const TXN_COLUMNS: DataTableColumn<SettlementTxn>[] = [
 ];
 
 export default function SuperAdminSettlementDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/settlements');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [data, setData] = useState<AdminSettlementDetail | null>(null);
@@ -142,7 +145,7 @@ export default function SuperAdminSettlementDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Settlement not found.'}</p>
             <Link
-              href="/super-admin/billing/settlements"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -162,7 +165,7 @@ export default function SuperAdminSettlementDetailPage() {
         <BillingNav active="settlements" />
 
         <Link
-          href="/super-admin/billing/settlements"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All settlements

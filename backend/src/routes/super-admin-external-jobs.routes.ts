@@ -73,6 +73,7 @@ import {
 } from '../ingest/admin/notices';
 import {
   aliasCreateSchema,
+  brandingPartParams,
   companyFilterSchema,
   companyVisibilitySchema,
   matchDecisionSchema,
@@ -119,6 +120,13 @@ const boardParams = { params: z.object({ boardId: z.string().uuid() }) };
 const importUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024, files: 1 },
+});
+// A company's logo or cover (the bytes are checked again before upload)
+const brandingUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) =>
+    cb(null, /^image\/(png|jpe?g|webp|gif|svg\+xml)$/i.test(file.mimetype)),
 });
 
 // ── Overview and engine ─────────────────────────────────────────────────
@@ -757,6 +765,29 @@ router.post(
   validate({ ...idParams, body: mergeCompanySchema }),
   audit('COMPANY_MERGE', 'CompanyProfile'),
   ctrl.mergeCompany
+);
+// Logo and cover (ingest/companies/branding.ts)
+router.post(
+  '/companies/:id/branding/refetch',
+  P('companies.edit'),
+  validate(idParams),
+  audit('COMPANY_BRANDING_REFETCH', 'CompanyProfile'),
+  ctrl.refetchCompanyBranding
+);
+router.post(
+  '/companies/:id/branding/:part',
+  P('companies.edit'),
+  brandingUpload.single('file'),
+  validate({ params: brandingPartParams }),
+  audit('COMPANY_BRANDING_REPLACE', 'CompanyProfile'),
+  ctrl.replaceCompanyBranding
+);
+router.delete(
+  '/companies/:id/branding/:part',
+  P('companies.edit'),
+  validate({ params: brandingPartParams }),
+  audit('COMPANY_BRANDING_REMOVE', 'CompanyProfile'),
+  ctrl.removeCompanyBranding
 );
 
 // ── Rules ───────────────────────────────────────────────────────────────

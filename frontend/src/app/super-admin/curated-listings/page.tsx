@@ -38,12 +38,14 @@ import Modal from '@/components/ui/Modal';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Pagination from '@/components/ui/Pagination';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import {
   curatedAdminService,
   type CuratedListing,
@@ -96,14 +98,28 @@ function defaultDraft(): CuratedUpsertInput {
 export default function CuratedListingsAdminPage() {
   const qc = useQueryClient();
 
-  const [type, setType] = useState<CuratedType | ''>('');
-  const [isPublic, setIsPublic] = useState<'' | 'true' | 'false'>('');
-  const [isFeatured, setIsFeatured] = useState<'' | 'true' | 'false'>('');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
+  // Search, filters, sort and page live in the address, so a reload or coming
+  // back finds the list as it was left
+  const [type, setType] = useUrlParam<CuratedType | ''>(
+    'type',
+    '',
+    TYPE_OPTIONS.map((o) => o.value),
+  );
+  const [isPublic, setIsPublic] = useUrlParam<'' | 'true' | 'false'>('public', '', [
+    '',
+    'true',
+    'false',
+  ]);
+  const [isFeatured, setIsFeatured] = useUrlParam<'' | 'true' | 'false'>('featured', '', [
+    '',
+    'true',
+    'false',
+  ]);
+  const [q, setQ] = useUrlSearch('q');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 50);
   // Sorting by a column turns dragging off: rows are dragged in display order
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort();
 
   const [editing, setEditing] = useState<CuratedListing | null>(null);
   const [creating, setCreating] = useState(false);

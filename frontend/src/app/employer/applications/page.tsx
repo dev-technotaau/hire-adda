@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -55,6 +56,8 @@ const statusTabs = [
   { key: 'REJECTED', label: 'Rejected' },
   { key: 'HIRED', label: 'Hired' },
 ];
+const STATUS_KEYS = statusTabs.map((t) => t.key);
+const SORT_KEYS = ['newest', 'oldest', 'matchScore'] as const;
 
 interface StatusAction {
   label: string;
@@ -86,12 +89,20 @@ export default function EmployerApplicationsDashboard() {
   const queryClient = useQueryClient();
   // Moving applicants through the stages is "Manage applicants" on a team
   const canManageApplicants = useTeamContext().can('applications.manage');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'matchScore'>('newest');
+  // The tab, search, sort and page live in the address, so a reload or Back
+  // keeps them. The box holds what is typed until the search is submitted.
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.APPLICATIONS_PER_PAGE);
+  const [statusFilter, setStatusFilter] = useUrlParam<string>('tab', 'ALL', STATUS_KEYS);
+  const [searchQuery, setSearchQuery] = useUrlParam('q', '');
+  const [searchInput, setSearchInput] = useState(searchQuery);
+  const [shownQuery, setShownQuery] = useState(searchQuery);
+  if (searchQuery !== shownQuery) {
+    // The address changed the search (Back, or the sidebar link): show it
+    setShownQuery(searchQuery);
+    setSearchInput(searchQuery);
+  }
+  const [sortBy, setSortBy] = useUrlParam<(typeof SORT_KEYS)[number]>('sort', 'newest', SORT_KEYS);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 

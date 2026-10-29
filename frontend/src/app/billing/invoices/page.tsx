@@ -10,6 +10,7 @@ import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/ui/Pagination';
 import { invoiceService } from '@/services/invoice.service';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
 import type { Invoice, InvoicesListResponse, InvoiceStatus } from '@/types/invoice';
@@ -26,8 +27,9 @@ export default function InvoicesPage() {
   const [data, setData] = useState<InvoicesListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // The page lives in the address (?page=, ?size=), so coming back keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 20);
   const pricingHref = usePricingHref();
 
   useEffect(() => {

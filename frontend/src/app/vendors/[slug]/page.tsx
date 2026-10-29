@@ -31,8 +31,11 @@ import { vendorService } from '@/services/vendor.service';
 import { useAuth } from '@/hooks/use-auth';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
+import { useListHref } from '@/hooks/use-url-state';
 
 export default function VendorDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref(ROUTES.VENDORS_PUBLIC.LIST);
   const params = useParams();
   const slug = String(params?.slug ?? '');
   const { user } = useAuth();
@@ -123,7 +126,7 @@ export default function VendorDetailPage() {
             <Card padding="lg">
               <p className="text-sm text-[var(--text-muted)]">Vendor not found.</p>
               <Link
-                href={ROUTES.VENDORS_PUBLIC.LIST}
+                href={listHref}
                 className="text-primary mt-3 inline-flex items-center gap-1 text-sm hover:underline"
               >
                 <ArrowLeft className="h-4 w-4" /> Back to directory
@@ -146,7 +149,7 @@ export default function VendorDetailPage() {
       <div className="under-public-header bg-[var(--bg)] px-4 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <Link
-            href={ROUTES.VENDORS_PUBLIC.LIST}
+            href={listHref}
             className="text-primary mb-4 inline-flex items-center gap-1 text-sm hover:underline"
           >
             <ArrowLeft className="h-4 w-4" /> All vendors

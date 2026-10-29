@@ -13,7 +13,6 @@
  * URL-driven tab via ?tab=jobs|updates. Pagination per tab via ?page=N.
  */
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -42,6 +41,7 @@ import { isOptimisableImageHost } from '@/lib/image-host';
 import { companyFollowService } from '@/services/company-follow.service';
 import { showToast } from '@/components/ui/Toast';
 import { useNotifications, useMarkAsRead } from '@/hooks/use-notifications';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import type { Job } from '@/types/job';
 
@@ -54,6 +54,8 @@ const TAB_DEFS = [
 ];
 
 const PAGE_SIZE = 20;
+const COMPANY_SORTS = ['recent', 'name', 'open_jobs'] as const;
+type CompanySort = (typeof COMPANY_SORTS)[number];
 
 export default function CandidateFollowingPage() {
   const router = useRouter();
@@ -62,10 +64,14 @@ export default function CandidateFollowingPage() {
   const activeTab: FollowingTab = ['companies', 'jobs', 'updates'].includes(tabParam)
     ? tabParam
     : 'companies';
-  const [page, setPage] = useState(Math.max(1, Number(searchParams?.get('page') ?? '1') || 1));
+  // ?page= is kept for the open tab (a tab switch starts at page 1); each tab
+  // keeps its own search, sort and page size under its own keys
+  const [page, setPage] = useUrlNumber('page', 1);
 
   const handleTabChange = (next: string) => {
-    const params = new URLSearchParams(searchParams?.toString() ?? '');
+    // The live address: a search written a moment ago may not be in
+    // `searchParams` yet
+    const params = new URLSearchParams(window.location.search);
     if (next === 'companies') params.delete('tab');
     else params.set('tab', next);
     params.delete('page');
@@ -105,16 +111,13 @@ export default function CandidateFollowingPage() {
 // ─────────────────────────────────────────────────────────────────────
 function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: number) => void }) {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'recent' | 'name' | 'open_jobs'>('recent');
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   // Debounce the search input — 300ms is the sweet spot between
-  // responsiveness and not hammering the backend on every keystroke.
-  const [debouncedQ, setDebouncedQ] = useState('');
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQ(q.trim()), 300);
-    return () => window.clearTimeout(t);
-  }, [q]);
+  // responsiveness and not hammering the backend on every keystroke. The
+  // search, sort and page size live in the address, so coming back keeps them.
+  const [q, setQ, searchTerm] = useUrlSearch('companies.q', { delay: 300 });
+  const debouncedQ = searchTerm.trim();
+  const [sort, setSort] = useUrlParam<CompanySort>('companies.sort', 'recent', COMPANY_SORTS);
+  const [pageSize, setPageSize] = useUrlPageSize('companies.size', PAGE_SIZE);
 
   const { data, isLoading } = useQuery({
     queryKey: ['candidate-following', 'companies', page, pageSize, debouncedQ, sort],
@@ -330,7 +333,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
 // Jobs tab — aggregated job feed
 // ─────────────────────────────────────────────────────────────────────
 function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: number) => void }) {
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  const [pageSize, setPageSize] = useUrlPageSize('jobs.size', PAGE_SIZE);
   const { data, isLoading } = useQuery({
     queryKey: ['candidate-following', 'jobs', page, pageSize],
     queryFn: () => companyFollowService.listFollowedJobs(page, pageSize),
@@ -407,7 +410,7 @@ function JobsTab({ page, onPageChange }: { page: number; onPageChange: (n: numbe
 // Updates tab — notifications scoped to follow categories
 // ─────────────────────────────────────────────────────────────────────
 function UpdatesTab({ page, onPageChange }: { page: number; onPageChange: (n: number) => void }) {
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  const [pageSize, setPageSize] = useUrlPageSize('updates.size', PAGE_SIZE);
   const { data, isLoading } = useNotifications({
     page,
     limit: pageSize,

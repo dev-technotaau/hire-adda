@@ -8,12 +8,14 @@ import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminPaymentRow,
@@ -65,12 +67,14 @@ export default function SuperAdminTransactions() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const [status, setStatus] = useState<PaymentStatus | ''>('');
-  const [method, setMethod] = useState<PaymentMethod | ''>('');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // Search, filters, sort and page live in the address, so a reload or coming
+  // back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
+  const [status, setStatus] = useUrlParam<PaymentStatus | ''>('status', '', ['', ...STATUSES]);
+  const [method, setMethod] = useUrlParam<PaymentMethod | ''>('method', '', ['', ...METHODS]);
+  const [search, setSearch] = useUrlSearch('q');
+  const [sort, setSort] = useUrlServerSort();
 
   useEffect(() => {
     let active = true;

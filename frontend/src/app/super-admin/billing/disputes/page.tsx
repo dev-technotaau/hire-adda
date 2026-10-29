@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Pagination from '@/components/ui/Pagination';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminDispute,
@@ -30,8 +31,9 @@ export default function SuperAdminDisputes() {
   const [items, setItems] = useState<AdminDispute[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // The page lives in the address (?page=, ?size=), so a reload or coming back keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [total, setTotal] = useState(0);
 
   async function load() {

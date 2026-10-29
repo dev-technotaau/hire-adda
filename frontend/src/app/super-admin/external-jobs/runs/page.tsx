@@ -5,6 +5,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { Operation, RunStatus, Trigger } from '@/types/external-jobs';
@@ -23,6 +30,7 @@ import {
   fmtDuration,
   fmtNum,
   inputCls,
+  PAGER_SIZES,
   useRouteOptions,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
@@ -32,12 +40,7 @@ import {
   TRIGGER_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -53,21 +56,31 @@ const STATUS_TABS: Array<{ key: RunStatus | 'ALL'; label: string }> = [
   { key: 'ABORTED', label: 'Aborted' },
 ];
 
+const STATUS_KEYS = STATUS_TABS.map((t) => t.key);
+
 /** Run history, retries and suspect runs (master §9.15). */
 export default function RunsPage() {
   const params = useSearchParams();
-  const [status, setStatus] = useState<RunStatus | 'ALL'>('ALL');
-  const [suspectOpen, setSuspectOpen] = useState(params.get('suspect') === 'open');
-  const [routeId, setRouteId] = useState('');
-  const [sourceId, setSourceId] = useState(params.get('sourceId') ?? '');
-  const [operation, setOperation] = useState('');
-  const [trigger, setTrigger] = useState('');
-  const [dryRun, setDryRun] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  const [status, setStatus] = useUrlParam<RunStatus | 'ALL'>('tab', 'ALL', STATUS_KEYS);
+  // Every filter, the sort and the page live in the address (?suspect=open and
+  // ?sourceId= are linked from the overview and a source), so a reload or
+  // coming back from a run finds the list as it was left
+  const [suspect, setSuspect] = useUrlParam('suspect', '', ['', 'open']);
+  const suspectOpen = suspect === 'open';
+  const setSuspectOpen = (open: boolean) => setSuspect(open ? 'open' : '');
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [sourceId, setSourceId] = useUrlParam('sourceId', '');
+  const [operation, setOperation] = useUrlParam('operation', '', [
+    '',
+    ...Object.keys(OPERATION_LABEL),
+  ]);
+  const [trigger, setTrigger] = useUrlParam('trigger', '', ['', ...Object.keys(TRIGGER_LABEL)]);
+  const [dryRun, setDryRun] = useUrlParam('dryRun', '', ['', 'no', 'yes']);
+  const [from, setFrom] = useUrlDate('from');
+  const [to, setTo] = useUrlDate('to');
+  const [sort, setSort] = useUrlServerSort();
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
 

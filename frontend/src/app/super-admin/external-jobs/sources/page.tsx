@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, PlayCircle, Plus } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
+import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type {
   ActivateReadyResult,
@@ -30,7 +30,6 @@ import {
   fmtNum,
   useAct,
   useCan,
-  useDebounced,
   useRouteOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import {
@@ -47,13 +46,13 @@ const R = ROUTES.SUPER_ADMIN;
 
 /** Every source under every route (free-routes §3.13). */
 export default function SourcesPage() {
-  const params = useSearchParams();
-  const [routeId, setRouteId] = useState(params.get('routeId') ?? '');
-  const [status, setStatus] = useState(params.get('status') ?? '');
-  const [medium, setMedium] = useState('');
-  const [kind, setKind] = useState('');
-  const [q, setQ] = useState('');
-  const query = useDebounced(q);
+  // The filters and search live in the address (?routeId= and ?status= are
+  // linked from routes and the overview), so a reload or coming back keeps them
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [status, setStatus] = useUrlParam('status', '', ['', ...Object.keys(SOURCE_STATUS_LABEL)]);
+  const [medium, setMedium] = useUrlParam('medium', '', ['', ...Object.keys(MEDIUM_LABEL)]);
+  const [kind, setKind] = useUrlParam('kind', '');
+  const [q, setQ, query] = useUrlSearch('q', { delay: 350 });
   const routeOptions = useRouteOptions();
   const { can } = useCan();
   const { act, busy } = useAct();

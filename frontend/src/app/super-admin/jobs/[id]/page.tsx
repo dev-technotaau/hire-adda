@@ -49,6 +49,13 @@ import {
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
+import {
+  useListHref,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 
 import {
   JOB_STATUS_LABELS,
@@ -76,6 +83,7 @@ import type { AdminApplication, AuditLog } from '@/types/admin';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
+const TAB_KEYS: readonly TabKey[] = ['overview', 'requirements', 'applications', 'activity'];
 
 const statusBadgeMap: Record<string, BadgeVariant> = {
   OPEN: 'success',
@@ -95,21 +103,25 @@ const statusColorMap: Record<string, BadgeVariant> = {
 export default function SuperAdminJobDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to Jobs" returns to the list as it was left
+  const jobsHref = useListHref(ROUTES.SUPER_ADMIN.JOBS);
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
-  const [applicationsPage, setApplicationsPage] = useState(1);
-  const [applicationsPageSize, setApplicationsPageSize] = useState(20);
-  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
+  // Kept in the address (?tab=), so a reload or Back reopens the same tab
+  const [activeTab, setActiveTab] = useUrlParam<TabKey>('tab', 'overview', TAB_KEYS);
+  // Each tab's list keeps its page, size and sort in the address
+  const [applicationsPage, setApplicationsPage] = useUrlNumber('applications.page', 1);
+  const [applicationsPageSize, setApplicationsPageSize] = useUrlPageSize('applications.size', 20);
+  const [applicationsSort, setApplicationsSort] = useUrlServerSort('applications.sort');
   const { can } = usePermissions();
   // Applications are for staff with jobs.applications.view; a link to that
   // tab opens Overview for everyone else.
   const canViewApplications = can(PERM.JOBS_APPLICATIONS_VIEW);
   const shownTab: TabKey =
     activeTab === 'applications' && !canViewApplications ? 'overview' : activeTab;
-  const [activityPage, setActivityPage] = useState(1);
-  const [activityPageSize, setActivityPageSize] = useState(20);
+  const [activityPage, setActivityPage] = useUrlNumber('activity.page', 1);
+  const [activityPageSize, setActivityPageSize] = useUrlPageSize('activity.size', 20);
 
   // Modals
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -252,7 +264,7 @@ export default function SuperAdminJobDetailPage() {
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             The job you are looking for does not exist.
           </p>
-          <Link href={ROUTES.SUPER_ADMIN.JOBS} className="mt-4">
+          <Link href={jobsHref} className="mt-4">
             <Button
               variant="outline"
               size="sm"

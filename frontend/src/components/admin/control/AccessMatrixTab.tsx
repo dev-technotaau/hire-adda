@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Search, ShieldAlert, Users2, ExternalLink, Ban } from 'lucide-react';
@@ -11,6 +11,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import { adminPermissionService } from '@/services/admin-permission.service';
+import { useUrlSearch } from '@/hooks/use-url-state';
 import { roleColorClass } from '@/constants/permissions';
 import { flattenRegistry } from '@/types/permissions';
 import { cn } from '@/lib/utils';
@@ -28,8 +29,10 @@ import { cn } from '@/lib/utils';
  * answers the other real question: "which admins hold THIS permission?"
  */
 export default function AccessMatrixTab() {
-  const [search, setSearch] = useState('');
-  const [lookupKey, setLookupKey] = useState('');
+  // Both boxes are kept in the address under matrix.* (after a pause in
+  // typing), so a reload keeps them
+  const [search, setSearch] = useUrlSearch('matrix.q');
+  const [lookupKey, setLookupKey, lookupTerm] = useUrlSearch('matrix.key', { delay: 300 });
 
   const { data: matrix, isLoading } = useQuery({
     queryKey: ['admin-control', 'matrix'],
@@ -86,11 +89,7 @@ export default function AccessMatrixTab() {
 
   /* Typing `billing.refunds.process` fired 24 lookups, each a full resolve
      across every admin. Settle first, then ask once. */
-  const [debouncedKey, setDebouncedKey] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedKey(lookupKey.trim()), 300);
-    return () => clearTimeout(t);
-  }, [lookupKey]);
+  const debouncedKey = lookupTerm.trim();
 
   const lookupActive = debouncedKey.length > 2;
   const {

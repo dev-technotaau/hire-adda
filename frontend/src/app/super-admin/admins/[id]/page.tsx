@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ManagedEmailSection,
@@ -46,6 +46,7 @@ import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
 import { ROUTES } from '@/constants/routes';
+import { useListHref, useUrlParam } from '@/hooks/use-url-state';
 import { formatDate, formatRelativeDate } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
 import AdminPermissionsPanel from '@/components/admin/AdminPermissionsPanel';
@@ -53,10 +54,19 @@ import type { ApiError } from '@/types/api';
 import type { UserDetail, AuditLog, UserSession } from '@/types/admin';
 
 type TabKey = 'account' | 'activity' | 'sessions' | 'statistics' | 'permissions';
+const TAB_KEYS: readonly TabKey[] = [
+  'account',
+  'activity',
+  'sessions',
+  'statistics',
+  'permissions',
+];
 
 export default function AdminDetailPage() {
   const params = useParams();
   const router = useRouter();
+  // "Back" returns to the admin list as it was left
+  const adminsHref = useListHref(ROUTES.SUPER_ADMIN.ADMINS);
   const queryClient = useQueryClient();
   const id = params.id as string;
 
@@ -66,18 +76,9 @@ export default function AdminDetailPage() {
   };
 
   // `?tab=permissions` deep-links from the "Permissions" action in the
-  // admins list. Read once as the initial value rather than syncing on every
-  // render, so clicking another tab afterwards isn't undone by the URL.
-  const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<TabKey>(() => {
-    const requested = searchParams.get('tab');
-    return requested === 'permissions' ||
-      requested === 'activity' ||
-      requested === 'sessions' ||
-      requested === 'statistics'
-      ? requested
-      : 'account';
-  });
+  // admins list. The open tab is kept in the address, so a reload or Back
+  // reopens it.
+  const [activeTab, setActiveTab] = useUrlParam<TabKey>('tab', 'account', TAB_KEYS);
   const [activityPage, setActivityPage] = useState(1);
   const [activityLimit, setActivityLimit] = useState(20);
   const [showSuspendModal, setShowSuspendModal] = useState(false);
@@ -214,7 +215,7 @@ export default function AdminDetailPage() {
             </p>
             <Button
               className="mt-6"
-              onClick={() => router.push(ROUTES.SUPER_ADMIN.ADMINS)}
+              onClick={() => router.push(adminsHref)}
               tooltip="Return to admin list"
             >
               Back to Admins
@@ -299,7 +300,7 @@ export default function AdminDetailPage() {
                 variant="outline"
                 size="sm"
                 leftIcon={<ArrowLeft className="h-4 w-4" />}
-                onClick={() => router.push(ROUTES.SUPER_ADMIN.ADMINS)}
+                onClick={() => router.push(adminsHref)}
                 tooltip="Return to admin list"
               >
                 Back

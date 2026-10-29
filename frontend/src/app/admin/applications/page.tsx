@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, Search, Calendar } from 'lucide-react';
 import {
@@ -25,13 +24,16 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import { adminService } from '@/services/admin.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { formatDate } from '@/lib/utils';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
@@ -46,6 +48,7 @@ const statusOptions = [
   { value: 'REJECTED', label: 'Rejected' },
   { value: 'WITHDRAWN', label: 'Withdrawn' },
 ];
+const STATUS_VALUES = statusOptions.map((o) => o.value);
 
 const STATUS_LABELS: Record<string, string> = {
   APPLIED: 'Applied',
@@ -86,13 +89,15 @@ const PIE_COLORS = [
 ];
 
 export default function ApplicationMonitoringPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [keyword, setKeyword] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // The list's search, filters, sort and page are kept in the address, so a
+  // reload or coming back from an application finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [keyword, setKeyword] = useUrlSearch('q');
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', STATUS_VALUES);
+  const [dateFrom, setDateFrom] = useUrlDate('from');
+  const [dateTo, setDateTo] = useUrlDate('to');
+  const [sort, setSort] = useUrlServerSort();
 
   const filters: Record<string, string | number | undefined> = {
     keyword: keyword || undefined,

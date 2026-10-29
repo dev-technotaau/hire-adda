@@ -50,6 +50,7 @@ import {
 } from '@/types/hiring-enquiry';
 import type { CompanyCard as CompanyCardData } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
+import { useListHref } from '@/hooks/use-url-state';
 
 const STATUS_OPTIONS = Object.entries(ENQUIRY_STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -106,6 +107,8 @@ function companyFromEnquiry(e: HiringEnquiryDetail): CompanyCardData | null {
 }
 
 export default function HiringEnquiryDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref(ROUTES.SUPER_ADMIN.HIRING_ENQUIRIES);
   const params = useParams();
   const id = params.id as string;
   const queryClient = useQueryClient();
@@ -270,7 +273,7 @@ export default function HiringEnquiryDetailPage() {
       <div className="space-y-6">
         <div>
           <Link
-            href={ROUTES.SUPER_ADMIN.HIRING_ENQUIRIES}
+            href={listHref}
             className="hover:text-primary mb-3 inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)]"
           >
             <ArrowLeft className="h-4 w-4" /> All enquiries

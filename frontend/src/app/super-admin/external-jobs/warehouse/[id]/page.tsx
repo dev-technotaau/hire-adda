@@ -24,6 +24,7 @@ import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
+import { useUrlNumber, useUrlParam } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import { DataTable } from '@/components/ui/data-table';
@@ -70,6 +71,7 @@ import {
 const R = ROUTES.SUPER_ADMIN;
 
 type Tab = 'job' | 'edit' | 'versions' | 'decisions' | 'raw';
+const TABS: readonly Tab[] = ['job', 'edit', 'versions', 'decisions', 'raw'];
 
 /** One warehouse record: raw item, normalised job, versions, decisions, the live job (free-routes §3.14). */
 export default function RecordPage() {
@@ -78,7 +80,7 @@ export default function RecordPage() {
     queryKey: [XJ, 'record', id],
     queryFn: () => xjService.record(id),
   });
-  const [tab, setTab] = useState<Tab>('job');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'job', TABS);
   const [moving, setMoving] = useState(false);
   const [pinning, setPinning] = useState(false);
   const { act, busy } = useAct();
@@ -856,7 +858,8 @@ function EditTab({ d, canEdit, canLock }: { d: RecordDetail; canEdit: boolean; c
 }
 
 function VersionsTab({ d }: { d: RecordDetail }) {
-  const [page, setPage] = useState(1);
+  // Kept in the address, so a reload stays on the same page of versions
+  const [page, setPage] = useUrlNumber('versions.page', 1);
   const more = useQuery({
     queryKey: [XJ, 'record-versions', d.record.id, page],
     queryFn: () => xjService.recordVersions(d.record.id, { page, limit: 100 }),

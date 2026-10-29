@@ -51,6 +51,7 @@ import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { getGreeting, getDashboardSubtitle } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import Tooltip from '@/components/ui/Tooltip';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
@@ -119,9 +120,15 @@ export default function SuperAdminDashboard() {
   const queryClient = useQueryClient();
 
   // ── DLQ & Replay State ──
-  const [dlqPage, setDlqPage] = useState(1);
-  const [dlqLimit, setDlqLimit] = useState(10);
-  const [dlqFilter, setDlqFilter] = useState<'all' | 'pending' | 'replayed'>('all');
+  // The dead-letter list's filter and page live in the address (dlq.*), so a
+  // reload keeps them
+  const [dlqPage, setDlqPage] = useUrlNumber('dlq.page', 1);
+  const [dlqLimit, setDlqLimit] = useUrlPageSize('dlq.size', 10);
+  const [dlqFilter, setDlqFilter] = useUrlParam<'all' | 'pending' | 'replayed'>('dlq.show', 'all', [
+    'all',
+    'pending',
+    'replayed',
+  ]);
   const [replayStart, setReplayStart] = useState('');
   const [replayEnd, setReplayEnd] = useState('');
   const [replayEventTypes, setReplayEventTypes] = useState('');

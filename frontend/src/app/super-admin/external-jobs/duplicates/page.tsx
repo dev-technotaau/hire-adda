@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ROUTES } from '@/constants/routes';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { ClusterStatus, MatchType } from '@/types/external-jobs';
@@ -18,6 +18,7 @@ import {
   XJ,
   XjPage,
   fmtAgo,
+  PAGER_SIZES,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import {
@@ -25,12 +26,7 @@ import {
   MATCH_TYPE_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -41,16 +37,22 @@ const TABS: Array<{ key: ClusterStatus | 'ALL'; label: string }> = [
   { key: 'DISSOLVED', label: 'Dissolved' },
   { key: 'ALL', label: 'All' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 /** Duplicate clusters: only one copy of a job is ever public (free-routes §3.16). */
 export default function DuplicatesPage() {
-  const [status, setStatus] = useState<ClusterStatus | 'ALL'>('NEEDS_REVIEW');
-  const [matchType, setMatchType] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [native, setNative] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [status, setStatus] = useUrlParam<ClusterStatus | 'ALL'>('tab', 'NEEDS_REVIEW', TAB_KEYS);
+  // Filters, sort and page live in the address, so a reload or coming back
+  // finds the list as it was left
+  const [matchType, setMatchType] = useUrlParam('match', '', [
+    '',
+    ...Object.keys(MATCH_TYPE_LABEL),
+  ]);
+  const [sourceId, setSourceId] = useUrlParam('source', '');
+  const [native, setNative] = useUrlParam('native', '', ['', 'yes', 'no']);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
+  const [sort, setSort] = useUrlServerSort();
   const sourceOptions = useSourceOptions();
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'clusters', status, matchType, sourceId, native, page, limit, sort],

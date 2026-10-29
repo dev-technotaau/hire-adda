@@ -285,16 +285,25 @@ type PolicyOverrides = { [K in keyof SourcePolicy]?: Partial<SourcePolicy[K]> };
 
 const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
   // Public careers APIs: indexed, full text or a snippet as counsel decides
-  // (the global `publicApiFullText` switch; see applyLicenceCaps).
+  // (the global `publicApiFullText` switch; see applyLicenceCaps). The
+  // employer's logo is the one its own careers API or job pages publish
+  // (owner decision, 29 Oct 2026; ingest/companies/branding.ts).
   [JobSourceCategory.ATS_PUBLIC]: {
+    permissions: { ...BASE.permissions, allowLogo: true },
     quality: { minQualityScore: 40, scamWeight: 0.3 },
   },
   [JobSourceCategory.CAREERS_SITE]: {
+    permissions: { ...BASE.permissions, allowLogo: true },
     quality: { minQualityScore: 40, scamWeight: 0.3 },
   },
   // Partner programmes, employer and staffing feeds: licensed, weighted higher.
   [JobSourceCategory.ATS_PARTNER]: {
-    permissions: { ...BASE.permissions, allowIndexing: true, allowJobPostingMarkup: true },
+    permissions: {
+      ...BASE.permissions,
+      allowIndexing: true,
+      allowJobPostingMarkup: true,
+      allowLogo: true,
+    },
     caps: { maxActive: 25_000, maxNewPerDay: 10_000, perBoardMaxActive: 1_000 },
     expiry: {
       ...BASE.expiry,

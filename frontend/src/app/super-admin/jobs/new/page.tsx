@@ -27,6 +27,7 @@ import {
 } from '@/services/assisted-hiring.service';
 import { saRequestKey } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useListHref } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, EDUCATION_LEVEL_LABELS } from '@/constants/enums';
@@ -95,6 +96,8 @@ const textToHtml = (text: string) =>
 
 function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) {
   const router = useRouter();
+  // "Back to Jobs" returns to the list as it was left
+  const jobsHref = useListHref(ROUTES.SUPER_ADMIN.JOBS);
   const brief = assisted?.brief;
   const [company, setCompany] = useState<SuperAdminCompanyOption | null>(
     assisted?.company
@@ -186,11 +189,7 @@ function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) 
   return (
     <div className="space-y-6">
       <Link
-        href={
-          assisted
-            ? ROUTES.SUPER_ADMIN.ASSISTED_HIRING_DETAIL(assisted.id)
-            : ROUTES.SUPER_ADMIN.JOBS
-        }
+        href={assisted ? ROUTES.SUPER_ADMIN.ASSISTED_HIRING_DETAIL(assisted.id) : jobsHref}
         className="inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
       >
         <ArrowLeft className="h-4 w-4" />

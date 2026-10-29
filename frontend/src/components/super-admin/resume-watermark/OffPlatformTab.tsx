@@ -26,6 +26,7 @@ import Spinner from '@/components/ui/Spinner';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { showToast } from '@/components/ui/Toast';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
+import { useUrlNumber, useUrlPageSize, useUrlSearch } from '@/hooks/use-url-state';
 import {
   BulkBar,
   BulkButton,
@@ -45,9 +46,11 @@ const BULK_LIMIT = 100;
 
 export default function OffPlatformTab() {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // Kept in the address under off.* (the other tab keeps its own), so a
+  // reload or coming back keeps the search and page
+  const [q, setQ] = useUrlSearch('off.q');
+  const [page, setPage] = useUrlNumber('off.page', 1);
+  const [limit, setLimit] = useUrlPageSize('off.size', 20);
   const sel = useBulkSelect();
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());

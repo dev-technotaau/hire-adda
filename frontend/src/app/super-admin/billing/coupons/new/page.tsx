@@ -16,6 +16,7 @@ import {
   type CouponScope,
 } from '@/services/super-admin-billing.service';
 import type { AdminPlan } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 // Admins reach this page when granted 'billing.coupons.create'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -30,6 +31,8 @@ const ROLE_OPTIONS = [
 ] as const;
 
 export default function NewCouponPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/coupons');
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,10 +142,7 @@ export default function NewCouponPage() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.create">
       <div className="mx-auto max-w-3xl px-6 py-8">
         <BillingNav active="coupons" />
-        <Link
-          href="/super-admin/billing/coupons"
-          className="text-primary mt-6 inline-flex items-center gap-2 text-sm"
-        >
+        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
           <ArrowLeft className="h-4 w-4" /> Back to coupons
         </Link>
         <h1 className="mt-4 mb-6 text-3xl font-bold text-[var(--text)]">Create coupon</h1>
@@ -446,7 +446,7 @@ export default function NewCouponPage() {
             >
               Create coupon
             </Button>
-            <Link href="/super-admin/billing/coupons">
+            <Link href={listHref}>
               <Button variant="outline">Cancel</Button>
             </Link>
           </div>

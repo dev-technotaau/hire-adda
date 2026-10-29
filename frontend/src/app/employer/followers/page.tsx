@@ -9,11 +9,12 @@
  * gating). Followed-at timestamp surfaces freshness.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/hooks/use-socket';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { Users, Briefcase, MapPin, Building2, Sparkles } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -30,15 +31,13 @@ import { formatRelativeDate } from '@/lib/utils';
 const PAGE_SIZE = 20;
 
 export default function EmployerFollowersPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'recent' | 'name'>('recent');
-  const [debouncedQ, setDebouncedQ] = useState('');
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQ(q.trim()), 300);
-    return () => window.clearTimeout(t);
-  }, [q]);
+  // Search, sort and page live in the address (the search after a pause), so
+  // a reload or coming back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
+  const [q, setQ, searchTerm] = useUrlSearch('q', { delay: 300 });
+  const [sort, setSort] = useUrlParam<'recent' | 'name'>('order', 'recent', ['recent', 'name']);
+  const debouncedQ = searchTerm.trim();
 
   const { data, isLoading } = useQuery({
     queryKey: ['employer-followers', page, debouncedQ, sort, pageSize],

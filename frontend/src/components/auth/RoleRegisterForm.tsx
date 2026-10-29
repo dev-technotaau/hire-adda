@@ -145,6 +145,9 @@ export default function RoleRegisterForm({
     staleTime: 5 * 60 * 1000,
   });
   const inviteOpen = Boolean(inviteToken) && invitation?.status === 'PENDING';
+  // The cursor starts in the first field. An invitation link starts it in
+  // First Name: Company Name is hidden once an open invitation loads.
+  const companyNameFirst = activeTab === 'EMPLOYER' && !inviteToken;
   const [differentBusiness, setDifferentBusiness] = useState(false);
   const [linkUnclaimedIds, setLinkUnclaimedIds] = useState<string[]>([]);
 
@@ -508,6 +511,7 @@ export default function RoleRegisterForm({
                     leftIcon={<Building2 className="h-4 w-4" />}
                     error={errors.companyName?.message}
                     required
+                    autoFocus={companyNameFirst}
                     {...register('companyName')}
                   />
                 )}
@@ -519,7 +523,7 @@ export default function RoleRegisterForm({
                     leftIcon={<User className="h-4 w-4" />}
                     error={errors.firstName?.message}
                     required
-                    autoFocus
+                    autoFocus={!companyNameFirst}
                     {...register('firstName')}
                   />
                   <Input
@@ -748,6 +752,7 @@ export default function RoleRegisterForm({
                   }
                   error={errors.password?.message}
                   required
+                  autoFocus
                   {...register('password')}
                 />
                 <PasswordStrength password={password || ''} />
@@ -844,6 +849,7 @@ export default function RoleRegisterForm({
                     onChange={setOtp}
                     onComplete={handleOtpVerify}
                     length={otpConfig.LENGTH}
+                    autoFocus
                   />
 
                   <Button

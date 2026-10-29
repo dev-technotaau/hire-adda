@@ -34,6 +34,7 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
+import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import {
   BulkBar,
   BulkButton,
@@ -75,9 +76,17 @@ const isComplexHtml = (h: string) => /<table|<img|<!doctype|<html[\s>]|style=/i.
 export default function SuperAdminEmailTemplatesPage() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Partial<EmailTemplate> | null>(null);
-  const [q, setQ] = useState('');
-  const [category, setCategory] = useState<'' | EmailTemplateCategory>('');
-  const [status, setStatus] = useState<'' | EmailTemplateStatus>('');
+  // The search and filters live in the address, so a reload or coming back
+  // keeps them
+  const [q, setQ] = useUrlSearch('q');
+  const [category, setCategory] = useUrlParam<'' | EmailTemplateCategory>('category', '', [
+    '',
+    ...CATEGORIES,
+  ]);
+  const [status, setStatus] = useUrlParam<'' | EmailTemplateStatus>('status', '', [
+    '',
+    ...STATUSES,
+  ]);
   const [cloningId, setCloningId] = useState<string | null>(null);
   const sel = useBulkSelect();
   const [confirmDelete, setConfirmDelete] = useState(false);

@@ -42,7 +42,7 @@ const TOP_COUPON_COLUMNS: DataTableColumn<TopCouponRow>[] = [
     cellClassName: 'py-2.5 pr-3 font-mono text-xs',
     cell: (c) => (
       <Link
-        href={`/super-admin/billing/coupons?search=${encodeURIComponent(c.code)}`}
+        href={`/super-admin/billing/coupons?q=${encodeURIComponent(c.code)}`}
         className="text-blue-600 hover:underline"
       >
         {c.code}

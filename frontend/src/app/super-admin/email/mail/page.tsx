@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { useSocket } from '@/hooks/use-socket';
+import { useUrlParam, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import { mailboxService } from '@/services/mailbox.service';
 import type { MailAccount, MailDetail, MailAddress } from '@/types/email-mailbox';
 import MailSidebar from '@/components/super-admin/email/mail/MailSidebar';
@@ -24,6 +25,12 @@ import type {
 const LIMIT = 50;
 // Gentle fallback poll — real-time IMAP IDLE push (socket) is the primary signal.
 const POLL_MS = 90_000;
+
+/** The picked account and folder in the address (?account=, ?folder=); none is the default. */
+const accountToUrl = (id: string | null): UrlPatch => ({ account: id });
+const folderToUrl = (path: string | null): UrlPatch => ({ folder: path });
+const MAIL_VIEWS: readonly MailView[] = ['threads', 'messages'];
+const MAIL_FILTERS: readonly MailFilter[] = ['all', 'unread', 'flagged'];
 
 function fmtAddr(a: MailAddress | null | undefined): string {
   if (!a) return '';
@@ -68,11 +75,20 @@ export default function SuperAdminWebmailPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
 
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
-  const [view, setView] = useState<MailView>('threads');
-  const [filter, setFilter] = useState<MailFilter>('all');
-  const [search, setSearch] = useState('');
+  // The account, folder, view, filter and search live in the address, so a
+  // reload opens the mailbox where it was. The page isn't kept: it starts at 1
+  // whenever the folder (still loading on a reload) changes.
+  const [selectedAccountId, setSelectedAccountId] = useUrlState<string | null>({
+    read: (params) => params.get('account'),
+    write: accountToUrl,
+  });
+  const [selectedFolder, setSelectedFolder] = useUrlState<string | null>({
+    read: (params) => params.get('folder'),
+    write: folderToUrl,
+  });
+  const [view, setView] = useUrlParam<MailView>('view', 'threads', MAIL_VIEWS);
+  const [filter, setFilter] = useUrlParam<MailFilter>('filter', 'all', MAIL_FILTERS);
+  const [search, setSearch] = useUrlParam('q', '');
   const [page, setPage] = useState(1);
   const [activeUid, setActiveUid] = useState<number | null>(null);
   const [selectedUids, setSelectedUids] = useState<number[]>([]);

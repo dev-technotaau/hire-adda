@@ -482,6 +482,27 @@ export const setCompanyVisibility = wrap(async (req, res) =>
 export const mergeCompany = wrap(async (req, res) =>
   ok(res, await companies.mergeCompany(id(req), req.body, actor(req)))
 );
+export const refetchCompanyBranding = wrap(async (req, res) =>
+  ok(res, await companies.refetchCompanyBranding(id(req)))
+);
+export const removeCompanyBranding = wrap(async (req, res) =>
+  ok(
+    res,
+    await companies.removeCompanyBranding(id(req), id(req, 'part') as 'logo' | 'cover', actor(req))
+  )
+);
+export const replaceCompanyBranding = wrap(async (req, res) => {
+  if (!req.file) throw new AppError('Attach the image', 400);
+  ok(
+    res,
+    await companies.replaceCompanyBranding(
+      id(req),
+      id(req, 'part') as 'logo' | 'cover',
+      req.file,
+      actor(req)
+    )
+  );
+});
 export const listMatches = wrap(async (req, res) =>
   ok(res, await companies.listRegistrationMatches(q(req)))
 );

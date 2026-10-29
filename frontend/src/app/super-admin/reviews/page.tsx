@@ -12,7 +12,7 @@
  * audit-logged on the backend with the action label
  * `MODERATE_COMPANY_REVIEW_<ACTION>`.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -27,6 +27,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Can from '@/components/common/Can';
 import { PERM } from '@/constants/permissions';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Tabs from '@/components/ui/Tabs';
 import Pagination from '@/components/ui/Pagination';
@@ -67,9 +68,13 @@ export default function SuperAdminReviewsPage() {
   const searchParams = useSearchParams();
   const initialTab = (searchParams?.get('tab') as TabKey | null) ?? 'flagged';
   const [tab, setTab] = useState<TabKey>(initialTab);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
-  const [q, setQ] = useState('');
+  // The search and page live in the address too (the search after a pause)
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
+  const [q, setQ] = useUrlSearch('q');
+  // ?focus= (from a "Review auto-flagged" notification) highlights that review:
+  // where it is in the list on this page, or pinned above the list otherwise
+  const [focusId, setFocusId] = useUrlParam('focus', '');
   const [moderateTarget, setModerateTarget] = useState<{
     id: string;
     action: ModerationAction;
@@ -90,6 +95,25 @@ export default function SuperAdminReviewsPage() {
   const total = data?.pagination.total ?? 0;
   const totalPages = data?.pagination.totalPages ?? 0;
 
+  const focusInList = focusId !== '' && items.some((r) => r.id === focusId);
+  const { data: focusList } = useQuery({
+    queryKey: ['super-admin', 'reviews', 'focus', focusId],
+    queryFn: () => companyReviewService.listAdmin({ tab: 'all', reviewId: focusId, limit: 1 }),
+    enabled: focusId !== '' && !isLoading && !focusInList,
+  });
+  const pinned = focusInList ? undefined : focusList?.items.find((r) => r.id === focusId);
+  // Deleted for good since: say so rather than show nothing
+  const focusGone = focusId !== '' && !focusInList && focusList !== undefined && !pinned;
+
+  // Bring the highlighted review into view once, when it first shows
+  const focusShown = focusInList || pinned !== undefined;
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    if (!focusShown || scrolledTo.current === focusId) return;
+    scrolledTo.current = focusId;
+    document.getElementById(`review-${focusId}`)?.scrollIntoView({ behavior: 'smooth' });
+  }, [focusId, focusShown]);
+
   const appOrigin =
     typeof window !== 'undefined'
       ? window.location.origin
@@ -99,8 +123,12 @@ export default function SuperAdminReviewsPage() {
     const tabKey = t as TabKey;
     setTab(tabKey);
     setPage(1);
-    const params = new URLSearchParams(searchParams?.toString() ?? '');
+    // The live address: a search written a moment ago may not be in
+    // `searchParams` yet
+    const params = new URLSearchParams(window.location.search);
     params.set('tab', tabKey);
+    // A new tab starts at its first page
+    params.delete('page');
     router.push(`?${params.toString()}`, { scroll: false });
   }
 
@@ -113,6 +141,34 @@ export default function SuperAdminReviewsPage() {
             Approve, flag, reject, or delete company reviews. Every action is audit-logged.
           </p>
         </header>
+
+        {/* The review a notification pointed to, when it isn't on this page of the list */}
+        {(pinned || focusGone) && (
+          <section aria-label="The review from your notification" className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium text-[var(--text)]">
+                {pinned
+                  ? 'The review from your notification'
+                  : 'The review from your notification is no longer available.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFocusId('')}
+                className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                Dismiss
+              </button>
+            </div>
+            {pinned && (
+              <AdminReviewRow
+                review={pinned}
+                appOrigin={appOrigin}
+                highlight
+                onModerate={(action) => setModerateTarget({ id: pinned.id, action })}
+              />
+            )}
+          </section>
+        )}
 
         <Tabs tabs={TAB_LABELS} activeTab={tab} onChange={handleTabChange} />
 
@@ -160,6 +216,7 @@ export default function SuperAdminReviewsPage() {
                 key={review.id}
                 review={review}
                 appOrigin={appOrigin}
+                highlight={review.id === focusId}
                 onModerate={(action) => setModerateTarget({ id: review.id, action })}
               />
             ))}
@@ -191,10 +248,13 @@ export default function SuperAdminReviewsPage() {
 function AdminReviewRow({
   review,
   appOrigin,
+  highlight,
   onModerate,
 }: {
   review: AdminReview;
   appOrigin: string;
+  /** The review a notification pointed to */
+  highlight?: boolean;
   onModerate: (action: ModerationAction) => void;
 }) {
   const status = STATUS_VARIANT[review.status];
@@ -230,6 +290,7 @@ function AdminReviewRow({
       </div>
       <ReviewCard
         review={review}
+        highlight={highlight}
         shareUrl={`${appOrigin}${reviewsHref}`}
         showCompany={
           review.company

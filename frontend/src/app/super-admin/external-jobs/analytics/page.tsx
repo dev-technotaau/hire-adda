@@ -19,6 +19,7 @@ import { ArrowDownRight, ArrowUpRight, Download, Minus } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { PERM } from '@/constants/permissions';
 import { FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
+import { useUrlDate, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import type {
@@ -90,16 +91,30 @@ type Preset = '7' | '30' | '90' | 'custom';
 
 /** The full analytics page (free-routes §3.17): every section, filters, comparison, export. */
 export default function AnalyticsPage() {
-  const [preset, setPreset] = useState<Preset>('30');
-  const [from, setFrom] = useState(daysBefore(istToday(), 29));
-  const [to, setTo] = useState(istToday());
-  const [routeId, setRouteId] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [boardId, setBoardId] = useState('');
-  const [medium, setMedium] = useState('');
-  const [city, setCity] = useState('');
-  const [category, setCategory] = useState('');
-  const [compare, setCompare] = useState(true);
+  // The range and filters live in the address, so a reload or coming back
+  // keeps them. A preset's dates always count back from today; only custom
+  // dates are kept as picked.
+  const [preset, setPreset] = useUrlParam<Preset>('range', '30', ['7', '30', '90', 'custom']);
+  const [customFrom, setFrom] = useUrlDate('from');
+  const [customTo, setTo] = useUrlDate('to');
+  const today = istToday();
+  const from =
+    preset === 'custom'
+      ? customFrom || daysBefore(today, 29)
+      : daysBefore(today, Number(preset) - 1);
+  const to = preset === 'custom' ? customTo || today : today;
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [sourceId, setSourceId] = useUrlParam('sourceId', '');
+  const [boardId, setBoardId] = useUrlParam('boardId', '');
+  const [medium, setMedium] = useUrlParam('medium', '', ['', ...Object.keys(MEDIUM_LABEL)]);
+  const [city, setCity] = useUrlSearch('city');
+  const [category, setCategory] = useUrlParam('category', '', [
+    '',
+    ...Object.keys(FUNCTIONAL_AREA_LABELS),
+  ]);
+  const [compareParam, setCompareParam] = useUrlParam('compare', 'yes', ['yes', 'no']);
+  const compare = compareParam === 'yes';
+  const setCompare = (on: boolean) => setCompareParam(on ? 'yes' : 'no');
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
   // A source's boards (one employer account each), once a source is picked.

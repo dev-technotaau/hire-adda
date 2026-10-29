@@ -89,6 +89,15 @@ function parseEnum<T extends string>(value: unknown, allowed: readonly T[]): T |
   return (allowed as readonly string[]).includes(s) ? (s as T) : undefined;
 }
 
+/**
+ * `?reviewId=` — one review, for a notification's highlighted review. Only
+ * the employer and staff lists take it, and it narrows what they could list
+ * anyway. A malformed id matches nothing rather than being ignored.
+ */
+function parseReviewId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 64) : undefined;
+}
+
 function commonListFilters(req: Request): svc.ListReviewsFilters {
   return {
     page: intOr(req.query.page, 1),
@@ -421,6 +430,7 @@ export const listEmployerReviews = async (req: Request, res: Response, next: Nex
     const result = await svc.listEmployerReviews(employerUserId, {
       ...filters,
       status: status ?? 'ALL',
+      reviewId: parseReviewId(req.query.reviewId),
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
@@ -495,6 +505,7 @@ export const listSuperAdminReviews = async (req: Request, res: Response, next: N
       tab,
       status,
       q,
+      reviewId: parseReviewId(req.query.reviewId),
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {

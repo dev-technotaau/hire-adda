@@ -27,6 +27,7 @@ import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService, type VendorLead, type VendorLeadStatus } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 
@@ -37,14 +38,16 @@ const TABS: { key: VendorLeadStatus | 'ALL'; label: string }[] = [
   { key: 'ACCEPTED', label: 'Accepted' },
   { key: 'DECLINED', label: 'Declined' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 export default function VendorLeadsPage() {
   const queryClient = useQueryClient();
   const { hasFeature, isLoading: entLoading } = useEntitlements();
   const hasAccess = hasFeature('feature.vendor_leads');
-  const [filter, setFilter] = useState<VendorLeadStatus | 'ALL'>('ALL');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  const [filter, setFilter] = useUrlParam<VendorLeadStatus | 'ALL'>('tab', 'ALL', TAB_KEYS);
+  // The page is kept in the address as well (?page=, ?size=)
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [responding, setResponding] = useState<VendorLead | null>(null);
   const [responseText, setResponseText] = useState('');
   const [pendingAction, setPendingAction] = useState<'RESPONDED' | 'ACCEPTED' | 'DECLINED' | null>(

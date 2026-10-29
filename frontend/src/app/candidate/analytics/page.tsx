@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -38,6 +38,7 @@ import BarChart from '@/components/charts/BarChart';
 import PieChart from '@/components/charts/PieChart';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
+import { useUrlDate, useUrlParam, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 
 const groupByOptions = [
   { value: 'day', label: 'Day' },
@@ -117,6 +118,11 @@ const DATE_PRESETS = [
   { key: 'quarter', label: 'This Quarter' },
   { key: 'year', label: 'This Year' },
 ];
+const PRESET_KEYS = DATE_PRESETS.map((p) => p.key);
+type GroupBy = 'day' | 'week' | 'month';
+const GROUP_BY_KEYS: readonly GroupBy[] = ['day', 'week', 'month'];
+/** A preset in the address (?range=); none means the dates are as picked. */
+const presetToUrl = (preset: string | null): UrlPatch => ({ range: preset });
 
 function computeDelta(current: number, previous: number): number {
   if (previous === 0) return current > 0 ? 100 : 0;
@@ -136,15 +142,24 @@ function formatSalary(n: number): string {
 }
 
 export default function CandidateAnalyticsPage() {
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [groupBy, setGroupBy] = useState<'day' | 'week' | 'month'>('week');
-  const [activePreset, setActivePreset] = useState<string | null>(null);
+  // The date range and grouping live in the address, so a reload or coming
+  // back keeps them. A preset (?range=) counts back from today each time it is
+  // opened; picked dates (?from=, ?to=) stay as picked.
+  const [activePreset, setActivePreset] = useUrlState<string | null>({
+    read: (params) => PRESET_KEYS.find((k) => k === params.get('range')) ?? null,
+    write: presetToUrl,
+  });
+  const [pickedStart, setStartDate] = useUrlDate('from');
+  const [pickedEnd, setEndDate] = useUrlDate('to');
+  const presetRange = activePreset ? getDatePresetRange(activePreset) : null;
+  const startDate = presetRange?.start ?? pickedStart;
+  const endDate = presetRange?.end ?? pickedEnd;
+  const [groupBy, setGroupBy] = useUrlParam<GroupBy>('group', 'week', GROUP_BY_KEYS);
 
   const handlePreset = (key: string) => {
-    const range = getDatePresetRange(key);
-    setStartDate(range.start);
-    setEndDate(range.end);
+    // The preset's dates are worked out from today; drop any picked ones
+    setStartDate('');
+    setEndDate('');
     setActivePreset(key);
   };
 
@@ -341,6 +356,8 @@ export default function CandidateAnalyticsPage() {
                   value={startDate}
                   onChange={(v) => {
                     setStartDate(v);
+                    // Keep the end date shown, also when it came from a preset
+                    setEndDate(endDate);
                     setActivePreset(null);
                   }}
                   leftIcon={<CalendarDays className="h-4 w-4" />}
@@ -352,6 +369,7 @@ export default function CandidateAnalyticsPage() {
                   value={endDate}
                   onChange={(v) => {
                     setEndDate(v);
+                    setStartDate(startDate);
                     setActivePreset(null);
                   }}
                   leftIcon={<CalendarDays className="h-4 w-4" />}

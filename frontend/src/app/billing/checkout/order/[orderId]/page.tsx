@@ -19,6 +19,7 @@ import Spinner from '@/components/ui/Spinner';
 import { orderService } from '@/services/order.service';
 import { openRazorpayCheckout } from '@/lib/razorpay-checkout';
 import { usePricingHref } from '@/lib/pricing-href';
+import { useListHref } from '@/hooks/use-url-state';
 import { formatPaise } from '@/types/billing';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 import type { ApiError } from '@/types/api';
@@ -50,6 +51,8 @@ type Phase =
 export default function ResumeCheckoutPage() {
   const params = useParams();
   const router = useRouter();
+  // "Back to orders" returns to the list as it was left
+  const ordersHref = useListHref('/billing/orders');
   const orderId = String(params?.orderId ?? '');
   const pricingHref = usePricingHref();
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -143,7 +146,7 @@ export default function ResumeCheckoutPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Order not found.'}</p>
             <Link
-              href="/billing/orders"
+              href={ordersHref}
               className="mt-3 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"
             >
               <ArrowLeft size={14} /> Back to orders
@@ -160,7 +163,7 @@ export default function ResumeCheckoutPage() {
     <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
       <div className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6">
         <Link
-          href="/billing/orders"
+          href={ordersHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All orders

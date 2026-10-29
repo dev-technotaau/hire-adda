@@ -12,6 +12,7 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import api from '@/lib/api';
 import { formatPaise } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminDisputeDetail {
   id: string;
@@ -41,6 +42,8 @@ interface AdminDisputeDetail {
 }
 
 export default function SuperAdminDisputeDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/disputes');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [data, setData] = useState<AdminDisputeDetail | null>(null);
@@ -87,7 +90,7 @@ export default function SuperAdminDisputeDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Dispute not found.'}</p>
             <Link
-              href="/super-admin/billing/disputes"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -112,7 +115,7 @@ export default function SuperAdminDisputeDetailPage() {
         <BillingNav active="disputes" />
 
         <Link
-          href="/super-admin/billing/disputes"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All disputes

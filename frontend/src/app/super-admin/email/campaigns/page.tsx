@@ -32,6 +32,13 @@ import { showToast } from '@/components/ui/Toast';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
+  useUrlFlag,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+} from '@/hooks/use-url-state';
+import {
   BulkBar,
   BulkButton,
   HeaderCheckbox,
@@ -53,11 +60,16 @@ const CAMPAIGN_STATUSES: EmailCampaignStatus[] = [
 export default function SuperAdminEmailCampaignsPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
-  const [status, setStatus] = useState<EmailCampaignStatus | ''>('');
-  const [q, setQ] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(30);
+  // The search, filters and page live in the address, so a reload or coming
+  // back from a campaign keeps them
+  const [status, setStatus] = useUrlParam<EmailCampaignStatus | ''>('status', '', [
+    '',
+    ...CAMPAIGN_STATUSES,
+  ]);
+  const [q, setQ] = useUrlSearch('q');
+  const [showArchived, setShowArchived] = useUrlFlag('archived');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 30);
   const sel = useBulkSelect();
   const [confirmAction, setConfirmAction] = useState<null | 'delete' | 'cancel'>(null);
 

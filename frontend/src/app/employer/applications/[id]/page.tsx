@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useListHref } from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -98,6 +99,8 @@ function getAvailableActions(currentStatus: string): StatusAction[] {
 export default function EmployerApplicationDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to Applications" returns to the list as it was left
+  const applicationsHref = useListHref(ROUTES.EMPLOYER.APPLICATIONS);
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useApplication(id);
   const updateStatus = useUpdateApplicationStatus();
@@ -182,10 +185,7 @@ export default function EmployerApplicationDetailPage() {
         {/* Header */}
         <div className="flex items-center gap-3">
           <Tooltip content="Back to all applications">
-            <Link
-              href={ROUTES.EMPLOYER.APPLICATIONS}
-              className="rounded-lg p-2 hover:bg-[var(--bg-secondary)]"
-            >
+            <Link href={applicationsHref} className="rounded-lg p-2 hover:bg-[var(--bg-secondary)]">
               <ArrowLeft className="h-5 w-5 text-[var(--text-muted)]" />
             </Link>
           </Tooltip>
@@ -490,7 +490,7 @@ export default function EmployerApplicationDetailPage() {
 
             {/* Back to Applications */}
             <Tooltip content="Return to all applications">
-              <Link href={ROUTES.EMPLOYER.APPLICATIONS}>
+              <Link href={applicationsHref}>
                 <Button variant="outline" className="w-full" tooltip="Go back to applications list">
                   Back to Applications
                 </Button>

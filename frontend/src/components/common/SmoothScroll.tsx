@@ -83,8 +83,13 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
         if (el) {
           const lenis = lenisRef.current;
           if (lenis) {
+            // Lenis already subtracts the target's own `scroll-margin-top`,
+            // and anchors like the pricing sections set the whole gap that way
+            // (`scroll-mt-24` = 96px). Only top up what the margin leaves —
+            // adding the full offset on top stopped those sections 96px short.
+            const ownMargin = Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
             lenis.resize();
-            lenis.scrollTo(el, { offset: -HEADER_OFFSET, duration: 0.9 });
+            lenis.scrollTo(el, { offset: -Math.max(0, HEADER_OFFSET - ownMargin), duration: 0.9 });
           } else {
             el.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }

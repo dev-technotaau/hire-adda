@@ -33,13 +33,9 @@ import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import Pagination from '@/components/ui/Pagination';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { showToast } from '@/components/ui/Toast';
+import { useUrlDate, useUrlNumber, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import type { EmailNameCount } from '@/types/email';
 
 function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
@@ -122,8 +118,10 @@ function toIso(dateValue: string, endOfDay: boolean): string | undefined {
 }
 
 export default function SuperAdminEmailAnalyticsPage() {
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  // The date range and the bounce list's filter, sort and page live in the
+  // address, so a reload or coming back keeps them
+  const [fromDate, setFromDate] = useUrlDate('from');
+  const [toDate, setToDate] = useUrlDate('to');
   const from = toIso(fromDate, false);
   const to = toIso(toDate, true);
   // Admin's timezone — used only in query params (not rendered) to avoid SSR mismatch.
@@ -136,9 +134,13 @@ export default function SuperAdminEmailAnalyticsPage() {
   }, []);
   const range = useMemo(() => ({ from, to, tz }), [from, to, tz]);
 
-  const [bounceType, setBounceType] = useState<'' | 'BOUNCE' | 'COMPLAINT'>('');
-  const [bouncePage, setBouncePage] = useState(1);
-  const [bounceSort, setBounceSort] = useState<ServerSort | null>(null);
+  const [bounceType, setBounceType] = useUrlParam<'' | 'BOUNCE' | 'COMPLAINT'>('bounces.type', '', [
+    '',
+    'BOUNCE',
+    'COMPLAINT',
+  ]);
+  const [bouncePage, setBouncePage] = useUrlNumber('bounces.page', 1);
+  const [bounceSort, setBounceSort] = useUrlServerSort('bounces.sort');
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparison, setComparison] = useState<

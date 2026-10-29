@@ -46,6 +46,7 @@ import {
   TICKET_PRIORITY_COLORS,
 } from '@/types/ticket';
 import { useAuthStore } from '@/store/auth.store';
+import { useListHref } from '@/hooks/use-url-state';
 
 const statusOptions = Object.entries(TICKET_STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -55,6 +56,8 @@ const statusOptions = Object.entries(TICKET_STATUS_LABELS).map(([value, label]) 
 export default function AdminTicketDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to tickets" returns to the list as it was left
+  const ticketsHref = useListHref(ROUTES.ADMIN.TICKETS);
 
   // Presence for the shared help-desk queue — see the LockBanner comment in
   // the render for why this never escalates to an edit lock.
@@ -175,10 +178,7 @@ export default function AdminTicketDetailPage() {
       <div className="py-20 text-center">
         <p className="text-[var(--text-muted)]">Ticket not found.</p>
         <Tooltip content="Return to tickets list">
-          <Link
-            href={ROUTES.ADMIN.TICKETS}
-            className="text-primary mt-4 inline-block hover:underline"
-          >
+          <Link href={ticketsHref} className="text-primary mt-4 inline-block hover:underline">
             Back to tickets
           </Link>
         </Tooltip>
@@ -227,7 +227,7 @@ export default function AdminTicketDetailPage() {
         </div>
         <Tooltip content="Return to tickets list">
           <Link
-            href={ROUTES.ADMIN.TICKETS}
+            href={ticketsHref}
             className="text-primary text-sm whitespace-nowrap hover:underline"
           >
             Back to all tickets

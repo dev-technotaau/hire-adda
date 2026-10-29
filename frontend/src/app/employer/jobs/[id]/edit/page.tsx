@@ -27,6 +27,7 @@ import DirectHrContactField from '@/components/jobs/DirectHrContactField';
 import { jobService } from '@/services/job.service';
 import { employerService } from '@/services/employer.service';
 import { ROUTES } from '@/constants/routes';
+import { useListHref } from '@/hooks/use-url-state';
 import { QUERY_KEYS } from '@/constants/config';
 import {
   JOB_TYPE_LABELS,
@@ -73,6 +74,8 @@ const specificDegreeOptions = toSelectOptions(SPECIFIC_DEGREE_LABELS);
 export default function EditJobPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to My Jobs" returns to the list as it was left
+  const myJobsHref = useListHref(ROUTES.EMPLOYER.MY_JOBS);
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -314,7 +317,7 @@ export default function EditJobPage() {
             The job you are trying to edit does not exist.
           </p>
           <Tooltip content="Return to your job listings">
-            <Link href={ROUTES.EMPLOYER.MY_JOBS} className="mt-4">
+            <Link href={myJobsHref} className="mt-4">
               <Button variant="outline" size="sm">
                 Back to My Jobs
               </Button>

@@ -20,6 +20,13 @@ import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import { xjService } from '@/services/super-admin-external-jobs.service';
@@ -50,16 +57,11 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
+  PAGER_SIZES,
   useRouteOptions,
   useSourceOptions,
 } from './ui';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   BOARD_STATUS_LABEL,
   LEGAL_BASIS_LABEL,
@@ -90,6 +92,7 @@ const STATUS_TABS: Array<{ key: BoardStatus | 'ALL'; label: string }> = [
   { key: 'DEAD', label: 'Dead' },
   { key: 'ALL', label: 'All' },
 ];
+const STATUS_KEYS = STATUS_TABS.map((t) => t.key);
 
 const APPROVE_MESSAGE =
   'Each board goes live at its next run (after the notice period, if its source sets one) and stays listed until the employer opts out. Employers of public careers API boards are sent the notice.';
@@ -140,19 +143,33 @@ export function BoardsPanel({
   /** The source reads employers' own careers sites: a board is a site (D31) */
   careersSites?: boolean;
 }) {
-  const [status, setStatus] = useState<BoardStatus | 'ALL'>(initialStatus);
-  const [sourceId, setSourceId] = useState(fixedSourceId ?? '');
-  const [routeId, setRouteId] = useState('');
-  const [discoveredVia, setDiscoveredVia] = useState('');
-  const [consent, setConsent] = useState('');
-  const [postsForOthers, setPostsForOthers] = useState('');
-  const [sort, setSort] = useState<'discovered' | 'name' | 'india' | 'lastRun'>('discovered');
+  // Kept in the address (?status=, which links already use), so a reload or
+  // Back keeps the tab
+  const [status, setStatus] = useUrlParam<BoardStatus | 'ALL'>(
+    'status',
+    initialStatus,
+    STATUS_KEYS,
+  );
+  // The other filters, sort and page live in the address under "boards." (this
+  // panel also sits in a source's page beside other tabs' lists)
+  const [sourceId, setSourceId] = useUrlParam('boards.source', fixedSourceId ?? '');
+  const [routeId, setRouteId] = useUrlParam('boards.route', '');
+  const [discoveredVia, setDiscoveredVia] = useUrlParam('boards.via', '', [
+    '',
+    ...DISCOVERED_VIA_OPTIONS.map((o) => o.value),
+  ]);
+  const [consent, setConsent] = useUrlParam('boards.consent', '', ['', 'yes', 'no']);
+  const [postsForOthers, setPostsForOthers] = useUrlParam('boards.others', '', ['', 'yes', 'no']);
+  const [sort, setSort] = useUrlParam<'discovered' | 'name' | 'india' | 'lastRun'>(
+    'boards.order',
+    'discovered',
+    ['discovered', 'name', 'india', 'lastRun'],
+  );
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const query = useDebounced(q);
+  const [columnSort, setColumnSort] = useUrlServerSort('boards.sort');
+  const [q, setQ, query] = useUrlSearch('boards.q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('boards.page', 1);
+  const [limit, setLimit] = useUrlPageSize('boards.size', 50, PAGER_SIZES);
   const sel = useBulkSelect();
   const { act, busy } = useAct();
   const { can } = useCan();

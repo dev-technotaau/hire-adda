@@ -73,6 +73,7 @@ import { SA_QUEUE_KEY, SA_STATS_KEY, saRequestKey } from '@/hooks/use-assisted-h
 import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { cn, formatCurrency } from '@/lib/utils';
 
 /**
@@ -95,6 +96,7 @@ type ModalKind =
   | 'deliver';
 
 type FeedFilter = 'all' | 'messages' | 'notes' | 'history';
+const FEED_FILTERS: readonly FeedFilter[] = ['all', 'messages', 'notes', 'history'];
 
 export default function AssistedHiringWorkspacePage() {
   const params = useParams<{ id: string }>();
@@ -893,7 +895,7 @@ function ActivitySection({
   canNote: boolean;
   onDone: (next: AssistedStaffRequest) => void;
 }) {
-  const [filter, setFilter] = useState<FeedFilter>('all');
+  const [filter, setFilter] = useUrlParam<FeedFilter>('feed', 'all', FEED_FILTERS);
   const [mode, setMode] = useState<'message' | 'note'>(canMessage ? 'message' : 'note');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);

@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -9,12 +8,14 @@ import Button from '@/components/ui/Button';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
+import { useUrlDate, useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { ChangeListItem, ChangeStatus } from '@/types/external-jobs';
 import {
   DiffTable,
   FilterSelect,
   Pager,
+  PAGER_SIZES,
   StatusBadge,
   XJ,
   XjPage,
@@ -50,15 +51,17 @@ const KINDS = [
  */
 export default function ChangesPage() {
   const params = useSearchParams();
-  const [routeId, setRouteId] = useState('');
-  const [sourceId, setSourceId] = useState(params.get('sourceId') ?? '');
-  const [kind, setKind] = useState('');
-  const [status, setStatus] = useState('');
-  const [notable, setNotable] = useState(params.get('notable') ?? '');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // The filters and page live in the address (?sourceId= and ?notable= are
+  // linked from elsewhere), so a reload or coming back keeps them
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [sourceId, setSourceId] = useUrlParam('sourceId', '');
+  const [kind, setKind] = useUrlParam('kind', '', ['', ...KINDS]);
+  const [status, setStatus] = useUrlParam('status', '', ['', 'APPLIED', 'REVERTED', 'LOCKED']);
+  const [notable, setNotable] = useUrlParam('notable', '', ['', 'yes', 'no']);
+  const [from, setFrom] = useUrlDate('from');
+  const [to, setTo] = useUrlDate('to');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
   const { act, busy } = useAct();

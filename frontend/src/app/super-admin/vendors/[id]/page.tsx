@@ -27,8 +27,11 @@ import { showToast } from '@/components/ui/Toast';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
+import { useListHref } from '@/hooks/use-url-state';
 
 export default function SuperAdminVendorDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/vendors');
   const params = useParams();
   const id = String(params?.id ?? '');
   const queryClient = useQueryClient();
@@ -93,7 +96,7 @@ export default function SuperAdminVendorDetailPage() {
         <Card padding="lg">
           <p className="text-sm text-[var(--text-muted)]">Vendor not found.</p>
           <Link
-            href="/super-admin/vendors"
+            href={listHref}
             className="text-primary mt-3 inline-flex items-center gap-1 text-sm"
           >
             <ArrowLeft className="h-4 w-4" /> Back to vendors
@@ -121,7 +124,7 @@ export default function SuperAdminVendorDetailPage() {
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
       <div className="space-y-6">
         <Link
-          href="/super-admin/vendors"
+          href={listHref}
           className="text-primary inline-flex items-center gap-1.5 text-sm hover:underline"
         >
           <ArrowLeft className="h-4 w-4" /> Back to vendors

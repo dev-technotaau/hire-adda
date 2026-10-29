@@ -676,6 +676,13 @@ export async function optOutEmployer(args: {
       args.actorId
     );
     await hideOptedOutCompanies({ id: { in: ids } });
+    // Their logos and covers go too (companies/branding.ts).
+    const { clearCompanyBranding } = await import('../companies/branding');
+    await clearCompanyBranding(ids, 'opt-out', args.actorId ?? null).catch((err) =>
+      logger.warn('Opted-out companies kept their images', {
+        err: err instanceof Error ? err.message : err,
+      })
+    );
     for (const c of companies) await blockCompany(c.id, args.channel, args.actorId);
     if (boards.length === 0) {
       const more = companies.length > 1 ? ` and ${companies.length - 1} more` : '';

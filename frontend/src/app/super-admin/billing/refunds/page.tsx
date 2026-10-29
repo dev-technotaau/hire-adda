@@ -15,8 +15,14 @@ import {
   TableSearch,
   sortParams,
   type DataTableColumn,
-  type ServerSort,
 } from '@/components/ui/data-table';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminRefundRow,
@@ -47,17 +53,24 @@ const STATUS_TONE: Record<AdminRefundRow['status'], string> = {
 
 export default function SuperAdminRefunds() {
   const [items, setItems] = useState<AdminRefundRow[]>([]);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(100);
+  // Search, filter, sort and page live in the address (the search after a
+  // 350ms pause), so a reload or coming back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 100);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Status filter — the backend has always accepted `status`; the UI never
   // sent it, so PENDING refunds could not be isolated.
-  const [status, setStatus] = useState<AdminRefundRow['status'] | ''>('');
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [status, setStatus] = useUrlParam<AdminRefundRow['status'] | ''>('status', '', [
+    '',
+    'PENDING',
+    'PROCESSED',
+    'FAILED',
+    'CANCELLED',
+  ]);
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
+  const [sort, setSort] = useUrlServerSort();
   const [showInitiate, setShowInitiate] = useState(false);
   const [initiating, setInitiating] = useState(false);
   const [form, setForm] = useState({
@@ -92,12 +105,6 @@ export default function SuperAdminRefunds() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, page, limit, debounced, sort]);
-
-  // 350ms search debounce
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(search), 350);
-    return () => clearTimeout(t);
-  }, [search]);
 
   const columns: DataTableColumn<AdminRefundRow>[] = [
     {

@@ -22,6 +22,7 @@ import {
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useAuth } from '@/hooks/use-auth';
+import { useUrlNumber, useUrlPageSize, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -52,11 +53,19 @@ const DEFAULT_COLORS = [
 
 const DEFAULT_ICONS = ['📁', '⭐', '🎯', '🔥', '💼', '👥', '📌', '🏆'];
 
+/** The open list in the address (?list=); none shows the first list. */
+const listToUrl = (id: string | null): UrlPatch => ({ list: id });
+
 export default function CandidateListsPage() {
   const queryClient = useQueryClient();
-  const [selectedListId, setSelectedListId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  // The open list and its page live in the address, so coming back from a
+  // candidate's profile keeps them
+  const [selectedListId, setSelectedListId] = useUrlState<string | null>({
+    read: (params) => params.get('list'),
+    write: listToUrl,
+  });
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 20);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);

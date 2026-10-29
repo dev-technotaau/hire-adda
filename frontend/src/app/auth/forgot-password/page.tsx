@@ -243,7 +243,7 @@ export default function ForgotPasswordPage() {
                 }}
                 className="space-y-5"
               >
-                <OtpInput value={otp} onChange={setOtp} length={otpConfig.LENGTH} />
+                <OtpInput value={otp} onChange={setOtp} length={otpConfig.LENGTH} autoFocus />
 
                 {/* Timer + Resend */}
                 <div className="text-center">

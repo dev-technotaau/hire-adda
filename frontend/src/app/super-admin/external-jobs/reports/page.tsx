@@ -8,6 +8,13 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlFlag,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type {
@@ -36,31 +43,31 @@ import {
   textareaCls,
   useAct,
   useCan,
+  PAGER_SIZES,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import { REPORT_REASON_LABEL, optionsOf } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
+
+const REPORT_TABS: readonly ReportStatus[] = ['OPEN', 'ACTIONED', 'DISMISSED'];
 
 /** Job reports and rights-holder takedowns with their SLA timers (master §9.13; free-routes §3.11). */
 export default function ReportsPage() {
   // One job's reports, from its warehouse record or the live jobs list.
   const jobPostId = useSearchParams().get('jobPostId') ?? undefined;
-  const [status, setStatus] = useState<ReportStatus>('OPEN');
-  const [reason, setReason] = useState('');
-  const [origin, setOrigin] = useState('EXTERNAL');
-  const [verified, setVerified] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [overdue, setOverdue] = useState(false);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [status, setStatus] = useUrlParam<ReportStatus>('tab', 'OPEN', REPORT_TABS);
+  // Filters, sort and page live in the address, so a reload or coming back
+  // finds the list as it was left ("Every job" is kept as an empty origin)
+  const [reason, setReason] = useUrlParam('reason', '', ['', ...Object.keys(REPORT_REASON_LABEL)]);
+  const [origin, setOrigin] = useUrlParam('origin', 'EXTERNAL', ['', 'EXTERNAL', 'NATIVE']);
+  const [verified, setVerified] = useUrlParam('verified', '', ['', 'yes', 'no']);
+  const [sourceId, setSourceId] = useUrlParam('source', '');
+  const [overdue, setOverdue] = useUrlFlag('overdue');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
+  const [sort, setSort] = useUrlServerSort();
   const [resolving, setResolving] = useState<JobReportRow | null>(null);
   const sourceOptions = useSourceOptions();
   const { can } = useCan();

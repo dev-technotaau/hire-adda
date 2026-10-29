@@ -23,6 +23,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { showToast } from '@/components/ui/Toast';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import { companyReviewService } from '@/services/company-review.service';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import type { OwnReview, ReviewStatus } from '@/types/review';
 
 const PAGE_SIZE = 10;
@@ -40,8 +41,9 @@ const STATUS_VARIANT: Record<
 
 export default function CandidateReviewsPage() {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  // The page lives in the address (?page=, ?size=), so coming back keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({

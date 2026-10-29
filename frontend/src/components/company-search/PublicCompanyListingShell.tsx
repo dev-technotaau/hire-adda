@@ -46,6 +46,7 @@ import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
 import { useSuggestLocations } from '@/hooks/use-search';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
+import { useRememberAddress } from '@/hooks/use-url-state';
 import {
   useFieldHistory,
   useAddToFieldHistory,
@@ -135,6 +136,8 @@ export default function PublicCompanyListingShell({
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Remember the search for "Back to companies" links
+  useRememberAddress();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   const [filters, setFilters] = useState<Record<string, string>>(() => ({

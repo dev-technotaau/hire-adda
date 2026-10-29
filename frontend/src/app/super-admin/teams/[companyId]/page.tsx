@@ -48,12 +48,15 @@ import {
   type SaTeamMember,
 } from '@/services/super-admin-teams.service';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { TEAM_PERMISSION_GROUPS } from '@/constants/team-permissions';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
+import { useListHref } from '@/hooks/use-url-state';
 
 type Tab = 'members' | 'invitations' | 'requests' | 'blocked' | 'activity' | 'audit';
+const TABS: readonly Tab[] = ['members', 'invitations', 'requests', 'blocked', 'activity', 'audit'];
 
 const fmt = (v: string | null) =>
   v
@@ -111,6 +114,8 @@ async function askReason(
 }
 
 export default function SuperAdminTeamDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/teams');
   const params = useParams();
   const companyId = String(params?.companyId ?? '');
   const qc = useQueryClient();
@@ -118,7 +123,7 @@ export default function SuperAdminTeamDetailPage() {
   const canManage = can(PERM.TEAMS_MANAGE);
   const canRevoke = can(PERM.TEAMS_REVOKE);
   const canTransfer = can(PERM.TEAMS_TRANSFER);
-  const [tab, setTab] = useState<Tab>('members');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'members', TABS);
   const [showFormer, setShowFormer] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<SaAccessTarget | null>(null);
@@ -213,7 +218,7 @@ export default function SuperAdminTeamDetailPage() {
             {(error as unknown as ApiError | null)?.message || 'Team not found.'}
           </p>
           <Link
-            href="/super-admin/teams"
+            href={listHref}
             className="text-primary mt-3 inline-flex items-center gap-1 text-sm"
           >
             <ArrowLeft className="h-4 w-4" /> Back to teams
@@ -305,7 +310,7 @@ export default function SuperAdminTeamDetailPage() {
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="teams.view">
       <div className="space-y-6">
         <Link
-          href="/super-admin/teams"
+          href={listHref}
           className="text-primary inline-flex items-center gap-1.5 text-sm hover:underline"
         >
           <ArrowLeft className="h-4 w-4" /> Back to teams

@@ -15,6 +15,7 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
+import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import {
   BulkBar,
   BulkButton,
@@ -37,8 +38,10 @@ const REASONS = Object.keys(REASON_STYLE);
 
 export default function SuperAdminEmailSuppressionPage() {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [reason, setReason] = useState('');
+  // The search and filter live in the address, so a reload or coming back
+  // keeps them
+  const [q, setQ] = useUrlSearch('q');
+  const [reason, setReason] = useUrlParam('reason', '', ['', ...REASONS]);
   const [newEmail, setNewEmail] = useState('');
   const sel = useBulkSelect();
   const [confirmDelete, setConfirmDelete] = useState(false);

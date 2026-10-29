@@ -9,6 +9,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import { invoiceService } from '@/services/invoice.service';
+import { useListHref } from '@/hooks/use-url-state';
 import { formatPaise } from '@/types/billing';
 import type { Invoice, InvoiceStatus } from '@/types/invoice';
 
@@ -22,6 +23,8 @@ const STATUS_TONE: Record<InvoiceStatus, string> = {
 
 export default function InvoiceDetailPage() {
   const params = useParams();
+  // "Back to invoices" returns to the list as it was left
+  const invoicesHref = useListHref('/billing/invoices');
   const id = String(params?.id ?? '');
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,10 +64,7 @@ export default function InvoiceDetailPage() {
         <div className="mx-auto max-w-2xl px-4 py-12">
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Invoice not found.'}</p>
-            <Link
-              href="/billing/invoices"
-              className="text-primary mt-4 inline-flex items-center gap-2"
-            >
+            <Link href={invoicesHref} className="text-primary mt-4 inline-flex items-center gap-2">
               <ArrowLeft className="h-4 w-4" /> Back to invoices
             </Link>
           </Card>
@@ -77,7 +77,7 @@ export default function InvoiceDetailPage() {
     <DashboardLayout>
       <div className="mx-auto max-w-4xl px-4 py-10">
         <Link
-          href="/billing/invoices"
+          href={invoicesHref}
           className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
         >
           <ArrowLeft className="h-4 w-4" /> All invoices

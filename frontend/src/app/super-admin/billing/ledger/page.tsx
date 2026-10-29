@@ -11,12 +11,14 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 
@@ -52,20 +54,20 @@ const NEGATIVE_TYPES = new Set(['REFUND', 'COUPON_DISCOUNT', 'MANUAL_DEBIT']);
 export default function SuperAdminLedgerPage() {
   const [items, setItems] = useState<LedgerRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
-  const [type, setType] = useState('');
+  // Search, filter, sort and page live in the address (the search after a
+  // 350ms pause), so a reload or coming back finds the ledger as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
+  const [type, setType] = useUrlParam(
+    'type',
+    '',
+    TYPE_OPTIONS.map((o) => o.value),
+  );
   const [userId, setUserId] = useState('');
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
+  const [sort, setSort] = useUrlServerSort();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(search), 350);
-    return () => clearTimeout(t);
-  }, [search]);
 
   useEffect(() => {
     let active = true;

@@ -12,6 +12,7 @@ import Checkbox from '@/components/ui/Checkbox';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { parseContactsText, parseContactsFile, type ImportRow } from '@/lib/parse-contacts';
 import ContactDpdpActions from '@/components/super-admin/whatsapp/ContactDpdpActions';
 import ContactBulkActionBar from '@/components/super-admin/whatsapp/ContactBulkActionBar';
@@ -39,6 +40,9 @@ const PLATFORM_OPTIONS = [
   { value: 'on', label: 'On-platform' },
   { value: 'off', label: 'Off-platform' },
 ];
+const OPT_IN_VALUES = OPT_IN_OPTIONS.map((o) => o.value);
+const ROLE_VALUES = ROLE_OPTIONS.map((o) => o.value);
+const PLATFORM_VALUES = PLATFORM_OPTIONS.map((o) => o.value);
 const OPT_IN_STYLE: Record<string, string> = {
   OPTED_IN: 'bg-emerald-100 text-emerald-700',
   OPTED_OUT: 'bg-red-100 text-red-700',
@@ -245,13 +249,16 @@ function EditModal({ contact, onClose }: { contact: WaContact; onClose: () => vo
 
 export default function SuperAdminWhatsappContactsPage() {
   const qc = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [optInStatus, setOptInStatus] = useState('');
-  const [role, setRole] = useState(''); // on-platform user role (implies on-platform)
-  const [onPlatform, setOnPlatform] = useState(''); // '' | 'on' | 'off'
-  const [tag, setTag] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // Search, filters and page live in the address (the typed ones after a
+  // pause), so a reload or coming back finds the list as it was left
+  const [search, setSearch] = useUrlSearch('q');
+  const [optInStatus, setOptInStatus] = useUrlParam('optInStatus', '', OPT_IN_VALUES);
+  // on-platform user role (implies on-platform)
+  const [role, setRole] = useUrlParam('role', '', ROLE_VALUES);
+  const [onPlatform, setOnPlatform] = useUrlParam('onPlatform', '', PLATFORM_VALUES); // '' | 'on' | 'off'
+  const [tag, setTag] = useUrlSearch('tag');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<WaContact | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());

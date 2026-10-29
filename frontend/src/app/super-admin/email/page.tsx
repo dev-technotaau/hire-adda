@@ -31,6 +31,7 @@ import { showToast } from '@/components/ui/Toast';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
+import { useUrlFlag, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import {
   BulkBar,
   BulkButton,
@@ -48,11 +49,18 @@ export default function SuperAdminEmailInboxPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
   const { user } = useAuthStore();
-  const [status, setStatus] = useState<EmailThreadStatus | ''>('');
-  const [unread, setUnread] = useState(false);
-  const [snoozed, setSnoozed] = useState(false);
-  const [showScheduled, setShowScheduled] = useState(false);
-  const [q, setQ] = useState('');
+  // The inbox's filters and search live in the address, so a reload or coming
+  // back keeps them
+  const [status, setStatus] = useUrlParam<EmailThreadStatus | ''>('status', '', [
+    '',
+    'OPEN',
+    'PENDING',
+    'RESOLVED',
+  ]);
+  const [unread, setUnread] = useUrlFlag('unread');
+  const [snoozed, setSnoozed] = useUrlFlag('snoozed');
+  const [showScheduled, setShowScheduled] = useUrlFlag('scheduled');
+  const [q, setQ] = useUrlSearch('q');
   const [activeId, setActiveId] = useState<string | null>(null);
   const sel = useBulkSelect();
 

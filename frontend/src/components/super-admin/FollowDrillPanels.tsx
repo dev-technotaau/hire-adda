@@ -14,7 +14,6 @@
  * Query, and expose a heading + count badge.
  */
 
-import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
@@ -26,12 +25,14 @@ import Avatar from '@/components/ui/Avatar';
 import Pagination from '@/components/ui/Pagination';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import { superAdminFollowsService } from '@/services/super-admin-follows.service';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 
 const PAGE_SIZE = 10;
 
 export function UserFollowingPanel({ userId }: { userId: string }) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  // Kept in the address under following.*, so a reload keeps the page
+  const [page, setPage] = useUrlNumber('following.page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('following.size', PAGE_SIZE);
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin-user-following', userId, page, pageSize],
     queryFn: () => superAdminFollowsService.userFollowing(userId, page, pageSize),
@@ -134,8 +135,9 @@ export function UserFollowingPanel({ userId }: { userId: string }) {
 }
 
 export function CompanyFollowersPanel({ companyId }: { companyId: string }) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  // Kept in the address under followers.*, so a reload keeps the page
+  const [page, setPage] = useUrlNumber('followers.page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('followers.size', PAGE_SIZE);
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin-company-followers', companyId, page, pageSize],
     queryFn: () => superAdminFollowsService.companyFollowers(companyId, page, pageSize),

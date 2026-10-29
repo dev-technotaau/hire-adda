@@ -32,6 +32,13 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlSearch,
+  useUrlState,
+  type UrlPatch,
+} from '@/hooks/use-url-state';
+import {
   BulkBar,
   BulkButton,
   HeaderCheckbox,
@@ -57,15 +64,35 @@ const SUBSCRIBE_STATUSES: EmailSubscribeStatus[] = [
 
 const ROLE_OPTIONS = ['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN'] as const;
 
+/** The open set in the address (?set=); opening or leaving one starts its member list afresh. */
+const openSetToUrl = (id: string): UrlPatch => ({
+  set: id || null,
+  q: null,
+  page: null,
+  size: null,
+});
+
 export default function SuperAdminEmailSetsPage() {
-  const [selectedSet, setSelectedSet] = useState<EmailContactSet | null>(null);
+  // The open set lives in the address, so a reload or Back keeps it open
+  const [openSetId, setOpenSetId] = useUrlState({
+    read: (params) => params.get('set') ?? '',
+    write: openSetToUrl,
+  });
+  const { data, isLoading } = useQuery({
+    queryKey: ['email-sets'],
+    queryFn: () => svc.listSets(),
+    enabled: openSetId !== '',
+  });
+  const selectedSet = (openSetId && data?.data?.find((s) => s.id === openSetId)) || null;
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="email.sets.view">
       {selectedSet ? (
-        <SetMembersView set={selectedSet} onBack={() => setSelectedSet(null)} />
+        <SetMembersView set={selectedSet} onBack={() => setOpenSetId('')} />
+      ) : openSetId && isLoading ? (
+        <p className="p-6 text-center text-sm text-[var(--text-muted)]">Loading…</p>
       ) : (
-        <SetsListView onOpen={setSelectedSet} />
+        <SetsListView onOpen={(set) => setOpenSetId(set.id)} />
       )}
     </DashboardLayout>
   );
@@ -342,9 +369,10 @@ function SetFormModal({ set, onClose }: { set?: EmailContactSet; onClose: () => 
 
 function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => void }) {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // The search and page live in the address too (the search after a pause)
+  const [q, setQ] = useUrlSearch('q');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [addOpen, setAddOpen] = useState(false);
 
   const { data, isLoading } = useQuery({

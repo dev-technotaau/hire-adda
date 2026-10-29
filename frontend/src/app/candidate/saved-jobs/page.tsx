@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import {
   Bookmark,
@@ -25,6 +24,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { useSavedJobs, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryRange, formatRelativeDate, jobPostedAt } from '@/lib/utils';
@@ -35,8 +35,9 @@ import { PAGINATION } from '@/constants/config';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 
 export default function SavedJobsPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.JOBS_PER_PAGE);
+  // The page lives in the address (?page=, ?size=), so coming back from a job keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.JOBS_PER_PAGE);
   const { data, isLoading } = useSavedJobs(page, pageSize);
   const toggleSave = useToggleSaveJob();
 

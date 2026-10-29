@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -55,6 +56,7 @@ const statusTabs = [
   { key: 'ALL', label: 'All' },
   ...Object.entries(JOB_STATUS_LABELS).map(([key, label]) => ({ key, label })),
 ];
+const STATUS_KEYS = statusTabs.map((t) => t.key);
 
 export default function MyJobsPage() {
   const queryClient = useQueryClient();
@@ -64,9 +66,10 @@ export default function MyJobsPage() {
   // upsell is for whoever buys plans, applicants need "See applicants"
   const team = useTeamContext();
   const canManageJobs = team.can('jobs.manage');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.JOBS_PER_PAGE);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  // The tab and page live in the address, so a reload or Back keeps them
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.JOBS_PER_PAGE);
+  const [statusFilter, setStatusFilter] = useUrlParam<string>('tab', 'ALL', STATUS_KEYS);
   const [deactivateTarget, setDeactivateTarget] = useState<string | null>(null);
 
   // Job-post quota state — drives the upsell banner. Hidden when the user

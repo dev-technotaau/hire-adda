@@ -9,6 +9,7 @@ import Spinner from '@/components/ui/Spinner';
 import Button from '@/components/ui/Button';
 import Pagination from '@/components/ui/Pagination';
 import { orderService } from '@/services/order.service';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
 import type { OrderListItem, OrdersListResponse, OrderStatus } from '@/types/order';
@@ -32,8 +33,9 @@ export default function OrderHistoryPage() {
   const [loading, setLoading] = useState(true);
   const pricingHref = usePricingHref();
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // The page lives in the address (?page=, ?size=), so coming back keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 20);
 
   useEffect(() => {
     let active = true;

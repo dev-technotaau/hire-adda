@@ -6,7 +6,7 @@
  * pipeline runs New → Contacted → Qualified → Proposal sent → Won / Lost.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { AlarmClock, Briefcase, Clock, Search, Trophy, UserX } from 'lucide-react';
@@ -18,16 +18,18 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import { hiringEnquiryService } from '@/services/hiring-enquiry.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { PERM } from '@/constants/permissions';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
-import { cn, debounce, formatRelativeDate } from '@/lib/utils';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+import { cn, formatRelativeDate } from '@/lib/utils';
 import {
   ENQUIRY_SERVICE_OPTIONS,
   ENQUIRY_STATUS_COLORS,
@@ -70,26 +72,32 @@ function scoreTone(score: number) {
 
 export default function HiringEnquiriesPage() {
   const router = useRouter();
-  const [stage, setStage] = useState('open');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [owner, setOwner] = useState('');
-  const [service, setService] = useState('');
-  const [timeline, setTimeline] = useState('');
-  const [sort, setSort] = useState('created');
-  // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debouncedSearch = useCallback(
-    debounce((v: string) => {
-      setSearch(v);
-      setPage(1);
-    }, 400),
-    [],
+  // The stage tab, search, filters, sort and page live in the address, so a
+  // reload or coming back from an enquiry finds the list as it was left
+  const [stage, setStage] = useUrlParam(
+    'tab',
+    'open',
+    STAGES.map((s) => s.key),
   );
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [searchInput, setSearchInput, search] = useUrlSearch('q', { resetKeys: ['page'] });
+  const [owner, setOwner] = useUrlParam('owner', '');
+  const [service, setService] = useUrlParam('service', '', [
+    '',
+    ...ENQUIRY_SERVICE_OPTIONS.map((o) => o.value),
+  ]);
+  const [timeline, setTimeline] = useUrlParam('timeline', '', [
+    '',
+    ...ENQUIRY_TIMELINE_OPTIONS.map((o) => o.value),
+  ]);
+  const [sort, setSort] = useUrlParam(
+    'order',
+    'created',
+    SORTS.map((s) => s.value),
+  );
+  // A column picked in the table header; the sort menu clears it
+  const [columnSort, setColumnSort] = useUrlServerSort();
 
   const { data: statsData } = useQuery({
     queryKey: QUERY_KEYS.HIRING_ENQUIRIES.STATS,
@@ -383,10 +391,7 @@ export default function HiringEnquiriesPage() {
               <Input
                 placeholder="Search number, company, contact, email, phone or roles…"
                 value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  debouncedSearch(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
             </div>

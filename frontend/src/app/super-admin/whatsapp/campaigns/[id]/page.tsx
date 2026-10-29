@@ -52,6 +52,7 @@ import type {
 } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
 import { DataTable } from '@/components/ui/data-table';
+import { useListHref } from '@/hooks/use-url-state';
 
 const CONDITION_OPTIONS = [
   { value: 'any', label: 'Always send' },
@@ -100,6 +101,8 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 }
 
 export default function CampaignDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref(ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS);
   const params = useParams();
   const id = String(params.id);
   const qc = useQueryClient();
@@ -440,7 +443,7 @@ export default function CampaignDetailPage() {
     >
       <div className="space-y-6">
         <Link
-          href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGNS}
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
         >
           <ArrowLeft className="h-4 w-4" /> Back to campaigns

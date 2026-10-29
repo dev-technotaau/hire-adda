@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { useListHref } from '@/hooks/use-url-state';
 import { ChevronRight } from 'lucide-react';
 
 interface BreadcrumbItem {
@@ -34,18 +35,26 @@ function Breadcrumb({ items, className }: BreadcrumbProps) {
                   {item.label}
                 </span>
               ) : (
-                <Link
-                  href={item.href}
-                  className="text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
-                >
-                  {item.label}
-                </Link>
+                <CrumbLink href={item.href} label={item.label} />
               )}
             </li>
           );
         })}
       </ol>
     </nav>
+  );
+}
+
+/** A crumb back to a list opens it as it was left in this tab (useListHref). */
+function CrumbLink({ href, label }: { href: string; label: string }) {
+  const listHref = useListHref(href);
+  return (
+    <Link
+      href={listHref}
+      className="text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+    >
+      {label}
+    </Link>
   );
 }
 

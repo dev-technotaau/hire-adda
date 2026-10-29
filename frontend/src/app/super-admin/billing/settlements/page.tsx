@@ -13,8 +13,13 @@ import {
   TableSearch,
   sortParams,
   type DataTableColumn,
-  type ServerSort,
 } from '@/components/ui/data-table';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminSettlement,
@@ -38,12 +43,13 @@ export default function SuperAdminSettlements() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(100);
+  // Search, sort and page live in the address (the search after a 350ms
+  // pause), so a reload or coming back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 100);
   const [total, setTotal] = useState(0);
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
+  const [sort, setSort] = useUrlServerSort();
 
   async function load() {
     setLoading(true);
@@ -67,12 +73,6 @@ export default function SuperAdminSettlements() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, limit, debounced, sort]);
-
-  // 350ms search debounce
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(search), 350);
-    return () => clearTimeout(t);
-  }, [search]);
 
   async function sync() {
     setSyncing(true);

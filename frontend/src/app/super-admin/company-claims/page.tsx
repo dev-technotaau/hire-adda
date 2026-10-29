@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { BadgeCheck, Building2, MailCheck } from 'lucide-react';
@@ -15,17 +14,19 @@ import {
   XjPage,
   fmtAgo,
   fmtDateTime,
-  useDebounced,
+  PAGER_SIZES,
 } from '@/components/super-admin/external-jobs/ui';
 import ClaimStatusBadge from '@/components/company-claim/ClaimStatusBadge';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { superAdminCompanyClaimsService } from '@/services/company-claim.service';
 import {
   CLAIM_RELATIONSHIP_LABEL,
@@ -50,17 +51,23 @@ const TAB_STATUSES: Record<Tab, ClaimStatus[]> = {
   closed: ['EXPIRED', 'CANCELLED'],
   all: [],
 };
+const TABS = Object.keys(TAB_STATUSES) as Tab[];
 
 export default function CompanyClaimsPage() {
-  const [tab, setTab] = useState<Tab>('review');
-  const [q, setQ] = useState('');
-  const [subject, setSubject] = useState('');
-  const [sort, setSort] = useState<'oldest' | 'newest'>('oldest');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'review', TABS);
+  // Search, filters, sort and page live in the address (the search after a
+  // pause), so a reload or coming back finds the list as it was left
+  const [q, setQ, search] = useUrlSearch('q', { delay: 350 });
+  const [subject, setSubject] = useUrlParam('subject', '', [
+    '',
+    'UNCLAIMED_PROFILE',
+    'REGISTERED_ACCOUNT',
+  ]);
+  const [sort, setSort] = useUrlParam<'oldest' | 'newest'>('order', 'oldest', ['oldest', 'newest']);
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(25);
-  const search = useDebounced(q);
+  const [columnSort, setColumnSort] = useUrlServerSort();
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 25, PAGER_SIZES);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['company-claims', 'list', { tab, search, subject, sort, columnSort, page, limit }],

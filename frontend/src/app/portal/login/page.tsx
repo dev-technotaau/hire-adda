@@ -450,6 +450,7 @@ export default function AdminLoginPage() {
                         value={mfaCode}
                         onChange={setMfaCode}
                         onComplete={handleMfaSubmit}
+                        autoFocus
                       />
                     )}
 
@@ -570,6 +571,7 @@ export default function AdminLoginPage() {
                           value={recoveryOtp}
                           onChange={setRecoveryOtp}
                           onComplete={handleRecoveryVerify}
+                          autoFocus
                         />
 
                         <Button

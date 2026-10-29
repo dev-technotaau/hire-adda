@@ -8,6 +8,7 @@ import Button from '@/components/ui/Button';
 import OnPlatformTab from '@/components/super-admin/resume-watermark/OnPlatformTab';
 import OffPlatformTab from '@/components/super-admin/resume-watermark/OffPlatformTab';
 import WatermarkConfigModal from '@/components/super-admin/resume-watermark/WatermarkConfigModal';
+import { useUrlParam } from '@/hooks/use-url-state';
 
 const TABS = [
   { key: 'on', label: 'On-platform candidates' },
@@ -15,7 +16,7 @@ const TABS = [
 ];
 
 export default function ResumeWatermarkPage() {
-  const [tab, setTab] = useState('on');
+  const [tab, setTab] = useUrlParam<string>('tab', 'on', ['on', 'off']);
   const [configOpen, setConfigOpen] = useState(false);
 
   return (

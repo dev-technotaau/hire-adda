@@ -17,6 +17,7 @@ import {
 import { promptDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 // Admins reach this page when granted 'billing.quotes.view'. The role gate must admit
 // ADMIN or DashboardLayout redirects them to '/' before the permission
@@ -24,6 +25,8 @@ import { formatPaise } from '@/types/billing';
 const ROLE = ['ADMIN', 'SUPER_ADMIN'];
 
 export default function QuoteDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/quotes');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [quote, setQuote] = useState<AdminQuoteRow | null>(null);
@@ -127,10 +130,7 @@ export default function QuoteDetailPage() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="mx-auto max-w-4xl px-6 py-8">
         <BillingNav active="quotes" />
-        <Link
-          href="/super-admin/billing/quotes"
-          className="text-primary mt-6 inline-flex items-center gap-2 text-sm"
-        >
+        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
           <ArrowLeft className="h-4 w-4" /> Back to quotes
         </Link>
         <h1 className="mt-4 mb-1 text-3xl font-bold text-[var(--text)]">{quote.companyName}</h1>

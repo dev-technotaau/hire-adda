@@ -38,6 +38,7 @@ import EditAccessModal, { type AccessTarget } from '@/components/team/EditAccess
 import JoinDecisionModal, { type JoinDecision } from '@/components/team/JoinDecisionModal';
 import type { AccessGiver } from '@/components/team/TeamPermissionPicker';
 import { useTeamContext, TEAM_CONTEXT_KEY } from '@/hooks/use-team-context';
+import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { teamService } from '@/services/team.service';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import type {
@@ -65,6 +66,7 @@ const INVITE_STATE: Record<
   EXPIRED: { label: 'Expired', variant: 'neutral' },
   REVOKED: { label: 'Withdrawn', variant: 'neutral' },
 };
+const INVITE_FILTERS = ['', ...Object.keys(INVITE_STATE)] as Array<InvitationState | ''>;
 
 const JOIN_STATE: Record<
   JoinRequestStatus,
@@ -241,8 +243,10 @@ function InvitationsTab({
   onInvite: () => void;
 }) {
   const qc = useQueryClient();
-  const [status, setStatus] = useState<InvitationState | ''>('');
-  const [query, setQuery] = useState('');
+  // Kept in the address (the search after a pause); switching the tab starts
+  // the next one clean
+  const [status, setStatus] = useUrlParam<InvitationState | ''>('status', '', INVITE_FILTERS);
+  const [query, setQuery] = useUrlSearch('q');
   const [editing, setEditing] = useState<AccessTarget | null>(null);
 
   const refresh = () => {

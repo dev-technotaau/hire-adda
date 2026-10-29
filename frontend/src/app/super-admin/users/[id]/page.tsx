@@ -79,7 +79,7 @@ import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
-import { DataTable, sortParams, type ServerSort } from '@/components/ui/data-table';
+import { DataTable, sortParams } from '@/components/ui/data-table';
 import { verificationService } from '@/services/verification.service';
 import { usePermissions } from '@/hooks/use-permissions';
 import { STATUS_META, VERIFICATION_TYPE_LABELS, displayStatus } from '@/lib/verification';
@@ -92,6 +92,7 @@ import {
 import { QUERY_KEYS } from '@/constants/config';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
+import { useListHref, useUrlNumber, useUrlServerSort } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
 import { formatDate, jobPostedAt, userPicture } from '@/lib/utils';
@@ -282,6 +283,8 @@ function EditableField({
 
 export default function SuperAdminUserDetailPage() {
   const params = useParams();
+  // "Back to Users" returns to the list as it was left
+  const usersHref = useListHref(ROUTES.SUPER_ADMIN.USERS);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
@@ -464,13 +467,14 @@ export default function SuperAdminUserDetailPage() {
 
   const sessions = sessionsData?.data || [];
 
-  // Pagination state for new tabs
-  const [applicationsPage, setApplicationsPage] = useState(1);
-  const [jobsPage, setJobsPage] = useState(1);
-  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
-  const [jobsSort, setJobsSort] = useState<ServerSort | null>(null);
-  const [activityPage, setActivityPage] = useState(1);
-  const [verificationsPage, setVerificationsPage] = useState(1);
+  // Pagination state for new tabs — kept in the address per list, so a reload
+  // or coming back keeps each tab's page and sort
+  const [applicationsPage, setApplicationsPage] = useUrlNumber('applications.page', 1);
+  const [jobsPage, setJobsPage] = useUrlNumber('jobs.page', 1);
+  const [applicationsSort, setApplicationsSort] = useUrlServerSort('applications.sort');
+  const [jobsSort, setJobsSort] = useUrlServerSort('jobs.sort');
+  const [activityPage, setActivityPage] = useUrlNumber('activity.page', 1);
+  const [verificationsPage, setVerificationsPage] = useUrlNumber('verifications.page', 1);
 
   // Applications query
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
@@ -3906,7 +3910,7 @@ export default function SuperAdminUserDetailPage() {
           <Card>
             <div className="py-12 text-center">
               <p className="text-[var(--text-muted)]">User not found.</p>
-              <Link href={ROUTES.SUPER_ADMIN.USERS}>
+              <Link href={usersHref}>
                 <Button variant="outline" size="sm" className="mt-4" tooltip="Return to user list">
                   Back to Users
                 </Button>

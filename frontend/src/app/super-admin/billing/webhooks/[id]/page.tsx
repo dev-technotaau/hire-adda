@@ -13,6 +13,7 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface WebhookDetail {
   id: string;
@@ -32,6 +33,8 @@ interface WebhookDetail {
 }
 
 export default function SuperAdminWebhookDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/webhooks');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [data, setData] = useState<WebhookDetail | null>(null);
@@ -86,7 +89,7 @@ export default function SuperAdminWebhookDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Webhook event not found.'}</p>
             <Link
-              href="/super-admin/billing/webhooks"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -106,7 +109,7 @@ export default function SuperAdminWebhookDetailPage() {
         <BillingNav active="webhooks" />
 
         <Link
-          href="/super-admin/billing/webhooks"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All webhooks

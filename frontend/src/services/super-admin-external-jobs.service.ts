@@ -15,6 +15,7 @@ import type {
   BulkOutcome,
   BulkRequest,
   BulkStart,
+  BrandingPart,
   ChangeListItem,
   ChangeStatus,
   ClaimStatus,
@@ -22,6 +23,7 @@ import type {
   ClusterListItem,
   ClusterStatus,
   CompanyAlias,
+  CompanyBrandingView,
   CompanyDetail,
   CompanyMatchStatus,
   CompanyRow,
@@ -496,6 +498,23 @@ export const xjService = {
     del<{ removed: boolean }>(`/companies/${id}/aliases/${aliasId}`),
   setCompanyHidden: (id: string, hidden: boolean) =>
     patch<Record<string, unknown>>(`/companies/${id}/visibility`, { hidden }),
+  refetchBranding: (id: string) =>
+    post<CompanyBrandingView & { result: { outcome: string; reason?: string } }>(
+      `/companies/${id}/branding/refetch`,
+    ),
+  removeBranding: (id: string, part: BrandingPart) =>
+    del<CompanyBrandingView>(`/companies/${id}/branding/${part}`),
+  replaceBranding: async (id: string, part: BrandingPart, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return (
+      (
+        await api.post(p(`/companies/${id}/branding/${part}`), form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      ).data as XjResponse<CompanyBrandingView>
+    ).data;
+  },
   mergeCompany: (id: string, body: { intoId: string; attachJobs?: boolean; note?: string }) =>
     post<{ merged: boolean; suppressed: number; reviewsMoved: number }>(
       `/companies/${id}/merge`,

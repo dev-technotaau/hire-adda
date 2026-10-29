@@ -28,6 +28,7 @@ import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { vendorService } from '@/services/vendor.service';
 import { useAuth } from '@/hooks/use-auth';
+import { useUrlNumber, useUrlPageSize, useUrlSearch } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 
@@ -39,11 +40,13 @@ export default function VendorsDirectoryPage() {
   // PublicLayout); the breadcrumb belongs only to the public marketing shell.
   const inDashboardChrome = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
 
-  const [q, setQ] = useState('');
-  const [service, setService] = useState('');
-  const [location, setLocation] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(30);
+  // Search, filters and page live in the address (typing after a pause), so
+  // coming back from a vendor's page finds the list as it was left
+  const [q, setQ] = useUrlSearch('q');
+  const [service, setService] = useUrlSearch('service');
+  const [location, setLocation] = useUrlSearch('location');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 30);
 
   // Auto-routing modal state — 2 steps:
   //   1. 'form'    → enter requirement + filters, click "Preview matches"

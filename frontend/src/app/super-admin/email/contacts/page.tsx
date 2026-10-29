@@ -32,6 +32,7 @@ import { superAdminEmailService as svc } from '@/services/super-admin-email.serv
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { handleBulkResult } from '@/lib/email-bulk';
 import {
   BulkBar,
@@ -60,14 +61,23 @@ const SUBSCRIBE_STATUSES: EmailSubscribeStatus[] = [
 
 export default function SuperAdminEmailContactsPage() {
   const qc = useQueryClient();
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState<EmailSubscribeStatus | ''>('');
-  const [onPlatform, setOnPlatform] = useState<'' | 'true' | 'false'>('');
-  const [tag, setTag] = useState('');
-  const [setId, setSetId] = useState('');
+  // The search, filters and page live in the address, so a reload or coming
+  // back keeps them
+  const [q, setQ] = useUrlSearch('q');
+  const [status, setStatus] = useUrlParam<EmailSubscribeStatus | ''>('status', '', [
+    '',
+    ...SUBSCRIBE_STATUSES,
+  ]);
+  const [onPlatform, setOnPlatform] = useUrlParam<'' | 'true' | 'false'>('platform', '', [
+    '',
+    'true',
+    'false',
+  ]);
+  const [tag, setTag] = useUrlSearch('tag');
+  const [setId, setSetId] = useUrlParam('set', '');
   const [segmentSel, setSegmentSel] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const sel = useBulkSelect();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [importOpen, setImportOpen] = useState(false);

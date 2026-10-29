@@ -13,6 +13,7 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, type ConfirmOptions } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useListHref } from '@/hooks/use-url-state';
 import { htmlToText } from '@/lib/html-text';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import { xjService } from '@/services/super-admin-external-jobs.service';
@@ -224,6 +225,8 @@ export function XjPage({
   back?: { href: string; label: string };
   children: ReactNode;
 }) {
+  // Back to the list as it was left in this tab: its search, filters and page
+  const backHref = useListHref(back?.href ?? '');
   return (
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
@@ -233,7 +236,7 @@ export function XjPage({
       <div className="space-y-5">
         {back && (
           <Link
-            href={back.href}
+            href={backHref}
             className="inline-flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
           >
             <ArrowLeft className="h-4 w-4" /> {back.label}
@@ -501,11 +504,14 @@ export function Pager({
       totalItems={total}
       pageSize={limit}
       onPageSizeChange={onLimit}
-      pageSizeOptions={[25, 50, 100, 200]}
+      pageSizeOptions={PAGER_SIZES}
       className="mt-3"
     />
   );
 }
+
+/** The page sizes Pager offers; a page size kept in the address must be one of these. */
+export const PAGER_SIZES = [25, 50, 100, 200];
 
 // ── Filters ──────────────────────────────────────────────────────────────
 

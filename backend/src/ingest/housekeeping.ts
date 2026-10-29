@@ -72,6 +72,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'gov-watch', pattern: '15 */3 * * *' },
   // Mondays: are employers' jobs still on page one of their own searches? (§3.8)
   { name: 'page-one-audit', pattern: '45 4 * * 1' },
+  // Hourly: logos and covers for unclaimed companies not branded yet, or due a check
+  { name: 'company-branding', pattern: '50 * * * *' },
 ];
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
@@ -141,6 +143,13 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
+    }
+    case 'company-branding': {
+      // It reads employers' job pages and careers APIs: the same switches as a scheduled run.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { checked: 0, skipped: allowed.reason };
+      const { brandDueCompanies } = await import('./companies/branding');
+      return brandDueCompanies();
     }
     case 'dead-link-sample':
       return sampleDeadLinks();

@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Eye, EyeOff, Merge, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Merge, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
@@ -35,6 +35,12 @@ import {
 } from '@/components/super-admin/external-jobs/ui';
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
 import { BOARD_STATUS_LABEL, RECORD_STATES } from '@/components/super-admin/external-jobs/labels';
+import type {
+  BrandingLock,
+  BrandingPart,
+  CompanyBranding,
+  CompanyDetail,
+} from '@/types/external-jobs';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -173,6 +179,11 @@ export default function CompanyPage() {
           ]}
         />
       </Section>
+
+      <BrandingSection
+        c={c}
+        canEdit={canEdit && !c.mergedIntoId && c.claimStatus === 'UNCLAIMED'}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Records">
@@ -374,6 +385,260 @@ export default function CompanyPage() {
         />
       )}
     </XjPage>
+  );
+}
+
+const LOGO_VIA_LABEL: Record<NonNullable<CompanyBranding['logo']>['via'], string> = {
+  feed: "The job's own data",
+  'workable-account': "Workable's account API",
+  'job-page': "The job page's structured data",
+  admin: 'Uploaded here',
+  existing: 'Set when the company was created',
+};
+
+const LOCK_LABEL: Record<BrandingLock['kind'], string> = {
+  removed: 'Removed here',
+  replaced: 'Uploaded here',
+  'opt-out': 'Cleared by an opt-out',
+};
+
+const BRANDING_OUTCOME: Record<string, string> = {
+  branded: 'Logo found and re-hosted',
+  unchanged: "The employer's logo hasn't changed",
+  'no-logo': 'No logo found',
+  'cover-only': 'No logo found; the cover was drawn from the name',
+  skipped: 'Nothing to do',
+  error: 'The check failed; see the last error',
+};
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The logo and cover of an unclaimed profile (ingest/companies/branding.ts):
+ * where each came from, and fetch again, upload or remove.
+ */
+function BrandingSection({ c, canEdit }: { c: CompanyDetail; canEdit: boolean }) {
+  const { act, busy } = useAct();
+  const logoInput = useRef<HTMLInputElement>(null);
+  const coverInput = useRef<HTMLInputElement>(null);
+  const b = c.externalBranding;
+  const locks = b?.locked;
+
+  const upload = (part: BrandingPart, file: File | undefined) => {
+    if (!file) return;
+    void act(`branding-${part}`, () => xjService.replaceBranding(c.id, part, file), {
+      success: part === 'logo' ? 'Logo uploaded' : 'Cover uploaded',
+    });
+  };
+  const remove = (part: BrandingPart) =>
+    act(`branding-remove-${part}`, () => xjService.removeBranding(c.id, part), {
+      confirm: {
+        title: part === 'logo' ? 'Remove the logo' : 'Remove the cover',
+        message: `The page shows no ${part}, and upkeep leaves it that way until you fetch again.`,
+        confirmLabel: 'Remove',
+      },
+      success: part === 'logo' ? 'Logo removed' : 'Cover removed',
+    });
+
+  const logoText = locks?.logo
+    ? `${LOCK_LABEL[locks.logo.kind]} · ${fmtDate(locks.logo.at)}`
+    : b?.logo
+      ? [
+          LOGO_VIA_LABEL[b.logo.via],
+          b.logo.sourceKey
+            ? `${b.logo.sourceKey}${b.logo.boardKey ? ` · ${b.logo.boardKey}` : ''}`
+            : null,
+          fmtDate(b.logo.fetchedAt),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : c.logo
+        ? 'Set before branding'
+        : 'None yet';
+  const coverText = locks?.cover
+    ? `${LOCK_LABEL[locks.cover.kind]} · ${fmtDate(locks.cover.at)}`
+    : b?.cover
+      ? b.cover.kind === 'admin'
+        ? 'Uploaded here'
+        : b.cover.from === 'logo'
+          ? "Drawn from the logo's colours"
+          : 'Drawn from the company name'
+      : c.coverImage
+        ? 'Set before branding'
+        : 'None yet';
+
+  return (
+    <Section
+      title="Logo and cover"
+      description="The logo is the employer's own, from its careers stack where the source's licence allows logos, re-hosted as PNG; the cover is drawn from the logo's colours. Upkeep checks again monthly and leaves anything removed or uploaded here alone until you fetch again."
+      actions={
+        canEdit && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              isLoading={busy === 'branding-refetch'}
+              onClick={() =>
+                act('branding-refetch', () => xjService.refetchBranding(c.id), {
+                  confirm:
+                    locks?.logo || locks?.cover
+                      ? {
+                          title: 'Fetch the logo and cover again',
+                          message:
+                            'Anything removed or uploaded here is replaced by what the employer publishes, and upkeep looks after it again.',
+                          confirmLabel: 'Fetch again',
+                        }
+                      : undefined,
+                  success: (r) => {
+                    const text = BRANDING_OUTCOME[r.result.outcome] ?? 'Checked';
+                    return r.result.reason ? `${text}: ${r.result.reason}` : text;
+                  },
+                })
+              }
+            >
+              Fetch again
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<Upload className="h-4 w-4" />}
+              isLoading={busy === 'branding-logo'}
+              onClick={() => logoInput.current?.click()}
+            >
+              Upload logo
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<Upload className="h-4 w-4" />}
+              isLoading={busy === 'branding-cover'}
+              onClick={() => coverInput.current?.click()}
+            >
+              Upload cover
+            </Button>
+            {c.logo && (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Trash2 className="h-4 w-4" />}
+                isLoading={busy === 'branding-remove-logo'}
+                onClick={() => remove('logo')}
+              >
+                Remove logo
+              </Button>
+            )}
+            {c.coverImage && (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Trash2 className="h-4 w-4" />}
+                isLoading={busy === 'branding-remove-cover'}
+                onClick={() => remove('cover')}
+              >
+                Remove cover
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div
+          className="relative overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]"
+          style={{ aspectRatio: '3 / 1' }}
+        >
+          {c.coverImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.coverImage} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+              No cover
+            </div>
+          )}
+          <div className="absolute bottom-2 left-2 h-16 w-16 overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-sm">
+            {c.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={c.logo}
+                alt={`${c.companyName} logo`}
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center text-[10px] text-[var(--text-muted)]">
+                No logo
+              </div>
+            )}
+          </div>
+        </div>
+        <KV
+          cols={2}
+          items={[
+            ['Logo', logoText],
+            ['Cover', coverText],
+            [
+              'Found on',
+              b?.logo?.pageUrl ? (
+                <a
+                  href={b.logo.pageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all underline"
+                >
+                  {hostOf(b.logo.pageUrl)}
+                </a>
+              ) : (
+                '—'
+              ),
+            ],
+            [
+              "Employer's image",
+              b?.logo?.imageUrl && b.logo.via !== 'existing' ? (
+                <a
+                  href={b.logo.imageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all underline"
+                >
+                  {hostOf(b.logo.imageUrl)}
+                </a>
+              ) : (
+                '—'
+              ),
+            ],
+            ['Last check', b?.checkedAt ? fmtDateTime(b.checkedAt) : 'Not yet'],
+            ['Next check', b?.nextCheckAt ? fmtDateTime(b.nextCheckAt) : 'Within the hour'],
+            ...(b?.lastError ? ([['Last error', b.lastError]] as Array<[string, string]>) : []),
+          ]}
+        />
+      </div>
+      <input
+        ref={logoInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        className="hidden"
+        onChange={(e) => {
+          upload('logo', e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={coverInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          upload('cover', e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+    </Section>
   );
 }
 

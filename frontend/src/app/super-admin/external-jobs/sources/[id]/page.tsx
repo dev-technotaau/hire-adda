@@ -21,6 +21,7 @@ import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { Operation, SourceDetail, TestResult } from '@/types/external-jobs';
@@ -85,6 +86,20 @@ type TabKey =
   | 'manual'
   | 'runs'
   | 'history';
+const TAB_KEYS: readonly TabKey[] = [
+  'overview',
+  'connection',
+  'credentials',
+  'licence',
+  'policy',
+  'fields',
+  'operations',
+  'boards',
+  'import',
+  'manual',
+  'runs',
+  'history',
+];
 
 /** One source (free-routes §3.13; every policy tab of master §9.1). */
 export default function SourceDetailPage() {
@@ -96,7 +111,7 @@ export default function SourceDetailPage() {
   });
   const { act, busy } = useAct();
   const { can, isSuperAdmin } = useCan();
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = useUrlParam<TabKey>('tab', 'overview', TAB_KEYS);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [runOpen, setRunOpen] = useState(false);
 
@@ -219,6 +234,8 @@ export default function SourceDetailPage() {
     { key: 'runs', label: 'Runs' },
     { key: 'history', label: 'History' },
   ];
+  // A tab this source does not have (an old link, a changed medium) opens Overview
+  const shown = tabs.some((t) => t.key === tab) ? tab : 'overview';
 
   return (
     <XjPage
@@ -400,15 +417,15 @@ export default function SourceDetailPage() {
         </Notice>
       )}
 
-      <CountTabs tabs={tabs} value={tab} onChange={setTab} />
+      <CountTabs tabs={tabs} value={shown} onChange={setTab} />
 
-      {tab === 'overview' && <OverviewTab d={d} />}
-      {tab === 'connection' && (
+      {shown === 'overview' && <OverviewTab d={d} />}
+      {shown === 'connection' && (
         <Section>
           <ConnectionTab detail={d} canEdit={canEdit && !removed} />
         </Section>
       )}
-      {tab === 'credentials' && (
+      {shown === 'credentials' && (
         <Section>
           <CredentialsTab
             detail={d}
@@ -416,12 +433,12 @@ export default function SourceDetailPage() {
           />
         </Section>
       )}
-      {tab === 'licence' && (
+      {shown === 'licence' && (
         <Section>
           <LicenceTab detail={d} canEdit={can(PERM.EXTERNAL_JOBS_SOURCES_LICENCE)} />
         </Section>
       )}
-      {tab === 'policy' && (
+      {shown === 'policy' && (
         <Section
           title="Policy"
           description="Caps, filters, expiry, ranking, surfaces, SEO, fan-out, attribution, apply, boards and quality for this source."
@@ -440,7 +457,7 @@ export default function SourceDetailPage() {
           />
         </Section>
       )}
-      {tab === 'fields' && (
+      {shown === 'fields' && (
         <Section
           title="Field publish policy"
           description="What goes into this source's public jobs. Overrides the route's; a single record can override it again."
@@ -458,12 +475,12 @@ export default function SourceDetailPage() {
           />
         </Section>
       )}
-      {tab === 'operations' && (
+      {shown === 'operations' && (
         <Section>
           <OperationsTab detail={d} canEdit={can(PERM.EXTERNAL_JOBS_SCHEDULES_EDIT)} />
         </Section>
       )}
-      {tab === 'boards' && multiBoard && (
+      {shown === 'boards' && multiBoard && (
         <BoardsPanel
           sourceId={s.id}
           initialStatus="ALL"
@@ -471,22 +488,22 @@ export default function SourceDetailPage() {
           careersSites={s.kind === 'JSONLD'}
         />
       )}
-      {tab === 'import' && (
+      {shown === 'import' && (
         <Section>
           <ImportTab detail={d} canRun={canRun} />
         </Section>
       )}
-      {tab === 'manual' && (
+      {shown === 'manual' && (
         <Section>
           <ManualTab detail={d} canRun={canRun} />
         </Section>
       )}
-      {tab === 'runs' && (
+      {shown === 'runs' && (
         <Section>
           <RunsTab detail={d} />
         </Section>
       )}
-      {tab === 'history' && (
+      {shown === 'history' && (
         <Section>
           <HistoryTab sourceId={s.id} />
         </Section>

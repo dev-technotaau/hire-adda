@@ -19,6 +19,7 @@ import {
   ownsAsRegisteredEmployer,
   resolveCompany,
 } from '../companies/resolve';
+import { brandNewCompany } from '../companies/branding';
 import { precedenceOf } from '../dedupe/resolve';
 import {
   addVersion,
@@ -118,7 +119,6 @@ export async function companyForPublish(args: {
     name: args.job.companyName,
     domain: args.job.companyDomain,
     website: args.job.companyWebsite,
-    logo: args.allowLogo ? await rehostLogo(args.job.companyLogoUrl) : null,
     industry: args.job.companyIndustry ?? args.job.industry,
     companySize: args.job.companySize,
     city: args.job.city,
@@ -126,23 +126,20 @@ export async function companyForPublish(args: {
     sourceKey: args.sourceKey,
     boardKey: args.boardKey,
   });
+  // Its logo (where the licence allows one), a missing website and its cover,
+  // from the record that created it (companies/branding.ts).
+  await brandNewCompany(
+    companyId,
+    {
+      id: args.link.id,
+      sourceId: args.link.sourceId,
+      boardId: args.link.boardId,
+      sourceUrl: args.link.sourceUrl,
+      normalised: args.job as unknown as Prisma.JsonValue,
+    },
+    { logoAllowed: args.allowLogo }
+  );
   return { companyId };
-}
-
-/** Re-host a logo on Cloudinary (only where the licence allows logos). */
-export async function rehostLogo(url: string | null | undefined): Promise<string | null> {
-  if (!url || !/^https:\/\//i.test(url)) return null;
-  try {
-    const { ingestHttp } = await import('../http/client');
-    const allowed = await ingestHttp.allowed(url);
-    if (!allowed.ok) return null;
-    const { uploadImage, uploadOptions } = await import('../../config/cloudinary');
-    const result = await uploadImage(url, uploadOptions.companyLogo);
-    return result.secure_url;
-  } catch (err) {
-    logger.debug('Logo re-hosting skipped', { err: err instanceof Error ? err.message : err });
-    return null;
-  }
 }
 
 /**

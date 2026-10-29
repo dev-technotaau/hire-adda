@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
@@ -32,12 +32,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
@@ -51,9 +46,18 @@ import { adminService } from '@/services/admin.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
+import {
+  useUrlList,
+  useUrlNumber,
+  useUrlOptionalNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, debounce, userPicture } from '@/lib/utils';
+import { formatDate, userPicture } from '@/lib/utils';
 import type { UserListItem } from '@/types/admin';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -78,6 +82,8 @@ const statusOptions = [
   { value: 'suspended', label: 'Suspended' },
   { value: 'inactive', label: 'Inactive' },
 ];
+const ROLE_VALUES = roleOptions.map((o) => o.value);
+const STATUS_VALUES = statusOptions.map((o) => o.value);
 
 const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 
@@ -106,13 +112,14 @@ export default function SuperAdminUsersPage() {
   const passwordRules = usePasswordRules();
   const { can, isSuperAdmin } = usePermissions();
   const createRoleOptions = useMemo(() => buildCreateRoleOptions(isSuperAdmin), [isSuperAdmin]);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // The list's search, filters, sort and page are kept in the address, so a
+  // reload or coming back from a user finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.USERS_PER_PAGE);
+  const [searchInput, setSearchInput, search] = useUrlSearch('q', { resetKeys: ['page'] });
+  const [roleFilter, setRoleFilter] = useUrlParam('role', '', ROLE_VALUES);
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', STATUS_VALUES);
+  const [sort, setSort] = useUrlServerSort();
 
   // Bulk selection
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
@@ -120,12 +127,23 @@ export default function SuperAdminUsersPage() {
 
   // Enhanced filters
   const [showFilters, setShowFilters] = useState(false);
-  const [profileCompletenessMin, setProfileCompletenessMin] = useState<number | undefined>();
-  const [profileCompletenessMax, setProfileCompletenessMax] = useState<number | undefined>();
-  const [lastActiveFilter, setLastActiveFilter] = useState<
+  const [profileCompletenessMin, setProfileCompletenessMin] = useUrlOptionalNumber('minComplete', {
+    min: 0,
+    max: 100,
+    delay: 400,
+  });
+  const [profileCompletenessMax, setProfileCompletenessMax] = useUrlOptionalNumber('maxComplete', {
+    min: 0,
+    max: 100,
+    delay: 400,
+  });
+  const [lastActiveFilter, setLastActiveFilter] = useUrlParam<
     'week' | 'month' | 'quarter' | 'inactive' | ''
-  >('');
-  const [verifiedFilters, setVerifiedFilters] = useState<('email' | 'mobile' | 'whatsapp')[]>([]);
+  >('active', '', ['week', 'month', 'quarter', 'inactive', '']);
+  const [verifiedFilters, setVerifiedFilters] = useUrlList<'email' | 'mobile' | 'whatsapp'>(
+    'verified',
+    ['email', 'mobile', 'whatsapp'],
+  );
 
   // Bulk operation modals
   const [showBulkNotifyModal, setShowBulkNotifyModal] = useState(false);
@@ -136,15 +154,6 @@ export default function SuperAdminUsersPage() {
   >('INFO');
   const [showBulkSuspendModal, setShowBulkSuspendModal] = useState(false);
   const [bulkSuspendReason, setBulkSuspendReason] = useState('');
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debouncedSetSearch = useCallback(
-    debounce((value: string) => {
-      setSearch(value);
-      setPage(1);
-    }, 400),
-    [],
-  );
 
   // Create User modal — the form itself lives in <CreateUserModal>.
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -669,10 +678,7 @@ export default function SuperAdminUsersPage() {
               <Input
                 placeholder="Search by name or email..."
                 value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  debouncedSetSearch(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
             </div>

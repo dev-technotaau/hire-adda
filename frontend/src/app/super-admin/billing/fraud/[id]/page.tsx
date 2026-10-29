@@ -19,8 +19,11 @@ import {
   type FraudAction,
 } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { useListHref } from '@/hooks/use-url-state';
 
 export default function SuperAdminFraudFlagDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/fraud');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [flag, setFlag] = useState<AdminFraudFlag | null>(null);
@@ -85,7 +88,7 @@ export default function SuperAdminFraudFlagDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Fraud flag not found.'}</p>
             <Link
-              href="/super-admin/billing/fraud"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -107,7 +110,7 @@ export default function SuperAdminFraudFlagDetailPage() {
         <BillingNav active="fraud" />
 
         <Link
-          href="/super-admin/billing/fraud"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> Fraud queue

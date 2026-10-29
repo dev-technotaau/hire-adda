@@ -26,6 +26,7 @@ import { showToast } from '@/components/ui/Toast';
 import DirectHrContactField from '@/components/jobs/DirectHrContactField';
 import LockBanner, { StaleWriteNotice } from '@/components/admin/LockBanner';
 import { useResourceLock } from '@/hooks/use-resource-lock';
+import { useListHref } from '@/hooks/use-url-state';
 import { superAdminJobService } from '@/services/super-admin-jobs.service';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -73,6 +74,8 @@ const specificDegreeOptions = toSelectOptions(SPECIFIC_DEGREE_LABELS);
 export default function EditJobPage() {
   const params = useParams();
   const id = params.id as string;
+  // The jobs link returns to the list as it was left
+  const jobsHref = useListHref(ROUTES.SUPER_ADMIN.JOBS);
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -391,7 +394,7 @@ export default function EditJobPage() {
             The job you are trying to edit does not exist.
           </p>
           <Tooltip content="Return to your job listings">
-            <Link href={ROUTES.SUPER_ADMIN.JOBS} className="mt-4">
+            <Link href={jobsHref} className="mt-4">
               <Button variant="outline" size="sm">
                 Back to My Jobs
               </Button>

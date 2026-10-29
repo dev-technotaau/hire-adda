@@ -24,6 +24,7 @@ import {
 import DOMPurify from 'isomorphic-dompurify';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useListHref } from '@/hooks/use-url-state';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -83,6 +84,8 @@ const statusColorMap: Record<string, BadgeVariant> = {
 export default function JobDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  // "Back to My Jobs" returns to the list as it was left
+  const myJobsHref = useListHref(ROUTES.EMPLOYER.MY_JOBS);
   const router = useRouter();
   const queryClient = useQueryClient();
   const [showDeactivateModal, setShowDeactivateModal] = useState(false);
@@ -214,7 +217,7 @@ export default function JobDetailPage() {
             The job you are looking for does not exist.
           </p>
           <Tooltip content="Return to your job listings">
-            <Link href={ROUTES.EMPLOYER.MY_JOBS} className="mt-4">
+            <Link href={myJobsHref} className="mt-4">
               <Button variant="outline" size="sm" tooltip="Go back to My Jobs">
                 Back to My Jobs
               </Button>
@@ -578,7 +581,7 @@ export default function JobDetailPage() {
                   {i > 0 && <div className="mx-1 h-px w-4 bg-[var(--border)]" />}
                   <Tooltip content={`View ${stage.label} applications`}>
                     <Link
-                      href={`${ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}?status=${stage.status}`}
+                      href={`${ROUTES.EMPLOYER.JOB_APPLICATIONS(job.id)}?tab=${stage.status}`}
                       className="hover:border-primary/30 flex flex-col items-center rounded-lg border border-[var(--border)] px-4 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
                     >
                       <div className={`mb-1 h-2 w-2 rounded-full ${stage.color}`} />

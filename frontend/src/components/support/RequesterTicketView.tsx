@@ -28,6 +28,7 @@ import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
 import { formatDate, formatRelativeDate } from '@/lib/utils';
+import { useListHref } from '@/hooks/use-url-state';
 import {
   TICKET_PRIORITY_COLORS,
   TICKET_PRIORITY_LABELS,
@@ -53,7 +54,8 @@ export default function RequesterTicketView({
   const [comment, setComment] = useState('');
 
   const requiredRole = role === 'employer' ? (['EMPLOYER'] as const) : (['CANDIDATE'] as const);
-  const helpHref = role === 'employer' ? ROUTES.EMPLOYER.HELP : ROUTES.CANDIDATE.HELP;
+  // "Back to Help" returns to the tickets as they were left (tab, page)
+  const helpHref = useListHref(role === 'employer' ? ROUTES.EMPLOYER.HELP : ROUTES.CANDIDATE.HELP);
   const detailHref =
     role === 'employer' ? ROUTES.EMPLOYER.TICKET_DETAIL : ROUTES.CANDIDATE.TICKET_DETAIL;
 

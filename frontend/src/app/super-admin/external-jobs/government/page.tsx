@@ -9,6 +9,7 @@ import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { CopyrightTerms, GovFlag, GovNoticeInput, GovWatch } from '@/types/external-jobs';
@@ -36,6 +37,7 @@ import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 const R = ROUTES.SUPER_ADMIN;
 
 type Tab = 'flags' | 'second-check' | 'watches';
+const TABS: readonly Tab[] = ['flags', 'second-check', 'watches'];
 
 const TERMS_LABEL: Record<CopyrightTerms, string> = {
   ACKNOWLEDGEMENT: 'Reuse with acknowledgement',
@@ -49,7 +51,7 @@ const TERMS_LABEL: Record<CopyrightTerms, string> = {
  * form, and the second check before anything is published.
  */
 export default function GovernmentPage() {
-  const [tab, setTab] = useState<Tab>('flags');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'flags', TABS);
   const [entering, setEntering] = useState<{ flag?: GovFlag; linkId?: string } | null>(null);
   const { can } = useCan();
   const canEdit = can(PERM.EXTERNAL_JOBS_GOVERNMENT_EDIT);
@@ -128,7 +130,11 @@ export default function GovernmentPage() {
 // ── Flags ────────────────────────────────────────────────────────────────
 
 function FlagsTab({ canEdit, onEnter }: { canEdit: boolean; onEnter: (flag: GovFlag) => void }) {
-  const [status, setStatus] = useState<'OPEN' | 'ENTERED' | 'DISMISSED'>('OPEN');
+  const [status, setStatus] = useUrlParam<'OPEN' | 'ENTERED' | 'DISMISSED'>('status', 'OPEN', [
+    'OPEN',
+    'ENTERED',
+    'DISMISSED',
+  ]);
   const { act, busy } = useAct();
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'gov-flags', status],
@@ -304,7 +310,10 @@ function SecondCheckTab({
   onCorrigendum: (linkId: string) => void;
   canEdit: boolean;
 }) {
-  const [state, setState] = useState<'waiting' | 'live'>('waiting');
+  const [state, setState] = useUrlParam<'waiting' | 'live'>('state', 'waiting', [
+    'waiting',
+    'live',
+  ]);
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'gov-records', sourceIds, state],
     queryFn: async () => {

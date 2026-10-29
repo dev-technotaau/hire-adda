@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Send, Plus } from 'lucide-react';
@@ -10,6 +10,7 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Pagination from '@/components/ui/Pagination';
 import { useSocket } from '@/hooks/use-socket';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import { cn } from '@/lib/utils';
 import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
@@ -21,8 +22,9 @@ export default function SuperAdminWhatsappCampaignsPage() {
   const qc = useQueryClient();
   const { socket } = useSocket();
 
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // The page lives in the address (?page=, ?size=), so coming back from a campaign keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
 
   const { data, isLoading } = useQuery({
     queryKey: ['wa-campaigns', page, limit],

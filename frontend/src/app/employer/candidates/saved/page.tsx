@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
@@ -66,8 +67,9 @@ export default function SavedCandidatesPage() {
   const canPipeline = team.can('applications.manage') && team.can('jobs.view');
   const canUnlock = team.can('candidates.unlock');
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.CANDIDATES_PER_PAGE);
+  // The page lives in the address, so a reload or coming back keeps it
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.CANDIDATES_PER_PAGE);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Contacts revealed THIS session (card-level / bulk unlocks) — the
   // saved-list payload stays stripped until refetch.

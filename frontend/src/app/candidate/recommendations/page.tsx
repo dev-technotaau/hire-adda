@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Crown,
@@ -24,6 +23,7 @@ import Button, { buttonVariants } from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Badge from '@/components/ui/Badge';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
@@ -66,6 +66,8 @@ const experienceOptions = [
   { value: 'LEAD', label: 'Lead' },
 ];
 
+const valuesOf = (options: Array<{ value: string }>) => options.map((o) => o.value);
+
 function formatSalary(n: number): string {
   if (n >= 100000) return `${(n / 100000).toFixed(1)}L`;
   if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
@@ -89,11 +91,16 @@ function getMatchBg(score: number): string {
 export default function RecommendationsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [workMode, setWorkMode] = useState('');
-  const [type, setType] = useState('');
-  const [experienceLevel, setExperienceLevel] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(20);
+  // Filters and page live in the address, so coming back from a job keeps them
+  const [workMode, setWorkMode] = useUrlParam('workMode', '', valuesOf(workModeOptions));
+  const [type, setType] = useUrlParam('type', '', valuesOf(typeOptions));
+  const [experienceLevel, setExperienceLevel] = useUrlParam(
+    'experience',
+    '',
+    valuesOf(experienceOptions),
+  );
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 20);
 
   // Track applied jobs
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();

@@ -10,7 +10,8 @@ import Modal from '@/components/ui/Modal';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
-import { DataTable, sortParams, type ServerSort } from '@/components/ui/data-table';
+import { DataTable, sortParams } from '@/components/ui/data-table';
+import { useUrlNumber, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import type { RunDetail } from '@/types/external-jobs';
 import {
   ErrorBox,
@@ -63,10 +64,12 @@ const RERUNNABLE = ['FAILED', 'PARTIAL', 'CANCELLED', 'ABORTED', 'SUCCEEDED'];
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [code, setCode] = useState('');
-  const [severity, setSeverity] = useState('');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // The issues list's filters, sort and page live in the address, so a reload
+  // or coming back finds it as it was left
+  const [code, setCode] = useUrlParam('code', '');
+  const [severity, setSeverity] = useUrlParam('severity', '', ['', 'ERROR', 'WARN', 'INFO']);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [sort, setSort] = useUrlServerSort();
   const [scheduling, setScheduling] = useState(false);
   const { act, busy } = useAct();
   const { can } = useCan();

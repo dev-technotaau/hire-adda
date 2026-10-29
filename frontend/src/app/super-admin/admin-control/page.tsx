@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
 import { KeyRound, Grid3x3, Users, Activity, Lock } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import AccessMatrixTab from '@/components/admin/control/AccessMatrixTab';
 import RolesTab from '@/components/admin/control/RolesTab';
 import ActivityTab from '@/components/admin/control/ActivityTab';
 import LocksTab from '@/components/admin/control/LocksTab';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { cn } from '@/lib/utils';
 
 type TabKey = 'matrix' | 'roles' | 'activity' | 'locks';
@@ -17,6 +17,7 @@ const TABS: { key: TabKey; label: string; icon: typeof KeyRound; hint: string }[
   { key: 'activity', label: 'Activity', icon: Activity, hint: 'What admins are doing' },
   { key: 'locks', label: 'Session Locks', icon: Lock, hint: 'Records being edited now' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 /**
  * Admin Control Centre — the super-admin's single view of the permission
@@ -36,7 +37,7 @@ const TABS: { key: TabKey; label: string; icon: typeof KeyRound; hint: string }[
  * meaningless: no admin can ever hold it.
  */
 export default function AdminControlCentrePage() {
-  const [tab, setTab] = useState<TabKey>('matrix');
+  const [tab, setTab] = useUrlParam<TabKey>('tab', 'matrix', TAB_KEYS);
 
   return (
     <DashboardLayout requiredRole={['SUPER_ADMIN']}>

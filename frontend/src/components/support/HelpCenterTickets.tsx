@@ -20,6 +20,7 @@ import SupportRequestForm from './SupportRequestForm';
 import { ticketService } from '@/services/ticket.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
 import { formatRelativeDate, cn } from '@/lib/utils';
 import { TICKET_STATUS_COLORS, TICKET_STATUS_LABELS } from '@/types/ticket';
@@ -34,6 +35,7 @@ const TABS: { key: TabKey; label: string; status?: TicketStatus | 'ACTIVE' }[] =
   { key: 'resolved', label: 'Resolved', status: 'RESOLVED' },
   { key: 'closed', label: 'Closed', status: 'CLOSED' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 export default function HelpCenterTickets({
   role,
@@ -44,9 +46,10 @@ export default function HelpCenterTickets({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<TabKey>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
+  // The tab and page live in the address, so coming back from a ticket keeps them
+  const [activeTab, setActiveTab] = useUrlParam<TabKey>('tab', 'all', TAB_KEYS);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
   const [showForm, setShowForm] = useState(false);
   const [formKey, setFormKey] = useState(0);
 

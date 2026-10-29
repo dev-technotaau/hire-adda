@@ -10,7 +10,6 @@
  * (Approve / Flag / Reject / Delete) hit the same backend endpoint as
  * the dedicated /super-admin/reviews page.
  */
-import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, Flag, XCircle, Trash2, ShieldAlert, Star } from 'lucide-react';
 import Card from '@/components/ui/Card';
@@ -22,6 +21,7 @@ import { showToast } from '@/components/ui/Toast';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import Tooltip from '@/components/ui/Tooltip';
 import { companyReviewService } from '@/services/company-review.service';
+import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import type { ModerationAction, ReviewStatus } from '@/types/review';
 
 const PAGE_SIZE = 10;
@@ -43,8 +43,9 @@ interface Props {
 
 export default function CompanyReviewsPanel({ companyId }: Props) {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  // Kept in the address under reviews.*, so a reload keeps the page
+  const [page, setPage] = useUrlNumber('reviews.page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('reviews.size', PAGE_SIZE);
 
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin', 'company-reviews', companyId, page, pageSize],

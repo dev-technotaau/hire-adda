@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ExternalLink, RotateCcw, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -27,20 +27,17 @@ import {
   inputCls,
   useAct,
   useCan,
+  PAGER_SIZES,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
 import { MAPPING_FIELD_LABEL } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
 type Tab = ReviewQueueKey | 'unmapped';
+const TABS: readonly Tab[] = ['quarantine', 'company', 'low-quality', 'unmapped'];
 
 interface Candidate {
   id: string;
@@ -51,13 +48,14 @@ interface Candidate {
 
 /** The quarantine, company decisions, low-quality records and unmapped values (master §9.13). */
 export default function ReviewPage() {
-  const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab | null) ?? 'quarantine');
-  const [sourceId, setSourceId] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'quarantine', TABS);
+  // The source filter, sort and page live in the address, so a reload or
+  // coming back finds the queue as it was left
+  const [sourceId, setSourceId] = useUrlParam('source', '');
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
   const [deciding, setDeciding] = useState<ReviewItem | null>(null);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort();
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
   const { can } = useCan();

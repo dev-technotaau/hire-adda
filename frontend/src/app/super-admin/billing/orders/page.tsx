@@ -11,12 +11,14 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import type { OrderStatus } from '@/types/order';
@@ -35,6 +37,7 @@ const STATUS_OPTIONS: Array<{ label: string; value: OrderStatus | '' }> = [
   { label: 'Disputed', value: 'DISPUTED' },
   { label: 'Fraud flagged', value: 'FRAUD_FLAGGED' },
 ];
+const STATUS_VALUES = STATUS_OPTIONS.map((o) => o.value);
 
 const PAGE_SIZE = 50;
 
@@ -55,20 +58,15 @@ interface AdminOrderRow {
 export default function SuperAdminOrdersPage() {
   const [items, setItems] = useState<AdminOrderRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
-  const [status, setStatus] = useState<OrderStatus | ''>('');
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // Search, filter, sort and page live in the address (the search after a
+  // 350ms pause), so a reload or coming back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
+  const [status, setStatus] = useUrlParam<OrderStatus | ''>('status', '', STATUS_VALUES);
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
+  const [sort, setSort] = useUrlServerSort();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // 350ms search debounce
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(search), 350);
-    return () => clearTimeout(t);
-  }, [search]);
 
   useEffect(() => {
     let active = true;

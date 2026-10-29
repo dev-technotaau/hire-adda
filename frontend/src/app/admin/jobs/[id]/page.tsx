@@ -48,6 +48,7 @@ import {
   type ServerSort,
 } from '@/components/ui/data-table';
 import { ROUTES } from '@/constants/routes';
+import { useListHref, useUrlNumber, useUrlPageSize, useUrlServerSort } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
 import { QUERY_KEYS } from '@/constants/config';
@@ -96,6 +97,8 @@ const statusColorMap: Record<string, BadgeVariant> = {
 
 export default function AdminJobDetailPage() {
   const params = useParams();
+  // "Back to Jobs" returns to the list as it was left
+  const jobsHref = useListHref(ROUTES.ADMIN.JOBS);
   const id = params.id as string;
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -103,9 +106,10 @@ export default function AdminJobDetailPage() {
 
   const validTabs: TabKey[] = ['overview', 'requirements', 'applications', 'activity'];
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
-  const [applicationsPage, setApplicationsPage] = useState(1);
-  const [applicationsPageSize, setApplicationsPageSize] = useState(20);
-  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
+  // Each tab's list keeps its page, size and sort in the address
+  const [applicationsPage, setApplicationsPage] = useUrlNumber('applications.page', 1);
+  const [applicationsPageSize, setApplicationsPageSize] = useUrlPageSize('applications.size', 20);
+  const [applicationsSort, setApplicationsSort] = useUrlServerSort('applications.sort');
   const { can } = usePermissions();
   // Applications are for staff with jobs.applications.view; a link to that
   // tab opens Overview for everyone else.
@@ -126,8 +130,8 @@ export default function AdminJobDetailPage() {
     url.searchParams.set('tab', key);
     window.history.replaceState({}, '', url.toString());
   };
-  const [activityPage, setActivityPage] = useState(1);
-  const [activityPageSize, setActivityPageSize] = useState(20);
+  const [activityPage, setActivityPage] = useUrlNumber('activity.page', 1);
+  const [activityPageSize, setActivityPageSize] = useUrlPageSize('activity.size', 20);
 
   // Modals
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -271,7 +275,7 @@ export default function AdminJobDetailPage() {
             The job you are looking for does not exist.
           </p>
           <Tooltip content="Return to jobs list">
-            <Link href={ROUTES.ADMIN.JOBS} className="mt-4">
+            <Link href={jobsHref} className="mt-4">
               <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
                 Back to Jobs
               </Button>

@@ -16,15 +16,10 @@ import {
   XjPage,
   errMsg,
   fmtAgo,
-  useDebounced,
+  PAGER_SIZES,
 } from '@/components/super-admin/external-jobs/ui';
 import { showToast } from '@/components/ui/Toast';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   AssistedStatusBadge,
   STATUS_OPTIONS,
@@ -44,6 +39,23 @@ import { SA_QUEUE_KEY, SA_STATS_KEY, saRequestKey } from '@/hooks/use-assisted-h
 import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+
+const QUEUE_VIEWS: readonly AssistedQueueView[] = [
+  'open',
+  'mine',
+  'unclaimed',
+  'overdue',
+  'due_soon',
+  'closed',
+  'all',
+];
 
 /**
  * Super Admin → Assisted Hiring: the requests to work, most urgent first,
@@ -98,18 +110,27 @@ function Flags({ r }: { r: AssistedQueueItem }) {
 export default function SuperAdminAssistedHiringPage() {
   const qc = useQueryClient();
   const { can } = usePermissions();
-  const [view, setView] = useState<AssistedQueueView>('open');
-  const [status, setStatus] = useState('');
-  const [assignee, setAssignee] = useState('');
-  const [sort, setSort] = useState<AssistedQueueSort>('priority');
+  const [view, setView] = useUrlParam<AssistedQueueView>('tab', 'open', QUEUE_VIEWS);
+  // Search, filters, sort and page live in the address (the search after a
+  // pause), so a reload or coming back from a request finds the queue as left
+  const [status, setStatus] = useUrlParam(
+    'status',
+    '',
+    STATUS_OPTIONS.map((o) => o.value),
+  );
+  const [assignee, setAssignee] = useUrlParam('assignee', '');
+  const [sort, setSort] = useUrlParam<AssistedQueueSort>(
+    'order',
+    'priority',
+    SORT_OPTIONS.map((o) => o.value),
+  );
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(25);
+  const [columnSort, setColumnSort] = useUrlServerSort();
+  const [q, setQ, search] = useUrlSearch('q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 25, PAGER_SIZES);
   const [newOpen, setNewOpen] = useState(false);
   const [claiming, setClaiming] = useState<string | null>(null);
-  const search = useDebounced(q);
 
   const stats = useQuery({
     queryKey: SA_STATS_KEY,

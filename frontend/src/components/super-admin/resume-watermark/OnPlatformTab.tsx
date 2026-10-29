@@ -13,6 +13,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import Spinner from '@/components/ui/Spinner';
 import { showToast } from '@/components/ui/Toast';
 import { useBulkSelect, downloadBlob } from '@/hooks/use-bulk-select';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import {
   BulkBar,
   BulkButton,
@@ -54,10 +55,16 @@ function fmtDate(iso: string | null): string {
 }
 
 export default function OnPlatformTab() {
-  const [q, setQ] = useState('');
-  const [resumeType, setResumeType] = useState<OnPlatformResumeType>('any');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // Kept in the address under on.* (the other tab keeps its own), so a
+  // reload or coming back keeps the search, filter and page
+  const [q, setQ] = useUrlSearch('on.q');
+  const [resumeType, setResumeType] = useUrlParam<OnPlatformResumeType>('on.type', 'any', [
+    'any',
+    'uploaded',
+    'generated',
+  ]);
+  const [page, setPage] = useUrlNumber('on.page', 1);
+  const [limit, setLimit] = useUrlPageSize('on.size', 20);
   const [downloading, setDownloading] = useState<string | null>(null); // `${userId}:${type}`
   const [bulkBusy, setBulkBusy] = useState(false);
   const sel = useBulkSelect();

@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useUrlDate, useUrlParam, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import {
   BarChart3,
@@ -62,6 +63,11 @@ const DATE_PRESETS = [
   { key: 'quarter', label: 'This Quarter' },
   { key: 'year', label: 'This Year' },
 ];
+const PRESET_KEYS = DATE_PRESETS.map((p) => p.key);
+type GroupBy = 'day' | 'week' | 'month';
+const GROUP_BY_KEYS: readonly GroupBy[] = ['day', 'week', 'month'];
+/** A preset in the address (?range=); none means the dates are as picked. */
+const presetToUrl = (preset: string | null): UrlPatch => ({ range: preset });
 
 const STATUS_COLORS: Record<string, string> = {
   APPLIED: '#3B82F6',
@@ -150,11 +156,24 @@ function computeDelta(current: number, previous: number): number {
 // ---------------------------------------------------------------------------
 
 export default function AdminAnalyticsPage() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'applications' | 'advanced'>('overview');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [groupBy, setGroupBy] = useState<'day' | 'week' | 'month'>('week');
-  const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useUrlParam<'overview' | 'applications' | 'advanced'>(
+    'tab',
+    'overview',
+    ['overview', 'applications', 'advanced'],
+  );
+  // The date range and grouping live in the address, so a reload or coming
+  // back keeps them. A preset (?range=) counts back from today each time it is
+  // opened; picked dates (?from=, ?to=) stay as picked.
+  const [activePreset, setActivePreset] = useUrlState<string | null>({
+    read: (params) => PRESET_KEYS.find((k) => k === params.get('range')) ?? null,
+    write: presetToUrl,
+  });
+  const [pickedStart, setStartDate] = useUrlDate('from');
+  const [pickedEnd, setEndDate] = useUrlDate('to');
+  const presetRange = activePreset ? getDatePresetRange(activePreset) : null;
+  const startDate = presetRange?.start ?? pickedStart;
+  const endDate = presetRange?.end ?? pickedEnd;
+  const [groupBy, setGroupBy] = useUrlParam<GroupBy>('group', 'week', GROUP_BY_KEYS);
   const [exportingType, setExportingType] = useState<string | null>(null);
   // Per-export permission. The /reports/* endpoints are permission-gated now
   // (report.routes.ts), not super-admin-only, so an admin granted
@@ -165,9 +184,9 @@ export default function AdminAnalyticsPage() {
   );
 
   const handlePreset = (key: string) => {
-    const range = getDatePresetRange(key);
-    setStartDate(range.start);
-    setEndDate(range.end);
+    // The preset's dates are worked out from today; drop any picked ones
+    setStartDate('');
+    setEndDate('');
     setActivePreset(key);
   };
 
@@ -732,6 +751,8 @@ export default function AdminAnalyticsPage() {
                   value={startDate}
                   onChange={(v) => {
                     setStartDate(v);
+                    // Keep the end date shown, also when it came from a preset
+                    setEndDate(endDate);
                     setActivePreset(null);
                   }}
                   leftIcon={<CalendarDays className="h-4 w-4" />}
@@ -743,6 +764,7 @@ export default function AdminAnalyticsPage() {
                   value={endDate}
                   onChange={(v) => {
                     setEndDate(v);
+                    setStartDate(startDate);
                     setActivePreset(null);
                   }}
                   leftIcon={<CalendarDays className="h-4 w-4" />}

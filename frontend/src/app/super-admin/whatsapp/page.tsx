@@ -41,6 +41,7 @@ import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { stripWhatsAppFormatting, hasWaFormatting } from '@/lib/wa-format';
 import { useSocket } from '@/hooks/use-socket';
+import { useUrlFlag, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type {
   WaConversation,
@@ -77,6 +78,9 @@ import { useAuthStore } from '@/store/auth.store';
 type StatusFilter = 'all' | WaConversationStatus;
 type AssigneeFilter = 'all' | 'me' | 'unassigned';
 type PlatformFilter = 'all' | 'on' | 'off';
+const STATUS_FILTERS: readonly StatusFilter[] = ['all', 'OPEN', 'PENDING', 'RESOLVED'];
+const ASSIGNEE_FILTERS: readonly AssigneeFilter[] = ['all', 'me', 'unassigned'];
+const PLATFORM_FILTERS: readonly PlatformFilter[] = ['all', 'on', 'off'];
 
 const EMOJIS = [
   '😀',
@@ -565,22 +569,29 @@ export default function SuperAdminWhatsappInboxPage() {
   // hydration), then reconciles to the stored id, reopening the last thread.
   const selectedId = useSyncExternalStore(subscribeOpenConv, getOpenConv, () => null);
   const setSelectedId = setOpenConv;
-  const [search, setSearch] = useState('');
   // Debounced search value: the input stays bound to `search` (immediate) while
   // the React Query key/queryFn use `debouncedSearch` so we don't fire a DB
-  // query per keystroke. setState happens inside the timeout callback (not
-  // synchronously in the effect body), so this respects the react-compiler rules.
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  useEffect(() => {
-    const id = window.setTimeout(() => setDebouncedSearch(search), 300);
-    return () => window.clearTimeout(id);
-  }, [search]);
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [assigneeFilter, setAssigneeFilter] = useState<AssigneeFilter>('all');
-  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('all');
-  const [searchMessages, setSearchMessages] = useState(false);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  // query per keystroke. The search and the filters live in the address, so a
+  // reload keeps the conversation list as it was.
+  const [search, setSearch, debouncedSearch] = useUrlSearch('q', { delay: 300 });
+  const [unreadOnly, setUnreadOnly] = useUrlFlag('unread');
+  const [statusFilter, setStatusFilter] = useUrlParam<StatusFilter>(
+    'status',
+    'all',
+    STATUS_FILTERS,
+  );
+  const [assigneeFilter, setAssigneeFilter] = useUrlParam<AssigneeFilter>(
+    'assignee',
+    'all',
+    ASSIGNEE_FILTERS,
+  );
+  const [platformFilter, setPlatformFilter] = useUrlParam<PlatformFilter>(
+    'platform',
+    'all',
+    PLATFORM_FILTERS,
+  );
+  const [searchMessages, setSearchMessages] = useUrlFlag('inMessages');
+  const [includeArchived, setIncludeArchived] = useUrlFlag('archived');
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   // Message the composer text-send will quote (contextWamid).

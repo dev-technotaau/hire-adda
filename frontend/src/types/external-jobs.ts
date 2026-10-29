@@ -1609,12 +1609,65 @@ export interface RegistrationMatch {
   createdAt: string;
 }
 
+/** A part a super-admin removed or replaced, or an opt-out cleared: upkeep leaves it alone */
+export interface BrandingLock {
+  kind: 'removed' | 'replaced' | 'opt-out';
+  by: string | null;
+  at: string;
+}
+
+/** Where an unclaimed company's logo came from and how its cover was made (ingest/companies/branding.ts) */
+export interface CompanyBranding {
+  version: 1;
+  logo: {
+    via: 'feed' | 'workable-account' | 'job-page' | 'admin' | 'existing';
+    sourceKey?: string | null;
+    boardKey?: string | null;
+    recordId?: string | null;
+    pageUrl?: string | null;
+    imageUrl?: string | null;
+    format?: string | null;
+    width?: number | null;
+    height?: number | null;
+    colour?: string | null;
+    publicId?: string | null;
+    fetchedAt: string;
+  } | null;
+  cover: {
+    kind: 'generated' | 'admin';
+    from?: 'logo' | 'name';
+    colour?: string | null;
+    publicId?: string | null;
+    madeAt: string;
+  } | null;
+  website?: { value: string; via: string; at: string };
+  locked?: { logo?: BrandingLock; cover?: BrandingLock };
+  checkedAt?: string;
+  nextCheckAt?: string;
+  lastOutcome?: string;
+  lastError?: string | null;
+}
+
+export type BrandingPart = 'logo' | 'cover';
+
+export interface CompanyBrandingView {
+  logo: string | null;
+  logoVariants: Record<string, string> | null;
+  coverImage: string | null;
+  coverVariants: Record<string, string> | null;
+  website: string | null;
+  externalBranding: CompanyBranding | null;
+}
+
 export interface CompanyDetail {
   id: string;
   userId: string | null;
   companyName: string;
   slug: string | null;
   logo: string | null;
+  logoVariants: Record<string, string> | null;
+  coverImage: string | null;
+  externalBranding: CompanyBranding | null;
   website: string | null;
   industry: string | null;
   companySize: string | null;

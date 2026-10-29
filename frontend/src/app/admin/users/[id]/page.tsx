@@ -65,15 +65,11 @@ import Pagination from '@/components/ui/Pagination';
 import EmptyState from '@/components/ui/EmptyState';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
+import { useListHref, useUrlNumber, useUrlPageSize, useUrlServerSort } from '@/hooks/use-url-state';
 import { formatDate, formatSalaryRange, jobPostedAt, userPicture } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -87,6 +83,8 @@ const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({
 
 export default function AdminUserDetailPage() {
   const params = useParams();
+  // "Back to Users" returns to the list as it was left
+  const usersHref = useListHref(ROUTES.ADMIN.USERS);
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -125,14 +123,15 @@ export default function AdminUserDetailPage() {
   const [newRole, setNewRole] = useState('');
 
   // Pagination
-  const [applicationsPage, setApplicationsPage] = useState(1);
-  const [applicationsPageSize, setApplicationsPageSize] = useState(20);
-  const [jobsPage, setJobsPage] = useState(1);
-  const [jobsPageSize, setJobsPageSize] = useState(20);
-  const [applicationsSort, setApplicationsSort] = useState<ServerSort | null>(null);
-  const [jobsSort, setJobsSort] = useState<ServerSort | null>(null);
-  const [activityPage, setActivityPage] = useState(1);
-  const [activityPageSize, setActivityPageSize] = useState(20);
+  // Each tab's list keeps its page, size and sort in the address
+  const [applicationsPage, setApplicationsPage] = useUrlNumber('applications.page', 1);
+  const [applicationsPageSize, setApplicationsPageSize] = useUrlPageSize('applications.size', 20);
+  const [jobsPage, setJobsPage] = useUrlNumber('jobs.page', 1);
+  const [jobsPageSize, setJobsPageSize] = useUrlPageSize('jobs.size', 20);
+  const [applicationsSort, setApplicationsSort] = useUrlServerSort('applications.sort');
+  const [jobsSort, setJobsSort] = useUrlServerSort('jobs.sort');
+  const [activityPage, setActivityPage] = useUrlNumber('activity.page', 1);
+  const [activityPageSize, setActivityPageSize] = useUrlPageSize('activity.size', 20);
 
   const { data, isLoading } = useQuery({
     queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId),
@@ -916,7 +915,7 @@ export default function AdminUserDetailPage() {
             <div className="py-12 text-center">
               <p className="text-[var(--text-muted)]">User not found.</p>
               <Tooltip content="Return to users list">
-                <Link href={ROUTES.ADMIN.USERS}>
+                <Link href={usersHref}>
                   <Button variant="outline" size="sm" className="mt-4">
                     Back to Users
                   </Button>

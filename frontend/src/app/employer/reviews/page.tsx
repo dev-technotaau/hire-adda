@@ -9,11 +9,18 @@
  *   - Per-review report button (employer can flag suspicious reviews
  *     for super-admin moderation)
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Star, Flag, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlState,
+  type UrlPatch,
+} from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -27,15 +34,44 @@ import CriteriaBars from '@/components/reviews/CriteriaBars';
 import ReviewFiltersBar from '@/components/reviews/ReviewFiltersBar';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import { companyReviewService } from '@/services/company-review.service';
-import type { ReviewChip, ReviewSort } from '@/types/review';
+import type { AdminReview, ReviewChip, ReviewSort } from '@/types/review';
 
 const PAGE_SIZE = 10;
+const REVIEW_CHIPS: readonly ReviewChip[] = [
+  'highly_rated',
+  'critically_rated',
+  'latest',
+  'detailed',
+  'work_life_balance',
+  'salary',
+  'promotions',
+  'job_security',
+  'skill_development',
+  'work_satisfaction',
+  'company_culture',
+];
+const REVIEW_SORTS: readonly ReviewSort[] = [
+  'latest',
+  'helpful',
+  'highest_rated',
+  'lowest_rated',
+  'most_detailed',
+];
+/** The picked chip in the address (?chip=), as on the public reviews page. */
+const chipToUrl = (chip: ReviewChip | undefined): UrlPatch => ({ chip: chip ?? null });
 
 export default function EmployerReviewsPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
-  const [chip, setChip] = useState<ReviewChip | undefined>(undefined);
-  const [sort, setSort] = useState<ReviewSort>('latest');
+  // The chip, sort and page live in the address, so a reload or coming back keeps them
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGE_SIZE);
+  const [chip, setChip] = useUrlState<ReviewChip | undefined>({
+    read: (params) => REVIEW_CHIPS.find((c) => c === params.get('chip')),
+    write: chipToUrl,
+  });
+  const [sort, setSort] = useUrlParam<ReviewSort>('sort', 'latest', REVIEW_SORTS);
+  // ?focus= (from a "New review" notification) highlights that review: where
+  // it is in the list on this page, or pinned above the list otherwise
+  const [focusId, setFocusId] = useUrlParam('focus', '');
   const [reportTarget, setReportTarget] = useState<string | null>(null);
   // On a team, reporting a review is part of "Edit the company page"
   const canReport = useTeamContext().can('company.edit');
@@ -60,10 +96,50 @@ export default function EmployerReviewsPage() {
   const total = list?.pagination.total ?? 0;
   const totalPages = list?.pagination.totalPages ?? 0;
 
+  const focusInList = focusId !== '' && items.some((r) => r.id === focusId);
+  const { data: focusList } = useQuery({
+    queryKey: ['employer', 'reviews', 'focus', focusId],
+    queryFn: () => companyReviewService.listEmployer({ reviewId: focusId, limit: 1 }),
+    enabled: focusId !== '' && !listLoading && !focusInList,
+  });
+  const pinned = focusInList ? undefined : focusList?.items.find((r) => r.id === focusId);
+  // Deleted since, or not this company's: say so rather than show nothing
+  const focusGone = focusId !== '' && !focusInList && focusList !== undefined && !pinned;
+
+  // Bring the highlighted review into view once, when it first shows
+  const focusShown = focusInList || pinned !== undefined;
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    if (!focusShown || scrolledTo.current === focusId) return;
+    scrolledTo.current = focusId;
+    document.getElementById(`review-${focusId}`)?.scrollIntoView({ behavior: 'smooth' });
+  }, [focusId, focusShown]);
+
   const appOrigin =
     typeof window !== 'undefined'
       ? window.location.origin
       : process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.com';
+
+  const renderReview = (review: AdminReview) => (
+    <ReviewCard
+      key={review.id}
+      review={review}
+      highlight={review.id === focusId}
+      shareUrl={`${appOrigin}/companies/?focus=${review.id}`}
+      extra={
+        canReport && (
+          <button
+            type="button"
+            onClick={() => setReportTarget(review.id)}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:bg-amber-50 hover:text-amber-700"
+          >
+            <Flag className="h-3.5 w-3.5" />
+            Report
+          </button>
+        )
+      }
+    />
+  );
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
@@ -75,6 +151,27 @@ export default function EmployerReviewsPage() {
             reviews can be flagged for the Hire Adda team to investigate.
           </p>
         </header>
+
+        {/* The review a notification pointed to, when it isn't on this page of the list */}
+        {(pinned || focusGone) && (
+          <section aria-label="The review from your notification" className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium text-[var(--text)]">
+                {pinned
+                  ? 'The review from your notification'
+                  : 'The review from your notification is no longer available.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFocusId('')}
+                className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                Dismiss
+              </button>
+            </div>
+            {pinned && renderReview(pinned)}
+          </section>
+        )}
 
         {/* KPI cards */}
         {statsLoading ? (
@@ -174,27 +271,7 @@ export default function EmployerReviewsPage() {
             description="Reviews will show up here as candidates share their experience working at your company."
           />
         ) : (
-          <div className="space-y-3">
-            {items.map((review) => (
-              <ReviewCard
-                key={review.id}
-                review={review}
-                shareUrl={`${appOrigin}/companies/?focus=${review.id}`}
-                extra={
-                  canReport && (
-                    <button
-                      type="button"
-                      onClick={() => setReportTarget(review.id)}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:bg-amber-50 hover:text-amber-700"
-                    >
-                      <Flag className="h-3.5 w-3.5" />
-                      Report
-                    </button>
-                  )
-                }
-              />
-            ))}
-          </div>
+          <div className="space-y-3">{items.map(renderReview)}</div>
         )}
 
         {total > 0 && (

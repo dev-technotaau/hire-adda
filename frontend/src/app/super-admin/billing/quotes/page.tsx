@@ -9,6 +9,7 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminQuoteRow,
@@ -30,14 +31,17 @@ const TONE: Record<Status, string> = {
   CONVERTED: 'bg-green-100 text-green-900',
   WITHDRAWN: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
 };
+const STATUS_VALUES = ['', ...Object.keys(TONE)] as Array<Status | ''>;
 
 export default function SuperAdminQuotes() {
   const [items, setItems] = useState<AdminQuoteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status | ''>('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // The filter and page live in the address, so a reload or coming back from
+  // a quote keeps them
+  const [status, setStatus] = useUrlParam<Status | ''>('status', '', STATUS_VALUES);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 20);
   const [total, setTotal] = useState(0);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));

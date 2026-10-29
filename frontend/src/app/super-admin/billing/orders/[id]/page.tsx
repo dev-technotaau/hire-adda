@@ -28,6 +28,7 @@ import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import type { OrderStatus } from '@/types/order';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminOrderDetail {
   id: string;
@@ -126,6 +127,8 @@ function CopyableValue({ value, label }: { value: string; label?: string }) {
 }
 
 export default function SuperAdminOrderDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/orders');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [order, setOrder] = useState<AdminOrderDetail | null>(null);
@@ -189,7 +192,7 @@ export default function SuperAdminOrderDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Order not found.'}</p>
             <Link
-              href="/super-admin/billing/orders"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back to all orders
@@ -216,7 +219,7 @@ export default function SuperAdminOrderDetailPage() {
         <BillingNav active="orders" />
 
         <Link
-          href="/super-admin/billing/orders"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All orders

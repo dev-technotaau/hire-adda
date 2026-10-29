@@ -123,6 +123,9 @@ export async function companyDetail(id: string) {
       companyName: true,
       slug: true,
       logo: true,
+      logoVariants: true,
+      coverImage: true,
+      externalBranding: true,
       website: true,
       industry: true,
       companySize: true,
@@ -221,6 +224,19 @@ export async function setCompanyHidden(id: string, hidden: boolean) {
   await queueIndexNow([companyUrl(company.slug)]);
   return updated;
 }
+
+// ── Logo and cover (companies/branding.ts) ─────────────────────────────
+
+export const brandingPartParams = z.object({
+  id: z.string().uuid(),
+  part: z.enum(['logo', 'cover']),
+});
+
+export {
+  refetchCompanyBranding,
+  removeCompanyBranding,
+  replaceCompanyBranding,
+} from '../companies/branding';
 
 export const mergeCompanySchema = z.object({
   intoId: z.string().uuid(),

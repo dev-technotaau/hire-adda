@@ -3,6 +3,14 @@
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import {
+  useUrlFlag,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, Download, Eye, History, Send, ShieldCheck, ShieldX } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -48,7 +56,7 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
+  PAGER_SIZES,
   useRouteOptions,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
@@ -57,21 +65,17 @@ import {
   NOTICE_STATUS_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
 type Tab = 'boards' | 'requests' | 'template';
+const TABS: readonly Tab[] = ['boards', 'requests', 'template'];
 
 /** Notice, opt-out and consent per board; requests with their SLA; the notice template (free-routes §3.7). */
 export default function NoticesPage() {
   const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab | null) ?? 'boards');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'boards', TABS);
   return (
     <XjPage
       title="Employer notices"
@@ -112,16 +116,24 @@ function BoardsTab({
   /** One employer's boards, from its company page */
   companyId?: string;
 }) {
-  const [boardStatus, setBoardStatus] = useState<string>(initialBoardStatus ?? '');
-  const [noticeStatus, setNoticeStatus] = useState('');
-  const [routeId, setRouteId] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [consent, setConsent] = useState('');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const [sort, setSort] = useState<ServerSort | null>(null);
-  const query = useDebounced(q);
+  // Every filter, the sort and the page live in the address (?boardStatus= is
+  // linked from the overview), so a reload or coming back keeps the list
+  const [boardStatus, setBoardStatus] = useUrlParam<string>(
+    'boardStatus',
+    initialBoardStatus ?? '',
+    ['', ...Object.keys(BOARD_STATUS_LABEL)],
+  );
+  const [noticeStatus, setNoticeStatus] = useUrlParam('notice', '', [
+    '',
+    ...Object.keys(NOTICE_STATUS_LABEL),
+  ]);
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [sourceId, setSourceId] = useUrlParam('sourceId', '');
+  const [consent, setConsent] = useUrlParam('consent', '', ['', 'yes', 'no']);
+  const [q, setQ, query] = useUrlSearch('q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
+  const [sort, setSort] = useUrlServerSort();
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
   const sel = useBulkSelect();
@@ -871,12 +883,17 @@ const REQUEST_TABS: Array<{ key: RequestStatus; label: string }> = [
 ];
 
 function RequestsTab() {
-  const [status, setStatus] = useState<RequestStatus>('OPEN');
-  const [kind, setKind] = useState('');
-  const [overdue, setOverdue] = useState(false);
-  const [page, setPage] = useState(1);
+  // Kept in the address under "requests." (the boards tab has its own)
+  const [status, setStatus] = useUrlParam<RequestStatus>(
+    'requests.status',
+    'OPEN',
+    REQUEST_TABS.map((t) => t.key),
+  );
+  const [kind, setKind] = useUrlParam('requests.kind', '', ['', 'OPT_OUT', 'TAKEDOWN', 'CONSENT']);
+  const [overdue, setOverdue] = useUrlFlag('requests.overdue');
+  const [page, setPage] = useUrlNumber('requests.page', 1);
   const [deciding, setDeciding] = useState<OptOutRequest | null>(null);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort('requests.sort');
   const { can } = useCan();
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'notice-requests', status, kind, overdue, page, sort],

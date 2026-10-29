@@ -11,12 +11,14 @@ import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Pagination from '@/components/ui/Pagination';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
   type AdminCoupon,
@@ -42,12 +44,20 @@ export default function SuperAdminCoupons() {
   const [items, setItems] = useState<AdminCoupon[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<CouponStatus | ''>('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  // Search, filter, sort and page live in the address, so a reload or coming
+  // back finds the list as it was left
+  const [search, setSearch] = useUrlSearch('q');
+  const [status, setStatus] = useUrlParam<CouponStatus | ''>('status', '', [
+    '',
+    'ACTIVE',
+    'PAUSED',
+    'EXPIRED',
+    'ARCHIVED',
+  ]);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50);
   const [total, setTotal] = useState(0);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort();
 
   async function load() {
     setLoading(true);

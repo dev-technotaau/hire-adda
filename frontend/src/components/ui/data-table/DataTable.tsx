@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useMemo, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,10 +13,12 @@ import {
 import { cn } from '@/lib/utils';
 import Pagination from '@/components/ui/Pagination';
 import { downloadBlob } from '@/hooks/use-bulk-select';
+import { useUrlNumber, useUrlSearch, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import ToolbarPopover, { toolbarButtonClass } from './ToolbarPopover';
 import ColumnsMenu from './ColumnsMenu';
 import { FilterChips, FiltersPanel } from './Filters';
 import { useTablePrefs } from './use-table-prefs';
+import { readFilters, readSort, sortParam, writeFilters } from './url-state';
 import {
   columnLabel,
   columnType,
@@ -176,12 +178,47 @@ export default function DataTable<T>({
   const server = mode === 'server';
   const [prefs, setPrefs] = useTablePrefs(id);
   const initialSort = defaultSort ?? [];
-  const [sorting, setSorting] = useState<ColumnSort[]>(initialSort);
-  const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<FilterState>({});
-  const [pageState, setPageState] = useState(1);
 
   const byId = useMemo(() => new Map(columns.map((c) => [c.id, c])), [columns]);
+  const filterable = useMemo(
+    () => (server ? [] : columns.filter((c) => filterKind(c) !== null)),
+    [columns, server],
+  );
+
+  // A client table's search, filters, sort and page live in the page address
+  // under its id (see ./url-state), so a reload or coming back to the page
+  // finds the table as it was left. A server table's page owns those.
+  const sortKey = `${id}.sort`;
+  const filterPrefix = `${id}.f.`;
+  const initialSortParam = sortParam(initialSort);
+  const writeSort = useCallback(
+    (value: ColumnSort[]): UrlPatch => {
+      const param = sortParam(value);
+      return { [sortKey]: param === initialSortParam ? null : param };
+    },
+    [sortKey, initialSortParam],
+  );
+  const [sorting, setSorting] = useUrlState<ColumnSort[]>({
+    read: (params) =>
+      readSort(params.get(sortKey), initialSort, (cid) => {
+        const col = byId.get(cid);
+        return col !== undefined && isSortable(col, false);
+      }),
+    write: writeSort,
+  });
+  const [query, setQuery] = useUrlSearch(`${id}.q`, { delay: 300 });
+  const writeFilterState = useCallback(
+    (value: FilterState): UrlPatch => writeFilters(filterPrefix, value),
+    [filterPrefix],
+  );
+  const [filters, setFilters] = useUrlState<FilterState>({
+    read: (params) => readFilters(params, filterPrefix, filterable),
+    write: writeFilterState,
+    dropPrefix: filterPrefix,
+    delay: 300,
+  });
+  const [pageState, setPageState] = useUrlNumber(`${id}.page`, 1);
+
   const order = useMemo(() => resolveOrder(columns, prefs.order), [columns, prefs.order]);
   const hidden = useMemo(() => resolveHidden(columns, prefs), [columns, prefs]);
   const visible = useMemo(
@@ -194,10 +231,6 @@ export default function DataTable<T>({
   const colSpan = Math.max(1, visible.length);
   const compact = prefs.compact === true;
 
-  const filterable = useMemo(
-    () => (server ? [] : columns.filter((c) => filterKind(c) !== null)),
-    [columns, server],
-  );
   const searchOn = !server && search && columns.some(isSearchable);
   const filtersOn = !server && (filtersOption ?? true) && filterable.length > 0;
   const exportOn = exportCsv !== false;

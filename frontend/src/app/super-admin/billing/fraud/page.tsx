@@ -17,6 +17,7 @@ import {
   type FraudAction,
 } from '@/services/super-admin-billing.service';
 import { showToast } from '@/components/ui/Toast';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { formatPaise } from '@/types/billing';
 
 // Admins reach this page when granted 'billing.fraud.view'. The role gate must admit
@@ -34,7 +35,7 @@ const SEVERITY_TONE: Record<FraudSeverity, string> = {
 const ACTIONS: FraudAction[] = ['NONE', 'REVIEW', 'BLOCK', 'REFUND_AND_BLOCK'];
 
 export default function SuperAdminFraud() {
-  const [tab, setTab] = useState<'flags' | 'rules'>('flags');
+  const [tab, setTab] = useUrlParam<'flags' | 'rules'>('tab', 'flags', ['flags', 'rules']);
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.fraud.view">
@@ -73,9 +74,15 @@ function FlagsPanel() {
   const [items, setItems] = useState<AdminFraudFlag[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reviewedFilter, setReviewedFilter] = useState<'all' | 'unreviewed'>('unreviewed');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  // The filter and page live in the address (?show=all, ?page=), so a reload
+  // or coming back keeps them
+  const [reviewedFilter, setReviewedFilter] = useUrlParam<'all' | 'unreviewed'>(
+    'show',
+    'unreviewed',
+    ['all', 'unreviewed'],
+  );
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 20);
   const [total, setTotal] = useState(0);
 
   async function load() {

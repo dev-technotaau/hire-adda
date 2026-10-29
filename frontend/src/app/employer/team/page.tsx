@@ -39,6 +39,7 @@ import InviteMembersModal from '@/components/team/InviteMembersModal';
 import EditAccessModal, { type AccessTarget } from '@/components/team/EditAccessModal';
 import TransferOwnershipModal from '@/components/team/TransferOwnershipModal';
 import { useTeamContext, TEAM_CONTEXT_KEY } from '@/hooks/use-team-context';
+import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { teamService } from '@/services/team.service';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABEL, TEAM_PERMISSION_GROUPS, type TeamRole } from '@/constants/team-permissions';
@@ -72,9 +73,25 @@ function MembersView() {
   const team = useTeamContext();
   const upgrade = useUpgradeModal();
   const [showFormer, setShowFormer] = useState(false);
-  const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // The search and filters live in the address, so a reload or coming back
+  // keeps them
+  const [query, setQuery] = useUrlSearch('q', { delay: 300 });
+  const [roleFilter, setRoleFilter] = useUrlParam('role', '', [
+    '',
+    'OWNER',
+    'ADMIN',
+    'RECRUITER',
+    'HIRING_MANAGER',
+    'BILLING_MANAGER',
+    'VIEWER',
+  ]);
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', [
+    '',
+    'ACTIVE',
+    'SUSPENDED',
+    'WAITING',
+    'REVOKED',
+  ]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editing, setEditing] = useState<AccessTarget | null>(null);

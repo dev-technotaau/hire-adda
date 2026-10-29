@@ -29,6 +29,7 @@ import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import { PERM } from '@/constants/permissions';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminPaymentDetail {
   id: string;
@@ -105,6 +106,8 @@ function CopyChip({ value }: { value: string }) {
 }
 
 export default function SuperAdminTransactionDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/transactions');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [payment, setPayment] = useState<AdminPaymentDetail | null>(null);
@@ -193,7 +196,7 @@ export default function SuperAdminTransactionDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Payment not found.'}</p>
             <Link
-              href="/super-admin/billing/transactions"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back to all transactions
@@ -223,7 +226,7 @@ export default function SuperAdminTransactionDetailPage() {
         <BillingNav active="transactions" />
 
         <Link
-          href="/super-admin/billing/transactions"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All transactions

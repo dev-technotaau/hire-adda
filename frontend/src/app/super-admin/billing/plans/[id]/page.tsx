@@ -15,6 +15,7 @@ import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { useListHref } from '@/hooks/use-url-state';
 
 type PlanFeature = NonNullable<AdminPlan['features']>[number];
 type PlanResource = NonNullable<AdminPlan['resources']>[number];
@@ -131,6 +132,8 @@ const RESOURCE_COLUMNS: DataTableColumn<PlanResource>[] = [
 type DialogKind = null | 'publish' | 'archive';
 
 export default function SuperAdminPlanDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/plans');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [plan, setPlan] = useState<AdminPlan | null>(null);
@@ -191,7 +194,7 @@ export default function SuperAdminPlanDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Plan not found.'}</p>
             <Link
-              href="/super-admin/billing/plans"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -211,7 +214,7 @@ export default function SuperAdminPlanDetailPage() {
         <BillingNav active="plans" />
 
         <Link
-          href="/super-admin/billing/plans"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All plans

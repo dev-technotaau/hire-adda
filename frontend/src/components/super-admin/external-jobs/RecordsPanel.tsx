@@ -11,6 +11,13 @@ import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+} from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
@@ -50,6 +57,7 @@ import {
   useAct,
   useCan,
   useDebounced,
+  PAGER_SIZES,
   useRouteOptions,
   useSourceOptions,
   RECORD_STATE_LABEL,
@@ -103,41 +111,60 @@ function useWatchBulkJob(): (jobId: string) => void {
   return setJobId;
 }
 
+const LIVE_STATE_TABS: readonly (RecordState | 'ALL')[] = ['ACTIVE', 'HIDDEN_TEMP', 'ALL'];
+const WAREHOUSE_STATE_TABS: readonly (RecordState | 'ALL')[] = ['ALL', ...RECORD_STATES];
+
 export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
   const params = useSearchParams();
   const live = mode === 'live';
-  const initialState = params.get('state') as RecordState | null;
-  const [state, setState] = useState<RecordState | 'ALL'>(
-    initialState ?? (live ? 'ACTIVE' : 'ALL'),
+  // ?state= (linked from the overview, companies, sources and boards) and
+  // every tab picked here stay in the address, so a reload or Back keeps it
+  const [state, setState] = useUrlParam<RecordState | 'ALL'>(
+    'state',
+    live ? 'ACTIVE' : 'ALL',
+    live ? LIVE_STATE_TABS : WAREHOUSE_STATE_TABS,
   );
-  const [q, setQ] = useState(params.get('q') ?? '');
-  const [routeId, setRouteId] = useState(params.get('routeId') ?? '');
-  const [sourceId, setSourceId] = useState(params.get('sourceId') ?? '');
+  // Every filter, the sort and the page live in the address (?q=, ?routeId=,
+  // ?sourceId= and ?pending= are linked from elsewhere), so a reload or coming
+  // back from a record finds the list as it was left; typed boxes are written
+  // after a pause
+  const [q, setQ, query] = useUrlSearch('q', { delay: 350 });
+  const [routeId, setRouteId] = useUrlParam('routeId', '');
+  const [sourceId, setSourceId] = useUrlParam('sourceId', '');
   const boardId = params.get('boardId') ?? undefined;
   const companyId = params.get('companyId') ?? undefined;
-  const [city, setCity] = useState('');
-  const [area, setArea] = useState('');
-  const [changeType, setChangeType] = useState('');
-  const [stagedReason, setStagedReason] = useState('');
-  const [duplicate, setDuplicate] = useState('');
-  const [minQuality, setMinQuality] = useState('');
-  const [maxQuality, setMaxQuality] = useState('');
-  const [minScam, setMinScam] = useState('');
-  const [pinned, setPinned] = useState('');
-  const [pending, setPending] = useState(params.get('pending') ?? '');
-  const [flag, setFlag] = useState('');
-  const [rejectCode, setRejectCode] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [city, setCity, cityQ] = useUrlSearch('city', { delay: 350 });
+  const [area, setArea] = useUrlParam('area', '', ['', ...AREAS.map((a) => a.value)]);
+  const [changeType, setChangeType] = useUrlParam('change', '', [
+    '',
+    ...Object.keys(CHANGE_TYPE_LABEL),
+  ]);
+  const [stagedReason, setStagedReason] = useUrlParam('staged', '', [
+    '',
+    ...Object.keys(STAGED_REASON_LABEL),
+  ]);
+  const [duplicate, setDuplicate] = useUrlParam('duplicate', '', ['', 'yes', 'no']);
+  const [minQuality, setMinQuality] = useUrlSearch('minQuality');
+  const [maxQuality, setMaxQuality] = useUrlSearch('maxQuality');
+  const [minScam, setMinScam] = useUrlSearch('minScam');
+  const [pinned, setPinned] = useUrlParam('pinned', '', ['', 'yes']);
+  const [pending, setPending] = useUrlParam('pending', '', ['', 'yes', 'no']);
+  const [flag, setFlag, flagQ] = useUrlSearch('flag', { delay: 350 });
+  const [rejectCode, setRejectCode, rejectQ] = useUrlSearch('reject', { delay: 350 });
+  const [from, setFrom] = useUrlDate('from');
+  const [to, setTo] = useUrlDate('to');
   const [more, setMore] = useState(false);
-  const [sort, setSort] = useState<WarehouseSort>(live ? 'posted' : 'changed');
-  const [dir, setDir] = useState<'asc' | 'desc'>('desc');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const query = useDebounced(q);
-  const cityQ = useDebounced(city);
-  const flagQ = useDebounced(flag);
-  const rejectQ = useDebounced(rejectCode);
+  const [sort, setSort] = useUrlParam<WarehouseSort>('order', live ? 'posted' : 'changed', [
+    'changed',
+    'seen',
+    'quality',
+    'posted',
+    'title',
+    'created',
+  ]);
+  const [dir, setDir] = useUrlParam<'asc' | 'desc'>('dir', 'desc', ['asc', 'desc']);
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
   const sel = useBulkSelect();
   const { act, busy } = useAct();
   const watchBulkJob = useWatchBulkJob();

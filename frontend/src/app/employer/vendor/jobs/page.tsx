@@ -36,6 +36,13 @@ import {
   type VendorJobContact,
 } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlState,
+  type UrlPatch,
+} from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import { jobPostedAt } from '@/lib/utils';
@@ -89,6 +96,17 @@ const ENGAGEMENT_TABS: { value: 'all' | 'new' | 'contacted' | 'saved'; label: st
   { value: 'contacted', label: 'Contacted' },
   { value: 'saved', label: 'Saved' },
 ];
+
+const valuesOf = <T extends string>(options: Array<{ value: T }>) => options.map((o) => o.value);
+const BOARD_SORTS = ['relevance', 'newest', 'salary'] as const;
+type BoardSort = (typeof BOARD_SORTS)[number];
+type Engagement = (typeof ENGAGEMENT_TABS)[number]['value'];
+
+/** The submitted keyword and location in the address (?keyword=, ?location=). */
+const appliedToUrl = (applied: { keyword: string; location: string }): UrlPatch => ({
+  keyword: applied.keyword || null,
+  location: applied.location || null,
+});
 
 function formatSalary(job: VendorBoardJob): string | null {
   if (!job.salaryDisclosed) return null;
@@ -178,17 +196,39 @@ export default function VendorJobBoardPage() {
   } = useEntitlements();
   const hasAccess = hasFeature('feature.vendor_leads');
 
-  // Filters that apply on submit (text) vs immediately (dropdowns/tabs).
-  const [keyword, setKeyword] = useState('');
-  const [location, setLocation] = useState('');
-  const [applied, setApplied] = useState({ keyword: '', location: '' });
-  const [type, setType] = useState('');
-  const [workMode, setWorkMode] = useState('');
-  const [experienceLevel, setExperienceLevel] = useState('');
-  const [sortBy, setSortBy] = useState<'relevance' | 'newest' | 'salary'>('relevance');
-  const [engagement, setEngagement] = useState<'all' | 'new' | 'contacted' | 'saved'>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(20);
+  // Filters that apply on submit (text) vs immediately (dropdowns/tabs). The
+  // applied ones and the page live in the address, so coming back keeps them.
+  const [applied, setApplied] = useUrlState({
+    read: (params) => ({
+      keyword: params.get('keyword') ?? '',
+      location: params.get('location') ?? '',
+    }),
+    write: appliedToUrl,
+  });
+  const [keyword, setKeyword] = useState(applied.keyword);
+  const [location, setLocation] = useState(applied.location);
+  const [shownApplied, setShownApplied] = useState(applied);
+  if (applied !== shownApplied) {
+    // The address changed the search (Back, or the sidebar link): show it
+    setShownApplied(applied);
+    setKeyword(applied.keyword);
+    setLocation(applied.location);
+  }
+  const [type, setType] = useUrlParam('type', '', valuesOf(TYPE_OPTIONS));
+  const [workMode, setWorkMode] = useUrlParam('workMode', '', valuesOf(WORK_MODE_OPTIONS));
+  const [experienceLevel, setExperienceLevel] = useUrlParam(
+    'experience',
+    '',
+    valuesOf(EXPERIENCE_OPTIONS),
+  );
+  const [sortBy, setSortBy] = useUrlParam<BoardSort>('sort', 'relevance', BOARD_SORTS);
+  const [engagement, setEngagement] = useUrlParam<Engagement>(
+    'engagement',
+    'all',
+    valuesOf(ENGAGEMENT_TABS),
+  );
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 20);
 
   // Local overrides so a reveal/save reflects instantly without refetch.
   const [revealMap, setRevealMap] = useState<Record<string, VendorJobContact>>({});
@@ -229,7 +269,10 @@ export default function VendorJobBoardPage() {
 
   function applyTextFilters(e?: React.FormEvent) {
     e?.preventDefault();
-    setApplied({ keyword: keyword.trim(), location: location.trim() });
+    const next = { keyword: keyword.trim(), location: location.trim() };
+    setApplied(next);
+    // Our own search: the boxes keep what was typed
+    setShownApplied(next);
     setPage(1);
   }
 

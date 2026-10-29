@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useUrlNumber, useUrlParam, useUrlSearch, useUrlServerSort } from '@/hooks/use-url-state';
 import { useQuery } from '@tanstack/react-query';
 import { FlaskConical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -48,21 +49,16 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
 import {
   BLOCKLIST_TYPE_LABEL,
   MAPPING_FIELD_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 type Tab = 'mapping' | 'unmapped' | 'blocklist';
+const TABS: readonly Tab[] = ['mapping', 'unmapped', 'blocklist'];
 
 const RULE_FIELDS: Array<{ value: RuleField; label: string }> = [
   { value: 'functionalArea', label: 'Functional area' },
@@ -100,7 +96,7 @@ function targetText(field: string, target: MappingTarget): string {
 /** Mapping rules, unmapped values and blocklists (master §9.5–§9.6). */
 export default function RulesPage() {
   const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab | null) ?? 'mapping');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'mapping', TABS);
   const prefillField = params.get('field') as MappingField | null;
   const prefill =
     prefillField && params.get('pattern')
@@ -141,15 +137,19 @@ interface Prefill {
 }
 
 function MappingTab({ prefill }: { prefill: Prefill | null }) {
-  const [field, setField] = useState('');
-  const [scope, setScope] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [enabled, setEnabled] = useState('');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // Kept in the address under "mapping." (each tab has its own), so a reload
+  // or coming back finds the list as it was left
+  const [field, setField] = useUrlParam('mapping.field', '', [
+    '',
+    ...RULE_FIELDS.map((f) => f.value),
+  ]);
+  const [scope, setScope] = useUrlParam('mapping.scope', '', ['', 'global', 'source']);
+  const [sourceId, setSourceId] = useUrlParam('mapping.source', '');
+  const [enabled, setEnabled] = useUrlParam('mapping.enabled', '', ['', 'yes', 'no']);
+  const [q, setQ, query] = useUrlSearch('mapping.q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('mapping.page', 1);
+  const [sort, setSort] = useUrlServerSort('mapping.sort');
   const [editing, setEditing] = useState<MappingRule | 'new' | null>(prefill ? 'new' : null);
-  const query = useDebounced(q);
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
   const { can } = useCan();
@@ -731,9 +731,15 @@ function ReprocessPrompt({
 // ── Unmapped ─────────────────────────────────────────────────────────────
 
 function UnmappedTab() {
-  const [field, setField] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [days, setDays] = useState('14');
+  const [field, setField] = useUrlParam('unmapped.field', '', [
+    '',
+    'category',
+    'jobType',
+    'workMode',
+    'experienceLevel',
+  ]);
+  const [sourceId, setSourceId] = useUrlParam('unmapped.source', '');
+  const [days, setDays] = useUrlParam('unmapped.days', '14', ['7', '14', '30', '60']);
   const [writing, setWriting] = useState<UnmappedValue | null>(null);
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
@@ -903,13 +909,15 @@ const BLOCKABLE: Array<Exclude<BlocklistType, 'EMPLOYER_OPT_OUT'>> = [
 ];
 
 function BlocklistTab() {
-  const [type, setType] = useState<BlocklistType | 'ALL'>('ALL');
-  const [scope, setScope] = useState('');
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [type, setType] = useUrlParam<BlocklistType | 'ALL'>('blocklist.type', 'ALL', [
+    'ALL',
+    ...(Object.keys(BLOCKLIST_TYPE_LABEL) as BlocklistType[]),
+  ]);
+  const [scope, setScope] = useUrlParam('blocklist.scope', '');
+  const [q, setQ, query] = useUrlSearch('blocklist.q', { delay: 350 });
+  const [page, setPage] = useUrlNumber('blocklist.page', 1);
+  const [sort, setSort] = useUrlServerSort('blocklist.sort');
   const [adding, setAdding] = useState(false);
-  const query = useDebounced(q);
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
   const { can } = useCan();

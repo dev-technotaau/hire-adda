@@ -13,11 +13,14 @@ import { ArrowLeft } from 'lucide-react';
 import PublicLayout from '@/components/layout/PublicLayout';
 import ReviewForm from '@/components/reviews/ReviewForm';
 import { companyReviewService } from '@/services/company-review.service';
+import { useListHref } from '@/hooks/use-url-state';
 import type { CompanyAutocompleteItem } from '@/types/review';
 
 export default function WriteReviewForCompanyPage() {
   const params = useParams<{ slug: string }>();
   const slug = (params?.slug as string) || '';
+  // "Back to reviews" returns to them as they were left (chip, sort, page)
+  const reviewsHref = useListHref(`/companies/${slug}/reviews`);
   const [initialCompany, setInitialCompany] = useState<CompanyAutocompleteItem | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -50,7 +53,7 @@ export default function WriteReviewForCompanyPage() {
       <div className="under-public-header mx-auto max-w-2xl px-4 py-8 sm:py-12">
         <div className="mb-6">
           <Link
-            href={`/companies/${slug}/reviews`}
+            href={reviewsHref}
             className="inline-flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--primary)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to reviews

@@ -32,6 +32,13 @@ An external job and its company work like an employer's own on Hire Adda until t
 - **Consent given by email or phone:** Employer Notices → the board's green shield (**Record consent**), with the reason and any evidence. It is logged as a manual opt-in under your name.
 - **An opt-out** (notice link, `/bot`, a request a super-admin actions) purges the employer's jobs, hides its unclaimed company page (it 404s and leaves search engines), and blocks its domain, or its name when it has none, across every source.
 - **Consent** shows the full descriptions with JobPosting markup (the ingest worker updates the live jobs).
+- **Logos and covers** (owner decision, 29 Oct 2026; `backend/src/ingest/companies/branding.ts`): an unclaimed company gets the employer's own logo, as its careers stack publishes it, and a cover drawn from that logo's colours.
+  - **Where the logo comes from:** the job's own data (careers sites' JSON-LD, partner and employer feeds), Workable's account API, or the JobPosting JSON-LD on the job's page (`hiringOrganization.logo`: Greenhouse, Lever, Ashby, Breezy and most others). The same data fills in a missing website.
+  - **Only where the source allows logos:** the policy's **Allow re-hosting the logo** (on by default for public ATS, careers-site and partner sources; off for aggregators) and the field policy's logo. Robots.txt and the safe-host rule apply to every request.
+  - **Re-hosted on Cloudinary** (`hire_adda/companies/external/{companyId}-logo|-cover`): converted to PNG (SVG included), with padded square sizes in `logoVariants`. The cover is generated, never copied: a gradient in the logo's colours, or by the company name when there is no logo.
+  - **When:** as the company is created (the record that created it), then the hourly `company-branding` housekeeping (25 a run; needs the code master on and the engine `RUNNING`): companies never branded, found logos again monthly, misses weekly.
+  - **Provenance** for takedowns: Companies → company → **Logo and cover** shows where the logo was found and the employer's original image. There you can **Fetch again**, **Upload** a logo or cover, or **Remove** either; upkeep leaves anything removed or uploaded alone until you fetch again.
+  - Claimed and native companies are never touched. **An opt-out clears both images** and deletes them from Cloudinary.
 
 What stays limited: external jobs rank below native ones (weight 0.6, native boost), they reach candidates through daily digests only, public-API jobs never go to Cloud Talent or partners' webhooks, and aggregators stay out of search engines and feeds unless their publisher agreement allows them (the source's policy).
 

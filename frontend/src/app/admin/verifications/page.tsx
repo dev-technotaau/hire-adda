@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShieldCheck,
@@ -42,14 +42,17 @@ import IntegrityApprovalOptions, {
 } from '@/components/verification/IntegrityApprovalOptions';
 import { REGISTRY_FLAG_CODES } from '@/types/company-integrity';
 import { verificationService } from '@/services/verification.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
-import { debounce, formatDate } from '@/lib/utils';
+import {
+  useUrlFlag,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+import { formatDate } from '@/lib/utils';
 import { STATUS_META, displayStatus, slaState } from '@/lib/verification';
 import type {
   VerificationRequest,
@@ -86,6 +89,9 @@ const subjectFilterOptions = [
   { value: 'EMPLOYER', label: 'Employers' },
   { value: 'CANDIDATE', label: 'Candidates' },
 ];
+const STATUS_FILTER_VALUES = statusFilterOptions.map((o) => o.value);
+const TYPE_FILTER_VALUES = typeFilterOptions.map((o) => o.value);
+const SUBJECT_FILTER_VALUES = subjectFilterOptions.map((o) => o.value);
 
 /** Reading this aloud for a reviewer: what approving does. */
 function approvalEffect(v: VerificationRequest | null): string | null {
@@ -115,15 +121,17 @@ export default function AdminVerificationsPage() {
       ? can(PERM.VERIFICATIONS_EMPLOYER_REVOKE)
       : can(PERM.VERIFICATIONS_CANDIDATE_REVOKE);
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState('');
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  // The list's search, filters, sort and page are kept in the address, so a
+  // reload or coming back finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.USERS_PER_PAGE);
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', STATUS_FILTER_VALUES);
+  const [typeFilter, setTypeFilter] = useUrlParam('type', '', TYPE_FILTER_VALUES);
+  const [subjectFilter, setSubjectFilter] = useUrlParam('subject', '', SUBJECT_FILTER_VALUES);
+  const [overdueOnly, setOverdueOnly] = useUrlFlag('overdue');
+  const [searchInput, setSearchInput, searchTerm] = useUrlSearch('q', { resetKeys: ['page'] });
+  const search = searchTerm.trim();
+  const [sort, setSort] = useUrlServerSort();
 
   // Details (also opened from a notification's ?request= link)
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -165,21 +173,11 @@ export default function AdminVerificationsPage() {
       const params = new URLSearchParams(window.location.search);
       const id = params.get('request');
       if (id) setDetailId(id);
-      // The SLA-breach alert links here with the overdue filter on
-      if (params.get('overdue') === 'true') setOverdueOnly(true);
+      // The SLA-breach alert's ?overdue=true is read by useUrlFlag above
     } catch {
       /* no query string */
     }
   }, []);
-
-  const applySearch = useMemo(
-    () =>
-      debounce((value: string) => {
-        setSearch(value.trim());
-        setPage(1);
-      }, 400),
-    [],
-  );
 
   const filters: VerificationFilters = {
     page,
@@ -776,10 +774,7 @@ export default function AdminVerificationsPage() {
                 placeholder="Name, email, company or GSTIN"
                 value={searchInput}
                 leftIcon={<Search className="h-4 w-4" />}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  applySearch(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
               />
             </div>
             <div className="w-full lg:w-48">

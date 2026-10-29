@@ -6,7 +6,7 @@
  * of these opens a ticket too, linked here, which is where it's answered.
  */
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Inbox, Search, Trash2 } from 'lucide-react';
@@ -21,31 +21,24 @@ import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { contactService } from '@/services/contact.service';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
-import { cn, debounce, formatRelativeDate } from '@/lib/utils';
+import { cn, formatRelativeDate } from '@/lib/utils';
 import { TICKET_STATUS_COLORS, TICKET_STATUS_LABELS } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
 
 export default function ContactMessagesPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [read, setRead] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  // Search, filter and page live in the address (the search after a pause,
+  // back to page 1), so a reload or coming back finds the list as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [read, setRead] = useUrlParam('read', '', ['', 'true', 'false']);
+  const [searchInput, setSearchInput, search] = useUrlSearch('q', { resetKeys: ['page'] });
   const [open, setOpen] = useState<string | null>(null);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debounced = useCallback(
-    debounce((v: string) => {
-      setSearch(v);
-      setPage(1);
-    }, 400),
-    [],
-  );
 
   const filters = {
     page,
@@ -93,10 +86,7 @@ export default function ContactMessagesPage() {
               <Input
                 placeholder="Search name, email or subject…"
                 value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  debounced(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
             </div>

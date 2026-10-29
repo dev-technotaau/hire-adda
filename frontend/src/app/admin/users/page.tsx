@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
@@ -33,16 +33,18 @@ import Tooltip from '@/components/ui/Tooltip';
 import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
 import { adminService } from '@/services/admin.service';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
-import { formatDate, debounce, userPicture } from '@/lib/utils';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+import { formatDate, userPicture } from '@/lib/utils';
 import type { UserListItem } from '@/types/admin';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
@@ -66,28 +68,22 @@ const statusOptions = [
   { value: 'active', label: 'Active' },
   { value: 'suspended', label: 'Suspended' },
 ];
+const ROLE_VALUES = roleOptions.map((o) => o.value);
+const STATUS_VALUES = statusOptions.map((o) => o.value);
 
 const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
   const { can, isSuperAdmin } = usePermissions();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.USERS_PER_PAGE);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [sort, setSort] = useState<ServerSort | null>(null);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debouncedSetSearch = useCallback(
-    debounce((value: string) => {
-      setSearch(value);
-      setPage(1);
-    }, 400),
-    [],
-  );
+  // The list's search, filters, sort and page are kept in the address, so a
+  // reload or coming back from a user finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.USERS_PER_PAGE);
+  const [searchInput, setSearchInput, search] = useUrlSearch('q', { resetKeys: ['page'] });
+  const [roleFilter, setRoleFilter] = useUrlParam('role', '', ROLE_VALUES);
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', STATUS_VALUES);
+  const [sort, setSort] = useUrlServerSort();
 
   // Modals
   const [suspendTarget, setSuspendTarget] = useState<UserListItem | null>(null);
@@ -474,10 +470,7 @@ export default function UsersPage() {
               <Input
                 placeholder="Search by name or email..."
                 value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  debouncedSetSearch(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
             </div>

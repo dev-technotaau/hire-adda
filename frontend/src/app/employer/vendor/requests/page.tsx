@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { Building2, CheckCircle2, Send, ExternalLink, MessageSquareReply } from 'lucide-react';
@@ -12,6 +11,7 @@ import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
 import { vendorService, type VendorLeadStatus } from '@/services/vendor.service';
 import { ROUTES } from '@/constants/routes';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 
 /**
  * Employer-side "requests sent to recruitment partners" view — the
@@ -29,6 +29,7 @@ const STATUS_TABS: { value: VendorLeadStatus | 'ALL'; label: string }[] = [
   { value: 'DECLINED', label: 'Declined' },
   { value: 'EXPIRED', label: 'Expired' },
 ];
+const STATUS_TAB_VALUES = STATUS_TABS.map((t) => t.value);
 
 const STATUS_VARIANT: Record<
   VendorLeadStatus,
@@ -58,9 +59,16 @@ function formatDate(value: string): string {
 }
 
 export default function VendorRequestsPage() {
-  const [status, setStatus] = useState<VendorLeadStatus | undefined>(undefined);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(20);
+  // The open tab and page are kept in the address (?tab=, ?page=), so a
+  // reload or Back keeps them
+  const [activeTab, setActiveTab] = useUrlParam<VendorLeadStatus | 'ALL'>(
+    'tab',
+    'ALL',
+    STATUS_TAB_VALUES,
+  );
+  const status = activeTab === 'ALL' ? undefined : activeTab;
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', 20);
 
   const { data, isLoading } = useQuery({
     queryKey: ['vendor', 'sent-leads', status ?? 'ALL', page, pageSize],
@@ -72,11 +80,9 @@ export default function VendorRequestsPage() {
   const totalCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
 
   function selectTab(value: VendorLeadStatus | 'ALL') {
-    setStatus(value === 'ALL' ? undefined : value);
+    setActiveTab(value);
     setPage(1);
   }
-
-  const activeTab: VendorLeadStatus | 'ALL' = status ?? 'ALL';
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>

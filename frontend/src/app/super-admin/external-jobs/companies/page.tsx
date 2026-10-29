@@ -2,7 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import {
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
 import { useQuery } from '@tanstack/react-query';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
@@ -30,23 +36,18 @@ import {
   textareaCls,
   useAct,
   useCan,
-  useDebounced,
+  PAGER_SIZES,
 } from '@/components/super-admin/external-jobs/ui';
-import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 
 const R = ROUTES.SUPER_ADMIN;
 
 type Tab = 'profiles' | 'matches' | 'leads';
+const TABS: readonly Tab[] = ['profiles', 'matches', 'leads'];
 
 /** Auto-created company profiles, registrations that match one, and sales leads (free-routes §3.18). */
 export default function CompaniesPage() {
-  const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab | null) ?? 'profiles');
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'profiles', TABS);
   return (
     <XjPage
       title="Companies"
@@ -70,16 +71,26 @@ export default function CompaniesPage() {
 }
 
 function ProfilesTab() {
-  const [q, setQ] = useState('');
-  const [claim, setClaim] = useState('');
-  const [hidden, setHidden] = useState('');
-  const [merged, setMerged] = useState<'yes' | 'no'>('no');
-  const [sort, setSort] = useState<'jobs' | 'name' | 'created'>('jobs');
+  // Kept in the address under "profiles." (each tab has its own), so a reload
+  // or coming back from a company finds the list as it was left
+  const [q, setQ, query] = useUrlSearch('profiles.q', { delay: 350 });
+  const [claim, setClaim] = useUrlParam('profiles.claim', '', [
+    '',
+    'UNCLAIMED',
+    'CLAIM_PENDING',
+    'OWNED',
+  ]);
+  const [hidden, setHidden] = useUrlParam('profiles.hidden', '', ['', 'no', 'yes']);
+  const [merged, setMerged] = useUrlParam<'yes' | 'no'>('profiles.merged', 'no', ['yes', 'no']);
+  const [sort, setSort] = useUrlParam<'jobs' | 'name' | 'created'>('profiles.order', 'jobs', [
+    'jobs',
+    'name',
+    'created',
+  ]);
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
-  const query = useDebounced(q);
+  const [columnSort, setColumnSort] = useUrlServerSort('profiles.sort');
+  const [page, setPage] = useUrlNumber('profiles.page', 1);
+  const [limit, setLimit] = useUrlPageSize('profiles.size', 50, PAGER_SIZES);
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'companies', query, claim, hidden, merged, sort, columnSort, page, limit],
     queryFn: () =>
@@ -295,10 +306,14 @@ function ProfilesTab() {
 }
 
 function MatchesTab() {
-  const [status, setStatus] = useState<CompanyMatchStatus>('OPEN');
-  const [page, setPage] = useState(1);
+  const [status, setStatus] = useUrlParam<CompanyMatchStatus>('matches.status', 'OPEN', [
+    'OPEN',
+    'MERGED',
+    'DISMISSED',
+  ]);
+  const [page, setPage] = useUrlNumber('matches.page', 1);
   const [deciding, setDeciding] = useState<RegistrationMatchRow | null>(null);
-  const [sort, setSort] = useState<ServerSort | null>(null);
+  const [sort, setSort] = useUrlServerSort('matches.sort');
   const { can } = useCan();
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'company-matches', status, page, sort],
@@ -555,7 +570,7 @@ function MatchDecisionModal({
 }
 
 function LeadsTab() {
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useUrlNumber('leads.page', 1);
   const { data, isLoading, error } = useQuery({
     queryKey: [XJ, 'company-leads', page],
     queryFn: () => xjService.salesLeads({ page, limit: 50 }),

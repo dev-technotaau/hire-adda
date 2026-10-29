@@ -49,6 +49,7 @@ import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs'
 import SourceLogo from '@/components/jobs/SourceLogo';
 import { employmentTypeFor } from '@/lib/json-ld';
 import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
+import { useListHref, useUrlParam } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import {
   JOB_TYPE_LABELS,
@@ -184,8 +185,15 @@ export default function JobDetailPage() {
   const applyMutation = useApplyJob();
   const saveMutation = useToggleSaveJob();
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
+  // "Back to Jobs" returns to the search as it was left
+  const jobsHref = useListHref(ROUTES.CANDIDATE.JOBS);
 
-  const [activeTab, setActiveTab] = useState('description');
+  const [activeTab, setActiveTab] = useUrlParam<string>('tab', 'description', [
+    'description',
+    'requirements',
+    'benefits',
+    'company',
+  ]);
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [coverLetter, setCoverLetter] = useState('');
   const [screeningAnswers, setScreeningAnswers] = useState<Record<string, string>>({});
@@ -358,7 +366,7 @@ export default function JobDetailPage() {
             <Link href={`${ROUTES.CANDIDATE.JOBS}?${similar.toString()}`}>
               <Button tooltip="Open jobs like this one">Find similar jobs</Button>
             </Link>
-            <Link href={ROUTES.CANDIDATE.JOBS}>
+            <Link href={jobsHref}>
               <Button variant="outline" tooltip="Return to job listings">
                 Back to Jobs
               </Button>
@@ -375,7 +383,7 @@ export default function JobDetailPage() {
         <div className="flex flex-col items-center justify-center py-20">
           <AlertCircle className="h-12 w-12 text-[var(--text-muted)]" />
           <h2 className="mt-4 text-lg font-semibold text-[var(--text)]">Job Not Found</h2>
-          <Link href={ROUTES.CANDIDATE.JOBS}>
+          <Link href={jobsHref}>
             <Button variant="outline" className="mt-4" tooltip="Return to job listings">
               Back to Jobs
             </Button>
@@ -399,7 +407,7 @@ export default function JobDetailPage() {
         {/* Back */}
         <Tooltip content="Back to job listings">
           <Link
-            href={ROUTES.CANDIDATE.JOBS}
+            href={jobsHref}
             className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
           >
             <ArrowLeft className="h-4 w-4" /> Back to Jobs

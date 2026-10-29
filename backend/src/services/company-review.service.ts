@@ -94,6 +94,8 @@ export interface ListReviewsFilters {
   isDetailed?: boolean;
   // Status filter (default APPROVED for public; admin overrides)
   status?: ReviewStatus | 'ALL';
+  // One review by id (a notification's highlighted review); employer and staff lists only
+  reviewId?: string;
 }
 
 export interface ListResult<T> {
@@ -327,6 +329,8 @@ export async function listReviews(
   const page = Math.max(filters.page ?? 1, 1);
 
   const where: Prisma.CompanyReviewWhereInput = { companyId };
+  // Set before the status rules, so hidden reviews stay hidden
+  if (filters.reviewId) where.id = filters.reviewId;
 
   // Default to APPROVED for public consumers; admins can pass status='ALL'.
   if (filters.status === 'ALL') {
@@ -940,6 +944,8 @@ export async function listSuperAdminReviews(
   } else if (filters.status && filters.status !== 'ALL') {
     where.status = filters.status;
   }
+
+  if (filters.reviewId) where.id = filters.reviewId;
 
   const q = filters.q?.trim();
   if (q) {

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -62,6 +63,7 @@ const statusTabs = [
   { key: 'REJECTED', label: 'Rejected' },
   { key: 'HIRED', label: 'Hired' },
 ];
+const STATUS_KEYS = statusTabs.map((t) => t.key);
 
 interface StatusAction {
   label: string;
@@ -98,9 +100,10 @@ export default function JobApplicationsPage() {
   const { hasFeature, remaining, allocated } = useEntitlements();
   const upgrade = useUpgradeModal();
 
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.APPLICATIONS_PER_PAGE);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  // The tab and page live in the address, so a reload or Back keeps them
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.APPLICATIONS_PER_PAGE);
+  const [statusFilter, setStatusFilter] = useUrlParam<string>('tab', 'ALL', STATUS_KEYS);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 

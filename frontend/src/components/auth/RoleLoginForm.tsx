@@ -485,7 +485,12 @@ export default function RoleLoginForm({
                     autoFocus
                   />
                 ) : (
-                  <OtpInput value={mfaCode} onChange={setMfaCode} onComplete={handleMfaSubmit} />
+                  <OtpInput
+                    value={mfaCode}
+                    onChange={setMfaCode}
+                    onComplete={handleMfaSubmit}
+                    autoFocus
+                  />
                 )}
 
                 {/* Trust device checkbox */}
@@ -614,6 +619,7 @@ export default function RoleLoginForm({
                       value={recoveryOtp}
                       onChange={setRecoveryOtp}
                       onComplete={handleRecoveryVerify}
+                      autoFocus
                     />
 
                     <Button

@@ -26,6 +26,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
 import { subscriptionStatusLabel } from '@/types/subscription';
+import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminSubscriptionDetail {
   id: string;
@@ -70,6 +71,8 @@ interface AdminSubscriptionDetail {
 type DialogKind = null | 'pause' | 'resume' | 'cancel-soft' | 'cancel-hard';
 
 export default function SuperAdminSubscriptionDetailPage() {
+  // "Back to …" returns to the list as it was left
+  const listHref = useListHref('/super-admin/billing/subscriptions');
   const params = useParams();
   const id = String(params?.id ?? '');
   const [sub, setSub] = useState<AdminSubscriptionDetail | null>(null);
@@ -153,7 +156,7 @@ export default function SuperAdminSubscriptionDetailPage() {
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Subscription not found.'}</p>
             <Link
-              href="/super-admin/billing/subscriptions"
+              href={listHref}
               className="mt-3 inline-block text-sm text-blue-600 hover:underline"
             >
               ← Back
@@ -191,7 +194,7 @@ export default function SuperAdminSubscriptionDetailPage() {
         <BillingNav active="subscriptions" />
 
         <Link
-          href="/super-admin/billing/subscriptions"
+          href={listHref}
           className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           <ArrowLeft size={14} /> All subscriptions

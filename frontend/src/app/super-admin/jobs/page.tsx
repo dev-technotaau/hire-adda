@@ -42,6 +42,13 @@ import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import { JOB_STATUS_LABELS } from '@/constants/enums';
+import {
+  useUrlDate,
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+} from '@/hooks/use-url-state';
 import { formatDate, jobPostedAt } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 
@@ -79,6 +86,8 @@ const confidentialOptions = [
   { value: 'true', label: 'Confidential Only' },
   { value: 'false', label: 'Public Only' },
 ];
+/** The values a filter menu offers: the address may only pick one of these. */
+const valuesOf = (options: Array<{ value: string }>) => options.map((o) => o.value);
 
 const getStatusBadgeVariant = (status: string): BadgeVariant => {
   switch (status) {
@@ -99,20 +108,30 @@ const getStatusBadgeVariant = (status: string): BadgeVariant => {
 
 export default function SuperAdminJobsPage() {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [keyword, setKeyword] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  // The list's search, filters and page live in the address, so a reload or
+  // coming back from a job finds it as it was left
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [keyword, setKeyword] = useUrlSearch('q');
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', valuesOf(statusOptions));
+  const [dateFrom, setDateFrom] = useUrlDate('from');
+  const [dateTo, setDateTo] = useUrlDate('to');
 
   // Advanced filters
-  const [urgencyFilter, setUrgencyFilter] = useState('');
-  const [featuredFilter, setFeaturedFilter] = useState('');
-  const [confidentialFilter, setConfidentialFilter] = useState('');
+  const [urgencyFilter, setUrgencyFilter] = useUrlParam('urgency', '', valuesOf(urgencyOptions));
+  const [featuredFilter, setFeaturedFilter] = useUrlParam(
+    'featured',
+    '',
+    valuesOf(featuredOptions),
+  );
+  const [confidentialFilter, setConfidentialFilter] = useUrlParam(
+    'confidential',
+    '',
+    valuesOf(confidentialOptions),
+  );
   // Where jobs come from: posted here, or an external jobs source.
-  const [originFilter, setOriginFilter] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('');
+  const [originFilter, setOriginFilter] = useUrlParam('origin', '', valuesOf(originOptions));
+  const [sourceFilter, setSourceFilter] = useUrlParam('source', '');
   const { can } = usePermissions();
   const canSeeSources = can(PERM.EXTERNAL_JOBS_SOURCES_VIEW);
   const { data: sources } = useQuery({

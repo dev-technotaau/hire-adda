@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
@@ -24,11 +24,13 @@ import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import {
-  DataTable,
-  sortParams,
-  type DataTableColumn,
-  type ServerSort,
-} from '@/components/ui/data-table';
+  useUrlNumber,
+  useUrlPageSize,
+  useUrlParam,
+  useUrlSearch,
+  useUrlServerSort,
+} from '@/hooks/use-url-state';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
@@ -50,7 +52,7 @@ import { ticketService } from '@/services/ticket.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { SUPPORT_SURFACE_LABELS, TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
-import { cn, formatDate, formatRelativeDate, debounce } from '@/lib/utils';
+import { cn, formatDate, formatRelativeDate } from '@/lib/utils';
 import type {
   SupportTicket,
   TicketListFilters,
@@ -124,6 +126,9 @@ const VIEWS: Array<{
   { key: 'all', label: 'All', filters: {} },
   { key: 'spam', label: 'Spam', filters: { spam: 'only' } },
 ];
+const VIEW_KEYS = VIEWS.map((v) => v.key);
+/** The values a filter menu offers: the address may only pick one of these. */
+const valuesOf = (options: Array<{ value: string }>) => options.map((o) => o.value);
 
 function getRoleBadgeVariant(role: string): BadgeVariant {
   switch (role) {
@@ -145,34 +150,41 @@ export default function AdminTicketsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canSeeAll = can(PERM.SUPPORT_TICKETS_VIEW_ALL);
-  const [view, setView] = useState('active');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGINATION.DEFAULT_LIMIT);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [surfaceFilter, setSurfaceFilter] = useState('');
-  const [audienceFilter, setAudienceFilter] = useState('');
-  const [tagFilter, setTagFilter] = useState('');
-  const [sort, setSort] = useState('updated');
+  // The view, search, filters, sort and page are kept in the address, so a
+  // reload or coming back from a ticket finds the list as it was left
+  const [viewParam, setView] = useUrlParam('tab', 'active', VIEW_KEYS);
+  // A view this agent may not open (a link from a supervisor) shows Active
+  const view =
+    canSeeAll || !VIEWS.find((v) => v.key === viewParam)?.needsAll ? viewParam : 'active';
+  const [page, setPage] = useUrlNumber('page', 1);
+  const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.DEFAULT_LIMIT);
+  const [searchInput, setSearchInput, search] = useUrlSearch('q', { resetKeys: ['page'] });
+  const [statusFilter, setStatusFilter] = useUrlParam('status', '', valuesOf(statusOptions));
+  const [priorityFilter, setPriorityFilter] = useUrlParam(
+    'priority',
+    '',
+    valuesOf(priorityOptions),
+  );
+  const [categoryFilter, setCategoryFilter] = useUrlParam(
+    'category',
+    '',
+    valuesOf(categoryOptions),
+  );
+  const [surfaceFilter, setSurfaceFilter] = useUrlParam('surface', '', valuesOf(surfaceOptions));
+  const [audienceFilter, setAudienceFilter] = useUrlParam(
+    'audience',
+    '',
+    valuesOf(audienceOptions),
+  );
+  const [tagFilter, setTagFilter] = useUrlSearch('tag');
+  const [sort, setSort] = useUrlParam('order', 'updated', valuesOf(sortOptions));
   // A column picked in the table header; the sort menu clears it
-  const [columnSort, setColumnSort] = useState<ServerSort | null>(null);
+  const [columnSort, setColumnSort] = useUrlServerSort();
   const [staffOpen, setStaffOpen] = useState(false);
   const [bulkAssignee, setBulkAssignee] = useState('');
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkPriority, setBulkPriority] = useState('');
   const bulk = useBulkSelect();
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debouncedSetSearch = useCallback(
-    debounce((value: string) => {
-      setSearch(value);
-      setPage(1);
-    }, 400),
-    [],
-  );
 
   // ── Stats ──
   // `/tickets/stats` is gated on `support.analytics`, which a plain ticket
@@ -622,10 +634,7 @@ export default function AdminTicketsPage() {
               <Input
                 placeholder="Search ticket #, subject, message, name, email or phone…"
                 value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  debouncedSetSearch(e.target.value);
-                }}
+                onChange={(e) => setSearchInput(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
             </div>
