@@ -10,6 +10,7 @@ import { AppError } from '../../middleware/error';
 import { nativeKey, precedenceOf, recordKey } from '../dedupe/resolve';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
 import { normalisedOf, promoteDuplicate, publishExisting } from '../warehouse/actions';
+import { startBulk } from '../warehouse/bulk';
 import { csvList, pageArgs, paged, tableSort } from './util';
 import { listOrderBy } from '../../utils/list-sort';
 
@@ -268,22 +269,23 @@ async function rememberNotDuplicate(keyA: string, keyB: string, actorId: string,
   });
 }
 
-/** A record taken out of a cluster stands alone: back to the warehouse, published if its source publishes on its own. */
-async function release(linkId: string, actorId: string): Promise<void> {
+/**
+ * A record taken out of a cluster stands alone: back to the warehouse. True when
+ * it should go live now, because its source publishes on its own.
+ */
+async function release(linkId: string): Promise<boolean> {
   const link = await prisma.externalJobLink.update({
     where: { id: linkId },
     data: { clusterId: null, duplicateOfId: null },
     include: { source: { include: { route: true } } },
   });
-  if (link.state !== ExternalJobState.DUPLICATE) return;
+  if (link.state !== ExternalJobState.DUPLICATE) return false;
   await prisma.externalJobLink.update({
     where: { id: linkId },
     data: { state: ExternalJobState.STAGED },
   });
   const mode = link.source.publishMode ?? link.source.route.publishMode;
-  if (mode === 'AUTO_PUBLISH' && link.source.status === 'ACTIVE') {
-    await publishExisting(linkId, { actorId, respectCaps: true }).catch(() => undefined);
-  }
+  return mode === 'AUTO_PUBLISH' && link.source.status === 'ACTIVE';
 }
 
 export const splitSchema = z.object({
@@ -313,7 +315,10 @@ export async function splitCluster(
   }
   const cluster = await prisma.jobDuplicateCluster.findUnique({ where: { id: clusterId } });
   const removingCanonical = members.some((m) => m.id === cluster?.canonicalLinkId);
-  for (const m of members) await release(m.id, actorId);
+  const toPublish: string[] = [];
+  for (const m of members) {
+    if (await release(m.id)) toPublish.push(m.id);
+  }
   if (removingCanonical) {
     // The public copy left: the best remaining copy takes its place.
     const promoted = await promoteDuplicate(clusterId);
@@ -326,7 +331,14 @@ export async function splitCluster(
   } else {
     await markReviewed(clusterId, actorId);
   }
-  return { split: members.length };
+  // A cluster can hold over a hundred copies: those that go live do it in the background.
+  const { jobId } = toPublish.length
+    ? await startBulk(
+        { action: 'publish', selection: { ids: toPublish }, params: { respectCaps: true } },
+        actorId
+      )
+    : { jobId: undefined };
+  return { split: members.length, jobId };
 }
 
 export const mergeSchema = z.object({ otherClusterId: z.string().uuid() });

@@ -108,10 +108,13 @@ usual cause.
 
 ### NodeHeapNearLimit
 
-A Node.js pod has used over 90% of its V8 heap for 10 minutes. Next comes
-"JavaScript heap out of memory" (exit 139). In the short term, restart the pod
-or raise its memory limit (the heap limit follows it). Then find the leak with
-a heap snapshot.
+A Node.js pod has used over 75% of its V8 heap for 10 minutes. Next comes
+"JavaScript heap out of memory" (exit 139), and V8 gives up before the limit: at
+about 87% in October 2026. In the short term, restart the pod or raise its heap:
+`--max-old-space-size` in `NODE_OPTIONS` where the manifest sets it (the frontend,
+the ingest worker), otherwise its memory limit, which the heap limit follows. Then
+find the leak with a heap snapshot. The ingest worker writes its own; see
+[the engine's runbook](../EXTERNAL-JOBS-RUNBOOK.md#heap-snapshots).
 
 ### HighMemoryUsage
 
@@ -200,8 +203,9 @@ it in External Jobs → Runs (apply or discard).
 
 ### IngestCircuitOpen
 
-A host keeps answering 403/429 or a challenge page. Check its robots.txt and
-terms before resuming.
+A host or source has kept answering 403/429 or a challenge page for over an hour.
+The gauge lists only what is open right now: housekeeping reads it from Redis and
+the database every minute. Check the host's robots.txt and terms before resuming.
 
 ### IngestDeadLinkRate
 

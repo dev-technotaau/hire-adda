@@ -90,6 +90,11 @@ export interface SourceConnector {
   capabilities: (config: Record<string, unknown>) => ConnectorCapabilities;
   /** Uses JobSourceBoard rows (one employer account per board) */
   multiBoard: boolean;
+  /**
+   * Makes a request per job, so a big board can take hours. Its boards start in
+   * the slow lane; after a first run their own history decides (scheduler/lanes.ts).
+   */
+  readsJobByJob?: boolean;
   /** Read every item: the whole board or feed */
   fetch: (ctx: FetchContext) => AsyncIterable<RawJob>;
   /** Find boards (multi-board kinds, the DISCOVER operation) */

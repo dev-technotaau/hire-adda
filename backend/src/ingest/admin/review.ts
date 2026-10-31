@@ -8,6 +8,7 @@ import { normaliseCompanyName } from '../pipeline/dedupe-keys';
 import { effectivePublishMode } from '../runner/context';
 import { normalisedOf, publishExisting, rejectRecord } from '../warehouse/actions';
 import { brandNewCompany } from '../companies/branding';
+import { startBulk } from '../warehouse/bulk';
 import { reprocessRecords } from '../warehouse/edit';
 import { topUnmapped } from './rules';
 import { countsBy, pageArgs, paged, tableSort } from './util';
@@ -216,16 +217,19 @@ export async function decideCompany(
       },
     });
   }
-  let published = 0;
+  // A company can have a thousand records waiting: they go live in the background.
+  let jobId: string | undefined;
   if (mode === 'AUTO_PUBLISH' && link.source.status === 'ACTIVE') {
-    for (const recordId of [id, ...siblings.map((s) => s.id)]) {
-      const r = await publishExisting(recordId, { actorId, respectCaps: true }).catch(() => ({
-        published: false,
-      }));
-      if (r.published) published++;
-    }
+    ({ jobId } = await startBulk(
+      {
+        action: 'publish',
+        selection: { ids: [id, ...siblings.map((s) => s.id)] },
+        params: { respectCaps: true },
+      },
+      actorId
+    ));
   }
-  return { companyId, records: siblings.length + 1, published };
+  return { companyId, records: siblings.length + 1, jobId };
 }
 
 export async function unmappedValues(f: { field?: string; sourceId?: string; days?: number }) {

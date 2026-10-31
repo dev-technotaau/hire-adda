@@ -1,4 +1,6 @@
+import fs from 'fs';
 import http from 'http';
+import path from 'path';
 import client from 'prom-client';
 import type { Worker } from 'bullmq';
 import { initTelemetry } from './config/telemetry';
@@ -29,6 +31,29 @@ const INSTANCE_LOCK = 'lock:ingest-worker:instance';
 let workers: Worker[] = [];
 let ready = false;
 let shuttingDown = false;
+
+/**
+ * Node writes a heap snapshot as the heap nears its limit (NODE_OPTIONS in the
+ * manifest), so each crash leaves one, over a gigabyte for a full heap, and going
+ * over the volume's size limit gets the pod evicted. Keep the newest, and say so.
+ */
+function pruneHeapSnapshots(): void {
+  const dir = process.env.INGEST_HEAP_SNAPSHOT_DIR;
+  if (!dir) return;
+  try {
+    const snapshots = fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.heapsnapshot'))
+      .map((name) => ({ name, at: fs.statSync(path.join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.at - a.at);
+    for (const { name } of snapshots.slice(1)) fs.rmSync(path.join(dir, name), { force: true });
+    if (snapshots[0]) {
+      logger.warn(`Heap snapshot from an earlier crash: ${path.join(dir, snapshots[0].name)}`);
+    }
+  } catch (err) {
+    logger.warn(`Couldn't check ${dir} (${err instanceof Error ? err.message : err})`);
+  }
+}
 
 async function waitForMigration(): Promise<void> {
   for (let attempt = 1; ; attempt++) {
@@ -72,6 +97,7 @@ function startMetricsServer(): http.Server {
 
 async function main(): Promise<void> {
   initTelemetry();
+  pruneHeapSnapshots();
   const server = startMetricsServer();
   redis.on('end', () => {
     logger.error('Ingest worker: Redis connection ended; exiting so the pod restarts');

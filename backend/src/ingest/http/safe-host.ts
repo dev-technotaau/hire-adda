@@ -1,5 +1,6 @@
 import dns from 'dns/promises';
 import net from 'net';
+import { TtlCache } from './ttl-cache';
 
 /**
  * Keeps the engine's requests on the public internet.
@@ -16,7 +17,8 @@ import net from 'net';
 const INTERNAL_NAME =
   /(^|\.)(localhost|local|internal|localdomain|svc|cluster\.local|home\.arpa)$/i;
 const VERDICT_TTL_MS = 5 * 60_000;
-const verdicts = new Map<string, { at: number; error: string | null }>();
+const VERDICTS_MAX = 2_000;
+const verdicts = new TtlCache<string | null>(VERDICT_TTL_MS, VERDICTS_MAX);
 
 /** True for loopback, private, link-local, CGNAT, multicast and reserved addresses. */
 export function isPrivateAddress(address: string): boolean {
@@ -75,7 +77,7 @@ export async function unsafeUrlReason(url: string | URL): Promise<string | null>
   if (net.isIP(host)) return isPrivateAddress(host) ? `${host} is not a public address` : null;
 
   const cached = verdicts.get(host);
-  if (cached && Date.now() - cached.at < VERDICT_TTL_MS) return cached.error;
+  if (cached !== undefined) return cached;
   let error: string | null = null;
   try {
     const addresses = await dns.lookup(host, { all: true, verbatim: true });
@@ -87,6 +89,6 @@ export async function unsafeUrlReason(url: string | URL): Promise<string | null>
     // client reports as a network error; nothing private is reachable through it.
     error = null;
   }
-  verdicts.set(host, { at: Date.now(), error });
+  verdicts.set(host, error);
   return error;
 }

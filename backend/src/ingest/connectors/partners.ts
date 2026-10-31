@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { JobSourceKind, JobSourceMedium } from '@prisma/client';
 import type { RawJob } from '../types';
+import { locationsInIndia } from '../geo/india-location';
 import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
@@ -149,6 +150,7 @@ export const smartRecruitersConnector: SourceConnector = {
     .passthrough(),
   credentialFields: AUTH_CREDENTIAL_FIELDS,
   multiBoard: true,
+  readsJobByJob: true,
   capabilities: multiBoardCaps,
   boardUrl: (b) => `https://jobs.smartrecruiters.com/${encodeURIComponent(b)}`,
   fetch(ctx) {
@@ -422,12 +424,25 @@ async function* oracle(ctx: FetchContext, boardKey: string): AsyncIterable<RawJo
       const req = obj(r);
       const id = str(req.Id);
       if (!id) continue;
-      const detail = await ctx.http.getJson<unknown>(
-        `${api}/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=${encodeURIComponent(`ById;Id="${id}",siteNumber=${site}`)}`,
-        { maxBytes: 5 * 1024 * 1024, ratePerMinute: ctx.ratePerMinute }
-      );
-      ctx.observe({ bytes: detail.res.bytes, status: detail.res.status || detail.res.outcome });
-      const d = obj(arr(obj(detail.data).items)[0]);
+      const locations = [
+        { text: str(req.PrimaryLocation), country: str(req.PrimaryLocationCountry) },
+        ...arr(req.secondaryLocations).map((l) => ({
+          text: str(obj(l).Name),
+          country: str(obj(l).CountryCode),
+        })),
+      ];
+      // The list says where the job is, and the pipeline drops what isn't in
+      // India, so only India's jobs get their own request. At 15 requests a
+      // minute a global employer's 5,000 jobs took over 5 hours for nothing.
+      let d = obj(null);
+      if (locationsInIndia(locations)) {
+        const detail = await ctx.http.getJson<unknown>(
+          `${api}/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=${encodeURIComponent(`ById;Id="${id}",siteNumber=${site}`)}`,
+          { maxBytes: 5 * 1024 * 1024, ratePerMinute: ctx.ratePerMinute }
+        );
+        ctx.observe({ bytes: detail.res.bytes, status: detail.res.status || detail.res.outcome });
+        d = obj(arr(obj(detail.data).items)[0]);
+      }
       const url = `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${id}`;
       yield {
         externalId: id,
@@ -443,7 +458,7 @@ async function* oracle(ctx: FetchContext, boardKey: string): AsyncIterable<RawJo
             .filter(Boolean)
             .join('\n'),
           descriptionIsHtml: true,
-          locations: [{ text: str(req.PrimaryLocation), country: str(req.PrimaryLocationCountry) }],
+          locations,
           workplaceType: str(req.WorkplaceType),
           employmentType: str(d.JobSchedule) ?? str(req.JobSchedule),
           postedAt: str(req.PostedDate),
@@ -463,6 +478,7 @@ export const oracleConnector: SourceConnector = {
   available: true,
   configSchema: z.object({ testBoardKey: z.string().max(300).optional() }).passthrough(),
   multiBoard: true,
+  readsJobByJob: true,
   capabilities: multiBoardCaps,
   fetch(ctx) {
     const board = ctx.info.board?.boardKey;
@@ -516,6 +532,7 @@ export const workdayConnector: SourceConnector = {
     })
     .passthrough(),
   multiBoard: true,
+  readsJobByJob: true,
   // A daily window of the newest 100, not a snapshot: absence never closes.
   capabilities: () => ({ ...multiBoardCaps(), snapshot: 'delta', expirySignal: 'explicit' }),
   fetch(ctx) {

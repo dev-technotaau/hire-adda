@@ -125,33 +125,65 @@ export async function tripCircuit(bucket: string, reason: string): Promise<void>
   ingestCircuitOpen.set({ target: `host:${bucket}` }, 1);
 }
 
-/** Every host circuit currently open, for the Overview page. */
-export async function openCircuits(): Promise<
-  Array<{ bucket: string; openUntil: number; reason?: string }>
-> {
-  const out: Array<{ bucket: string; openUntil: number; reason?: string }> = [];
-  try {
-    let cursor = '0';
-    do {
-      const [next, keys] = await redis.scan(cursor, 'MATCH', 'ingest:circuit:*', 'COUNT', 200);
-      cursor = next;
-      for (const key of keys) {
-        const raw = await redis.get(key);
-        if (!raw) continue;
-        const state = JSON.parse(raw) as CircuitState;
-        if (state.openUntil > Date.now()) {
-          out.push({
-            bucket: key.slice('ingest:circuit:'.length),
-            openUntil: state.openUntil,
-            reason: state.reason,
-          });
-        }
+export interface OpenCircuit {
+  bucket: string;
+  openUntil: number;
+  reason?: string;
+}
+
+/** Every host circuit open right now. Throws when Redis doesn't answer. */
+async function readOpenCircuits(): Promise<OpenCircuit[]> {
+  const out: OpenCircuit[] = [];
+  const now = Date.now();
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis.scan(cursor, 'MATCH', 'ingest:circuit:*', 'COUNT', 200);
+    cursor = next;
+    const values = keys.length > 0 ? await redis.mget(...keys) : [];
+    keys.forEach((key, i) => {
+      const raw = values[i];
+      if (!raw) return;
+      const state = JSON.parse(raw) as CircuitState;
+      if (state.openUntil > now) {
+        out.push({
+          bucket: key.slice('ingest:circuit:'.length),
+          openUntil: state.openUntil,
+          reason: state.reason,
+        });
       }
-    } while (cursor !== '0');
+    });
+  } while (cursor !== '0');
+  return out;
+}
+
+/** Every host circuit currently open, for the Overview page. */
+export async function openCircuits(): Promise<OpenCircuit[]> {
+  try {
+    return await readOpenCircuits();
   } catch {
     // Redis unavailable: report none rather than fail the page.
+    return [];
   }
-  return out;
+}
+
+/**
+ * Publish only the host circuits open right now (every minute, housekeeping).
+ *
+ * A trip sets the gauge to 1, but its open time ends on its own and nothing
+ * clears the gauge until the host is next asked. Discovery comes back to a site
+ * about every 5 days, so the gauge said 38 open with none open in Redis, and
+ * IngestCircuitOpen fired on 133 hosts (Oct 2026). Closed hosts are removed
+ * rather than set to 0, so the series don't pile up. When Redis doesn't answer
+ * this throws and the gauge keeps its last values, not "all closed".
+ */
+export async function refreshCircuitGauge(): Promise<void> {
+  const open = new Set((await readOpenCircuits()).map((c) => `host:${c.bucket}`));
+  const { values } = await ingestCircuitOpen.get();
+  for (const { labels } of values) {
+    const target = String(labels.target);
+    if (target.startsWith('host:') && !open.has(target)) ingestCircuitOpen.remove({ target });
+  }
+  for (const target of open) ingestCircuitOpen.set({ target }, 1);
 }
 
 /** Close a host circuit by hand (super-admin). */

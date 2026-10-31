@@ -29,6 +29,8 @@ interface AlertManagerPayload {
   commonLabels: Record<string, string>;
   commonAnnotations: Record<string, string>;
   externalURL: string;
+  /** How many alerts max_alerts left out of this message */
+  truncatedAlerts?: number;
 }
 
 // POST /api/v1/internal/alertmanager — receives AlertManager webhook payloads
@@ -58,6 +60,13 @@ router.post('/', (req: Request, res: Response) => {
         endsAt: alert.endsAt,
       });
     }
+  }
+
+  if (payload.truncatedAlerts) {
+    logger.warn(
+      `[AlertManager] ${payload.truncatedAlerts} more alerts in this group were left out of the message`,
+      { groupKey: payload.groupKey, truncatedAlerts: payload.truncatedAlerts }
+    );
   }
 
   // Acknowledge receipt — AlertManager expects 2xx

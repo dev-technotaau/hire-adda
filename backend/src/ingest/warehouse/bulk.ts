@@ -18,7 +18,8 @@ import { warehouseFilterSchema, warehouseWhere } from './filters';
  * Bulk operations on warehouse records and live external jobs (free-routes
  * §3.14; master §9.12): on a selection, or on everything matching a filter
  * (the email module's select-all-across-filter model). Up to 200 records run
- * in the request; more run as a background IngestBulkJob with progress.
+ * in the request; more run as a background IngestBulkJob with progress, and so
+ * does every export and publish, whatever its size.
  */
 
 export const BULK_ACTIONS = [
@@ -56,6 +57,8 @@ export const bulkRequestSchema = z.object({
       format: z.enum(['csv', 'xlsx']).optional(),
       weight: z.number().min(0.1).max(5).optional(),
       until: z.string().datetime().optional(),
+      /** Publish: within the caps, as the engine's own publishing is */
+      respectCaps: z.boolean().optional(),
     })
     .default({}),
 });
@@ -63,6 +66,12 @@ export type BulkRequest = z.infer<typeof bulkRequestSchema>;
 
 const SYNC_LIMIT = 200;
 const CHUNK = 100;
+/**
+ * Always in the background. Publishing does too much per record for a request:
+ * 200 of them ran past its 30 seconds (a 408 while the work went on), and the
+ * retries that followed collided on the same job slugs (Oct 2026).
+ */
+const BACKGROUND_ONLY = new Set<BulkAction>(['export', 'publish']);
 
 function whereFor(selection: BulkRequest['selection']): Prisma.ExternalJobLinkWhereInput {
   if ('ids' in selection) return { id: { in: selection.ids } };
@@ -91,7 +100,7 @@ export async function startBulk(
   if (request.action === 'move-company' && !request.params.companyId) {
     throw new AppError('Choose the company', 400);
   }
-  if (total <= SYNC_LIMIT && request.action !== 'export') {
+  if (total <= SYNC_LIMIT && !BACKGROUND_ONLY.has(request.action)) {
     const ids = (await prisma.externalJobLink.findMany({ where, select: { id: true } })).map(
       (r) => r.id
     );
@@ -128,7 +137,7 @@ async function applyBulk(
     try {
       switch (request.action) {
         case 'publish': {
-          const r = await publishExisting(id, { actorId });
+          const r = await publishExisting(id, { actorId, respectCaps: p.respectCaps });
           if (!r.published) throw new Error(r.reason);
           break;
         }

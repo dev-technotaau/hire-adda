@@ -329,6 +329,7 @@ export const jsonLdConnector: SourceConnector = {
   credentialFields: AUTH_CREDENTIAL_FIELDS,
   // The kind is one site or feed per source; sites mode reads boards (its capabilities say so).
   multiBoard: false,
+  readsJobByJob: true,
   capabilities: (config) =>
     config.mode === 'sites'
       ? {

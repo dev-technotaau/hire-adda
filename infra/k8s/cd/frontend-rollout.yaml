@@ -56,6 +56,9 @@ spec:
           env:
             - name: NODE_ENV
               value: 'production'
+            # The JS heap, set rather than left to Node (about half the memory limit).
+            - name: NODE_OPTIONS
+              value: '--max-old-space-size=768'
             - name: BACKEND_INTERNAL_URL
               value: 'http://nginx:80/api/v1'
             - name: BFF_SECRET
@@ -87,7 +90,7 @@ spec:
               memory: '768Mi'
               cpu: '150m'
             limits:
-              memory: '1Gi'
+              memory: '1280Mi'
               cpu: '750m'
           livenessProbe:
             httpGet:

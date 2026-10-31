@@ -1,9 +1,14 @@
 import crypto from 'crypto';
 import { getDomain } from 'tldts';
 import type { WorkMode } from '@prisma/client';
-import type { ConnectorCapabilities, NormalisedJob, RawJob, RawLocation } from '../types';
+import type { ConnectorCapabilities, NormalisedJob, RawJob } from '../types';
 import type { SourcePolicy } from '../policy/source-policy';
-import { isIndiaJob, isIndiaLocationText } from '../geo/india-location';
+import {
+  isIndiaJob,
+  isIndiaLocationText,
+  locationText,
+  locationsInIndia,
+} from '../geo/india-location';
 import { placeLabel, resolveIndiaPlace, stateOf, type IndiaPlace } from '../geo/india-places';
 import { detectAtsReference } from '../discovery/ats-fingerprints';
 import { classify } from './classify';
@@ -111,12 +116,6 @@ function cleanCompany(raw: string | null | undefined): string {
     .slice(0, 200);
 }
 
-function locationText(loc: RawLocation): string {
-  const parts = [loc.city, loc.region, loc.country].filter((p) => p && String(p).trim());
-  const joined = parts.join(', ');
-  return (loc.text?.trim() || joined).trim();
-}
-
 /** The mapping rules' answer for one location text, if a rule matches it. */
 function ruledPlace(mapping: MappingEngine, text: string): IndiaPlace | null {
   const hit = mapping.match('location', text);
@@ -150,8 +149,7 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
   // ── India and places ───────────────────────────────────────────────
   const locations = (f.locations ?? []).filter((l) => locationText(l));
   const texts = locations.map(locationText);
-  const countries = locations.map((l) => l.country).filter((c): c is string => Boolean(c));
-  if (!isIndiaJob({ countries, texts })) {
+  if (!locationsInIndia(locations)) {
     return {
       ok: false,
       code: 'COUNTRY_NOT_IN',

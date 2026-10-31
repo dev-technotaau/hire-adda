@@ -224,6 +224,17 @@ app.post(
   handleOutboundProxy
 );
 
+// Alertmanager's webhook (routes/alertmanager.routes.ts): one alert group can
+// outgrow the 10 KB limit below, and a 413 is retried every 5 minutes. Only
+// callers inside the cluster get the bigger parser. Anyone else, and everything
+// after a parsed body, carries on down the chain as usual.
+import { fromCluster } from './middleware/cluster-only';
+const alertmanagerJson = express.json({ limit: '512kb' });
+app.post('/api/v1/internal/alertmanager', (req, res, next) => {
+  if (fromCluster(req.ip)) alertmanagerJson(req, res, next);
+  else next();
+});
+
 // Body parsing
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));

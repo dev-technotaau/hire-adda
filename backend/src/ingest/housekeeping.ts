@@ -30,10 +30,12 @@ import { reevaluateStaged } from './warehouse/actions';
 import { expirePins } from './warehouse/edit';
 import { fingerprintSeeds } from './discovery/discover';
 import { reportEngineState, runAllowed } from './engine';
+import { refreshCircuitGauge } from './http/circuit';
 import {
   ingestActiveJobs,
   ingestBacklog,
   ingestCadenceSeconds,
+  ingestCircuitOpen,
   ingestLastSuccess,
   ingestSlaAtRisk,
 } from './metrics';
@@ -220,6 +222,7 @@ async function updateGauges(): Promise<void> {
       key: true,
       status: true,
       lastSuccessAt: true,
+      circuitOpenUntil: true,
       operations: {
         where: { operation: IngestOperation.FETCH_NEW },
         select: { enabled: true, intervalMinutes: true },
@@ -241,7 +244,15 @@ async function updateGauges(): Promise<void> {
       ingestCadenceSeconds.remove({ source: s.key });
       ingestLastSuccess.remove({ source: s.key });
     }
+    // Open only while it really is: a source paused with its breaker open has no
+    // next run to clear it. The hosts' breakers are read from Redis just below.
+    if (s.circuitOpenUntil && s.circuitOpenUntil.getTime() > Date.now()) {
+      ingestCircuitOpen.set({ target: `source:${s.key}` }, 1);
+    } else {
+      ingestCircuitOpen.remove({ target: `source:${s.key}` });
+    }
   }
+  await refreshCircuitGauge();
 }
 
 /** Opt-out requests and job reports near their deadline: a gauge, and one alert each. */
@@ -300,7 +311,7 @@ export async function abortStuckRuns(): Promise<number> {
       status: IngestRunStatus.RUNNING,
       startedAt: { lt: new Date(Date.now() - 30 * 60_000) },
     },
-    select: { id: true, sourceId: true, boardId: true, operation: true },
+    select: { id: true, sourceId: true, boardId: true, operation: true, startedAt: true },
   });
   let aborted = 0;
   for (const run of stale) {
@@ -313,6 +324,7 @@ export async function abortStuckRuns(): Promise<number> {
       data: {
         status: IngestRunStatus.ABORTED,
         finishedAt: new Date(),
+        durationMs: Date.now() - run.startedAt.getTime(),
         errorMessage: 'The worker stopped during the run',
       },
     });

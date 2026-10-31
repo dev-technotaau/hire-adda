@@ -71,6 +71,9 @@ spec:
           env:
             - name: NODE_ENV
               value: 'production'
+            # The JS heap, set rather than left to Node (about half the memory limit).
+            - name: NODE_OPTIONS
+              value: '--max-old-space-size=768'
             # NEXT_PUBLIC_* vars are baked at build time in the CD pipeline
             # Only server-side runtime vars needed here:
             - name: BACKEND_INTERNAL_URL
@@ -113,18 +116,19 @@ spec:
                   name: backend-config
                   key: REDIS_URL
                   optional: true
-          # Node caps the JS heap at about half the memory limit. At 768Mi that was
-          # ~384MB against a ~360MB steady heap, so pods died with "JavaScript heap
-          # out of memory" (exit 139) every ~6h, ~122 restarts a week (Oct 2026).
-          # The 1Gi limit gives a ~512MB heap. The request is sized so that the
-          # resulting ~560-600Mi working set stays under the HPA's 80% memory target
-          # (614Mi); at 384Mi the HPA was pinned at max replicas.
+          # Left to itself Node caps the JS heap at about half the memory limit. At a
+          # 1Gi limit that was ~560MB, and live external jobs lifted the idle heap to
+          # ~465MB, so a burst of page loads took both pods down within a minute
+          # ("JavaScript heap out of memory", exit 139, 30 Oct 2026). NODE_OPTIONS now
+          # sets a 768MB heap, and this limit leaves ~500Mi for the rest of the
+          # process. The HPA is held at 2 replicas, so it can't scale on the higher
+          # working set; the request stays put because limits reserve nothing.
           resources:
             requests:
               memory: '768Mi'
               cpu: '150m'
             limits:
-              memory: '1Gi'
+              memory: '1280Mi'
               cpu: '750m'
           livenessProbe:
             httpGet:

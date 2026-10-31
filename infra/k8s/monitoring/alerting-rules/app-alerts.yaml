@@ -246,20 +246,23 @@ spec:
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqstalledjobs'
 
         # ── Node.js heap ──
-        # The frontend died of "JavaScript heap out of memory" every ~6h in
-        # Oct 2026 (exit 139); this warns while there is time to act.
+        # V8 gives up before the limit: the frontend and the ingest worker died of
+        # "JavaScript heap out of memory" (exit 139) at ~490 of 560 MiB, about 87%,
+        # in Oct 2026, and the heap drops at each collection until near the end.
+        # Replayed over those days, 80% held for 10 minutes never fired before the
+        # worker's crashes; 75% fired 45 and 105 minutes ahead of them.
         - alert: NodeHeapNearLimit
           expr: |
             max by (namespace, pod) (nodejs_heap_size_used_bytes{namespace="hire-adda"})
             / on (namespace, pod)
-            max by (namespace, pod) (nodejs_heap_size_limit_bytes{namespace="hire-adda"}) > 0.9
+            max by (namespace, pod) (nodejs_heap_size_limit_bytes{namespace="hire-adda"}) > 0.75
           for: 10m
           labels:
             severity: warning
             team: backend
           annotations:
             summary: 'Pod {{ $labels.pod }} has used {{ $value | humanizePercentage }} of its JavaScript heap'
-            description: 'Past the V8 heap limit Node exits with "JavaScript heap out of memory" (exit 139). Check for a leak, or raise the memory limit (the heap limit follows it).'
+            description: 'Near the V8 heap limit Node exits with "JavaScript heap out of memory" (exit 139). Check for a leak, or raise the heap: --max-old-space-size in the pod''s NODE_OPTIONS, or its memory limit if it has none.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#nodeheapnearlimit'
 
     - name: hire-adda.whatsapp

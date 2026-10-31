@@ -47,7 +47,8 @@ import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
 import { workItem } from '../../services/staff-work-items';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
-import { requeueRun } from '../queues';
+import { requeueRun, runPriority, type RunLane } from '../queues';
+import { SLOW_PLACE_RETRY_MS, runIsSlow, withSlowPlace } from '../scheduler/lanes';
 import { publishRunSummary } from '../events';
 
 /**
@@ -97,8 +98,39 @@ async function finishRun(run: JobIngestRun, data: Prisma.JobIngestRunUpdateInput
   void publishRunSummary(run.id);
 }
 
-/** Execute a queued run. Safe to call twice: only a QUEUED run starts. */
-export async function executeRun(runId: string): Promise<void> {
+/**
+ * Execute a queued run. Safe to call twice: only a QUEUED run starts. A run that
+ * takes long moves to the slow lane first, where each source has a limit.
+ */
+export async function executeRun(runId: string, lane: RunLane = 'fast'): Promise<void> {
+  const queued = await prisma.jobIngestRun.findFirst({
+    where: { id: runId, status: IngestRunStatus.QUEUED },
+    select: {
+      sourceId: true,
+      boardId: true,
+      operation: true,
+      trigger: true,
+      dryRun: true,
+      itemLimit: true,
+      source: { select: { kind: true } },
+    },
+  });
+  if (!queued) return;
+  const priority = runPriority(queued.trigger);
+  if (lane === 'fast') {
+    if (await runIsSlow(queued)) {
+      await requeueRun(runId, { delayMs: 0, lane: 'slow', priority });
+    } else {
+      await startRun(runId, lane, priority);
+    }
+    return;
+  }
+  const placed = await withSlowPlace(queued.sourceId, () => startRun(runId, lane, priority));
+  if (!placed) await requeueRun(runId, { delayMs: SLOW_PLACE_RETRY_MS, lane, priority });
+}
+
+/** Claim a queued run and carry it out. */
+async function startRun(runId: string, lane: RunLane, priority: number): Promise<void> {
   const claimed = await prisma.jobIngestRun.updateMany({
     where: { id: runId, status: IngestRunStatus.QUEUED },
     data: { status: IngestRunStatus.RUNNING, startedAt: new Date() },
@@ -114,7 +146,7 @@ export async function executeRun(runId: string): Promise<void> {
       where: { id: runId },
       data: { status: IngestRunStatus.QUEUED },
     });
-    await requeueRun(runId, 120_000);
+    await requeueRun(runId, { delayMs: 120_000, lane, priority });
     return;
   }
   const heartbeat = setInterval(() => {

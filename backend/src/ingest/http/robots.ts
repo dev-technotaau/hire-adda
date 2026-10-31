@@ -1,6 +1,7 @@
 import robotsParser from 'robots-parser';
 import { redis } from '../../config/redis';
 import { ROBOTS_TOKEN } from './identity';
+import { TtlCache } from './ttl-cache';
 
 /**
  * robots.txt, fetched once per host a day and shared through Redis (rule L1)
@@ -17,6 +18,8 @@ import { ROBOTS_TOKEN } from './identity';
 const RULES_TTL_S = 24 * 60 * 60;
 const UNREACHABLE_TTL_S = 60 * 60;
 const PARSED_TTL_MS = 10 * 60_000;
+/** Hosts kept parsed in memory; the rest are a Redis read away. */
+const PARSED_MAX = 500;
 
 type StoredVerdict =
   | { kind: 'rules'; url: string; body: string }
@@ -40,10 +43,13 @@ export type RobotsFetcher = (url: string) => Promise<{
 /** Outcomes that say the engine held the request back, not what the host answered. */
 const SELF_IMPOSED = new Set(['circuit_open', 'rate_limited', 'unsafe_host']);
 
-const parsed = new Map<
-  string,
-  { at: number; robots: ReturnType<typeof robotsParser> | null; verdict: StoredVerdict }
->();
+/** What stays in memory: the parsed rules say all that the body of robots.txt did. */
+interface ParsedRobots {
+  robots: ReturnType<typeof robotsParser> | null;
+  verdict: { kind: 'rules' } | Exclude<StoredVerdict, { kind: 'rules' }>;
+}
+
+const parsed = new TtlCache<ParsedRobots>(PARSED_TTL_MS, PARSED_MAX);
 const inflight = new Map<string, Promise<{ verdict: StoredVerdict; cacheable: boolean }>>();
 
 const cacheKey = (origin: string) => `ingest:robots:${origin}`;
@@ -90,20 +96,19 @@ async function loadVerdict(
   return { verdict, cacheable: true };
 }
 
-async function verdictFor(
-  origin: string,
-  fetcher: RobotsFetcher
-): Promise<{ robots: ReturnType<typeof robotsParser> | null; verdict: StoredVerdict }> {
+async function verdictFor(origin: string, fetcher: RobotsFetcher): Promise<ParsedRobots> {
   const hit = parsed.get(origin);
-  if (hit && Date.now() - hit.at < PARSED_TTL_MS) return hit;
+  if (hit) return hit;
   let pending = inflight.get(origin);
   if (!pending) {
     pending = loadVerdict(origin, fetcher).finally(() => inflight.delete(origin));
     inflight.set(origin, pending);
   }
   const { verdict, cacheable } = await pending;
-  const robots = verdict.kind === 'rules' ? robotsParser(verdict.url, verdict.body) : null;
-  const entry = { at: Date.now(), robots, verdict };
+  const entry: ParsedRobots =
+    verdict.kind === 'rules'
+      ? { robots: robotsParser(verdict.url, verdict.body), verdict: { kind: 'rules' } }
+      : { robots: null, verdict };
   if (cacheable) parsed.set(origin, entry);
   return entry;
 }

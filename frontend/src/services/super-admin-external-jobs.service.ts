@@ -378,8 +378,7 @@ export const xjService = {
   decideCompany: (
     id: string,
     body: { decision: 'existing'; companyId: string } | { decision: 'new'; name?: string },
-  ) =>
-    post<{ companyId: string; records: number; published: number }>(`/review/${id}/company`, body),
+  ) => post<{ companyId: string; records: number; jobId?: string }>(`/review/${id}/company`, body),
 
   // ── Duplicates ──
   clusters: (
@@ -394,11 +393,11 @@ export const xjService = {
   swapCanonical: (id: string, linkId: string) =>
     post<{ canonicalLinkId: string; jobPostId?: string }>(`/duplicates/${id}/swap`, { linkId }),
   splitCluster: (id: string, linkIds: string[], note?: string) =>
-    post<{ split: number }>(`/duplicates/${id}/split`, { linkIds, note }),
+    post<{ split: number; jobId?: string }>(`/duplicates/${id}/split`, { linkIds, note }),
   mergeClusters: (id: string, otherClusterId: string) =>
     post<{ merged: boolean }>(`/duplicates/${id}/merge`, { otherClusterId }),
   notDuplicate: (id: string, linkId: string, note?: string) =>
-    post<{ split: number }>(`/duplicates/${id}/not-duplicate`, { linkId, note }),
+    post<{ split: number; jobId?: string }>(`/duplicates/${id}/not-duplicate`, { linkId, note }),
   confirmCluster: (id: string) => post<Record<string, unknown>>(`/duplicates/${id}/confirm`),
 
   // ── Live jobs and the change feed ──

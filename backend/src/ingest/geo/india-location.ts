@@ -1,4 +1,5 @@
 import { INDIAN_CITIES } from '../../data/indian-cities';
+import type { RawLocation } from '../types';
 
 /**
  * Is a job location in India?
@@ -315,4 +316,21 @@ export function isIndiaJob(input: {
 }): boolean {
   if (input.countries?.some(isIndiaCountry)) return true;
   return Boolean(input.texts?.some(isIndiaLocationText));
+}
+
+/** One raw location as a line of text: its own text, or its parts joined. */
+export function locationText(loc: RawLocation): string {
+  const parts = [loc.city, loc.region, loc.country].filter((p) => p && String(p).trim());
+  const joined = parts.join(', ');
+  return (loc.text?.trim() || joined).trim();
+}
+
+/**
+ * The pipeline's India check on a job's raw locations (pipeline/normalise). A
+ * connector that makes a request per job asks it first when its list already
+ * gives the locations: a job this rejects needs no request of its own.
+ */
+export function locationsInIndia(locations: RawLocation[] | null | undefined): boolean {
+  const usable = (locations ?? []).filter((l) => locationText(l));
+  return isIndiaJob({ countries: usable.map((l) => l.country), texts: usable.map(locationText) });
 }

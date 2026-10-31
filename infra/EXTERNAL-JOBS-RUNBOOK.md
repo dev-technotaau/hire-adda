@@ -12,6 +12,8 @@ How to switch on, run and look after the external jobs engine: jobs read from em
 
 The worker waits for its migration (`20261022120000_external_jobs`) before it starts, so a deploy that rolls the image before CD's migration finishes is harmless.
 
+Every run starts on the `ingest-sync` queue (4 slots, `INGEST_SYNC_CONCURRENCY`). A run whose board's last run took 5 minutes or more moves to `ingest-sync-slow` (3 slots, `INGEST_SLOW_SYNC_CONCURRENCY`), as does the first run of a board whose connector reads job by job. There one source may hold 2 slots, so no source can hold up the others, whichever it is, and nothing needs setting per source (`ingest/scheduler/lanes.ts`). Employer notices go out at `INGEST_NOTICES_PER_MINUTE` (6), so a batch approval spreads over time.
+
 ## Listed until the employer opts out (owner decision, 23 Oct 2026)
 
 An external job and its company work like an employer's own on Hire Adda until the employer opts out:
@@ -166,3 +168,14 @@ kubectl -n hire-adda scale deploy/ingest-worker --replicas=0      # stop all ing
 kubectl -n hire-adda scale deploy/ingest-worker --replicas=1      # start it again
 kubectl -n hire-adda port-forward deploy/ingest-worker 9464:9464  # then curl localhost:9464/metrics
 ```
+
+### Heap snapshots
+
+When the worker's heap nears its limit, Node writes a snapshot to `/heap` before it dies. The worker's log names the file when it starts again, and it keeps only the newest. It survives a container restart but not a new pod, so copy it out before the next deploy:
+
+```bash
+kubectl -n hire-adda exec deploy/ingest-worker -- ls -la /heap
+kubectl -n hire-adda cp <pod>:/heap/<file>.heapsnapshot ./worker.heapsnapshot
+```
+
+Open it in Chrome DevTools → Memory. A snapshot holds whatever was in memory, secrets and personal data included: keep it off shared places and delete it when done.

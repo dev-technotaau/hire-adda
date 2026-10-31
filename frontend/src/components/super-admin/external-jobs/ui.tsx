@@ -656,6 +656,38 @@ export function useAct() {
   return { act, busy };
 }
 
+/**
+ * Follow a background bulk job a page started: when it ends, refresh the
+ * records and say how it went (the Bulk jobs list keeps the history).
+ */
+export function useWatchBulkJob(): (jobId: string) => void {
+  const qc = useQueryClient();
+  const [jobId, setJobId] = useState<string | null>(null);
+  useQuery({
+    queryKey: [XJ, 'bulk-job', jobId],
+    queryFn: async () => {
+      const job = await xjService.bulkJob(jobId!);
+      if (job.status !== 'QUEUED' && job.status !== 'RUNNING') {
+        const counts = `${fmtNum(job.succeeded)} done${job.failed ? `, ${fmtNum(job.failed)} failed` : ''}`;
+        if (job.status === 'DONE') showToast.success(`Bulk ${job.action} finished: ${counts}`);
+        else
+          showToast.error(job.error ?? `Bulk ${job.action} ${job.status.toLowerCase()}: ${counts}`);
+        setJobId(null);
+        void qc.invalidateQueries({ queryKey: [XJ] });
+      }
+      return job;
+    },
+    enabled: Boolean(jobId),
+    refetchInterval: (q) => {
+      // Not allowed to read it, or it failed: the Bulk jobs list keeps the outcome.
+      if (q.state.status === 'error') return false;
+      const status = q.state.data?.status;
+      return !status || status === 'QUEUED' || status === 'RUNNING' ? 3_000 : false;
+    },
+  });
+  return setJobId;
+}
+
 /** The caller's console permissions (super-admins hold all of them). */
 export function useCan() {
   const { can, isSuperAdmin } = usePermissions();

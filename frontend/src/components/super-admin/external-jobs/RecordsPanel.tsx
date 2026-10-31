@@ -3,12 +3,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Ban, Download, EyeOff, Pin, PinOff, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
-import { showToast } from '@/components/ui/Toast';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -54,6 +53,7 @@ import {
   fmtNum,
   inputCls,
   jobHref,
+  useWatchBulkJob,
   useAct,
   useCan,
   useDebounced,
@@ -81,35 +81,6 @@ const AREAS = Object.entries(FUNCTIONAL_AREA_LABELS).map(([value, label]) => ({ 
  * filter by anything, select rows or everything matching the filter, and
  * act on them in bulk. Large selections run as background jobs with progress.
  */
-/**
- * Follow a background bulk job this page started: when it ends, refresh the
- * records and say how it went (the Bulk jobs list keeps the history).
- */
-function useWatchBulkJob(): (jobId: string) => void {
-  const qc = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  useQuery({
-    queryKey: [XJ, 'bulk-job', jobId],
-    queryFn: async () => {
-      const job = await xjService.bulkJob(jobId!);
-      if (job.status !== 'QUEUED' && job.status !== 'RUNNING') {
-        const counts = `${fmtNum(job.succeeded)} done${job.failed ? `, ${fmtNum(job.failed)} failed` : ''}`;
-        if (job.status === 'DONE') showToast.success(`Bulk ${job.action} finished: ${counts}`);
-        else
-          showToast.error(job.error ?? `Bulk ${job.action} ${job.status.toLowerCase()}: ${counts}`);
-        setJobId(null);
-        void qc.invalidateQueries({ queryKey: [XJ] });
-      }
-      return job;
-    },
-    enabled: Boolean(jobId),
-    refetchInterval: (q) => {
-      const status = q.state.data?.status;
-      return !status || status === 'QUEUED' || status === 'RUNNING' ? 3_000 : false;
-    },
-  });
-  return setJobId;
-}
 
 const LIVE_STATE_TABS: readonly (RecordState | 'ALL')[] = ['ACTIVE', 'HIDDEN_TEMP', 'ALL'];
 const WAREHOUSE_STATE_TABS: readonly (RecordState | 'ALL')[] = ['ALL', ...RECORD_STATES];

@@ -27,6 +27,7 @@ import {
   jobHref,
   useAct,
   useCan,
+  useWatchBulkJob,
 } from '@/components/super-admin/external-jobs/ui';
 import {
   CATEGORY_LABEL,
@@ -48,6 +49,7 @@ export default function ClusterPage() {
   } = useQuery({ queryKey: [XJ, 'cluster', id], queryFn: () => xjService.cluster(id) });
   const [selected, setSelected] = useState<string[]>([]);
   const { act, busy } = useAct();
+  const watchBulkJob = useWatchBulkJob();
   const { can } = useCan();
   const canDecide = can(PERM.EXTERNAL_JOBS_DUPLICATES_DECIDE);
 
@@ -81,9 +83,12 @@ export default function ClusterPage() {
       confirmLabel: 'Not a duplicate',
     });
     if (note === null) return;
-    await act(`nd-${linkId}`, () => xjService.notDuplicate(id, linkId, note || undefined), {
-      success: 'Split off and remembered',
-    });
+    const res = await act(
+      `nd-${linkId}`,
+      () => xjService.notDuplicate(id, linkId, note || undefined),
+      { success: 'Split off and remembered' },
+    );
+    if (res?.jobId) watchBulkJob(res.jobId);
   }
 
   async function split() {
@@ -99,6 +104,7 @@ export default function ClusterPage() {
       success: (r) => `${fmtNum(r.split)} split off`,
     });
     if (res) setSelected([]);
+    if (res?.jobId) watchBulkJob(res.jobId);
   }
 
   async function merge() {

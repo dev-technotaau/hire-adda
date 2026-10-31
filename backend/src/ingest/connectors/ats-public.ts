@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { JobSourceKind, JobSourceMedium } from '@prisma/client';
 import type { RawJob, RawLocation } from '../types';
+import { locationsInIndia } from '../geo/india-location';
 import { decodeEntities } from '../pipeline/text';
 import { mapItem, type FieldMap } from '../mediums/field-map';
 import { streamXmlItems, xmlChunks, xmlGetter } from '../mediums/xml';
@@ -284,15 +285,26 @@ async function* bamboohr(ctx: FetchContext, company: string): AsyncIterable<RawJ
     const job = obj(r);
     const id = str(job.id);
     if (!id) continue;
-    // The list has no description or date: one detail request per job.
-    const detail = await ctx.http.getJson<unknown>(`${base}/${encodeURIComponent(id)}/detail`, {
-      maxBytes: 5 * 1024 * 1024,
-      ratePerMinute: ctx.ratePerMinute,
-    });
-    ctx.observe({ bytes: detail.res.bytes, status: detail.res.status || detail.res.outcome });
-    const opening = obj(obj(obj(detail.data).result).jobOpening);
     const loc = obj(job.location);
     const ats = obj(job.atsLocation);
+    const locations = [
+      {
+        city: str(loc.city) ?? str(ats.city),
+        region: str(loc.state) ?? str(ats.state),
+        country: str(ats.country),
+      },
+    ];
+    // The list has no description or date: one detail request per job in India
+    // (it does say where a job is, and the pipeline drops the rest).
+    let opening = obj(null);
+    if (locationsInIndia(locations)) {
+      const detail = await ctx.http.getJson<unknown>(`${base}/${encodeURIComponent(id)}/detail`, {
+        maxBytes: 5 * 1024 * 1024,
+        ratePerMinute: ctx.ratePerMinute,
+      });
+      ctx.observe({ bytes: detail.res.bytes, status: detail.res.status || detail.res.outcome });
+      opening = obj(obj(obj(detail.data).result).jobOpening);
+    }
     yield {
       externalId: id,
       raw: { list: job, detail: opening },
@@ -302,13 +314,7 @@ async function* bamboohr(ctx: FetchContext, company: string): AsyncIterable<RawJ
         description: str(opening.description),
         descriptionIsHtml: true,
         snippetOnly: !str(opening.description),
-        locations: [
-          {
-            city: str(loc.city) ?? str(ats.city),
-            region: str(loc.state) ?? str(ats.state),
-            country: str(ats.country),
-          },
-        ],
+        locations,
         remote: bool(job.isRemote),
         workplaceType: str(job.locationType),
         employmentType: str(job.employmentStatusLabel),
@@ -328,6 +334,7 @@ export const bamboohrConnector: SourceConnector = {
   available: true,
   configSchema: z.object({ testBoardKey: z.string().max(100).optional() }).passthrough(),
   multiBoard: true,
+  readsJobByJob: true,
   capabilities: boardCaps,
   boardUrl: (b) => `https://${b}.bamboohr.com/careers`,
   fetch(ctx) {

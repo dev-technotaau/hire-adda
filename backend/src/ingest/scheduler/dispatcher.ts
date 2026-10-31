@@ -16,6 +16,7 @@ import { legalGate, usesBoards } from '../connectors/registry';
 import { codeMasterOn } from '../engine';
 import { effectivePublishMode } from '../runner/context';
 import { getGlobalSettings } from '../policy/global-settings';
+import { SLOW_RUNS_PER_SOURCE, slowBoards } from './lanes';
 import { createRun } from './operations';
 import { nextRunAfter, nextWindowStart, outsideQuietHours, withinWindow } from './schedule';
 
@@ -27,13 +28,17 @@ import { nextRunAfter, nextWindowStart, outsideQuietHours, withinWindow } from '
  * is due, of an ACTIVE source on an ACTIVE route, outside quiet hours, inside
  * its run window, with its circuit closed and its daily quantity left, gets
  * a run. Multi-board fetches go board by board (each board on its own
- * cadence), at most `boardConcurrency` at a time. One-time and re-runs from
- * the Schedules page go when due. Nothing starts unless the engine is RUNNING
- * and the code master is on. Schedules live in Postgres, not in Redis.
+ * cadence), at most `boardConcurrency` at a time, and of those only a few that
+ * take long (./lanes.ts), so a source's quick boards don't wait behind its big
+ * ones. One-time and re-runs from the Schedules page go when due. Nothing starts
+ * unless the engine is RUNNING and the code master is on. Schedules live in
+ * Postgres, not in Redis.
  */
 
 const BOARD_OPERATIONS: IngestOperation[] = [IngestOperation.FETCH_NEW, IngestOperation.REFRESH];
 const DEFAULT_BOARD_CONCURRENCY = 4;
+/** Due boards looked at per source and minute: more than the slots, as some get skipped. */
+const DUE_BOARDS_LOOKED_AT = 200;
 
 function istDay(at: Date): string {
   return new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -116,14 +121,16 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
       }
 
       if (usesBoards(source) && BOARD_OPERATIONS.includes(op.operation)) {
-        const running = await prisma.jobIngestRun.count({
+        const inFlight = await prisma.jobIngestRun.findMany({
           where: {
             sourceId: source.id,
             operation: op.operation,
             status: { in: [IngestRunStatus.QUEUED, IngestRunStatus.RUNNING] },
           },
+          select: { boardId: true },
         });
-        const slots = Math.max(0, (op.boardConcurrency ?? DEFAULT_BOARD_CONCURRENCY) - running);
+        const concurrency = op.boardConcurrency ?? DEFAULT_BOARD_CONCURRENCY;
+        let slots = Math.max(0, concurrency - inFlight.length);
         if (slots > 0) {
           const boards = await prisma.jobSourceBoard.findMany({
             where: {
@@ -136,10 +143,29 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
               ],
             },
             orderBy: { nextRunAt: { sort: 'asc', nulls: 'first' } },
-            take: slots,
+            take: DUE_BOARDS_LOOKED_AT,
+            select: {
+              id: true,
+              cadenceMinutes: true,
+              legalBasis: true,
+              consentAt: true,
+              status: true,
+            },
           });
+          const inFlightBoards = inFlight.flatMap((r) => (r.boardId ? [r.boardId] : []));
+          const slow = await slowBoards(source, op.operation, [
+            ...boards.map((b) => b.id),
+            ...inFlightBoards,
+          ]);
+          let slowSlots =
+            Math.min(concurrency, SLOW_RUNS_PER_SOURCE) -
+            inFlightBoards.filter((id) => slow.has(id)).length;
           for (const board of boards) {
+            if (slots === 0) break;
             if (legalGate(source, board)) continue;
+            // It stays due, and goes when one of this source's long runs ends.
+            const isSlow = slow.has(board.id);
+            if (isSlow && slowSlots <= 0) continue;
             const cadence = Math.max(30, board.cadenceMinutes ?? op.intervalMinutes ?? 60);
             const { duplicate } = await createRun({
               sourceId: source.id,
@@ -152,7 +178,11 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
               where: { id: board.id },
               data: { nextRunAt: new Date(now.getTime() + cadence * 60_000) },
             });
-            if (!duplicate) out.queued++;
+            if (!duplicate) {
+              out.queued++;
+              slots--;
+              if (isSlow) slowSlots--;
+            }
           }
         }
         // Boards carry their own times; the operation is looked at again next minute.

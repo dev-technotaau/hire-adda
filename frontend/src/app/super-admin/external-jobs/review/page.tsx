@@ -29,6 +29,7 @@ import {
   useCan,
   PAGER_SIZES,
   useSourceOptions,
+  useWatchBulkJob,
 } from '@/components/super-admin/external-jobs/ui';
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
 import { MAPPING_FIELD_LABEL } from '@/components/super-admin/external-jobs/labels';
@@ -58,6 +59,7 @@ export default function ReviewPage() {
   const [sort, setSort] = useUrlServerSort();
   const sourceOptions = useSourceOptions();
   const { act, busy } = useAct();
+  const watchBulkJob = useWatchBulkJob();
   const { can } = useCan();
   const canDecide = can(PERM.EXTERNAL_JOBS_REVIEW_DECIDE);
 
@@ -489,12 +491,27 @@ export default function ReviewPage() {
           )}
         </>
       )}
-      {deciding && <CompanyDecisionModal item={deciding} onClose={() => setDeciding(null)} />}
+      {deciding && (
+        <CompanyDecisionModal
+          item={deciding}
+          onClose={() => setDeciding(null)}
+          onPublishing={watchBulkJob}
+        />
+      )}
     </XjPage>
   );
 }
 
-function CompanyDecisionModal({ item, onClose }: { item: ReviewItem; onClose: () => void }) {
+function CompanyDecisionModal({
+  item,
+  onClose,
+  onPublishing,
+}: {
+  item: ReviewItem;
+  onClose: () => void;
+  /** Their records are going live in this background job */
+  onPublishing: (jobId: string) => void;
+}) {
   const { act, busy } = useAct();
   const candidates =
     ((item.decisions ?? {}) as { companyReview?: Candidate[] }).companyReview ?? [];
@@ -514,9 +531,10 @@ function CompanyDecisionModal({ item, onClose }: { item: ReviewItem; onClose: ()
         ),
       {
         success: (r) =>
-          `${fmtNum(r.records)} record(s) decided${r.published ? `, ${fmtNum(r.published)} published` : ''}`,
+          `${fmtNum(r.records)} record(s) decided${r.jobId ? '; publishing them in the background' : ''}`,
       },
     );
+    if (res?.jobId) onPublishing(res.jobId);
     if (res) onClose();
   }
 

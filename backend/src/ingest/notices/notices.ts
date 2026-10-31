@@ -415,9 +415,18 @@ export async function processNoticePeriods(): Promise<{
     });
     live++;
   }
-  // Pending notices go out once the template is approved.
+  // Pending notices go out once the template is approved. While the queue is
+  // still working through a batch (it sends gradually) they are in it already,
+  // and adding them again would spend its rate on duplicates.
   let queued = 0;
-  if (await approvedNoticeVersion()) {
+  const backlog = await ingestNoticeQueue.getJobCounts(
+    'waiting',
+    'prioritized',
+    'delayed',
+    'active'
+  );
+  const draining = Object.values(backlog).some((n) => n > 0);
+  if (!draining && (await approvedNoticeVersion())) {
     const pending = await prisma.employerNotice.findMany({
       where: { status: EmployerNoticeStatus.PENDING },
       select: { id: true },

@@ -11,7 +11,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { connectorFor } from '../connectors/registry';
-import { enqueueRun } from '../queues';
+import { enqueueRun, runPriority } from '../queues';
 
 /**
  * A source's five operations and how runs are made (free-routes §3.13)
@@ -190,8 +190,7 @@ export async function createRun(args: {
   });
   await enqueueRun(run.id, {
     delayMs: args.delayMs,
-    // A person's runs go before the scheduled ones.
-    priority: args.trigger === IngestTrigger.SCHEDULE ? 10 : 1,
+    priority: runPriority(args.trigger),
   });
   return { runId: run.id, duplicate: false };
 }

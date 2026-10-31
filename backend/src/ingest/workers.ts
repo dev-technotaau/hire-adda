@@ -31,10 +31,20 @@ export function createIngestWorkers(): Worker[] {
     }),
     new Worker(
       INGEST_QUEUES.sync,
-      async (job: Job<{ runId: string }>) => executeRun(job.data.runId),
+      async (job: Job<{ runId: string }>) => executeRun(job.data.runId, 'fast'),
       {
         connection: redis,
         concurrency: concurrency('INGEST_SYNC_CONCURRENCY', 4),
+        lockDuration: 10 * 60_000,
+      }
+    ),
+    // Runs that take long (scheduler/lanes.ts): mostly waiting on a host's rate.
+    new Worker(
+      INGEST_QUEUES.syncSlow,
+      async (job: Job<{ runId: string }>) => executeRun(job.data.runId, 'slow'),
+      {
+        connection: redis,
+        concurrency: concurrency('INGEST_SLOW_SYNC_CONCURRENCY', 3),
         lockDuration: 10 * 60_000,
       }
     ),
@@ -91,6 +101,10 @@ export function createIngestWorkers(): Worker[] {
         connection: redis,
         concurrency: 2,
         lockDuration: 2 * 60_000,
+        // A batch approval queues hundreds at once, and mail systems open the links
+        // in a message as it arrives: 444 in ten minutes brought ~20 requests a
+        // second of full page loads and took both website pods down (30 Oct 2026).
+        limiter: { max: concurrency('INGEST_NOTICES_PER_MINUTE', 6), duration: 60_000 },
       }
     ),
   ];
