@@ -249,13 +249,14 @@ spec:
         # V8 gives up before the limit: the frontend and the ingest worker died of
         # "JavaScript heap out of memory" (exit 139) at ~490 of 560 MiB, about 87%,
         # in Oct 2026, and the heap drops at each collection until near the end.
-        # Replayed over those days, 80% held for 10 minutes never fired before the
-        # worker's crashes; 75% fired 45 and 105 minutes ahead of them.
+        # Replayed over those days against the worker's limit today (608 MiB), 75%
+        # held for 10 minutes never fired before its crashes; 70% fired 45 and 86
+        # minutes ahead of them.
         - alert: NodeHeapNearLimit
           expr: |
             max by (namespace, pod) (nodejs_heap_size_used_bytes{namespace="hire-adda"})
             / on (namespace, pod)
-            max by (namespace, pod) (nodejs_heap_size_limit_bytes{namespace="hire-adda"}) > 0.75
+            max by (namespace, pod) (nodejs_heap_size_limit_bytes{namespace="hire-adda"}) > 0.7
           for: 10m
           labels:
             severity: warning

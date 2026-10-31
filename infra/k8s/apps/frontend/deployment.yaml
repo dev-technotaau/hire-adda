@@ -120,9 +120,10 @@ spec:
           # 1Gi limit that was ~560MB, and live external jobs lifted the idle heap to
           # ~465MB, so a burst of page loads took both pods down within a minute
           # ("JavaScript heap out of memory", exit 139, 30 Oct 2026). NODE_OPTIONS now
-          # sets a 768MB heap, and this limit leaves ~500Mi for the rest of the
-          # process. The HPA is held at 2 replicas, so it can't scale on the higher
-          # working set; the request stays put because limits reserve nothing.
+          # sets a 768MB old space (864MiB of heap in all), and this limit leaves ~400Mi
+          # for the rest of the process. The HPA is held at 2 replicas, so it can't scale
+          # on the higher working set; the request stays put because limits reserve
+          # nothing.
           resources:
             requests:
               memory: '768Mi'

@@ -220,6 +220,19 @@ const INDIAN_STATE_CODES = new Set(
   )
 );
 
+/**
+ * Codes a site's location can open with ("US CT EAST HARTFORD", "CA QC LONGUEUIL").
+ * Indian state codes (BR, CH, TN…) and short words (IT, AT, NO…) are left out, so
+ * that a location is never ruled out by one of those by mistake.
+ */
+const LEADING_COUNTRY_CODES = new Set(
+  'US USA CA CAN GB GBR DE DEU FR FRA ES ESP ITA PL POL CN CHN JP JPN SG SGP MX MEX AU AUS PH PHL MYS KR KOR TW TWN CZ CZE HU HUN RO ROU IE IRL SE SWE AUT BEL DK DNK FI FIN NOR PT PRT IL ISR ZA ZAF CR CRI TH THA VN VNM'.split(
+    ' '
+  )
+);
+/** US state codes that aren't also Indian ones: "Boise ID Main Site", "Burlington NC". */
+const US_ONLY_STATE_CODES = new Set([...US_STATE_CODES].filter((c) => !INDIAN_STATE_CODES.has(c)));
+
 /** Whole-segment town names that are also common elsewhere or common words. */
 const AMBIGUOUS_TOWNS = new Set(['salem', 'kota', 'una', 'ara', 'mau', 'dhar', 'pali', 'sur']);
 
@@ -290,6 +303,31 @@ export function isIndiaCountry(value: string | null | undefined): boolean {
 export function isIndiaLocationText(text: string | null | undefined): boolean {
   if (!text) return false;
   return segments(text).some(segmentInIndia);
+}
+
+export type PlaceVerdict = 'india' | 'elsewhere' | 'unclear';
+
+/**
+ * Where a short place name points, for deciding whether a job's own page is worth
+ * a request. "elsewhere" has to be sure, because that page is then never read: it
+ * names another country or state, or opens with a country's code, and no Indian
+ * city or state. Anything else that isn't India ("Remote", "Greenville") is unclear.
+ */
+export function placeVerdict(text: string | null | undefined): PlaceVerdict {
+  if (isIndiaLocationText(text)) return 'india';
+  const norm = normalise(text ?? '');
+  if (hubOf(norm) || STATE_RE.test(norm)) return 'unclear';
+  if (OTHER_COUNTRIES.test(norm) || US_STATE_NAMES.test(norm)) return 'elsewhere';
+  const words = (text ?? '').trim().split(/[\s,]+/);
+  if (words.length < 2) return 'unclear';
+  const last = words[words.length - 1] ?? '';
+  const codedElsewhere =
+    LEADING_COUNTRY_CODES.has(words[0] ?? '') ||
+    last === 'US' ||
+    last === 'USA' ||
+    US_ONLY_STATE_CODES.has(words[1] ?? '') ||
+    US_ONLY_STATE_CODES.has(last);
+  return codedElsewhere ? 'elsewhere' : 'unclear';
 }
 
 /**

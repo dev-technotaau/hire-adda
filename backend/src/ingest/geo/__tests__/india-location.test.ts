@@ -4,7 +4,13 @@
  * actually send — ISO codes, state codes that collide with US ones, remote
  * jobs, multi-location strings, and same-named places abroad.
  */
-import { indiaHubOf, isIndiaCountry, isIndiaJob, isIndiaLocationText } from '../india-location';
+import {
+  indiaHubOf,
+  isIndiaCountry,
+  isIndiaJob,
+  isIndiaLocationText,
+  placeVerdict,
+} from '../india-location';
 
 describe('isIndiaLocationText', () => {
   it.each([
@@ -81,5 +87,50 @@ describe('indiaHubOf', () => {
     expect(indiaHubOf('Gurgaon, HR')).toBe('Gurugram');
     expect(indiaHubOf('London; Navi Mumbai')).toBe('Navi Mumbai');
     expect(indiaHubOf('Austin, TX')).toBeUndefined();
+  });
+});
+
+describe('placeVerdict', () => {
+  it.each([
+    'Bangalore India',
+    'Bengaluru',
+    'IN KA BENGALURU NORTHGATE Sy No',
+    'Noida',
+    'Chennai TN',
+  ])('reads %s as India', (text) => {
+    expect(placeVerdict(text)).toBe('india');
+  });
+
+  it.each([
+    'San Jose California US',
+    'Minato Japan',
+    'Krakow Poland',
+    'US CT EAST HARTFORD ETC 400 Main St',
+    'CA QC LONGUEUIL J01',
+    'Boise ID Main Site',
+    'Burlington NC',
+    'Remote US',
+    'Indianapolis Indiana United States',
+  ])('is sure %s is elsewhere', (text) => {
+    expect(placeVerdict(text)).toBe('elsewhere');
+  });
+
+  // These jobs get their pages read, so an Indian one is never lost to a guess.
+  it.each([
+    'Remote',
+    'Multiple Locations',
+    'Greenville',
+    'Shanghai',
+    'Bagmane Tech Park',
+    'Sanand IN',
+    'Salem TN',
+    'IT Park Phase 2',
+    '',
+  ])('leaves %s unclear', (text) => {
+    expect(placeVerdict(text)).toBe('unclear');
+  });
+
+  it('leaves no location at all unclear', () => {
+    expect(placeVerdict(null)).toBe('unclear');
   });
 });

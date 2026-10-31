@@ -108,7 +108,7 @@ usual cause.
 
 ### NodeHeapNearLimit
 
-A Node.js pod has used over 75% of its V8 heap for 10 minutes. Next comes
+A Node.js pod has used over 70% of its V8 heap for 10 minutes. Next comes
 "JavaScript heap out of memory" (exit 139), and V8 gives up before the limit: at
 about 87% in October 2026. In the short term, restart the pod or raise its heap:
 `--max-old-space-size` in `NODE_OPTIONS` where the manifest sets it (the frontend,

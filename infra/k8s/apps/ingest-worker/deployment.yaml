@@ -80,8 +80,9 @@ spec:
               value: 'hire-adda-ingest-worker'
             # The heap grows while the engine runs, about 27 MiB/h until Node dies,
             # and nothing shows why yet. So when it nears its limit Node writes a
-            # snapshot to /heap, once per process start. The heap stays at the size
-            # it had under the old 1Gi limit, so the crash comes when it did.
+            # snapshot to /heap, once per process start. The old space stays at the
+            # 512MB it had under the old 1Gi limit, so the crash comes about when it did
+            # (V8 adds a larger new space under this limit: 608MiB in all, not 560).
             - name: NODE_OPTIONS
               value: '--max-old-space-size=512 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/heap'
             - name: INGEST_HEAP_SNAPSHOT_DIR

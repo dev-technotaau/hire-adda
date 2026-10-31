@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { JobSourceKind, JobSourceMedium } from '@prisma/client';
+import { redis } from '../../config/redis';
 import type { RawJob } from '../types';
-import { locationsInIndia } from '../geo/india-location';
+import { locationText, locationsInIndia, placeVerdict } from '../geo/india-location';
 import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
@@ -496,26 +497,160 @@ export const oracleConnector: SourceConnector = {
 
 // ── Workday careers sites (D7: counsel's clearance; D30: listed by default) ─
 
+/** Job pages one run may read: at Workday's request every 3 seconds, about 50 minutes. */
+const WORKDAY_PAGES_PER_RUN = 1_000;
+/** Far above any site seen (4,710 jobs in October 2026). */
+const WORKDAY_URLS_MAX = 20_000;
+/** Pages tried on an unclear place whose pages don't say where they are. */
+const WORKDAY_PLACE_TRIES = 3;
+/** What a page taught about a place is kept for its calendar month (see the key below). */
+const WORKDAY_PLACES_TTL_S = 40 * 86_400;
+/** Locations that name no single place, so one job says nothing about the next. */
+const WORKDAY_NO_ONE_PLACE =
+  /^(remote|virtual|hybrid|home|anywhere|global|worldwide|multiple|various|telecommute|work from home|wfh|flexible|field|\d+ locations?|locations?)\b/i;
+
+interface WorkdayPage {
+  url: string;
+  /** The URL's location segment as words, or null when it has none */
+  place: string | null;
+  title: string;
+  id: string | null;
+}
+
+/** Job URLs look like /job/{location}/{title}_{id}, and a few have no location. */
+function workdayPage(url: string): WorkdayPage {
+  const words = (segment: string): string => {
+    let text = segment;
+    try {
+      text = decodeURIComponent(segment);
+    } catch {
+      // Not encoded after all: the raw segment reads well enough.
+    }
+    return text.replace(/[-_]+/g, ' ').trim();
+  };
+  const last = url.slice(url.lastIndexOf('/') + 1);
+  const place = url.match(/\/job\/([^/]+)\/[^/]+$/)?.[1];
+  return {
+    url,
+    place: place ? words(place) || null : null,
+    title: words(last.replace(/_[A-Za-z0-9-]+$/, '')) || 'Workday job',
+    id: last.match(/_([A-Za-z0-9-]+)$/)?.[1] ?? null,
+  };
+}
+
+/** Whether a read page's job is in India, or null when the page doesn't say. */
+function workdayPageInIndia(items: RawJob[]): boolean | null {
+  const located = items.filter((i) => i.fields.locations?.some((l) => locationText(l)));
+  if (located.length === 0) return null;
+  return located.some((i) => locationsInIndia(i.fields.locations));
+}
+
 async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJob> {
   const [tenant, wd, site] = boardKey.split('|');
   if (!tenant || !wd || !site) {
     throw new FetchError('A Workday board is "{tenant}|{wdN}|{site}"', 'config');
   }
   const host = `${tenant}.${wd}.myworkdayjobs.com`;
-  // The sitemap lists the site's newest 100 jobs; closures come from each
-  // job's own page (liveness), never from absence.
-  const pages = await sitemapUrls(ctx, [`https://${host}/${site}/siteMap.xml`], {
+  // Some sites list only their newest 100 jobs, so closures come from each job's
+  // own page (liveness), never from absence. The list has no dates, but every
+  // job's URL says where it is. All of Workday shares one request every 3 seconds,
+  // and most of a global employer's jobs aren't in India, so the URL decides which
+  // pages are read: India's first, so a cap or an item limit never costs them.
+  const sitemap = await sitemapUrls(ctx, [`https://${host}/${site}/siteMap.xml`], {
     domains: [host],
-    max: 200,
+    max: WORKDAY_URLS_MAX,
   });
-  for (const page of pages) {
-    const items = await readJobPage(ctx, page.url);
-    if (items === 'gone') continue;
-    for (const item of items) {
-      item.externalId = page.url.match(/_([A-Za-z0-9-]+)$/)?.[1] ?? item.externalId ?? page.url;
-      item.fields.companyName = item.fields.companyName ?? ctx.info.board?.displayName ?? tenant;
-      yield item;
+  const inIndia: WorkdayPage[] = [];
+  const unclearPlaces = new Map<string, WorkdayPage[]>();
+  const noOnePlace: WorkdayPage[] = [];
+  const elsewhere: WorkdayPage[] = [];
+  for (const { url } of sitemap) {
+    const page = workdayPage(url);
+    const verdict = placeVerdict(page.place);
+    if (verdict === 'india') {
+      inIndia.push(page);
+    } else if (verdict === 'elsewhere') {
+      elsewhere.push(page);
+    } else if (!page.place || WORKDAY_NO_ONE_PLACE.test(page.place)) {
+      noOnePlace.push(page);
+    } else {
+      const group = unclearPlaces.get(page.place);
+      if (group) group.push(page);
+      else unclearPlaces.set(page.place, [page]);
     }
+  }
+
+  let pagesLeft = WORKDAY_PAGES_PER_RUN;
+  // The board names the employer: the page names a legal entity with an internal
+  // code ("123 Cisco Systems (India) Private Limited"), a different one per country.
+  const employer = (fromPage?: string | null) => ctx.info.board?.displayName ?? fromPage ?? tenant;
+  const read = async (page: WorkdayPage): Promise<RawJob[]> => {
+    pagesLeft--;
+    const items = await readJobPage(ctx, page.url);
+    if (items === 'gone') return [];
+    for (const item of items) {
+      item.externalId = page.id ?? item.externalId ?? page.url;
+      item.fields.companyName = employer(item.fields.companyName);
+    }
+    return items;
+  };
+
+  for (const page of inIndia) {
+    if (pagesLeft <= 0) break;
+    yield* await read(page);
+  }
+  // An unclear place ("Greenville", "Shanghai") is one place: a job or two says
+  // where it is, and the other jobs there need no request of their own. The answer
+  // lasts the month, so a place costs one read a month, and a site with more places
+  // than a run may read gets through them over several runs.
+  const placesKey = `ingest:workday:places:${new Date().toISOString().slice(0, 7)}:${host}:${site}`;
+  const knownPlaces: Record<string, string> = await redis.hgetall(placesKey).catch(() => ({}));
+  for (const [place, group] of unclearPlaces) {
+    const known = knownPlaces[place];
+    let inPlace: boolean | null = known ? known === 'india' : null;
+    let next = 0;
+    while (
+      inPlace === null &&
+      next < Math.min(group.length, WORKDAY_PLACE_TRIES) &&
+      pagesLeft > 0
+    ) {
+      const items = await read(group[next++]!);
+      inPlace = workdayPageInIndia(items);
+      yield* items;
+    }
+    if (inPlace !== null && !known) {
+      await redis.hset(placesKey, place, inPlace ? 'india' : 'elsewhere').catch(() => {});
+      await redis.expire(placesKey, WORKDAY_PLACES_TTL_S).catch(() => {});
+    }
+    if (inPlace === false) {
+      elsewhere.push(...group.slice(next));
+    } else if (inPlace === true) {
+      for (const page of group.slice(next)) {
+        if (pagesLeft <= 0) break;
+        yield* await read(page);
+      }
+    }
+  }
+  for (const page of noOnePlace) {
+    if (pagesLeft <= 0) break;
+    yield* await read(page);
+  }
+  if (pagesLeft <= 0) {
+    ctx.log(`Read the ${WORKDAY_PAGES_PER_RUN} pages a run may: the rest wait for the next run`);
+  }
+  // Counted as the site's jobs and dropped as outside India, without a request.
+  for (const page of elsewhere) {
+    yield {
+      externalId: page.id ?? page.url,
+      raw: { url: page.url },
+      fields: {
+        title: page.title,
+        companyName: employer(),
+        locations: [{ text: page.place }],
+        applyUrl: page.url,
+        sourceUrl: page.url,
+      },
+    };
   }
 }
 
@@ -533,7 +668,7 @@ export const workdayConnector: SourceConnector = {
     .passthrough(),
   multiBoard: true,
   readsJobByJob: true,
-  // A daily window of the newest 100, not a snapshot: absence never closes.
+  // Some sites list only their newest 100, so it isn't a snapshot: absence never closes.
   capabilities: () => ({ ...multiBoardCaps(), snapshot: 'delta', expirySignal: 'explicit' }),
   fetch(ctx) {
     const board = ctx.info.board?.boardKey;

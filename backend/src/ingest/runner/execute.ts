@@ -65,6 +65,8 @@ import { publishRunSummary } from '../events';
  */
 
 const BATCH = 200;
+/** How often a slow run saves what it has, so its page shows progress and Cancel works. */
+const PROGRESS_EVERY_MS = 30_000;
 const LOCK_TTL_S = 10 * 60;
 const BOARD_CIRCUIT_AFTER = 5;
 const DEAD_BOARD_AFTER = 2;
@@ -295,13 +297,15 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
   let limitHit = false;
   try {
     let batch: RawJob[] = [];
+    let savedAt = Date.now();
     for await (const item of ctx.connector.fetch(fctx)) {
       batch.push(item);
-      if (batch.length >= BATCH) {
+      if (batch.length >= BATCH || Date.now() - savedAt >= PROGRESS_EVERY_MS) {
         await processor.processBatch(batch);
         batch = [];
         await issues.flush();
-        await progress(run.id, processor, bytes);
+        await progress(run.id, processor, issues, bytes, http);
+        savedAt = Date.now();
         if (await shouldCancel(run.id)) {
           cancelled = true;
           break;
@@ -466,18 +470,32 @@ function topUnmapped(
   return out;
 }
 
-async function progress(runId: string, processor: ItemProcessor, bytes: number): Promise<void> {
+async function progress(
+  runId: string,
+  processor: ItemProcessor,
+  issues: IssueCollector,
+  bytes: number,
+  http: Record<string, number>
+): Promise<void> {
   await prisma.jobIngestRun
     .update({
       where: { id: runId },
       data: {
         fetched: processor.counters.fetched,
         parsed: processor.counters.parsed,
+        inScope: processor.inScope,
         created: processor.counters.created,
         updated: processor.counters.updated,
         unchanged: processor.counters.unchanged,
         published: processor.counters.published,
+        held: processor.counters.held,
+        staged: processor.counters.staged,
+        quarantined: processor.counters.quarantined,
+        rejected: processor.counters.rejected,
+        duplicates: processor.counters.duplicates,
+        errors: issues.errors,
         bytes: BigInt(bytes),
+        httpSummary: http,
       },
     })
     .catch(() => {});

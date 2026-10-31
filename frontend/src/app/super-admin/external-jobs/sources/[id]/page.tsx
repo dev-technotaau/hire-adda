@@ -105,13 +105,20 @@ const TAB_KEYS: readonly TabKey[] = [
 export default function SourceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const [tab, setTab] = useUrlParam<TabKey>('tab', 'overview', TAB_KEYS);
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [XJ, 'source', id],
     queryFn: () => xjService.source(id),
+    // While a run is going its counts keep up, but only on the tabs with no form:
+    // the forms start again from the source whenever it changes.
+    refetchInterval: (q) =>
+      (tab === 'overview' || tab === 'runs') &&
+      q.state.data?.lastRuns.some((r) => r.status === 'QUEUED' || r.status === 'RUNNING')
+        ? 10_000
+        : false,
   });
   const { act, busy } = useAct();
   const { can, isSuperAdmin } = useCan();
-  const [tab, setTab] = useUrlParam<TabKey>('tab', 'overview', TAB_KEYS);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [runOpen, setRunOpen] = useState(false);
 
