@@ -124,3 +124,21 @@ export async function requeueRun(
     { jobId: `run-${runId}-retry-${Date.now()}`, delay: opts.delayMs, priority: opts.priority }
   );
 }
+
+/**
+ * The runs with a job waiting or in progress in any lane. By the job's data, because
+ * each of a run's retries has its own job id. Throws when it can't read a queue, so
+ * that a Redis failure never makes every run look lost.
+ */
+export async function runsInQueues(): Promise<Set<string>> {
+  const lanes = await Promise.all(
+    Object.values(LANE_QUEUES).map((queue) =>
+      queue.getJobs(['active', 'waiting', 'delayed', 'prioritized', 'paused'])
+    )
+  );
+  const runIds = new Set<string>();
+  for (const job of lanes.flat()) {
+    if (typeof job?.data?.runId === 'string') runIds.add(job.data.runId);
+  }
+  return runIds;
+}

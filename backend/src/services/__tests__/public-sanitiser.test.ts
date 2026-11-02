@@ -82,7 +82,12 @@ describe('applyGuestResultCap', () => {
       { guestResultCap: 30 }
     );
     expect(page2.items).toHaveLength(10);
-    expect(page2.pagination).toMatchObject({ total: 30, cap: 30, loginRequired: true });
+    expect(page2.pagination).toMatchObject({
+      total: 30,
+      cap: 30,
+      loginRequired: true,
+      totalMatching: 500,
+    });
   });
 
   it('lets exempt callers (signed in, or a server render passed as such) see everything', () => {

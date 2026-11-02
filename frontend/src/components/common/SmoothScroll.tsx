@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Lenis from 'lenis';
 
@@ -9,6 +9,7 @@ import Lenis from 'lenis';
  * - Disabled on touch devices (native momentum scroll is better)
  * - Doesn't affect overflow:auto/scroll containers (modals, sidebars, dropdowns)
  * - Pauses during hash navigation for instant jumps
+ * - Stops when a new page goes in, so that the page opens at its top
  */
 export default function SmoothScroll({ children }: { children: React.ReactNode }) {
   const lenisRef = useRef<Lenis | null>(null);
@@ -49,7 +50,12 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
         originalScrollIntoView.call(this, arg);
         return;
       }
-      // Use Lenis for smooth scrolling on regular page elements
+      // Use Lenis for smooth scrolling on regular page elements. Lenis finds the target
+      // from its own record of the scroll position, which only catches up on the next
+      // scroll event, while the browser moves the page at once when it gets shorter. That
+      // left the scroll short of the target by however much the page had shrunk, so
+      // bring the record up to date first, which is part of what resize() does.
+      lenis.resize();
       lenis.scrollTo(this as HTMLElement, {
         offset: 0,
         duration: 0.8,
@@ -62,6 +68,20 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
       Element.prototype.scrollIntoView = originalScrollIntoView;
     };
   }, []);
+
+  // A new page has gone in, and Next has already jumped to its top (its layout effects
+  // sit inside `children`, so they run before this one). A wheel scroll still gliding
+  // from the old page would undo that jump on its next frame and leave the new page
+  // scrolled down, so stop it here. No resize() first: that makes the target equal this
+  // position, and scrollTo then returns without stopping anything. An idle Lenis is left
+  // alone, because on Back or Forward the browser is restoring the old position and
+  // scrolling now would cancel that.
+  useLayoutEffect(() => {
+    const lenis = lenisRef.current;
+    if (lenis?.isScrolling === 'smooth') {
+      lenis.scrollTo(window.scrollY, { immediate: true, force: true });
+    }
+  }, [pathname]);
 
   // Hash-anchor navigation. Lenis owns the page scroll, so the browser's
   // native scroll-to-#fragment (and Next's <Link> hash scroll) is overridden

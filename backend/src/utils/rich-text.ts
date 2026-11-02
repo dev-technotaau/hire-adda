@@ -1,4 +1,4 @@
-import DOMPurify from 'isomorphic-dompurify';
+import { sanitizeHtml } from './html-sanitizer';
 
 /**
  * Text that people type into help desk forms, made safe to store, show to
@@ -65,7 +65,7 @@ export function escapeHtml(value: string | null | undefined): string {
 /** Every tag removed, entities decoded, whitespace runs kept as typed. */
 export function stripTags(value: string | null | undefined): string {
   if (!value) return '';
-  const clean = DOMPurify.sanitize(value, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }) as string;
+  const clean = sanitizeHtml(value, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
   return decodeEntities(clean).trim();
 }
 
@@ -110,13 +110,13 @@ export function sanitizeRichHtml(html: string | null | undefined, maxChars = 20_
   let input = html.length > maxChars * 2 ? html.slice(0, maxChars * 2) : html;
   // The page has its own top-level headings.
   input = input.replace(/<(\/?)h1(\s[^>]*)?>/gi, '<$1h2>');
-  let clean = DOMPurify.sanitize(input, {
+  let clean = sanitizeHtml(input, {
     ALLOWED_TAGS: RICH_TAGS,
     ALLOWED_ATTR: ['href', 'style'],
     ALLOW_DATA_ATTR: false,
     ALLOWED_URI_REGEXP: /^(https?:\/\/|mailto:)/i,
     KEEP_CONTENT: true,
-  }) as string;
+  });
   // DOMPurify normalises attributes to double quotes, so these are reliable.
   clean = clean.replace(/\sstyle="([^"]*)"/gi, (_m, style: string) => {
     const kept = filterStyle(style);

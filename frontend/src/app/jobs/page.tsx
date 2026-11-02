@@ -16,6 +16,7 @@ import {
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 import { getPublicJobsFaqs } from '@/data/faqs';
+import { fetchPublicCounts } from '@/lib/public-counts';
 
 const PAGE_SIZE = 20;
 /**
@@ -99,9 +100,10 @@ export default async function JobsListingPage({
   const sp = await searchParams;
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
 
-  const [{ items: topJobs, total }, faqs] = await Promise.all([
+  const [{ items: topJobs, total }, faqs, counts] = await Promise.all([
     fetchPublicJobs(1, 10),
     Promise.resolve(getPublicJobsFaqs('en', 8)),
+    fetchPublicCounts(),
   ]);
   const totalPages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const prevHref =
@@ -176,7 +178,11 @@ export default async function JobsListingPage({
       <PaginationLinks prev={prevHref} next={nextHref} />
       <PublicJobListingShell
         heroH1="Find Your Next Job"
-        heroSubtitle="Browse the latest openings across India, updated daily"
+        heroSubtitle={
+          counts?.activeJobs
+            ? `Browse ${counts.activeJobs.toLocaleString('en-IN')} live jobs across India, updated daily`
+            : 'Browse the latest openings across India, updated daily'
+        }
         seoIntro="Hire Adda lists jobs across every Indian city and state, from freshers to senior roles. Search by job title, skills, or company; filter by location, experience, salary, work mode, shift, and more. Save jobs for later, and set alerts so the right roles find you."
       />
 

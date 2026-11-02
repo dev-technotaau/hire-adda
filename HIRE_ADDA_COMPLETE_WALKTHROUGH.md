@@ -3744,9 +3744,10 @@ Jobs that have since closed are dropped from the trending list before it is show
 
 Anonymous visitors get the full search: every filter, every facet, real ranking, real
 results. What they do not get is unlimited depth. A guest sees at most **thirty** results,
-the total is reported as thirty, and the page carries a clear prompt to sign in for the rest
-— rendered as an inline banner, a sticky top bar, a mobile bottom bar and inline sign-up
-cards.
+over two pages with the same page controls as everyone else. The list's total is reported as
+thirty, and the page carries a clear prompt to sign in for the rest — rendered as a banner after
+the thirtieth result that says how many more a signed-in visitor would find, a sticky top bar, a
+mobile bottom bar and inline sign-up cards.
 
 This is a soft wall by design. It exists to convert, not to obstruct: the visitor has
 already seen that the platform has what they are looking for before they are asked to
@@ -10780,8 +10781,8 @@ its type and whether it is required are public on the job page; the employer's i
 the deal-breaker marker are not. The candidate sees what is being asked, not what the employer
 wants to hear.
 
-Anonymous visitors are capped at thirty results per search, with the true total reported as
-capped and a sign-in prompt shown. Because that cap depends on whether the caller is signed in,
+Anonymous visitors are capped at thirty results per search, with the list's total reported as
+capped and a sign-in prompt saying how many more there really are. Because that cap depends on whether the caller is signed in,
 the cached copies of public search results are kept separately for signed-in and signed-out
 visitors, so a guest can never be handed a signed-in visitor's uncapped page, or the reverse.
 
@@ -23703,13 +23704,13 @@ The public website is rendered on the server. A visitor and a search-engine craw
 
 Public data that changes slowly is fetched on the server and cached for a fixed window, shared across every visitor who arrives during that window:
 
-| Data                                                                   | Refresh window   | Used by                                                 |
-| ---------------------------------------------------------------------- | ---------------- | ------------------------------------------------------- |
-| Platform statistics — active jobs, companies, candidates, applications | Every 10 minutes | The homepage hero and the impact banner                 |
-| Job counts by category                                                 | Every 10 minutes | The industry tiles on the homepage                      |
-| Public job listings                                                    | Every 5 minutes  | The job board index and every programmatic landing page |
-| The public plan catalogue and pricing                                  | Every 5 minutes  | The pricing pages                                       |
-| Sitemap counts and freshness dates                                     | Every 10 minutes | The sitemap index                                       |
+| Data                                                                   | Refresh window   | Used by                                                                                       |
+| ---------------------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------- |
+| Platform statistics — active jobs, companies, candidates, applications | Every 10 minutes | The homepage hero and impact banner, and the lines at the top of the jobs and companies pages |
+| Job counts by category                                                 | Every 10 minutes | The industry tiles on the homepage                                                            |
+| Public job listings                                                    | Every 5 minutes  | The job board index and every programmatic landing page                                       |
+| The public plan catalogue and pricing                                  | Every 5 minutes  | The pricing pages                                                                             |
+| Sitemap counts and freshness dates                                     | Every 10 minutes | The sitemap index                                                                             |
 
 The practical effect: during a five-minute window, thousands of visitors to the job board are served from one already-computed result rather than triggering thousands of database queries.
 
@@ -24940,7 +24941,7 @@ not belong to any one feature area and are mounted once for the whole applicatio
 | Résumé review panel              | Candidates                      | The largest single component on the platform: the review-and-apply screen for automated résumé extraction, covering roughly eighty profile fields across twenty-three sections, with four levels of selection granularity                                                                                                                                                                                                                                                                                                                               |
 | Permission gates                 | Admins                          | Two small components that show or hide interface elements based on what an administrator is permitted to do — explicitly described in the code as presentation, never security, since every request is independently re-checked on the server                                                                                                                                                                                                                                                                                                           |
 | Terms and privacy dialog         | Public visitors                 | The full legal text readable without leaving a registration or checkout flow: ten sections each, presented as a bottom sheet on mobile and a centred dialog on desktop                                                                                                                                                                                                                                                                                                                                                                                  |
-| Smooth scrolling                 | Everyone                        | Page-wide smooth scrolling on non-touch devices only, since native momentum scrolling is better on touch, together with the anchor-link handling that makes deep links into pricing sections land correctly                                                                                                                                                                                                                                                                                                                                             |
+| Smooth scrolling                 | Everyone                        | Page-wide smooth scrolling on non-touch devices only, since native momentum scrolling is better on touch, together with the anchor-link handling that makes deep links into pricing sections land correctly, and every new page opening at its top rather than where the last page was scrolled to                                                                                                                                                                                                                                                      |
 | WhatsApp controls                | Public visitors                 | Three coordinated surfaces: a sticky bottom-left channel drawer on tablet and desktop, a floating chat button, and — on phones, where the two would physically overlap — a single button that opens a menu offering both destinations                                                                                                                                                                                                                                                                                                                   |
 | Web vitals reporting             | The business                    | Real-user performance measurement, graded against published thresholds and fanned out to analytics and error monitoring                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Breadcrumbs with structured data | Public visitors, search engines | Visible navigation and the matching machine-readable markup emitted together, which is what turns a raw URL into a readable trail under a search result                                                                                                                                                                                                                                                                                                                                                                                                 |

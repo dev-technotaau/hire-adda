@@ -229,7 +229,11 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') || '';
 
   return (
-    <html lang="en" className={inter.variable}>
+    // `data-scroll-behavior`: globals.css makes <html> scroll smoothly, and since Next.js 16 this
+    // attribute is what turns that off for the jump to the top of a new page. Without it the jump
+    // hasn't happened yet when Next checks it, so Next calls scrollIntoView as well, Lenis takes
+    // that over (components/common/SmoothScroll.tsx), and the new page can open scrolled down.
+    <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
       <head>
         {/* Frame-busting fallback for browsers that don't support CSP frame-ancestors */}
         <script

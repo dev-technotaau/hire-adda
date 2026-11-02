@@ -20,6 +20,8 @@ export interface PublicJobSearchResult {
     total: number;
     cap?: number;
     loginRequired?: boolean;
+    /** What a signed-in visitor would find; `total` stops at the guest cap. */
+    totalMatching?: number;
     /** Last page reachable by number (the search engine's result window). */
     maxPage?: number;
     /** Where the next page starts past that window (signed-in callers only). */

@@ -203,7 +203,7 @@ function BoardsTab({
     const contact = await promptDialog({
       title: `Send the notice again to ${b.displayName ?? b.boardKey}`,
       message:
-        'Change the address to send it somewhere else. A board in a notice period starts it again when the notice is sent.',
+        'Change the address to send it somewhere else. It goes once the board has a live job. A board in a notice period starts it again when the notice is sent.',
       label: 'Contact email',
       defaultValue: b.noticeContact ?? b.notice?.recipient ?? '',
       confirmLabel: 'Send',
@@ -328,7 +328,11 @@ function BoardsTab({
           <>
             <StatusBadge value={b.notice.status} label={NOTICE_STATUS_LABEL[b.notice.status]} />
             <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-              {b.notice.sentAt ? `Sent ${fmtDate(b.notice.sentAt)}` : 'Not sent yet'}
+              {b.notice.sentAt
+                ? `Sent ${fmtDate(b.notice.sentAt)}`
+                : b.notice.status === 'PENDING'
+                  ? 'Goes out once a job is live'
+                  : 'Not sent yet'}
               {b.notice.deliveredAt ? ' · delivered' : ''}
               {b.notice.bouncedAt ? ` · bounced ${fmtDate(b.notice.bouncedAt)}` : ''}
             </div>

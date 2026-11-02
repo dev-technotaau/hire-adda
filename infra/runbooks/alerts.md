@@ -212,6 +212,11 @@ A source has had no successful run in 3 cadences. Go to External Jobs →
 Sources → the source → Runs for the error. Its jobs go stale and the staleness
 fuse will hide them.
 
+A run that stays Queued with no error may have lost its queue job, for example
+if Redis refused writes. The `stuck-runs` housekeeping job puts those back in
+line every 10 minutes. The alert only sees a whole source: one frozen board on a
+source with others still running raises nothing.
+
 ### IngestSourceErrorRate
 
 Over 10% of a source's runs fail. The run issues name the cause (HTTP status,
@@ -301,11 +306,12 @@ worth a ticket: find the routes with errors.
 
 ### SLOBudgetExhausted
 
-The 28-day error budget is used up. Freeze risky releases until it recovers,
-and review the incidents that consumed it on the SLO dashboard. It can stay on
-for up to 28 days after an incident ends, until the bad period leaves the
-window. It doesn't page, and it isn't a sign of a new problem: the burn-rate
-alerts are the ones that show that.
+The 28-day error budget is used up and over 0.5% of API requests failed in the
+last day. Freeze risky releases until it recovers, and review the incidents
+that consumed it on the SLO dashboard. It doesn't page. It clears once a day has
+passed under the target, even though the budget itself can stay below zero for
+up to 28 days after an incident ends, until the bad period leaves the window.
+The SLO dashboard shows the budget either way.
 
 ### SLOLatencyDegraded
 

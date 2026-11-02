@@ -36,6 +36,8 @@ export interface PublicCompanySearchResult {
     total: number;
     cap?: number;
     loginRequired?: boolean;
+    /** What a signed-in visitor would find; `total` stops at the guest cap. */
+    totalMatching?: number;
   };
 }
 

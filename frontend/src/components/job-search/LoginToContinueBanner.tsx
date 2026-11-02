@@ -2,8 +2,8 @@
 
 /**
  * Full-width "Login to see more" interstitial rendered after the 30th
- * result on the public listing surface. Shown only to guests; auth
- * users see a normal pagination control instead.
+ * result on the public listing surface: a guest's last page, above the
+ * pagination control everyone gets. Shown only to guests.
  *
  * The CTA preserves the current filter URL via `useAuthGate('fetch_more')`
  * so post-login the user lands on the next page of the same search.
@@ -15,19 +15,44 @@ import Button from '@/components/ui/Button';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 
 interface Props {
-  /** Total result count so the strapline can be honest about how many more. */
+  /** What a signed-in visitor would find, so "N more" is the real number left. */
   totalAvailable: number;
   /** Cap actually shown to the guest (typically 30). */
   shown: number;
   /** Optional extra Tailwind classes. */
   className?: string;
+  /** What the list holds: the wording follows it. */
+  listing?: 'jobs' | 'companies';
 }
 
-export default function LoginToContinueBanner({ totalAvailable, shown, className }: Props) {
+const COPY = {
+  jobs: {
+    more: 'more matching jobs are waiting for you',
+    oneMore: 'more matching job is waiting for you',
+    all: 'See every matching job after free signup',
+    why: 'Sign up free to unlock unlimited job results, save searches, get email alerts, and apply with one click.',
+    perks: ['Unlimited results', 'Save jobs & searches', 'Daily job alerts', 'One-click apply'],
+  },
+  companies: {
+    more: 'more matching companies are waiting for you',
+    oneMore: 'more matching company is waiting for you',
+    all: 'See every matching company after free signup',
+    why: 'Sign up free to see every company, follow the ones you like, and get notified about new openings.',
+    perks: ['Unlimited results', 'Follow companies', 'New opening alerts', 'One-click apply'],
+  },
+};
+
+export default function LoginToContinueBanner({
+  totalAvailable,
+  shown,
+  className,
+  listing = 'jobs',
+}: Props) {
   const { gatedAction } = useAuthGate();
   const [busy, setBusy] = useState(false);
 
   const remaining = Math.max(totalAvailable - shown, 0);
+  const copy = COPY[listing];
 
   return (
     <div
@@ -42,26 +67,16 @@ export default function LoginToContinueBanner({ totalAvailable, shown, className
         <div>
           <h2 className="text-xl font-bold text-[var(--text)] sm:text-2xl">
             {remaining > 0
-              ? `${remaining.toLocaleString('en-IN')}+ more matching jobs are waiting for you`
-              : 'See every matching job after free signup'}
+              ? `${remaining.toLocaleString('en-IN')} ${remaining === 1 ? copy.oneMore : copy.more}`
+              : copy.all}
           </h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)] sm:text-base">
-            Sign up free to unlock unlimited job results, save searches, get email alerts, and apply
-            with one click.
-          </p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)] sm:text-base">{copy.why}</p>
           <ul className="mt-3 grid gap-1 text-xs text-[var(--text-secondary)] sm:grid-cols-2 sm:text-sm">
-            <li className="flex items-center gap-1.5">
-              <Sparkles className="text-primary h-3.5 w-3.5" /> Unlimited results
-            </li>
-            <li className="flex items-center gap-1.5">
-              <Sparkles className="text-primary h-3.5 w-3.5" /> Save jobs &amp; searches
-            </li>
-            <li className="flex items-center gap-1.5">
-              <Sparkles className="text-primary h-3.5 w-3.5" /> Daily job alerts
-            </li>
-            <li className="flex items-center gap-1.5">
-              <Sparkles className="text-primary h-3.5 w-3.5" /> One-click apply
-            </li>
+            {copy.perks.map((perk) => (
+              <li key={perk} className="flex items-center gap-1.5">
+                <Sparkles className="text-primary h-3.5 w-3.5" /> {perk}
+              </li>
+            ))}
           </ul>
         </div>
         <div className="flex flex-col gap-2 sm:items-end">

@@ -48,7 +48,7 @@ export default function BoardsPage() {
   return (
     <XjPage
       title="Boards"
-      description="One board per employer account on a multi-board provider. An approved board is listed until the employer opts out; a public careers API board's employer is sent the notice. A source can set a notice period to wait first."
+      description="One board per employer account on a multi-board provider. An approved board is listed until the employer opts out; a public careers API board's employer is sent the notice once its first job is live. A source can set a notice period to wait first."
       permission={PERM.EXTERNAL_JOBS_BOARDS_VIEW}
     >
       <CountTabs

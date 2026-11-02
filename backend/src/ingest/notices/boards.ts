@@ -6,10 +6,10 @@ import { addEvent, createNotice, noticeDays } from './notices';
 /**
  * The candidate-board review (task 1.8) and board lifecycle. An approved
  * board goes live at once: employers are listed until they opt out (owner
- * decision, 23 Oct 2026). A public-API board's employer also gets the notice,
- * which says it is listed and how to opt out or consent. Where a route or
- * source sets a notice period, the board waits that many days after the
- * notice is sent instead.
+ * decision, 23 Oct 2026). A public-API board's employer also gets the notice once
+ * its first job is live, which says it is listed and how to opt out or consent.
+ * Where a route or source sets a notice period, the board waits that many days
+ * after the notice is sent instead.
  */
 
 export async function approveBoard(

@@ -22,8 +22,8 @@
  *
  * Behaviour:
  *   - URL <-> filter state synced via query params.
- *   - Soft-walls guests at 30 results (LoginToContinueBanner shown after
- *     the 30th card, pagination disabled past page 1).
+ *   - Soft-walls guests at 30 results: they page through those (2 pages of
+ *     20), and LoginToContinueBanner shows after the 30th card.
  *   - Records every successful search to SearchHistory (server-side) so
  *     the chip carousel stays warm.
  *   - Multiple guest CTAs interleaved: InlineSignupCard every 8 cards,
@@ -219,7 +219,7 @@ export default function PublicJobListingShell({
   }, [filters, page, router, searchParams]);
 
   // Server query — drives the results list.
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['public-jobs', filters, page],
     queryFn: () =>
       publicJobsService.search({
@@ -438,10 +438,18 @@ export default function PublicJobListingShell({
     setPage(1);
   }
 
+  // Back to the top, like the candidate jobs page: the next page can be much shorter (a
+  // guest's second page has 10 results), which would leave the visitor below the list.
+  function handlePageChange(next: number) {
+    setPage(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   const items = data?.items ?? [];
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
+  const totalMatching = data?.pagination.totalMatching;
   // Guests can only page through up to `cap` results before the soft-wall;
   // bound the numbered pages so we never offer pages past the guest cap.
   const pageSize = 20;
@@ -450,6 +458,11 @@ export default function PublicJobListingShell({
   // 500 pages of 20); deeper results are reachable by narrowing the search.
   const maxPage = data?.pagination.maxPage;
   const totalPages = Math.min(Math.ceil(navigableTotal / pageSize), maxPage ?? Infinity);
+  // A page past the end has nothing to show (an old link, or a guest's ?page=3): go to the
+  // last one that does. Past the result window the API answers with a total of 0, so that
+  // case goes by `maxPage` first.
+  const lastPage = data?.pagination.cursorRequired ? (maxPage ?? 1) : Math.max(totalPages, 1);
+  if (data && !isPlaceholderData && page > lastPage) setPage(lastPage);
 
   const cards = useMemo(() => {
     const out: Array<{ kind: 'job'; data: (typeof items)[number] } | { kind: 'inline-cta' }> = [];
@@ -657,7 +670,7 @@ export default function PublicJobListingShell({
               </button>
             </div>
 
-            {isLoading && items.length === 0 ? (
+            {(isLoading || isPlaceholderData) && items.length === 0 ? (
               <div className="space-y-3">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <Skeleton key={i} className="h-32 w-full rounded-2xl" />
@@ -689,21 +702,27 @@ export default function PublicJobListingShell({
               </ul>
             )}
 
-            {/* Soft-wall after 30 results for guests. */}
-            {loginRequired && <LoginToContinueBanner totalAvailable={total} shown={items.length} />}
+            {/* Soft-wall after 30 results for guests: on their last page. */}
+            {loginRequired && page >= totalPages && (
+              <LoginToContinueBanner
+                totalAvailable={totalMatching ?? total}
+                shown={navigableTotal}
+              />
+            )}
             {isFetching && items.length > 0 && (
               <div className="mt-3 flex items-center justify-center gap-1 text-xs text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin" /> Refreshing…
               </div>
             )}
 
-            {/* Pagination — hidden past the soft-wall for guests until they sign up. */}
-            {!loginRequired && total > items.length && (
+            {/* Guests too, up to the cap. `loginRequired` can't decide this: the API sends it on
+                every page whenever more than the cap matched. */}
+            {totalPages > 1 && (
               <Pagination
                 className="mt-6"
                 currentPage={page}
                 totalPages={totalPages}
-                onPageChange={setPage}
+                onPageChange={handlePageChange}
                 totalItems={navigableTotal}
                 pageSize={pageSize}
               />

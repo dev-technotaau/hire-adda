@@ -1,4 +1,4 @@
-import DOMPurify from 'isomorphic-dompurify';
+import { sanitizeHtml } from '../../utils/html-sanitizer';
 import { textToHtml } from './text';
 
 /**
@@ -57,20 +57,20 @@ export function sanitiseDescription(input: string, isHtml: boolean): string {
     '$1'
   );
   if (html.length > MAX_DESCRIPTION_CHARS * 2) html = html.slice(0, MAX_DESCRIPTION_CHARS * 2);
-  let clean = DOMPurify.sanitize(html, {
+  let clean = sanitizeHtml(html, {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
     KEEP_CONTENT: true,
-  }) as string;
+  });
   if (clean.length > MAX_DESCRIPTION_CHARS) {
     // Re-sanitising closes whatever tags the cut left open.
-    clean = DOMPurify.sanitize(clean.slice(0, MAX_DESCRIPTION_CHARS), {
+    clean = sanitizeHtml(clean.slice(0, MAX_DESCRIPTION_CHARS), {
       ALLOWED_TAGS,
       ALLOWED_ATTR,
       ALLOWED_URI_REGEXP: /^https?:\/\//i,
-    }) as string;
+    });
   }
   // External links: nofollow, new tab, no referrer leak.
   clean = clean.replace(

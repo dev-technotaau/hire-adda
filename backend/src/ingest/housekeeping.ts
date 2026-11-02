@@ -20,6 +20,7 @@ import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { ingestDispatchQueue } from './queues';
 import { dispatchDue } from './scheduler/dispatcher';
+import { requeueLostRuns } from './scheduler/lost-runs';
 import { ttlSweep } from './reconcile/expiry';
 import { runStaleFuse } from './reconcile/stale-fuse';
 import { sampleDeadLinks } from './reconcile/liveness';
@@ -116,8 +117,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       return runStaleFuse();
     case 'sla-check':
       return slaCheck();
-    case 'stuck-runs':
-      return abortStuckRuns();
+    case 'stuck-runs': {
+      const aborted = await abortStuckRuns();
+      return { aborted, requeued: await requeueLostRuns() };
+    }
     case 'ttl-sweep':
       return ttlSweep();
     case 'notices':

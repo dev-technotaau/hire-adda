@@ -37,9 +37,9 @@ export const NOTICE_VARIABLES = [
   },
   {
     key: 'listing_url',
-    label: 'Where the roles are listed (the company page)',
+    label: 'Where the roles are listed (the Jobs tab of the company page)',
     required: false,
-    sample: 'https://hireadda.in/companies/acme-technologies',
+    sample: 'https://hireadda.in/companies/acme-technologies?tab=jobs',
   },
   {
     key: 'go_live_date',

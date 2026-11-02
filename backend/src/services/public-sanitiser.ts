@@ -218,12 +218,21 @@ export function sanitiseCompanyForPublic(company: any): any {
  * Apply the guest result cap on a paginated response. When the user is
  * unauthenticated and the requested page or total exceeds the cap, we
  * trim the items + signal the soft-wall via `loginRequired: true`.
+ * `totalMatching` keeps what a signed-in visitor would find, for the prompt's "N more":
+ * `total` stops at the cap because that is all a guest can page through.
  */
 export function applyGuestResultCap<T>(
   items: T[],
   pagination: { page: number; limit: number; total: number },
   opts: SanitiseOptions = {}
-): { items: T[]; pagination: typeof pagination & { cap?: number; loginRequired?: boolean } } {
+): {
+  items: T[];
+  pagination: typeof pagination & {
+    cap?: number;
+    loginRequired?: boolean;
+    totalMatching?: number;
+  };
+} {
   if (opts.authenticated || !opts.guestResultCap) {
     return { items, pagination };
   }
@@ -237,6 +246,7 @@ export function applyGuestResultCap<T>(
       total: cappedTotal,
       cap,
       loginRequired: pagination.total > cap,
+      totalMatching: pagination.total,
     },
   };
 }

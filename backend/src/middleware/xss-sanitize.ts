@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import DOMPurify from 'isomorphic-dompurify';
+import { sanitizeHtml } from '../utils/html-sanitizer';
 
 /**
  * Recursively sanitize strings in an object to prevent XSS.
@@ -7,7 +7,7 @@ import DOMPurify from 'isomorphic-dompurify';
  */
 function sanitize(data: unknown): unknown {
   if (typeof data === 'string') {
-    return DOMPurify.sanitize(data, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
+    return sanitizeHtml(data, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
   }
   if (Array.isArray(data)) {
     return data.map(sanitize);

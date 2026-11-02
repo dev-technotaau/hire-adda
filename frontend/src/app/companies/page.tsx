@@ -16,6 +16,7 @@ import {
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 import { getPublicCompaniesFaqs } from '@/data/faqs';
+import { fetchPublicCounts } from '@/lib/public-counts';
 
 export const revalidate = 300;
 
@@ -95,9 +96,10 @@ export default async function CompaniesListingPage({
   const sp = await searchParams;
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
 
-  const [{ items: topCompanies, total }, faqs] = await Promise.all([
+  const [{ items: topCompanies, total }, faqs, counts] = await Promise.all([
     fetchPublicCompanies(1, 10),
     Promise.resolve(getPublicCompaniesFaqs('en', 6)),
+    fetchPublicCounts(),
   ]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const prevHref =
@@ -168,8 +170,12 @@ export default async function CompaniesListingPage({
       <PaginationLinks prev={prevHref} next={nextHref} />
       <PublicCompanyListingShell
         heroH1="Browse Companies"
-        heroSubtitle="5,000+ verified employers across India — view jobs, culture, benefits"
-        seoIntro="Hire Adda lists verified companies across IT, sales, marketing, fintech, healthcare, manufacturing, and more. Search by name, industry, or location; filter by company size, type, and verification status. Each company has a public profile with open jobs, culture, benefits, and tech stack."
+        heroSubtitle={
+          counts?.companies
+            ? `${counts.companies.toLocaleString('en-IN')} companies across India — view jobs, culture, benefits`
+            : 'Companies across India — view jobs, culture, benefits'
+        }
+        seoIntro="Hire Adda lists companies across IT, sales, marketing, fintech, healthcare, manufacturing, and more. Search by name, industry, or location; filter by company size, type, and verification status. Each company has a public profile with open jobs, culture, benefits, and tech stack."
       />
 
       {/* ── Server-rendered company links ──

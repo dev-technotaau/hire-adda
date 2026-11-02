@@ -8210,8 +8210,9 @@ Authentication does **not** unlock any of this. The code says so explicitly —
 
 `applyGuestResultCap(items, pagination, { authenticated, guestResultCap })` trims an
 anonymous visitor's results to `GUEST_RESULT_CAP = 30`, reports `total` as
-`min(total, cap)`, and adds `cap` and `loginRequired: true` when the true total exceeds the
-cap — which is what the frontend renders as the "sign in to see all N jobs" wall.
+`min(total, cap)`, and adds `cap`, `totalMatching` (the true total) and `loginRequired: true`
+when the true total exceeds the cap — which is what the frontend renders as the
+"N more matching jobs" wall, N being what a signed-in visitor would still have left.
 Authenticated callers bypass it entirely.
 
 Because the cap depends on auth state, `/public/jobs` and `/public/companies` use a custom
@@ -9799,11 +9800,11 @@ Declaration order is load-bearing: `/companies/featured` **must** be registered 
 ```ts
 {
   items: items.slice(0, Math.max(0, cap - (page - 1) * limit)),
-  pagination: { page, limit, total: Math.min(total, cap), cap, loginRequired: total > cap },
+  pagination: { page, limit, total: Math.min(total, cap), cap, loginRequired: total > cap, totalMatching: total },
 }
 ```
 
-So a guest sees at most 30 results, `total` is clamped to 30, and `loginRequired: true` tells the UI to render the login prompt. The frontend renders this through `LoginToContinueBanner`, `TopStickyLoginBanner`, `StickyMobileBottomCta`, `InlineSignupCard` and `SidebarSignupCard` in `frontend/src/components/job-search/`.
+So a guest sees at most 30 results, `total` is clamped to 30, and `loginRequired: true` says more than that matched, on every page. `totalMatching` keeps the true total, so the prompt can say how many more a signed-in visitor would find (true total minus the 30). `PublicJobListingShell` and `PublicCompanyListingShell` page guests through those 30 with the same `Pagination` as everyone else (2 pages of 20), show the login prompt on the last page, after the 30th result, and send a `?page=` past the end to the last page. `loginRequired` can't decide whether the controls show: hiding them on it left guests with 20 results and no way to the other 10. The frontend renders the prompts through `LoginToContinueBanner`, `TopStickyLoginBanner`, `StickyMobileBottomCta`, `InlineSignupCard` and `SidebarSignupCard` in `frontend/src/components/job-search/`.
 
 ---
 
@@ -9817,8 +9818,16 @@ So a guest sees at most 30 results, `total` is clamped to 30, and `loginRequired
 
 ```ts
 [
-  jobPost.count({ where: { status: OPEN } }),
-  companyProfile.count(),
+  // Native jobs, and external ones whose source allows landing counts
+  jobPost.count({ where: { status: OPEN, AND: [await jobSurfaceWhere('landingCounts')] } }),
+  // Every company the directory lists: verified, unverified and unclaimed, minus hidden and merged
+  companyProfile.count({
+    where: {
+      publicSearchable: true,
+      mergedIntoId: null,
+      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+    },
+  }),
   candidateProfile.count(),
   jobApplication.count(),
   jobApplication.count({ where: { status: 'HIRED' } }),
@@ -9826,6 +9835,8 @@ So a guest sees at most 30 results, `total` is clamped to 30, and `loginRequired
 ```
 
 returned as `{ activeJobs, companies, candidates, applications, placements }`. `applications` is the headline marketing metric because it counts something that happens entirely on-platform. `placements` is retained for API compatibility but is not surfaced publicly — the final hire usually happens off-platform, so employers seldom set `HIRED` and the number understates reality.
+
+The homepage's hero and impact section show these counts, and `/jobs` and `/companies` put `activeJobs` and `companies` in the line under their headings (`fetchPublicCounts` in `lib/public-counts.ts`). A listing's own total comes from the search index, so it can differ from `activeJobs` by a few.
 
 #### Department counts — `GET /public/jobs/category-counts`
 
@@ -20854,7 +20865,7 @@ Applies only to `POST`, `PUT`, `PATCH`. It first exits early when no body is exp
 
 #### `xss-sanitize.ts` — total HTML stripping
 
-DOMPurify (`isomorphic-dompurify`) runs with `{ ALLOWED_TAGS: [], ALLOWED_ATTR: [] }` — every tag and every attribute removed, leaving text. The `sanitize()` helper recurses through strings, arrays and plain objects. Express 5 made `req.query` and `req.params` read-only getters, so the middleware writes them back with `Object.defineProperty(req, 'query', { value, writable: true, configurable: true })` rather than assignment. It is mounted after `express.json()` so `req.body` exists. Note the deliberate consequence: no user-supplied field anywhere on the platform can carry markup, which is why rich text is not accepted on any public-facing free-text field.
+DOMPurify (`isomorphic-dompurify`) runs with `{ ALLOWED_TAGS: [], ALLOWED_ATTR: [] }` — every tag and every attribute removed, leaving text. It goes through `utils/html-sanitizer.ts`, like every other sanitising call on the backend, which replaces the jsdom window every 500 parsed strings because each parse otherwise stays in memory for as long as the window lives. The `sanitize()` helper recurses through strings, arrays and plain objects. Express 5 made `req.query` and `req.params` read-only getters, so the middleware writes them back with `Object.defineProperty(req, 'query', { value, writable: true, configurable: true })` rather than assignment. It is mounted after `express.json()` so `req.body` exists. Note the deliberate consequence: no user-supplied field anywhere on the platform can carry markup, which is why rich text is not accepted on any public-facing free-text field.
 
 #### `cloudflare.ts` — origin observability
 
@@ -21584,7 +21595,7 @@ Strips eleven fields: `contactEmail`, `contactPhone`, `contactPersonName`, `cont
 
 #### `applyGuestResultCap(items, pagination, opts)`
 
-The soft-wall on public listings. When the caller is unauthenticated and `guestResultCap` is set, it trims `items` to `cap − (page − 1) × limit` (floored at 0), reports `total` as `min(total, cap)`, and adds `cap` plus `loginRequired: true` when the true total exceeds the cap — so the frontend can render a "sign in to see all results" wall with an honest count. Authenticated callers, and calls with no cap configured, pass through untouched.
+The soft-wall on public listings. When the caller is unauthenticated and `guestResultCap` is set, it trims `items` to `cap − (page − 1) × limit` (floored at 0), reports `total` as `min(total, cap)`, and adds `cap` and `totalMatching` (the true total) plus `loginRequired: true` when the true total exceeds the cap — so the frontend can render a "N more matching jobs" wall with an honest count. Authenticated callers, and calls with no cap configured, pass through untouched.
 
 The single deliberate exception to the contact-stripping rule across the whole platform is the vendor job board, where `feature.vendor_leads` gates the reveal, a `VENDOR_LEAD` quota unit is consumed per reveal, per-job dedup prevents double-charging, and `vendorRevealLimiter` caps enumeration at 60/minute per IP.
 
@@ -33852,7 +33863,7 @@ Two implementation details matter. `getDeviceFingerprint()` builds a djb2 hash o
 
 #### 22.13.3 Public / SEO surfaces
 
-**`public-jobs.service.ts`**: `search(params)` (nulls and empty strings stripped before sending) and `detail(slug)`. The pagination block can include `cap` and `loginRequired`, which is how the guest result cap is signalled to the UI. Detail returns the job plus `related` jobs, and includes `screeningQuestions` with `questionType`, `isRequired`, `options` and `displayOrder`.
+**`public-jobs.service.ts`**: `search(params)` (nulls and empty strings stripped before sending) and `detail(slug)`. The pagination block can include `cap`, `loginRequired` and `totalMatching`, which is how the guest result cap, and how many more results there are behind it, is signalled to the UI. Detail returns the job plus `related` jobs, and includes `screeningQuestions` with `questionType`, `isRequired`, `options` and `displayOrder`.
 
 **`public-companies.service.ts`**: `search(params)`, `detail(slug)` (returning the full employer-branding payload — mission, vision, `whyWorkForUs`, culture, diversity, CSR, interview process, workplace policies, structured perks, funding stage, investors, revenue range, leadership, testimonials, office photos, awards, video), and `companyJobs(slug, params)` which returns items, pagination and five facet buckets (`jobType`, `workMode`, `location`, `experienceLevel`, `department`).
 
@@ -34337,7 +34348,7 @@ The page emits a five-entity `@graph`:
 5. `faqPageSchema` over `getPublicJobsFaqs('en', 8)`
 6. `datasetSchema` registering the board with Google Dataset Search: name "Hire Adda — Public Job Board (India)", `spatialCoverage: 'India'`, `temporalCoverage: '2024-01-01/..'`, `datePublished: '2024-01-01'`, `size: total`, and eight keywords
 
-Body: `<PublicJobListingShell>` with `heroH1="Find Your Next Job"`, `heroSubtitle="Browse 12,000+ openings across India — verified employers, fast hiring, no scams"` and a 60-word `seoIntro`. Below it, a **server-rendered `<nav aria-label="Latest jobs">`** listing the same top-10 jobs as real anchors to `/jobs/{slug}` with the company name beside each. That nav exists because `topJobs` previously reached only the JSON-LD, leaving the crawlable HTML with zero links to any job — the entire job link graph existed only in the sitemap. It is deliberately **not** wrapped in `<Suspense>`: a boundary would stream it into `<div hidden>` and hide it from non-JS crawlers again. It is guarded on `topJobs.length > 0` so a failed fetch renders nothing rather than an empty indexable section. `<PaginationLinks prev next />` emits `<link rel="prev">`/`<link rel="next">`, and `<Breadcrumbs items={[{ name: 'Jobs' }]} withSchema={false} />` sits at the bottom (schema already lives in the combined graph).
+Body: `<PublicJobListingShell>` with `heroH1="Find Your Next Job"`, a `heroSubtitle` saying how many live jobs there are (`fetchPublicCounts` in `lib/public-counts.ts`: `activeJobs` from `/public/stats`, the homepage impact section's numbers, with a line without a number if that can't be read) and a 60-word `seoIntro`. Below it, a **server-rendered `<nav aria-label="Latest jobs">`** listing the same top-10 jobs as real anchors to `/jobs/{slug}` with the company name beside each. That nav exists because `topJobs` previously reached only the JSON-LD, leaving the crawlable HTML with zero links to any job — the entire job link graph existed only in the sitemap. It is deliberately **not** wrapped in `<Suspense>`: a boundary would stream it into `<div hidden>` and hide it from non-JS crawlers again. It is guarded on `topJobs.length > 0` so a failed fetch renders nothing rather than an empty indexable section. `<PaginationLinks prev next />` emits `<link rel="prev">`/`<link rel="next">`, and `<Breadcrumbs items={[{ name: 'Jobs' }]} withSchema={false} />` sits at the bottom (schema already lives in the combined graph).
 
 #### 23.2.2 `/jobs/[...slug]` — one catch-all, ten URL shapes
 
@@ -45299,6 +45310,10 @@ scroll container (§31.3.26): inside such a region Lenis stands down and the bro
 natively, with `overscroll-behavior: contain` preventing the scroll from chaining to the
 page behind the dialog.
 
+That `scroll-behavior: smooth` on `html` also affects page changes. Since Next.js 16 the router
+no longer turns it off by itself for its jump to the top of a new page, so `<html>` in the root
+layout carries `data-scroll-behavior="smooth"` to ask for that (§31.4.18).
+
 #### 31.1.10 The public-header overlay system
 
 The last block in the file solves a specific layout problem, and its 30-line comment is
@@ -48830,7 +48845,9 @@ with three branches:
    hijacking would scroll the whole page instead. This is why `data-lenis-prevent` appears on
    the command palette's result list, the legal modal body, both sidebar `<nav>`s and the
    mobile menu panel.
-3. Otherwise → `lenis.scrollTo(el, { offset: 0, duration: 0.8 })`.
+3. Otherwise → `lenis.resize()`, then `lenis.scrollTo(el, { offset: 0, duration: 0.8 })`. Lenis
+   finds the target from its own record of the scroll position, which only catches up on the
+   next scroll event, and `resize()` brings that record up to date first.
 
 The original is restored in the cleanup alongside `lenis.destroy()`.
 
@@ -48854,6 +48871,21 @@ like `/pricing/employer#vendor_connect` previously only worked on a hard reload.
   listener would catch it. The handler ignores modified clicks and already-prevented events,
   matches `a[href*="#"]`, and only acts when the link's path is empty or equals the current
   pathname, deferring by one macrotask so Next can update the URL first.
+
+**Opening a new page at its top** needs two things, because both the CSS smooth scrolling and
+Lenis can get in the way of the router's own jump:
+
+- `data-scroll-behavior="smooth"` on `<html>` in the root layout makes the router's
+  `scrollTop = 0` immediate. Next.js 16 needs the attribute for this. Without it the jump
+  animates, the page is still scrolled when the router checks, and the router calls
+  `scrollIntoView` as well, which branch 3 hands to Lenis. A page shorter than the old scroll
+  position then opened at the old position minus the new page's maximum scroll, or at its very
+  bottom.
+- A layout effect keyed on `pathname` stops a wheel scroll still gliding from the old page, with
+  `lenis.scrollTo(window.scrollY, { immediate: true, force: true })`. Its next frame would
+  otherwise undo the jump. Child layout effects run first, so the router has already moved by
+  then. An idle Lenis is left alone, so that the browser's own restoring of the position on Back
+  and Forward isn't cancelled.
 
 ---
 
@@ -54929,11 +54961,11 @@ Recording the SLI at three window lengths is what makes multi-window burn-rate a
 
 #### 34.6.2 Burn-rate alerts — group `slo-burn-rate-alerts`
 
-| Alert                | Expression                                                                                                                | For  | Severity   | Summary / description                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `SLOBudgetBurnFast`  | `(1 - sli:http_availability:ratio_rate5m) > (14.4 * 0.005) and (1 - sli:http_availability:ratio_rate1h) > (14.4 * 0.005)` | 2 m  | `critical` | "API error budget burning fast — 14.4x rate" / "At current error rate, 30-day error budget will be exhausted in ~2 hours." |
-| `SLOBudgetBurnSlow`  | `(1 - sli:http_availability:ratio_rate1h) > (3 * 0.005) and (1 - sli:http_availability:ratio_rate6h) > (3 * 0.005)`       | 15 m | `warning`  | "API error budget burning slowly — 3x rate" / "At current error rate, 30-day error budget will be exhausted in ~10 days."  |
-| `SLOBudgetExhausted` | `slo:error_budget_remaining:ratio <= 0`                                                                                   | 5 m  | `critical` | "API error budget exhausted" / "The 30-day error budget for 99.5% availability SLO is fully consumed."                     |
+| Alert                | Expression                                                                                                                          | For  | Severity   | Summary / description                                                                                                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SLOBudgetBurnFast`  | `(1 - sli:http_availability:ratio_rate5m) > (14.4 * 0.005) and (1 - sli:http_availability:ratio_rate1h) > (14.4 * 0.005)`           | 2 m  | `critical` | "API error budget burning fast — 14.4x rate" / "At current error rate, 30-day error budget will be exhausted in ~2 hours."                                                                                                                                        |
+| `SLOBudgetBurnSlow`  | `(1 - sli:http_availability:ratio_rate1h) > (3 * 0.005) and (1 - sli:http_availability:ratio_rate6h) > (3 * 0.005)`                 | 15 m | `warning`  | "API error budget burning slowly — 3x rate" / "At current error rate, 30-day error budget will be exhausted in ~10 days."                                                                                                                                         |
+| `SLOBudgetExhausted` | `slo:error_budget_remaining:ratio <= 0 and sli:http_requests:count28d > 10000 and (1 - sli:http_availability:ratio_rate1d) > 0.005` | 5 m  | `critical` | "API error budget exhausted" / "The 28-day error budget for 99.5% availability SLO is fully consumed, and over 0.5% of API requests failed in the last day." It clears once a day has passed under the target, though the budget can stay below zero for 28 days. |
 
 Both burn alerts are `and`-joined across a short and a long window — the short window gives fast detection, the long window suppresses a single unlucky 30-second scrape from paging anyone. 14.4 × 0.005 = 7.2 % error rate is the fast threshold; 3 × 0.005 = 1.5 % is the slow one.
 

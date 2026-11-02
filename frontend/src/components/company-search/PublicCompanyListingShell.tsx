@@ -157,7 +157,7 @@ export default function PublicCompanyListingShell({
     }
   }, [filters, page, router, searchParams]);
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['public-companies', filters, page],
     queryFn: () => publicCompaniesService.search({ ...filters, page, limit: 20 }),
     placeholderData: (prev) => prev,
@@ -279,15 +279,27 @@ export default function PublicCompanyListingShell({
     setPage(1);
   }
 
+  // Back to the top, like the candidate jobs page: the next page can be much shorter (a
+  // guest's second page has 10 results), which would leave the visitor below the list.
+  function handlePageChange(next: number) {
+    setPage(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   const items = data?.items ?? [];
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
+  const totalMatching = data?.pagination.totalMatching;
   // Guests can only page through up to `cap` results before the soft-wall;
   // bound the numbered pages so we never offer pages past the guest cap.
   const pageSize = 20;
   const navigableTotal = cap ? Math.min(total, cap) : total;
   const totalPages = Math.ceil(navigableTotal / pageSize);
+  // A page past the end has nothing to show (an old link, or a guest's ?page=3): go to the
+  // last one that does.
+  const lastPage = Math.max(totalPages, 1);
+  if (data && !isPlaceholderData && page > lastPage) setPage(lastPage);
 
   const cards = items.flatMap((it, i) => {
     const arr: Array<{ kind: 'company'; data: typeof it } | { kind: 'inline-cta' }> = [
@@ -458,7 +470,7 @@ export default function PublicCompanyListingShell({
               </button>
             </div>
 
-            {isLoading && items.length === 0 ? (
+            {(isLoading || isPlaceholderData) && items.length === 0 ? (
               <div className="space-y-3">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <Skeleton key={i} className="h-28 w-full rounded-2xl" />
@@ -489,18 +501,27 @@ export default function PublicCompanyListingShell({
               </ul>
             )}
 
-            {loginRequired && <LoginToContinueBanner totalAvailable={total} shown={items.length} />}
+            {/* Soft-wall after 30 results for guests: on their last page. */}
+            {loginRequired && page >= totalPages && (
+              <LoginToContinueBanner
+                listing="companies"
+                totalAvailable={totalMatching ?? total}
+                shown={navigableTotal}
+              />
+            )}
             {isFetching && items.length > 0 && (
               <div className="mt-3 flex items-center justify-center gap-1 text-xs text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin" /> Refreshing…
               </div>
             )}
-            {!loginRequired && total > items.length && (
+            {/* Guests too, up to the cap. `loginRequired` can't decide this: the API sends it on
+                every page whenever more than the cap matched. */}
+            {totalPages > 1 && (
               <Pagination
                 className="mt-6"
                 currentPage={page}
                 totalPages={totalPages}
-                onPageChange={setPage}
+                onPageChange={handlePageChange}
                 totalItems={navigableTotal}
                 pageSize={pageSize}
               />

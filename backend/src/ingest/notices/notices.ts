@@ -21,6 +21,12 @@ import { companyUrl } from '../../services/indexnow.service';
 import { ingestItemsQueue, ingestNoticeQueue } from '../queues';
 import { ExternalCloseReason, applyToLiveJob, purgeRecords } from '../persist/lifecycle';
 import type { BounceReport } from './bounce-report';
+import {
+  boardHasLiveJob,
+  companyJobsPath,
+  linkBoardCompany,
+  linkBoardsToCompanies,
+} from './listing';
 import { approvedNoticeVersion } from './template';
 import { makeToken } from './tokens';
 import { notifyAdmins } from '../notify/admin';
@@ -32,7 +38,8 @@ import { notifyAdmins } from '../notify/admin';
  * Employers are listed until they opt out (owner decision, 23 Oct 2026).
  * Board states for public-API boards (R1, R6): CANDIDATE → (approved) →
  * ACTIVE, with the notice telling the employer it is listed and how to opt
- * out or consent; OPTED_OUT at any point; DEAD when the board disappears. A
+ * out or consent, sent once the first job is live so that its link shows them;
+ * OPTED_OUT at any point; DEAD when the board disappears. A
  * route or source can still set a notice period, and then the board waits in
  * NOTICE_PERIOD from the send until it ends. The notice goes to the
  * employer's careers or HR contact, else careers@{domain}; on a bounce a
@@ -199,6 +206,8 @@ export async function noticeVars(
     boardKey: string;
     lastIndiaCount: number | null;
     careersUrl: string | null;
+    companyId: string | null;
+    postsForOthers: boolean;
     source: { displayName: string; kind?: JobSourceKind };
   },
   token: string
@@ -206,22 +215,17 @@ export async function noticeVars(
   const policyDays = await noticeDays(board.id);
   const base = (env.FRONTEND_URL ?? 'https://hireadda.in').replace(/\/$/, '');
   const companyName = board.displayName ?? board.boardKey;
-  // Where the employer sees its listings: its company page once one exists.
-  const company = await prisma.jobSourceBoard
-    .findUnique({
-      where: { id: board.id },
-      select: { company: { select: { slug: true, publicSearchable: true } } },
-    })
-    .then((b) => b?.company ?? null);
+  // Where the employer sees its listings. Only a board with no company page has no
+  // better address: one still in its notice period, or one posting for other employers.
+  const jobsPath = await companyJobsPath(board);
   return {
     company_name: companyName,
     source_name: noticeSourceName(board),
     india_jobs: String(board.lastIndiaCount ?? 0),
     careers_url: board.careersUrl ?? '',
-    listing_url:
-      company?.slug && company.publicSearchable
-        ? `${base}/companies/${company.slug}`
-        : `${base}/jobs?q=${encodeURIComponent(companyName)}`,
+    listing_url: jobsPath
+      ? `${base}${jobsPath}`
+      : `${base}/jobs?q=${encodeURIComponent(companyName)}`,
     go_live_date: longDate(new Date(Date.now() + policyDays * 86_400_000)),
     notice_days: String(policyDays),
     opt_out_url: `${base}/employers/notice/${token}?choice=opt-out`,
@@ -246,6 +250,24 @@ export async function noticeDays(boardId: string): Promise<number> {
   return policy.boards.noticePeriodDays;
 }
 
+/**
+ * Whether a board's notice can go. It says the employer's roles are listed and links
+ * to them, so it waits until they are: a board that lists nothing, for want of India
+ * jobs, sends nothing. A board in a notice period lists nothing until the notice has
+ * run its course, so its notice goes first.
+ */
+async function noticeCanGo(boardId: string): Promise<boolean> {
+  const board = await prisma.jobSourceBoard.findUnique({
+    where: { id: boardId },
+    select: { id: true, status: true, companyId: true, postsForOthers: true },
+  });
+  if (!board) return false;
+  if (board.status === JobBoardStatus.NOTICE_PERIOD) return true;
+  if (board.status !== JobBoardStatus.ACTIVE) return false;
+  if (!(await boardHasLiveJob(board.id))) return false;
+  return board.postsForOthers || Boolean(await companyJobsPath(board));
+}
+
 /** Send a queued notice (the ingest-notice worker). */
 export async function sendNotice(noticeId: string): Promise<void> {
   const notice = await prisma.employerNotice.findUnique({ where: { id: noticeId } });
@@ -254,6 +276,21 @@ export async function sendNotice(noticeId: string): Promise<void> {
   if (!approved) {
     // Waits for counsel's approval; the board stays in its notice period, unstarted.
     logger.info(`Notice ${noticeId} waits: the template isn't counsel-approved`);
+    return;
+  }
+  if (!(await noticeCanGo(notice.boardId))) {
+    const noted = await prisma.employerNoticeEvent.count({
+      where: { noticeId: notice.id, type: 'NOTE' },
+    });
+    if (noted === 0) {
+      await addEvent({
+        noticeId: notice.id,
+        boardId: notice.boardId,
+        type: 'NOTE',
+        channel: 'SYSTEM',
+        reason: 'Waits until the first job is listed: the notice links to it',
+      });
+    }
     return;
   }
   const { rendered } = await renderNotice(noticeId);
@@ -449,18 +486,20 @@ async function alertNoticeBounces(): Promise<number> {
 }
 
 /**
- * Every 15 minutes: notices accepted 48 hours ago without a bounce count as
- * delivered; boards whose notice period ended (and whose notice didn't
- * bounce) go ACTIVE; pending notices whose template is now approved are sent;
- * and any new bounces bring one alert.
+ * Every 15 minutes: boards with job records learn their company; notices accepted
+ * 48 hours ago without a bounce count as delivered; boards whose notice period ended
+ * (and whose notice didn't bounce) go ACTIVE; pending notices that can now go are
+ * sent; and any new bounces bring one alert.
  */
 export async function processNoticePeriods(): Promise<{
+  linked: number;
   delivered: number;
   live: number;
   queued: number;
   bounced: number;
 }> {
   const now = new Date();
+  const linked = await linkBoardsToCompanies();
   const delivered = await prisma.employerNotice.updateMany({
     where: {
       status: EmployerNoticeStatus.SENT,
@@ -499,9 +538,11 @@ export async function processNoticePeriods(): Promise<{
     });
     live++;
   }
-  // Pending notices go out once the template is approved. While the queue is
-  // still working through a batch (it sends gradually) they are in it already,
-  // and adding them again would spend its rate on duplicates.
+  // Pending notices go out once the template is approved and the board has a live
+  // job. While the queue is still working through a batch (it sends gradually) they
+  // are in it already, and adding them again would spend its rate on duplicates.
+  // Only those that can go are picked: boards that never list anything mustn't
+  // crowd them out of the batch.
   let queued = 0;
   const backlog = await ingestNoticeQueue.getJobCounts(
     'waiting',
@@ -512,7 +553,19 @@ export async function processNoticePeriods(): Promise<{
   const draining = Object.values(backlog).some((n) => n > 0);
   if (!draining && (await approvedNoticeVersion())) {
     const pending = await prisma.employerNotice.findMany({
-      where: { status: EmployerNoticeStatus.PENDING },
+      where: {
+        status: EmployerNoticeStatus.PENDING,
+        board: {
+          OR: [
+            { status: JobBoardStatus.NOTICE_PERIOD },
+            {
+              status: JobBoardStatus.ACTIVE,
+              links: { some: { state: ExternalJobState.ACTIVE, jobPostId: { not: null } } },
+            },
+          ],
+        },
+      },
+      orderBy: { createdAt: 'asc' },
       select: { id: true },
       take: 500,
     });
@@ -525,7 +578,7 @@ export async function processNoticePeriods(): Promise<{
       queued++;
     }
   }
-  return { delivered: delivered.count, live, queued, bounced: await alertNoticeBounces() };
+  return { linked, delivered: delivered.count, live, queued, bounced: await alertNoticeBounces() };
 }
 
 /** Block an employer across every source: by its domain, or by its name when it has none. */
@@ -605,6 +658,25 @@ async function unblockCompany(companyId: string): Promise<void> {
   });
 }
 
+/** A company page the engine created and nobody has claimed: an opt-out can take it away. */
+const UNCLAIMED_EMPLOYER = {
+  origin: CompanyOrigin.EXTERNAL,
+  claimStatus: CompanyClaimStatus.UNCLAIMED,
+  userId: null,
+} satisfies Prisma.CompanyProfileWhereInput;
+
+/** An opted-out company's logo and cover go too. Failing to delete them can't stop the opt-out. */
+async function clearOptedOutImages(companyIds: string[], actorId?: string | null): Promise<void> {
+  try {
+    const { clearCompanyBranding } = await import('../companies/branding');
+    await clearCompanyBranding(companyIds, 'opt-out', actorId ?? null);
+  } catch (err) {
+    logger.warn('Opted-out companies kept their images', {
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+}
+
 /**
  * An opted-out employer's unclaimed company pages leave the site, the
  * directory and search engines. A registered employer's own profile is
@@ -614,9 +686,7 @@ async function hideOptedOutCompanies(where: Prisma.CompanyProfileWhereInput): Pr
   const rows = await prisma.companyProfile.findMany({
     where: {
       AND: [where],
-      origin: CompanyOrigin.EXTERNAL,
-      claimStatus: CompanyClaimStatus.UNCLAIMED,
-      userId: null,
+      ...UNCLAIMED_EMPLOYER,
       publicSearchable: true,
     },
     select: { id: true, slug: true, seoIndexable: true },
@@ -635,20 +705,19 @@ async function hideOptedOutCompanies(where: Prisma.CompanyProfileWhereInput): Pr
   return rows.length;
 }
 
-/** The employer opts a board out: purge its jobs, hide its company page and block it everywhere. */
-export async function optOutBoard(args: {
-  boardId: string;
+interface OptOutArgs {
   channel: NoticeChannel;
   actorId?: string | null;
   reason?: string | null;
   evidence?: Record<string, unknown> | null;
   noticeId?: string | null;
-}): Promise<void> {
-  const board = await prisma.jobSourceBoard.findUnique({ where: { id: args.boardId } });
-  if (!board) throw new AppError('Board not found', 404);
+}
+
+/** A board stops for good: it isn't read again, and a notice still waiting won't go. */
+async function closeBoard(boardId: string, args: OptOutArgs): Promise<void> {
   const now = new Date();
   await prisma.jobSourceBoard.update({
-    where: { id: board.id },
+    where: { id: boardId },
     data: {
       status: JobBoardStatus.OPTED_OUT,
       optedOutAt: now,
@@ -662,9 +731,13 @@ export async function optOutBoard(args: {
       data: { status: EmployerNoticeStatus.OPTED_OUT, optedOutAt: now },
     });
   }
+  await prisma.employerNotice.updateMany({
+    where: { boardId, status: EmployerNoticeStatus.PENDING },
+    data: { status: EmployerNoticeStatus.SUPERSEDED },
+  });
   await addEvent({
     noticeId: args.noticeId,
-    boardId: board.id,
+    boardId,
     type:
       args.channel === 'CONSOLE'
         ? EmployerNoticeEventType.MANUAL_OPT_OUT
@@ -674,6 +747,42 @@ export async function optOutBoard(args: {
     reason: args.reason,
     evidence: args.evidence,
   });
+}
+
+/**
+ * The employer's other boards: on its unclaimed company page or on its domain. One
+ * it connected itself stays, and a board that merely has a few of its jobs is not
+ * its board, so job records don't count here.
+ */
+async function otherBoardsOfEmployer(
+  board: { id: string; primaryDomain: string | null },
+  unclaimedCompanyId: string | null
+): Promise<Array<{ id: string; primaryDomain: string | null }>> {
+  const sameEmployer: Prisma.JobSourceBoardWhereInput[] = [];
+  if (unclaimedCompanyId) sameEmployer.push({ companyId: unclaimedCompanyId });
+  if (board.primaryDomain) sameEmployer.push({ primaryDomain: board.primaryDomain });
+  if (sameEmployer.length === 0) return [];
+  return prisma.jobSourceBoard.findMany({
+    where: {
+      id: { not: board.id },
+      status: { notIn: [JobBoardStatus.OPTED_OUT, JobBoardStatus.DEAD] },
+      connectedBy: null,
+      OR: sameEmployer,
+    },
+    select: { id: true, primaryDomain: true },
+  });
+}
+
+/**
+ * The employer opts a board out: purge its jobs, hide its company page and delete
+ * that page's images, block it everywhere, and stop reading its other boards.
+ */
+export async function optOutBoard(args: OptOutArgs & { boardId: string }): Promise<void> {
+  const board = await prisma.jobSourceBoard.findUnique({ where: { id: args.boardId } });
+  if (!board) throw new AppError('Board not found', 404);
+  // Read before the purge below takes the records it is learned from.
+  const companyId = await linkBoardCompany(board);
+  await closeBoard(board.id, args);
   let blocked = 0;
   if (board.primaryDomain) {
     await blockEmployer(board.primaryDomain, args.channel, args.actorId);
@@ -685,23 +794,40 @@ export async function optOutBoard(args: {
     args.actorId
   );
   let hidden = 0;
-  if (board.companyId) {
-    hidden = await hideOptedOutCompanies({ id: board.companyId });
+  let unclaimedCompanyId: string | null = null;
+  if (companyId) {
+    hidden = await hideOptedOutCompanies({ id: companyId });
     // The same employer through any other source: an unclaimed company's
     // jobs go with its page.
     if (hidden || board.primaryDomain) {
-      purged += await purgeRecords(
-        { companyId: board.companyId },
-        ExternalCloseReason.OPTED_OUT,
-        args.actorId
-      );
+      purged += await purgeRecords({ companyId }, ExternalCloseReason.OPTED_OUT, args.actorId);
     }
-    blocked += await blockCompany(board.companyId, args.channel, args.actorId);
+    blocked += await blockCompany(companyId, args.channel, args.actorId);
+    const unclaimed = await prisma.companyProfile.count({
+      where: { id: companyId, ...UNCLAIMED_EMPLOYER },
+    });
+    if (unclaimed > 0) {
+      unclaimedCompanyId = companyId;
+      await clearOptedOutImages([companyId], args.actorId);
+    }
+  }
+  const others = await otherBoardsOfEmployer(board, unclaimedCompanyId);
+  for (const other of others) {
+    await closeBoard(other.id, { ...args, noticeId: null });
+    if (other.primaryDomain && other.primaryDomain !== board.primaryDomain) {
+      await blockEmployer(other.primaryDomain, args.channel, args.actorId);
+      blocked++;
+    }
+    purged += await purgeRecords(
+      { boardId: other.id },
+      ExternalCloseReason.OPTED_OUT,
+      args.actorId
+    );
   }
   await notifyAdmins({
     kind: 'OPT_OUT',
     title: `${board.displayName ?? board.boardKey} opted out`,
-    message: `${purged} record(s) purged${hidden ? ' and its company page hidden' : ''}${blocked ? '; the employer is blocked across every source' : ''}.`,
+    message: `${purged} record(s) purged${hidden ? ' and its company page hidden' : ''}${others.length ? `, ${others.length} other board(s) stopped` : ''}${blocked ? '; the employer is blocked across every source' : ''}.`,
     link: `/super-admin/external-jobs/notices?boardId=${board.id}`,
   });
 }
@@ -733,6 +859,12 @@ export async function optOutEmployer(args: {
       })
     : [];
   for (const board of boards) {
+    // Opting out one board stops the employer's others, which may be later in this list.
+    const current = await prisma.jobSourceBoard.findUnique({
+      where: { id: board.id },
+      select: { status: true },
+    });
+    if (current?.status === JobBoardStatus.OPTED_OUT) continue;
     await optOutBoard({
       boardId: board.id,
       channel: args.channel,
@@ -751,12 +883,7 @@ export async function optOutEmployer(args: {
   }
   const companies = match.length
     ? await prisma.companyProfile.findMany({
-        where: {
-          origin: CompanyOrigin.EXTERNAL,
-          claimStatus: CompanyClaimStatus.UNCLAIMED,
-          userId: null,
-          OR: match,
-        },
+        where: { ...UNCLAIMED_EMPLOYER, OR: match },
         select: { id: true, companyName: true },
       })
     : [];
@@ -769,13 +896,7 @@ export async function optOutEmployer(args: {
       args.actorId
     );
     await hideOptedOutCompanies({ id: { in: ids } });
-    // Their logos and covers go too (companies/branding.ts).
-    const { clearCompanyBranding } = await import('../companies/branding');
-    await clearCompanyBranding(ids, 'opt-out', args.actorId ?? null).catch((err) =>
-      logger.warn('Opted-out companies kept their images', {
-        err: err instanceof Error ? err.message : err,
-      })
-    );
+    await clearOptedOutImages(ids, args.actorId);
     for (const c of companies) await blockCompany(c.id, args.channel, args.actorId);
     if (boards.length === 0) {
       const more = companies.length > 1 ? ` and ${companies.length - 1} more` : '';

@@ -179,18 +179,23 @@ spec:
 
         # Budget exhausted: error budget is at or below 0%. Below ~10k requests
         # in 28 days a few errors would "exhaust" it, so it waits for traffic.
+        # And only while the last day is over target too: an incident stays in the
+        # 28-day window long after it ends, and this stayed on for weeks with nothing
+        # wrong (2 Nov 2026). The SLO dashboard keeps showing the budget itself.
         - alert: SLOBudgetExhausted
           expr: |
             slo:error_budget_remaining:ratio <= 0
             and on ()
             sli:http_requests:count28d > 10000
+            and on ()
+            (1 - sli:http_availability:ratio_rate1d) > 0.005
           for: 5m
           labels:
             severity: critical
             team: backend
           annotations:
             summary: 'API error budget exhausted'
-            description: 'The 28-day error budget for the 99.5% availability SLO is fully consumed. Freeze risky releases until it recovers.'
+            description: 'The 28-day error budget for the 99.5% availability SLO is fully consumed, and over 0.5% of API requests failed in the last day. Freeze risky releases until it recovers.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#slobudgetexhausted'
 
         # Latency objective: 95% of requests within 500 ms. The last 5 minutes
