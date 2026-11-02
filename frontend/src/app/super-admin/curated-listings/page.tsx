@@ -731,11 +731,14 @@ function CuratedFormModal({ initial, isEdit, onClose, onSubmit, submitting }: Fo
               setPresetText(e.target.value);
               setPresetError(null);
             }}
-            placeholder='{ "category": "it-software" }'
+            placeholder='{ "functionalArea": ["IT_SOFTWARE", "IT_HARDWARE"] }'
           />
           {presetError && <p className="mt-1 text-xs text-[var(--error)]">{presetError}</p>}
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Drop-in shape for the search-API filter blob (e.g. `{`{ "category": "it-software" }`}`).
+            What the page shows, and what its count on any card says. Jobs: functionalArea, titles
+            (whole words in a job title), anyOf, titlesNot, experienceLevel, workMode, jobType and
+            more. Companies: companyType, industries, jobAreas, minOpenJobs, hasOpenJobs and more.
+            Use noData: true when nothing can match yet.
           </p>
         </label>
 

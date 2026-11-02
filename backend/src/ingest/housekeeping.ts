@@ -77,6 +77,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'page-one-audit', pattern: '45 4 * * 1' },
   // Hourly: logos and covers for unclaimed companies not branded yet, or due a check
   { name: 'company-branding', pattern: '50 * * * *' },
+  // Only does anything after a functional-area rule changes, then a batch at a time
+  { name: 'reclassify-areas', pattern: '*/5 * * * *' },
 ];
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
@@ -155,6 +157,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       if (!allowed.ok) return { checked: 0, skipped: allowed.reason };
       const { brandDueCompanies } = await import('./companies/branding');
       return brandDueCompanies();
+    }
+    case 'reclassify-areas': {
+      const { reclassifyAreas } = await import('./pipeline/reclassify');
+      return reclassifyAreas();
     }
     case 'dead-link-sample':
       return sampleDeadLinks();

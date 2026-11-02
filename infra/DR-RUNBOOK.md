@@ -9,7 +9,7 @@
 | Redis              | K3s StatefulSet      | VPS      | Not critical (cache, rebuilds on startup) |
 | OpenSearch         | K3s StatefulSet      | VPS      | Snapshot CronJob (daily 3AM) + Velero     |
 | Mail Server        | Docker Compose       | VPS      | Docker volumes (manual)                   |
-| Kafka              | Managed (Aiven)      | External | Aiven handles                             |
+| Kafka              | K3s StatefulSet      | VPS      | None on purpose (events kept in Postgres) |
 | DNS                | Cloudflare/Registrar | External | Export zone file                          |
 
 ---
@@ -192,9 +192,8 @@ Run monthly:
 
 ## Contacts
 
-| Role          | Contact                 |
-| ------------- | ----------------------- |
-| VPS Provider  | Hostinger support panel |
-| Domain/DNS    | Registrar admin panel   |
-| Kafka (Aiven) | Aiven console           |
-| On-call       | TBD                     |
+| Role         | Contact                 |
+| ------------ | ----------------------- |
+| VPS Provider | Hostinger support panel |
+| Domain/DNS   | Registrar admin panel   |
+| On-call      | TBD                     |

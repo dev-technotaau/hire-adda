@@ -4,6 +4,7 @@
  *   GET /public/company-categories/stats
  *   GET /public/companies/featured
  *   GET /public/role-counts?roles=role1,role2,...
+ *   GET /public/jobs/industries, GET /public/companies/industries
  */
 import type { Request, Response, NextFunction } from 'express';
 import {
@@ -11,6 +12,8 @@ import {
   listFeaturedCompanies,
   countJobsForRoles,
   getSitemapLastmods,
+  listCompanyIndustries,
+  listJobIndustries,
 } from '../services/public-stats.service';
 
 export const companyCategoryStats = async (
@@ -21,6 +24,32 @@ export const companyCategoryStats = async (
   try {
     const items = await listCompanyCategoryStats();
     res.status(200).json({ status: 'success', data: { items } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** What the /jobs and /candidate/jobs Industry filters offer. */
+export const jobIndustries = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.status(200).json({ status: 'success', data: { items: await listJobIndustries() } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** What the /companies Industry filter offers. */
+export const companyIndustries = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.status(200).json({ status: 'success', data: { items: await listCompanyIndustries() } });
   } catch (err) {
     next(err);
   }

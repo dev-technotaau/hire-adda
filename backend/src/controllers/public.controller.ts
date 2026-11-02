@@ -62,6 +62,9 @@ function toIsoDate(v: unknown): string | undefined {
 function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
   return {
     query: typeof q.q === 'string' ? q.q : undefined,
+    curated: typeof q.curated === 'string' ? q.curated : undefined,
+    role: typeof q.role === 'string' ? q.role : undefined,
+    title: typeof q.title === 'string' ? q.title : undefined,
     skills: typeof q.skills === 'string' ? q.skills : undefined,
     designation: typeof q.designation === 'string' ? q.designation : undefined,
     cities: typeof q.cities === 'string' ? q.cities : undefined,
@@ -70,6 +73,9 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
     experienceMax: toInt(q.experienceMax),
     workMode: typeof q.workMode === 'string' ? q.workMode : undefined,
     jobType: typeof q.jobType === 'string' ? q.jobType : undefined,
+    experienceLevel: typeof q.experienceLevel === 'string' ? q.experienceLevel : undefined,
+    educationRequired: typeof q.educationRequired === 'string' ? q.educationRequired : undefined,
+    companyType: typeof q.companyType === 'string' ? q.companyType : undefined,
     industry: typeof q.industry === 'string' ? q.industry : undefined,
     department: typeof q.department === 'string' ? q.department : undefined,
     category: typeof q.category === 'string' ? q.category : undefined,
@@ -180,11 +186,13 @@ export const searchCompanies = async (req: Request, res: Response, next: NextFun
     const q = req.query;
     const result = await searchPublicCompanies({
       query: typeof q.q === 'string' ? q.q : undefined,
+      curated: typeof q.curated === 'string' ? q.curated : undefined,
       industry: typeof q.industry === 'string' ? q.industry : undefined,
       location: typeof q.location === 'string' ? q.location : undefined,
       city: typeof q.city === 'string' ? q.city : undefined,
       cities: typeof q.cities === 'string' ? q.cities : undefined,
       size: typeof q.size === 'string' ? q.size : undefined,
+      companyType: typeof q.companyType === 'string' ? q.companyType : undefined,
       category: typeof q.category === 'string' ? q.category : undefined,
       isVerified: q.isVerified === 'true',
       hasOpenJobs: q.hasOpenJobs === 'true',

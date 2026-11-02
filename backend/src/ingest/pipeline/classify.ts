@@ -45,6 +45,42 @@ const EDUCATION_WORDS: Array<[RegExp, EducationLevel]> = [
   [/\b(10th|x\b|ssc|matric(ulation)?)\b/i, EducationLevel.TENTH],
 ];
 
+/**
+ * The functional area, from the job's own title first: a source's labels are
+ * often its org chart ("Product Development" over a bank's sales role), and a
+ * title says what the job is. A rule may also match the source's category,
+ * department or team when the title names nothing.
+ */
+function matchArea(
+  mapping: MappingEngine,
+  input: {
+    title: string;
+    category?: string | null;
+    department?: string | null;
+    team?: string | null;
+  }
+) {
+  return mapping.matchAny('functionalArea', [
+    input.title,
+    input.category,
+    input.department,
+    input.team,
+  ]);
+}
+
+/** The area alone, for records already normalised (pipeline/reclassify.ts). */
+export function functionalAreaOf(
+  mapping: MappingEngine,
+  input: {
+    title: string;
+    category?: string | null;
+    department?: string | null;
+    team?: string | null;
+  }
+): FunctionalArea | null {
+  return enumFrom<FunctionalArea>(AREAS, matchArea(mapping, input)?.target.functionalArea);
+}
+
 export function classify(
   mapping: MappingEngine,
   input: {
@@ -118,13 +154,7 @@ export function classify(
         : (EDUCATION_WORDS.find(([re]) => re.test(input.educationText ?? ''))?.[1] ?? null);
   }
 
-  // Functional area: the first of category, department, team, title a rule maps.
-  const areaHit = mapping.matchAny('functionalArea', [
-    input.category,
-    input.department,
-    input.team,
-    input.title,
-  ]);
+  const areaHit = matchArea(mapping, input);
   const functionalArea = enumFrom<FunctionalArea>(AREAS, areaHit?.target.functionalArea);
   if (!functionalArea) {
     const raw = input.category ?? input.department ?? input.team;

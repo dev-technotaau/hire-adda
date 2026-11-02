@@ -5,14 +5,20 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import { displayName } from '@/lib/job-slug-resolver';
+import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchCuratedCounts, fetchCuratedListing } from '@/services/curated.service';
 
 export const revalidate = 300;
 
-const titleCase = (s: string) =>
-  s
-    .split('-')
-    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(' ');
+/** The page's listing in the database, by its address. */
+const listingSlug = (cat: string) => `companies-${cat.toLowerCase()}`;
+
+/** The heading: the listing's own where it has one, else one from the address. */
+async function pageHeading(cat: string): Promise<string> {
+  const row = await fetchCuratedListing(listingSlug(cat));
+  return row?.heroH1 || `${displayName(cat)} Companies`;
+}
 
 export async function generateMetadata({
   params,
@@ -20,11 +26,17 @@ export async function generateMetadata({
   params: Promise<{ cat: string }>;
 }): Promise<Metadata> {
   const { cat } = await params;
-  const label = titleCase(cat);
+  const slug = listingSlug(cat);
+  const [heading, { counts, allCompanies }] = await Promise.all([
+    pageHeading(cat),
+    fetchCuratedCounts([slug]),
+  ]);
   return buildMetadata({
-    title: `${label} Companies`,
-    description: `Browse ${label} companies hiring in India. Verified employers, open roles, and culture insights — all in one place on Hire Adda.`,
+    title: heading,
+    description: `Browse ${heading} hiring in India on Hire Adda, with their open roles and company profiles.`,
     url: `/companies/category/${cat}`,
+    // Thin, or nearly every company under another name: out of the index and the sitemap.
+    noindex: !landingWorthIndexing(counts[slug] ?? null, allCompanies),
   });
 }
 
@@ -34,19 +46,19 @@ export default async function CompanyCategoryPage({
   params: Promise<{ cat: string }>;
 }) {
   const { cat } = await params;
-  const label = titleCase(cat);
+  const heading = await pageHeading(cat);
 
   const jsonLd = graph(
     collectionPageSchema({
       url: `/companies/category/${cat}`,
-      name: `${label} Companies — Hire Adda`,
-      description: `Discover verified ${label} companies hiring in India.`,
+      name: `${heading} — Hire Adda`,
+      description: `${heading} hiring in India.`,
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     breadcrumbSchema([
       { name: 'Home', url: '/' },
       { name: 'Companies', url: '/companies' },
-      { name: label, url: `/companies/category/${cat}` },
+      { name: heading, url: `/companies/category/${cat}` },
     ]),
   );
 
@@ -54,17 +66,17 @@ export default async function CompanyCategoryPage({
     <PublicLayout>
       <JsonLd id="jsonld-companies-category" data={jsonLd} />
       <PublicCompanyListingShell
-        initialFilters={{ category: label }}
-        heroH1={`${label} Companies`}
-        heroSubtitle={`Verified ${label} employers hiring across India`}
-        seoIntro={`Hire Adda lists ${label} companies actively hiring across India. Browse open jobs, view culture and benefits, and apply with one click — all free for candidates. Filter by location and company size to narrow results.`}
+        initialFilters={{ curated: listingSlug(cat) }}
+        heroH1={heading}
+        heroSubtitle="Companies hiring across India"
+        seoIntro={`Hire Adda lists ${heading} hiring across India. Browse their open jobs and company profiles, and apply for free. Filter by location and company size to narrow the results.`}
       />
 
       {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}
       <div className="border-t border-[var(--border)] bg-white">
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
           <Breadcrumbs
-            items={[{ name: 'Companies', href: '/companies' }, { name: label }]}
+            items={[{ name: 'Companies', href: '/companies' }, { name: heading }]}
             withSchema={false}
           />
         </div>

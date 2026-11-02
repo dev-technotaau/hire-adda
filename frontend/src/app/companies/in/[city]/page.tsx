@@ -5,14 +5,9 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import { displayName } from '@/lib/job-slug-resolver';
 
 export const revalidate = 300;
-
-const titleCase = (s: string) =>
-  s
-    .split('-')
-    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(' ');
 
 export async function generateMetadata({
   params,
@@ -20,7 +15,7 @@ export async function generateMetadata({
   params: Promise<{ city: string }>;
 }): Promise<Metadata> {
   const { city } = await params;
-  const label = titleCase(city);
+  const label = displayName(city);
   return buildMetadata({
     title: `Companies in ${label}`,
     description: `Browse verified companies hiring in ${label}. Filter by industry and size, view open roles, culture, and benefits — all on Hire Adda.`,
@@ -30,7 +25,7 @@ export async function generateMetadata({
 
 export default async function CompanyByCityPage({ params }: { params: Promise<{ city: string }> }) {
   const { city } = await params;
-  const label = titleCase(city);
+  const label = displayName(city);
 
   const jsonLd = graph(
     collectionPageSchema({

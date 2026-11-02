@@ -648,21 +648,23 @@ export default function AdminLoginPage() {
               </AnimatePresence>
             </form>
 
-            {/* Passkey Login */}
-            <div className="mt-4">
-              <Divider label="OR" className="my-4" />
-              <Button
-                type="button"
-                variant="outline"
-                fullWidth
-                onClick={handlePasskeyLogin}
-                isLoading={passkeyLoading}
-                tooltip="Authenticate using your registered passkey"
-              >
-                <Fingerprint className="mr-2 h-4 w-4" />
-                Sign in with Passkey
-              </Button>
-            </div>
+            {/* Passkey Login. Not on the code steps: a passkey would only lead back to the code. */}
+            {step !== 'mfa' && step !== 'mfa-recovery' && (
+              <div className="mt-4">
+                <Divider label="OR" className="my-4" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  fullWidth
+                  onClick={handlePasskeyLogin}
+                  isLoading={passkeyLoading}
+                  tooltip="Authenticate using your registered passkey"
+                >
+                  <Fingerprint className="mr-2 h-4 w-4" />
+                  Sign in with Passkey
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </main>

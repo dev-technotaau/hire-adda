@@ -487,6 +487,8 @@ services:
       - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
       - KAFKA_NUM_PARTITIONS=3
       - KAFKA_DEFAULT_REPLICATION_FACTOR=1
+      # On the kafka_data volume below. Unset, data stays in /tmp inside the container.
+      - KAFKA_LOG_DIRS=/var/lib/kafka/data
       # Log retention
       - KAFKA_LOG_RETENTION_HOURS=168
       - KAFKA_LOG_RETENTION_BYTES=5368709120

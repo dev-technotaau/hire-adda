@@ -239,9 +239,17 @@ const CURATED_PRESETS = new Set([
   'internship',
   'contract',
   'freelance',
+  'fresher-jobs',
+  'mnc-jobs',
+  'remote-jobs',
+  'women-jobs',
 ]);
 
 const CITY_PREFIX = /^in-([a-z0-9-]+)$/;
+// An 8-letter city ("sales-jobs-in-gurugram") reads like a job's short id, but a job's
+// address has its id after the title's own words.
+const ENDS_IN_CITY =
+  /(?:-(?:jobs|vacancies|careers|openings|recruitment)-in-|^hiring-.+-in-|-recruitment-)[a-z]{8}$/;
 const ROLE_CITY_REGEX =
   /^(?:(top|best|hiring)-)?(.+?)-(?:jobs|vacancies|careers|openings|recruitment)-in-(.+)$/;
 // "hiring-{role}-in-{city}" — no "jobs" word. Matches AFTER ROLE_CITY_REGEX
@@ -262,7 +270,7 @@ export function parseJobSearchSlug(segments: string[]): JobSearchSlugMatch {
   const joined = segments.join('/').toLowerCase();
 
   // 1. Job detail — single segment ending in 8-char shortid.
-  if (segments.length === 1) {
+  if (segments.length === 1 && !ENDS_IN_CITY.test(first)) {
     const sid = extractJobSlugShortId(first);
     if (sid) return { kind: 'detail', shortId: sid };
   }

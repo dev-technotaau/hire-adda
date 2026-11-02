@@ -47,6 +47,7 @@ import AutoSuggest, {
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import AdvancedFilters, {
   ActiveFilterTags,
+  withOptions,
   type FilterSection,
 } from '@/components/ui/AdvancedFilters';
 import RadiusSlider from '@/components/jobs/RadiusSlider';
@@ -93,6 +94,10 @@ interface Props {
 
 const FILTER_KEYS = [
   'q',
+  // What a landing page shows (its address says so; these only arrive here from old links)
+  'curated',
+  'role',
+  'title',
   'location',
   'cities',
   'skills',
@@ -130,24 +135,50 @@ const DATE_POSTED_OPTIONS = [
 ];
 
 const FILTER_SECTIONS: FilterSection[] = [
-  { key: 'workMode', label: 'Work Mode', type: 'multiselect', options: WORK_MODE_LABELS },
-  { key: 'jobType', label: 'Job Type', type: 'multiselect', options: JOB_TYPE_LABELS },
+  {
+    key: 'workMode',
+    label: 'Work Mode',
+    type: 'multiselect',
+    options: WORK_MODE_LABELS,
+    anyOfOnly: true,
+  },
+  {
+    key: 'jobType',
+    label: 'Job Type',
+    type: 'multiselect',
+    options: JOB_TYPE_LABELS,
+    anyOfOnly: true,
+  },
   {
     key: 'experienceLevel',
     label: 'Experience Level',
     type: 'multiselect',
     options: EXPERIENCE_LEVEL_LABELS,
+    anyOfOnly: true,
   },
   { key: 'salary', label: 'Salary Range', type: 'range', rangePrefix: '₹' },
-  { key: 'companyType', label: 'Company Type', type: 'multiselect', options: COMPANY_TYPE_LABELS },
-  { key: 'industry', label: 'Industry', type: 'multiselect' },
+  {
+    key: 'companyType',
+    label: 'Company Type',
+    type: 'multiselect',
+    options: COMPANY_TYPE_LABELS,
+    anyOfOnly: true,
+  },
+  { key: 'industry', label: 'Industry', type: 'multiselect', anyOfOnly: true },
   {
     key: 'educationRequired',
     label: 'Education',
     type: 'multiselect',
     options: EDUCATION_LEVEL_LABELS,
+    anyOfOnly: true,
   },
-  { key: 'shiftType', label: 'Shift Type', type: 'multiselect', options: SHIFT_TYPE_LABELS },
+  {
+    key: 'shiftType',
+    label: 'Shift Type',
+    type: 'multiselect',
+    options: SHIFT_TYPE_LABELS,
+    anyOfOnly: true,
+  },
   // Jobs that take applications here, not on another site (task 2.8).
   {
     key: 'easyApply',
@@ -166,10 +197,15 @@ function paramsToFilters(sp: URLSearchParams): Record<string, string> {
   return filters;
 }
 
-function filtersToParams(filters: Record<string, string>, page: number): URLSearchParams {
+/** The address's query: what the visitor chose, not what the landing page already says. */
+function filtersToParams(
+  filters: Record<string, string>,
+  page: number,
+  initialFilters?: Record<string, string>,
+): URLSearchParams {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(filters)) {
-    if (v && v !== '') sp.set(k, v);
+    if (v && v !== '' && initialFilters?.[k] !== v) sp.set(k, v);
   }
   if (page > 1) sp.set('page', String(page));
   return sp;
@@ -210,13 +246,13 @@ export default function PublicJobListingShell({
 
   // Sync filters → URL (replaceState — no history pollution).
   useEffect(() => {
-    const sp = filtersToParams(filters, page);
+    const sp = filtersToParams(filters, page, initialFilters);
     const next = sp.toString();
     const current = searchParams?.toString() ?? '';
     if (next !== current) {
       router.replace(next ? `?${next}` : '?', { scroll: false });
     }
-  }, [filters, page, router, searchParams]);
+  }, [filters, page, router, searchParams, initialFilters]);
 
   // Server query — drives the results list.
   const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
@@ -229,6 +265,16 @@ export default function PublicJobListingShell({
       }),
     placeholderData: (prev) => prev,
   });
+
+  const { data: industries } = useQuery({
+    queryKey: ['public-job-industries'],
+    queryFn: () => publicJobsService.industries(),
+    staleTime: 10 * 60 * 1000,
+  });
+  const filterSections = useMemo(
+    () => withOptions(FILTER_SECTIONS, 'industry', industries),
+    [industries],
+  );
 
   // History recording moved into the keyword handlers (`handleKeywordSearch`
   // + `handleKeywordSelect`) so the chip carousel only gathers searches
@@ -584,7 +630,7 @@ export default function PublicJobListingShell({
           {activeFilterCount > 0 && (
             <ActiveFilterTags
               className="mt-3"
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}
@@ -622,7 +668,7 @@ export default function PublicJobListingShell({
               )}
             </div>
             <AdvancedFilters
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}
@@ -772,7 +818,7 @@ export default function PublicJobListingShell({
               </button>
             </div>
             <AdvancedFilters
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}

@@ -24,6 +24,13 @@ export interface FilterSection {
   type: 'select' | 'multiselect' | 'range' | 'checkbox' | 'radio';
   /** Options (for select, multiselect, checkbox, radio) */
   options?: Record<string, string>;
+  /**
+   * Multiselect only: each result holds one value of this, so several picks can
+   * only mean "any of". No "all of / any of" switch, which would offer an empty
+   * list. Only `|` joins these picks, as a value may hold a comma
+   * ("Health, Wellness and Fitness").
+   */
+  anyOfOnly?: boolean;
   /** Facet counts from Elasticsearch aggregations */
   facets?: FacetBucket[];
   /** Range min/max (for range type) */
@@ -66,6 +73,30 @@ interface AdvancedFiltersProps {
   onClose?: () => void;
   /** Custom header */
   header?: ReactNode;
+}
+
+/* ---------- helpers ---------- */
+
+/** The values picked in a multiselect. */
+function picksIn(section: FilterSection, value: string): string[] {
+  return value.split(section.anyOfOnly ? '|' : /[,|]/).filter(Boolean);
+}
+
+/**
+ * A section's options from a list fetched at run time. Until it arrives the
+ * section has none, and shows nothing rather than an empty box.
+ */
+export function withOptions(
+  sections: FilterSection[],
+  key: string,
+  items: Array<{ value: string; label: string; count: number }> | undefined,
+): FilterSection[] {
+  if (!items?.length) return sections;
+  const options = Object.fromEntries(items.map((item) => [item.value, item.label]));
+  const facets = items.map((item) => ({ key: item.value, count: item.count }));
+  return sections.map((section) =>
+    section.key === key ? { ...section, options, facets } : section,
+  );
 }
 
 /* ---------- component ---------- */
@@ -195,6 +226,9 @@ function FilterSectionBlock({
   // Merge options with facet counts
   const optionsWithCounts = getOptionsWithCounts(section);
 
+  // Nothing to pick (yet): no heading over an empty box.
+  if (section.type === 'multiselect' && optionsWithCounts.length === 0) return null;
+
   return (
     <div
       className={cn(
@@ -214,7 +248,7 @@ function FilterSectionBlock({
             {section.label}
             {value && (
               <span className="bg-primary/10 text-primary flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold">
-                {section.type === 'multiselect' ? value.split(/[,|]/).filter(Boolean).length : 1}
+                {section.type === 'multiselect' ? picksIn(section, value).length : 1}
               </span>
             )}
           </span>
@@ -252,7 +286,7 @@ function FilterSectionBlock({
                   user flip between "all of" (AND, comma-separated) and
                   "any of" (OR, pipe-separated). Per Phase 19 + plan
                   §3.3 of the master plan. */}
-              {value && (value.includes(',') || value.includes('|')) && (
+              {value && !section.anyOfOnly && (value.includes(',') || value.includes('|')) && (
                 <div className="mb-2 flex items-center justify-end">
                   <OperatorTogglePill
                     value={value.includes('|') ? 'OR' : 'AND'}
@@ -269,10 +303,10 @@ function FilterSectionBlock({
                 className="max-h-48 space-y-1 overflow-y-auto overscroll-contain"
               >
                 {optionsWithCounts.map(({ key, label, count }) => {
-                  // Parse with both `,` and `|` separators so the
-                  // checkbox state survives operator toggling.
-                  const sep = value && value.includes('|') ? '|' : ',';
-                  const selectedValues = value ? value.split(/[,|]/).filter(Boolean) : [];
+                  // Unless the section is any-of only, parse with both `,` and `|`
+                  // separators so the checkbox state survives operator toggling.
+                  const sep = section.anyOfOnly || value?.includes('|') ? '|' : ',';
+                  const selectedValues = value ? picksIn(section, value) : [];
                   const isChecked = selectedValues.includes(key);
                   return (
                     <label
@@ -505,8 +539,8 @@ export function ActiveFilterTags({
         if (section.type === 'multiselect') {
           // Operator-aware: "any of" / "all of" / "except". Reflects
           // the URL grammar (`,` AND, `|` OR, `!` NOT prefix).
-          const isOr = val.includes('|');
-          const tokens = val.split(/[,|]/).filter(Boolean);
+          const isOr = section.anyOfOnly || val.includes('|');
+          const tokens = picksIn(section, val);
           const positives = tokens.filter((t) => !t.startsWith('!'));
           const negatives = tokens.filter((t) => t.startsWith('!')).map((t) => t.slice(1));
           const positiveLabels = positives.map((v) => options[v] || v).join(', ');

@@ -498,6 +498,7 @@ interface ReadinessData {
     redis: string;
     kafka: {
       connected: boolean;
+      consuming: boolean;
       // lag and totalLag only for callers inside the cluster and signed-in admins.
       lag?: Record<string, number> | null;
       totalLag?: number;
@@ -511,7 +512,13 @@ export function renderReadinessPage(data: ReadinessData): string {
   const overallTone: StatusTone = data.status === 'ready' ? 'ok' : 'warn';
   const kafka = data.checks.kafka;
   const kafkaTone: StatusTone = !kafka.connected ? 'muted' : kafka.healthy ? 'ok' : 'warn';
-  const kafkaLabel = !kafka.connected ? 'disconnected' : kafka.healthy ? 'healthy' : 'lagging';
+  const kafkaLabel = !kafka.connected
+    ? 'disconnected'
+    : !kafka.consuming
+      ? 'not consuming'
+      : kafka.healthy
+        ? 'healthy'
+        : 'lagging';
 
   const lagRows = kafka.lag
     ? Object.entries(kafka.lag)

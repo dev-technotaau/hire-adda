@@ -7515,16 +7515,20 @@ logo } }` and returns them alongside trending search terms.
 
 `GET /jobs` is the authenticated/board search: `validate(searchJobsSchema)` →
 `etagCache({ ttl: 60 })` → `cache({ ttl: 60 })` → `jobController.searchJobs`. The
-controller normalises 30 query parameters (comma-splitting `tags`,
-`noticePeriodPreference` and `diversityTags`; coercing numerics; treating `'true'` as the
-only truthy for boolean flags) and hands them to `JobService.searchJobs`.
+controller normalises 30 query parameters (comma-splitting `tags`; reading the sidebar's picks
+of `noticePeriodPreference` and `diversityTags`; coercing numerics; reading `'true'` and `'false'`
+for the sidebar's yes-or-no filters and `'true'` alone for the others) and hands them to
+`JobService.searchJobs`. `searchJobsSchema` takes one value of `workMode`, `shiftType`,
+`experienceLevel`, `educationRequired` or `companyType`, or several picks of them, and refuses
+anything their enums don't hold (`enumPicks`).
 
 The service uses Elasticsearch whenever _any_ filter other than `page`, `limit` or
 `sortBy` is present, and returns `{ jobs, pagination, facets }`. If Elasticsearch throws,
 it logs a warning and falls through to a full Prisma implementation of the same filter
 set — keyword `OR` across title/description/company name, location `contains`,
 type/industry/department, `isRemote`, `workMode`, `shiftType`, `experienceLevel`,
-`educationRequired`, salary band overlap, and an experience expression parser that
+`educationRequired`, `companyType` (each taking several picks, through `enumCondition`, which drops a
+value the enum doesn't hold), salary band overlap, and an experience expression parser that
 understands `"2-5"`, `"5+"` and a bare number. Enterprise filters (`functionalArea`,
 `noticePeriodPreference` via `hasSome`, `isPwdFriendly`, `visaSponsorshipAvailable`,
 `genderPreference`, `diversityTags`) are implemented in the fallback too. Absent an
@@ -7969,8 +7973,8 @@ are updated whether or not anything was sent.
 **Who it serves:** every visitor (via the header mega-menu, the footer and the SEO landing
 pages) and super-admins (as an editorial CMS).
 
-`CuratedListing` is a slug + a `filterPreset` JSON blob shaped like the search API's own
-filter object, so visiting a curated slug is exactly equivalent to running that search.
+`CuratedListing` is a slug + a `filterPreset`: what the page shows, in the vocabulary of
+`services/curated-filters.ts` (§7.21).
 `CuratedType` has eight values:
 
 | Type                 | Example label                          |
@@ -7995,6 +7999,7 @@ and `isPublic`.
 | `GET`  | `/public/curated/menu`                       | ETag + Redis, 600 s |
 | `GET`  | `/public/curated/footer`                     | ETag + Redis, 600 s |
 | `GET`  | `/public/curated/by-slug/:slug`              | ETag + Redis, 300 s |
+| `GET`  | `/public/curated/counts?slugs=a,b`           | ETag + Redis, 600 s |
 | `GET`  | `/public/curated/:type?featured=true&limit=` | ETag + Redis, 600 s |
 
 All four are behind `publicLimiter` (60 requests/minute per signed-in account or guest IP, Redis-backed) and set
@@ -8034,9 +8039,11 @@ the public surface picks up the change on its next request.
 
 `frontend/src/app/jobs/[...slug]/page.tsx` (ISR, `revalidate = 300`) dispatches every
 `/jobs/*` URL through `parseJobSearchSlug`, which recognises: a job detail page (slug
-ending in the 8-character shortid), 13 single-segment curated presets
+ending in the 8-character shortid, unless what ends it is an 8-letter city like
+`sales-jobs-in-gurugram`), 17 single-segment curated presets
 (`work-from-home`, `remote`, `fresher`, `part-time`, `full-time`, `walk-in`, `women`,
-`night-shift`, `mnc`, `startup`, `internship`, `contract`, `freelance`), two-segment
+`night-shift`, `mnc`, `startup`, `internship`, `contract`, `freelance`, `fresher-jobs`,
+`mnc-jobs`, `remote-jobs`, `women-jobs`), two-segment
 prefixes (`category/`, `department/`, `qualification/`, `collection/`, `in/`), and a family
 of role+city aliases — `{role}-jobs-in-{city}` with `top-`/`best-`/`hiring-` modifiers and
 `vacancies`/`careers`/`openings`/`recruitment` synonyms, `hiring-{role}-in-{city}`,
@@ -8238,6 +8245,8 @@ cached response, and vice versa.
 | `GET`  | `/public/jobs/category-counts` | none     | 600 s                                    |
 | `GET`  | `/public/trending?limit=`      | none     | 60 s                                     |
 | `GET`  | `/public/role-counts`          | none     | 30 min                                   |
+| `GET`  | `/public/jobs/industries`      | none     | 600 s, CDN-cacheable                     |
+| `GET`  | `/public/companies/industries` | none     | 600 s, CDN-cacheable                     |
 | `GET`  | `/public/sitemap-lastmod`      | none     | 600 s                                    |
 
 `searchJobs` in `public.controller.ts` accepts `q`, `skills`, `designation`, `cities`,
@@ -8893,18 +8902,18 @@ keyResponsibilities · companyName^2 · skills^2 · skills.text^2 · tags
 Every filter below is a `filter` clause (non-scoring, cacheable) unless noted.
 
 | Filter input                          | ES clause                                                                                                                                                                                            |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | `location`                            | `bool.should` of `term location.keyword` + `match_phrase_prefix location`                                                                                                                            |
 | `cities` (string)                     | Parsed through `parseMultiValue`; positives become a `should` of `term location.keyword` + `match_phrase_prefix location` per city; `!`-prefixed cities go to `must_not` as `terms location.keyword` |
 | `cities` (array)                      | `terms { location.keyword }`                                                                                                                                                                         |
-| `type`                                | `term type`                                                                                                                                                                                          |
+| `type`                                | `terms type`: several picks mean any of them (`lib/filter-picks.ts`); also `must_not jobTypeKnown:false`                                                                                             |
 | `isRemote`                            | `term isRemote`                                                                                                                                                                                      |
-| `workMode`                            | `term workMode`                                                                                                                                                                                      |
-| `shiftType`                           | `term shiftType`                                                                                                                                                                                     |
-| `industry`                            | `bool.should` of `term industry` + `prefix industry`                                                                                                                                                 |
+| `workMode`                            | `terms workMode`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                             |
+| `shiftType`                           | `terms shiftType`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                            |
+| `industry`                            | `bool.should` of case-insensitive `term industry`, one per pick; only `                                                                                                                              | ` joins picks, as a value can hold a comma |
 | `department`                          | `bool.should` of `term department` + `prefix department`                                                                                                                                             |
-| `experienceLevel`                     | `term experienceLevel`                                                                                                                                                                               |
-| `educationRequired`                   | `term educationRequired`                                                                                                                                                                             |
+| `experienceLevel`                     | `terms experienceLevel`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                      |
+| `educationRequired`                   | `terms educationRequired`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                    |
 | `experience`                          | Parsed as `"3-5"` → `experienceMin lte 5` **and** `experienceMax gte 3`; `"12+"` → `experienceMax gte 12`; bare number → `experienceMin lte N`                                                       |
 | `salaryMin`                           | `range salaryMax gte`                                                                                                                                                                                |
 | `salaryMax`                           | `range salaryMin lte`                                                                                                                                                                                |
@@ -8912,11 +8921,11 @@ Every filter below is a `filter` clause (non-scoring, cacheable) unless noted.
 | `skills` (operator string)            | Parsed inline through `parseMultiValue`, then as above                                                                                                                                               |
 | `skills` (array)                      | `terms skills` (OR / any-of — the legacy semantic)                                                                                                                                                   |
 | `skillsExclude` (array)               | `must_not terms skills`                                                                                                                                                                              |
-| `companyType`                         | `term companyType`                                                                                                                                                                                   |
+| `companyType`                         | `terms companyType`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                          |
 | `companySize`                         | `term companySize`                                                                                                                                                                                   |
 | `postedAfter` / `postedBefore`        | `range createdAt` with `gte` / `lte`                                                                                                                                                                 |
 | `tags`                                | `terms tags`                                                                                                                                                                                         |
-| `urgencyLevel`                        | `term urgencyLevel`                                                                                                                                                                                  |
+| `urgencyLevel`                        | `terms urgencyLevel`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                         |
 | `isFeatured`                          | `term isFeatured`                                                                                                                                                                                    |
 | `isWalkIn`                            | `term isWalkIn`                                                                                                                                                                                      |
 | `roleCategory`                        | `term roleCategory`                                                                                                                                                                                  |
@@ -8927,7 +8936,7 @@ Every filter below is a `filter` clause (non-scoring, cacheable) unless noted.
 | `noticePeriodPreference`              | `terms noticePeriodPreference`                                                                                                                                                                       |
 | `isPwdFriendly`                       | `term isPwdFriendly`                                                                                                                                                                                 |
 | `visaSponsorshipAvailable`            | `term visaSponsorshipAvailable`                                                                                                                                                                      |
-| `genderPreference`                    | `term genderPreference`                                                                                                                                                                              |
+| `genderPreference`                    | `terms genderPreference`: several picks mean any of them (`lib/filter-picks.ts`)                                                                                                                     |
 | `diversityTags`                       | `terms diversityTags`                                                                                                                                                                                |
 | `postingVisibility`                   | `term postingVisibility` when supplied; otherwise **always** `terms postingVisibility: ['PUBLIC','BOTH']` so INTERNAL-only postings never leak to candidate-facing search                            |
 | `publicSearchable === true`           | `bool.should` of `term publicSearchable: true` **or** `must_not exists publicSearchable` — the second arm keeps documents indexed before the field existed from being stranded                       |
@@ -9191,7 +9200,7 @@ Filters: `term industry`, `term companySize`, `term companyType`, `term isVerifi
 
 Facets: `industry` (20), `companyType` (10), `companySize` (10), `fundingStage` (10), `subIndustry` (20), `topLocations` on `city` (20).
 
-`searchCompanies(query, filters)` is the public-facing wrapper. It translates the public filter shape (`page`, `limit`, `city`/`location`, `size`, `companyType`, `isVerified`, `industry`) into `searchEmployers` internals — `from = (page-1) * limit`, `size = min(limit, 30)` — then applies a belt-and-braces client-side filter `hits.filter(c => c.publicSearchable !== false)`.
+`searchCompanies(query, filters)` is the public-facing wrapper. It translates the public filter shape (`page`, `limit`, `city`/`location`, `size`, `companyType`, `isVerified`, `industry`) into `searchEmployers` internals — `from = (page-1) * limit`, `size = min(limit, 30)` — then applies a belt-and-braces client-side filter `hits.filter(c => c.publicSearchable !== false)`. `companyType`, `companySize` and `industry` take several picks (`lib/filter-picks.ts`), and `ids` narrows to companies found elsewhere: the index doesn't hold who is hiring, so "Currently Hiring" asks `companyIdsWithOpenJobs` for them.
 
 ---
 
@@ -9703,7 +9712,7 @@ The custom `keyGenerator` is a privacy control, not an optimisation: it fragment
 
 #### `searchPublicCompanies(input)`
 
-Inputs: `query`, `industry`, `location`, `city`, `cities`, `size`, `category`, `isVerified`, `hasOpenJobs`, `featured`, `sortBy` (`relevance` | `recency` | `openJobsCount` | `alphabetical`), `page`, `limit`, `authenticated`.
+Inputs: `query`, `industry`, `location`, `city`, `cities`, `size`, `companyType`, `category` (its older name, from old links), `curated`, `isVerified`, `hasOpenJobs`, `featured`, `sortBy` (`relevance` | `recency` | `openJobsCount` | `alphabetical`), `page`, `limit`, `authenticated`.
 
 **Featured mode.** `?featured=true` short-circuits to `public-stats.service.listFeaturedCompanies(limit * page)`, slices the requested page out of the ranked list, sanitises, and applies the guest cap. This is what the homepage "View all companies" CTA lands on.
 
@@ -9840,7 +9849,7 @@ The homepage's hero and impact section show these counts, and `/jobs` and `/comp
 
 #### Department counts — `GET /public/jobs/category-counts`
 
-`cache({ ttl: 600 })`. A `groupBy(['department'])` over open, non-null-department jobs, flattened to `{ [department]: count }`.
+`cache({ ttl: 600 })`. A `groupBy(['department'])` over open, non-null-department jobs, flattened to `{ [department]: count }`. The site stopped reading it on 3 Nov 2026: the homepage's cards count through `/public/curated/counts` (§7.21).
 
 #### Company categories — `GET /public/company-categories/stats`
 
@@ -9848,9 +9857,9 @@ The homepage's hero and impact section show these counts, and `/jobs` and `/comp
 
 `listCompanyCategoryStats()` pulls up to `SECTION_2_TARGET = 15` public `CuratedListing` rows of type `COMPANY_CATEGORY` or `COMPANY_COLLECTION`, ordered `[{ type: 'asc' }, { displayOrder: 'asc' }, { label: 'asc' }]` (categories ASCII-sort before collections, so categories lead and collections fill the remaining slots).
 
-For each row, `buildCompanyWhere` translates the `filterPreset` JSON into a Prisma `where` — honouring `companyType`, `industry`, and `isVerified: true`. Presets that do not map to real columns (sponsored, featured, trending, `hasDiversityProgram`) fall through to the baseline "any actively-hiring company" count, which is still meaningful for an editorially-curated collection. The base predicate always adds `publicSearchable: true` and `jobs: { some: { status: 'OPEN', publicSearchable: true } }` — "actively hiring" means at least one live public job.
+For each row, `companyIdsForPreset` (`services/curated-companies.ts`) gives the companies its page lists, so the card's number and the page agree; a row with `noData: true` counts 0.
 
-Each category then runs a three-statement `$transaction`: the company count, up to 4 sample logos (`logo: { not: null }`, newest-updated first), and every member company's `reviewAggregate` (`averageOverall`, `totalReviews`). A **review-weighted** average is computed across companies that have at least one review — `Σ(averageOverall × totalReviews) / Σ totalReviews`, rounded to 2 decimals, or `null` when the category has no reviews at all — so a single 5-star company cannot skew a category's badge.
+Each category then runs a two-statement `$transaction`: up to 4 sample logos (`logo: { not: null }`, newest-updated first), and every member company's `reviewAggregate` (`averageOverall`, `totalReviews`). A **review-weighted** average is computed across companies that have at least one review — `Σ(averageOverall × totalReviews) / Σ totalReviews`, rounded to 2 decimals, or `null` when the category has no reviews at all — so a single 5-star company cannot skew a category's badge.
 
 `curatedListingHref(slug, type)` mirrors the frontend resolver exactly so the click destinations match the mega-nav: `COMPANY_CATEGORY` → `/companies/category/{slug minus 'companies-' prefix}`, `COMPANY_COLLECTION` → `/companies/collection/{slug}`.
 
@@ -9879,7 +9888,7 @@ Each row is `{ id, slug, companyName, logo, tagline, industry, isVerified, openJ
 
 #### Role counts — `GET /public/role-counts?roles=a,b,c`
 
-`etagCache({ ttl: 1800, publicCdnCache: true })` + `cache({ ttl: 1800 })`. Powers the homepage "Sales Executive · 1,242 jobs" tiles.
+`etagCache({ ttl: 1800, publicCdnCache: true })` + `cache({ ttl: 1800 })`. Kept for the API; the homepage's role tiles now use each role page's own count (`/public/curated/counts`).
 
 ```ts
 const ROLE_COUNT_MAX_BATCH = 30;
@@ -9917,7 +9926,7 @@ model CuratedListing {
   slug String @unique
   type CuratedType
   label String
-  filterPreset Json      // shape mirrors the search-API filter blob, applied on visit
+  filterPreset Json      // what the page shows: services/curated-filters.ts
   iconKey String?
   displayOrder Int @default(0)
   isFeatured Boolean @default(false)
@@ -9936,14 +9945,39 @@ model CuratedListing {
 
 `CuratedType` has eight values: `JOB_CATEGORY`, `JOB_DEMAND`, `JOB_LOCATION`, `JOB_QUALIFICATION`, `JOB_DEPARTMENT`, `JOB_COLLECTION`, `COMPANY_CATEGORY`, `COMPANY_COLLECTION`.
 
+**One saved filter drives a page, its count on any card and its sitemap entry** (3 Nov 2026). Until then pages built filters from their address and never read `filterPreset`, so most showed every job or none. The vocabulary is in `services/curated-filters.ts`; a key or value it can't read shows nothing rather than everything, and `noData: true` says so on purpose where no field holds the fact yet (Unicorn, Product-Based, Sponsored, Diverse). The super-admin form refuses any other unreadable filter (`curatedPresetProblem`).
+
+| Jobs                                                                                                           | Meaning                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `functionalArea`, `experienceLevel`, `educationRequired`, `specificDegrees`                                    | Any of these values                                                                                                                                             |
+| `titles`, `titlesNot`                                                                                          | Whole words in the job's title, in any case: a `regexp` on `title.keyword`, because the analysed `title` stems ("internal" and "international" become "intern") |
+| `anyOf`                                                                                                        | Any one group of the keys above and `titles`                                                                                                                    |
+| `workMode`, `jobType`, `shiftType`, `companyType`, `salaryMin`, `location`, `cities`, `department`, `industry` | A visitor's own choice replaces them                                                                                                                            |
+| `isWalkIn`, `genderPreference`, `urgencyLevel`, `isVerified`                                                   | Fixed filters                                                                                                                                                   |
+| `postedWithinDays`, `companyOpenJobsAtLeast`, `sortBy`, `canonical`                                            | The last two choose order and the page search engines should credit                                                                                             |
+
+Companies take `companyType`, `isVerified`, `hasOpenJobs`, `minOpenJobs`, `postedWithinDays`, `featured`, `canonical`, and `industries`, `names`, `jobAreas`, of which any one is enough: a word in the company's stated industry or name, or at least 40% of its classified open jobs (and at least two) in those areas. `services/curated-companies.ts` works this out from one grouped read of the open jobs, held in the process for ten minutes; company lists, the counts and `listCompanyCategoryStats` share it.
+
+- **Search:** `/public/jobs?curated=<slug>` and `/public/companies?curated=<slug>`. `/public/jobs` also takes `role` (a landing URL's role: the curated page of that name when there is one, else its words in the job's title) and `title`. Clauses reach `searchJobs` through its `scope` option, never `filters`, because some callers build `filters` from a query string.
+- **Landing pages** send only these; nothing goes in the search box. `PublicJobListingShell` and `PublicCompanyListingShell` leave what the page already says out of the address.
+- **Places:** `location=Delhi NCR` means its cities; a plain old name also finds the current one (`Bangalore`, `Gurgaon`, `Bombay`).
+- **Experience:** `experienceMin` and `experienceMax` filter public searches (they were ignored until 3 Nov 2026). With both, a job's range overlaps theirs, and a job with no upper limit stays open past its minimum. With only a minimum, the job's own range reaches it, so `it-jobs-for-5-years-experience` and `-8-` hold different jobs. Jobs stating no experience match neither.
+- **Counts:** `GET /public/curated/counts?slugs=a,b` (30 at most) gives each page's count, `allJobs` and `allCompanies`. The homepage's "Explore jobs by industry" cards and `PopularRolesGrid` read it, and each links to the page counted.
+- **Search engines:** `lib/landing-index.ts` decides for the page's robots tag and the sitemap alike. Out: under 5 results, or at least 90% of everything (once there are 50 or more), which is the main list under another name. A count that can't be read keeps the page. Sitemap rows with a `canonical` are left out.
+- **Headings:** a row's `heroH1`, else `defaultHeroFromSlug`, whose `displayName` writes "IT", "HR", "Delhi NCR" and "B.Tech".
+- **Rows** live in `data/curated-listings.ts`; migration `20261103120000_curated_filters_and_area_rules` carried them to production, touching only `filterPreset` and `heroH1` of rows that existed.
+
+**Functional areas are data.** `classify` tries a job's title first, then its source's category, department and team, against the `JobMappingRule` rows; title first because a source's labels are often its org chart. A job is only classified when its source changes it, so housekeeping's `reclassify-areas` (every 5 minutes, `ingest/pipeline/reclassify.ts`) walks ACTIVE and STAGED records 500 at a time whenever the enabled rules change, and rewrites those whose answer differs. It skips a field staff locked, doesn't bump `updatedAt` (the sitemaps' lastmod), and otherwise does nothing; search follows by its trigger.
+
 `backend/src/services/curated.service.ts` caches every public read in Redis for **300 seconds**, under `curated:slug:{slug}` for single reads and `curated:{type}:{f|a}-{limit}` for type listings, because a listing page can trigger hundreds of these.
 
-| Public endpoint                     | Cache                                                            | Returns                                                                                                                      |
-| ----------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GET /public/curated/menu`          | `etagCache({ttl:600, publicCdnCache:true})` + `cache({ttl:600})` | `JOB_CATEGORY`, `JOB_DEMAND`, `JOB_LOCATION`, `JOB_QUALIFICATION`, `COMPANY_CATEGORY`, `COMPANY_COLLECTION`, grouped by type |
-| `GET /public/curated/footer`        | same                                                             | `JOB_LOCATION`, `JOB_DEMAND`, `JOB_DEPARTMENT`, grouped by type                                                              |
-| `GET /public/curated/by-slug/:slug` | `etagCache({ttl:300})` + `cache({ttl:300})`                      | One row; 404 when absent                                                                                                     |
-| `GET /public/curated/:type`         | `etagCache({ttl:600})` + `cache({ttl:600})`                      | Rows of one type; `?featured=true` and `?limit=` supported; invalid type → 400                                               |
+| Public endpoint                        | Cache                                                            | Returns                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET /public/curated/menu`             | `etagCache({ttl:600, publicCdnCache:true})` + `cache({ttl:600})` | `JOB_CATEGORY`, `JOB_DEMAND`, `JOB_LOCATION`, `JOB_QUALIFICATION`, `COMPANY_CATEGORY`, `COMPANY_COLLECTION`, grouped by type |
+| `GET /public/curated/footer`           | same                                                             | `JOB_LOCATION`, `JOB_DEMAND`, `JOB_DEPARTMENT`, grouped by type                                                              |
+| `GET /public/curated/by-slug/:slug`    | `etagCache({ttl:300})` + `cache({ttl:300})`                      | One row; 404 when absent                                                                                                     |
+| `GET /public/curated/counts?slugs=a,b` | `etagCache({ttl:600})` + `cache({ttl:600})`                      | Each page's result count, from its own saved filter, plus `allJobs` and `allCompanies`; at most 30                           |
+| `GET /public/curated/:type`            | `etagCache({ttl:600})` + `cache({ttl:600})`                      | Rows of one type; `?featured=true` and `?limit=` supported; invalid type → 400                                               |
 
 The super-admin editorial surface (`adminList`, `adminGetById`, `adminCreate`, `adminUpdate`, `adminDelete`, `adminReorder`) supports type/visibility/featured filters and a case-insensitive `q` across `label`, `slug`, `metaTitle`, with page/pageSize (default 50, max 100). `adminReorder` applies an array of `{ id, displayOrder }` in a single transaction for the drag-to-reorder UI. **Every mutation calls `invalidateCache()`**, which deletes all `curated:*` keys so the public surface picks up the change on the next request.
 
@@ -10041,13 +10075,15 @@ Crucially, the same ten jobs the JSON-LD describes are also rendered as **real a
 The interactive shell is `PublicJobListingShell`, whose URL-synced filter keys are:
 
 ```
-q · location · cities · skills · designation · experienceMin · experienceMax ·
-experienceLevel · workMode · jobType · industry · department · category ·
+q · curated · role · title · location · cities · skills · designation ·
+experienceMin · experienceMax · experienceLevel · workMode · jobType · industry · department · category ·
 qualification · shiftType · companyType · educationRequired · salaryMin ·
 salaryMax · salaryBucket · postedAfter · latitude · longitude · radiusKm · sortBy
 ```
 
 Sidebar sections: Work Mode, Job Type, Experience Level, Salary Range (₹ range input), Company Type, Industry, Education, Shift Type. Date Posted offers Any time / Last 24h / 3 days / 7 days / 14 days / 30 days. The location input merges the user's "Recent Locations" (from field history) with "Popular Locations".
+
+Work Mode, Job Type, Experience Level, Company Type, Education, Shift Type and Industry are one value per job, so these sections set `anyOfOnly`: several picks always mean any of them, and there is no "all of" switch, which could only ever return nothing. `searchJobs` reads them through `lib/filter-picks.ts`, where `,` and `|` both mean any of and `!` means except. Industry alone splits on `|` only and matches whole values in any case, because a value can hold a comma ("Health, Wellness and Fitness"); it offers what `GET /public/jobs/industries` lists, the values open jobs really hold, so each option's number is what picking it finds. Until 3 Nov 2026 the API ignored Experience Level, Company Type and Education, two picks of the others found nothing, and Industry had no options. A filter is only as good as its data: on 3 Nov 2026 no job had a company type or shift, education was Bachelor's (148) or Master's (30) only, and about 9% of jobs had an industry, some of them a department in fact ("Sales", "Quality").
 
 #### `/jobs/[...slug]`
 
@@ -10163,7 +10199,7 @@ That distinction is deliberate. The index revalidates every ten minutes; a `last
 | Shard              | Fetcher                           | Source                                                                                                                                                                                |
 | ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Static             | `staticShardEntries()`            | The hand-declared `STATIC_ENTRIES` array                                                                                                                                              |
-| Curated            | `fetchCuratedSitemapItems()`      | `/public/curated/menu`, mapped through `curatedSlugToPath`                                                                                                                            |
+| Curated            | `fetchCuratedSitemapItems()`      | `/public/curated/menu`, mapped through `curatedSlugToPath`, without rows that name a `canonical`; `withoutThinLandings` then drops what `landingWorthIndexing` refuses                |
 | Jobs               | `fetchJobsShard(index)`           | Paged `/public/jobs?limit=100&page=…`; each item carries the company logo as a sitemap image                                                                                          |
 | Companies          | `fetchCompaniesShard(index)`      | Paged `/public/companies?limit=100&page=…`; logo + cover image as sitemap images                                                                                                      |
 | Cartesian          | `fetchCartesianComboItems()`      | `/public/curated/menu` → roles (`JOB_CATEGORY` + `JOB_DEMAND` + `JOB_DEPARTMENT`) × top 50 `JOB_LOCATION` cities, plus five experience buckets `[0, 2, 5, 8, 12]`; hard-capped at 50k |
@@ -17336,7 +17372,7 @@ Literal segments are declared before `/:companyId`. Every change carries a `reas
 | DELETE | `/:id`     | `curated_listings.delete`  | `DELETE_CURATED_LISTING`   |
 | POST   | `/reorder` | `curated_listings.reorder` | `REORDER_CURATED_LISTINGS` |
 
-The upsert body enforces a kebab-case slug (`/^[a-z0-9][a-z0-9-]*[a-z0-9]$/`, ≤120 chars), a `CuratedType` enum value, a label ≤200, a free-form `filterPreset` record, an optional `iconKey` ≤60, `displayOrder` 0–99,999, and SEO fields `metaTitle` ≤160, `metaDescription` ≤320, `heroH1` ≤200, `heroSubtitle` ≤400. Reorder accepts 1–500 `{id, displayOrder}` pairs applied in a single transaction.
+The upsert body enforces a kebab-case slug (`/^[a-z0-9][a-z0-9-]*[a-z0-9]$/`, ≤120 chars), a `CuratedType` enum value, a label ≤200, a `filterPreset` record (`curatedPresetProblem` refuses one that would match nothing), an optional `iconKey` ≤60, `displayOrder` 0–99,999, and SEO fields `metaTitle` ≤160, `metaDescription` ≤320, `heroH1` ≤200, `heroSubtitle` ≤400. Reorder accepts 1–500 `{id, displayOrder}` pairs applied in a single transaction.
 
 `curated.service.ts` drives the public header mega-menu, footer mega-section and the SEO landing pages at `/jobs/category/<x>` and `/jobs/in/<city>`. Public reads are Redis-cached for **300 seconds** under `curated:slug:<slug>` and `curated:<type>:<f|a>-<limit>`; **every** admin mutation calls `invalidateCache()`, which deletes every `curated:*` key so the public surface picks the change up on the next request. `adminList` supports type, `isPublic`, `isFeatured` and a case-insensitive query across label, slug and metaTitle, page size capped at 100 (default 50).
 
@@ -19141,8 +19177,8 @@ Mounted at `/api/v1` from `backend/src/routes/company-follow.routes.ts`:
 
 `CuratedListing` is the platform's editorial surface: a super-admin-managed set of named, filtered
 views that drive the header mega-menu, the footer mega-section and the SEO landing pages such as
-`/jobs/category/it-software` and `/jobs/in/delhi`. Each entry pairs a human label with a
-`filterPreset` JSON blob shaped to drop straight into the search backend, plus its own SEO metadata
+`/jobs/category/it` and `/jobs/in/delhi`. Each entry pairs a human label with a
+`filterPreset` (what it shows: `services/curated-filters.ts`, §7.21), plus its own SEO metadata
 and hero copy.
 
 ```prisma
@@ -19201,12 +19237,13 @@ degrade to a direct database read.
 All on the public router with `publicLimiter`, an `etagCache` and a Redis `cache` layer on top of
 the service's own cache:
 
-| Method | Path                            | ETag / cache TTL  | Purpose                                                                                                                                                 |
-| ------ | ------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/public/curated/menu`          | 600 s, CDN-public | Six types grouped for the header mega-menu: `JOB_CATEGORY`, `JOB_DEMAND`, `JOB_LOCATION`, `JOB_QUALIFICATION`, `COMPANY_CATEGORY`, `COMPANY_COLLECTION` |
-| GET    | `/public/curated/footer`        | 600 s, CDN-public | Three types grouped for the footer: `JOB_LOCATION`, `JOB_DEMAND`, `JOB_DEPARTMENT`                                                                      |
-| GET    | `/public/curated/by-slug/:slug` | 300 s, CDN-public | A single listing (404 when absent)                                                                                                                      |
-| GET    | `/public/curated/:type`         | 600 s, CDN-public | One type; `?featured=true`, `?limit=`                                                                                                                   |
+| Method | Path                               | ETag / cache TTL  | Purpose                                                                                                                                                 |
+| ------ | ---------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/public/curated/menu`             | 600 s, CDN-public | Six types grouped for the header mega-menu: `JOB_CATEGORY`, `JOB_DEMAND`, `JOB_LOCATION`, `JOB_QUALIFICATION`, `COMPANY_CATEGORY`, `COMPANY_COLLECTION` |
+| GET    | `/public/curated/footer`           | 600 s, CDN-public | Three types grouped for the footer: `JOB_LOCATION`, `JOB_DEMAND`, `JOB_DEPARTMENT`                                                                      |
+| GET    | `/public/curated/by-slug/:slug`    | 300 s, CDN-public | A single listing (404 when absent)                                                                                                                      |
+| GET    | `/public/curated/counts?slugs=a,b` | 600 s, CDN-public | Each page's result count, `allJobs`, `allCompanies` (at most 30 pages)                                                                                  |
+| GET    | `/public/curated/:type`            | 600 s, CDN-public | One type; `?featured=true`, `?limit=`                                                                                                                   |
 
 `listByType` validates the type against the `CuratedType` enum and returns
 `400 Invalid curated type` otherwise.
@@ -19327,7 +19364,7 @@ Hire Adda is not a self-contained monolith. Around the Express/Prisma core sits 
 platforms, each doing one job that would be expensive or foolish to build in-house: Cloudflare R2 for
 durable private files, Cloudinary for public image delivery, Google Document AI for resume OCR, Google
 Cloud Talent Solution for AI job matching, Google BigQuery for the analytics warehouse, Firebase for
-push, presence, live counters, custom-token auth and runtime feature flags, Apache Kafka (Aiven) as the
+push, presence, live counters, custom-token auth and runtime feature flags, Apache Kafka as the
 event backbone, and an outbound webhook system that lets employers wire Hire Adda into their own ATS or
 no-code automation.
 
@@ -20098,7 +20135,8 @@ webhooks, BigQuery analytics, Firestore counters, Elasticsearch re-indexing and 
 without any of those concerns being wired into the originating code path. It also gives super-admins an
 event viewer, a dead-letter queue and a time-range replay tool.
 
-The deployment is Aiven-hosted Kafka with SASL + TLS.
+The deployment is two Kafka brokers inside the cluster, over PLAINTEXT, with no route to the internet
+(§35.4). The client also supports a managed service such as Aiven, with SASL + TLS.
 
 #### Client — `backend/src/config/kafka.ts`
 
@@ -20133,7 +20171,7 @@ connects the producer at boot; the consumer is started separately by the leader-
 #### Topics — logical events over six physical topics
 
 `backend/src/kafka/topics.ts` defines **49 logical event types** in the `KafkaTopics` enum but only
-**six physical topics** in `ConsolidatedTopics`. Consolidation keeps partition count (and Aiven cost)
+**six physical topics** in `ConsolidatedTopics`. Consolidation keeps partition count (and hosting cost)
 sane; the logical event type rides inside the message payload as `eventType` and drives consumer-side
 routing.
 
@@ -20179,8 +20217,9 @@ no registered schema.
 #### Consumer — `backend/src/kafka/consumer.ts`
 
 `startKafkaConsumer()` checks the `enableKafka` flag, connects, subscribes to all six consolidated topics
-with `fromBeginning: false`, and runs with **`autoCommit: false`** so offsets advance only after work is
-done. Per message:
+in one call with `fromBeginning: false`, and runs with **`autoCommit: false`** so offsets advance only
+after work is done. In production a failed start tries again every 30 seconds, because the leader starts
+it only once. Per message:
 
 1. Empty value → commit offset and return (never get stuck on a tombstone).
 2. Parse JSON; missing `eventType` → warn, commit, return.
@@ -20246,7 +20285,9 @@ Kafka consumers and BullMQ workers both create blocking connections, so running 
 multiply load and duplicate work. `backend/src/jobs/worker-leader.ts` (`WorkerLeaderManager`) runs a
 Redis-based leader election; only the leader calls `startKafkaConsumer()` and `startDlqConsumer()`. The
 service registry reflects this live: followers show `Kafka Consumer: ready — Standby — monitoring`, the
-leader shows `ready — Leader — consuming`. On losing or releasing the lock the leader calls
+leader shows `ready — Leader — consuming` once both consumers have joined their groups, and
+`error — Leader — not consuming: <why>` while the main one is down (`kafka/consumer-status.ts`,
+from kafkajs's `GROUP_JOIN` and `CRASH` events). On losing or releasing the lock the leader calls
 `stopKafkaConsumer()` / `stopDlqConsumer()` and reverts to standby; on detecting a vacant lock a
 follower acquires it and starts consuming.
 
@@ -20645,25 +20686,25 @@ webhook viewer at `/super-admin/billing/webhooks` and `/super-admin/billing/webh
 (`connected` / `ready` / `not_configured` / `disabled` / `error`) with a short detail string, which the
 admin dashboard renders. The integrations covered by this chapter appear as:
 
-| Registry entry         | Probe                                                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Kafka`                | Connects and immediately disconnects a `kafka.admin()` client; on success reports `connected — 4 consolidated topics`       |
-| `Kafka Consumer`       | `ready — Pending leader election`, later updated by `WorkerLeaderManager` to `Leader — consuming` or `Standby — monitoring` |
-| `Kafka Events`         | `ready — Event ring buffer` when the service module loads                                                                   |
-| `Firebase FCM`         | `admin.apps.length > 0`                                                                                                     |
-| `Firebase Realtime DB` | Presence of `FIREBASE_DATABASE_URL` (host shown, scheme stripped)                                                           |
-| `Firebase Auth`        | Presence of `FIREBASE_SERVICE_ACCOUNT`                                                                                      |
-| `Feature Flags`        | `connected — Firebase Remote Config`                                                                                        |
-| `Cloudflare R2`        | `CLOUDFLARE_ACCOUNT_ID && R2_ACCESS_KEY_ID`                                                                                 |
-| `Cloudinary`           | Cloudinary credentials                                                                                                      |
-| `Google Cloud Talent`  | `jobClient` non-null; annotates `CLOUD_TALENT_TENANT_ID missing` when the tenant isn't set                                  |
-| `Google Document AI`   | `documentAIClient` non-null; distinguishes `DOCUMENT_AI_PROCESSOR_ID missing` from absent GCP credentials                   |
-| `BigQuery`             | `bigqueryClient` non-null                                                                                                   |
-| `Geocoding`            | Reports `Google Maps` or `Nominatim (OSM)` per `GEOCODING_PROVIDER`                                                         |
-| `Nominatim (OSM)`      | Explicit entry showing `NOMINATIM_BASE_URL`                                                                                 |
-| `FCM Queue`            | `ready — Mobile push ready`, or `disabled — Requires Redis`                                                                 |
-| `Webhooks`             | `ready` when `WEBHOOK_SECRET` is set, showing `WEBHOOK_CALLBACK_URL`                                                        |
-| `AI Matching Engine`   | `ready — Vector + Keyword scoring`                                                                                          |
+| Registry entry         | Probe                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Kafka`                | Connects and immediately disconnects a `kafka.admin()` client; on success reports `connected — 4 consolidated topics`               |
+| `Kafka Consumer`       | `ready — Pending leader election`, later updated to `Leader — consuming`, `Leader — not consuming: <why>` or `Standby — monitoring` |
+| `Kafka Events`         | `ready — Event ring buffer` when the service module loads                                                                           |
+| `Firebase FCM`         | `admin.apps.length > 0`                                                                                                             |
+| `Firebase Realtime DB` | Presence of `FIREBASE_DATABASE_URL` (host shown, scheme stripped)                                                                   |
+| `Firebase Auth`        | Presence of `FIREBASE_SERVICE_ACCOUNT`                                                                                              |
+| `Feature Flags`        | `connected — Firebase Remote Config`                                                                                                |
+| `Cloudflare R2`        | `CLOUDFLARE_ACCOUNT_ID && R2_ACCESS_KEY_ID`                                                                                         |
+| `Cloudinary`           | Cloudinary credentials                                                                                                              |
+| `Google Cloud Talent`  | `jobClient` non-null; annotates `CLOUD_TALENT_TENANT_ID missing` when the tenant isn't set                                          |
+| `Google Document AI`   | `documentAIClient` non-null; distinguishes `DOCUMENT_AI_PROCESSOR_ID missing` from absent GCP credentials                           |
+| `BigQuery`             | `bigqueryClient` non-null                                                                                                           |
+| `Geocoding`            | Reports `Google Maps` or `Nominatim (OSM)` per `GEOCODING_PROVIDER`                                                                 |
+| `Nominatim (OSM)`      | Explicit entry showing `NOMINATIM_BASE_URL`                                                                                         |
+| `FCM Queue`            | `ready — Mobile push ready`, or `disabled — Requires Redis`                                                                         |
+| `Webhooks`             | `ready` when `WEBHOOK_SECRET` is set, showing `WEBHOOK_CALLBACK_URL`                                                                |
+| `AI Matching Engine`   | `ready — Vector + Keyword scoring`                                                                                                  |
 
 On shutdown the same module disconnects the Kafka producer (consumers are stopped by
 `WorkerLeaderManager`) and logs the service teardown.
@@ -21915,9 +21956,9 @@ On winning the lock the leader calls `startWorkers()`, which instantiates **26 B
 
 `createEmailWorker`, `createSmsWorker`, `createFcmWorker`, `createWebPushWorker`, `createInAppWorker`, `createWhatsappWorker`, `createWhatsappInboundWorker`, `createWhatsappMediaWorker`, `createWhatsappCampaignWorker`, `createEmailCampaignWorker`, `createEmailBulkWorker`, `createWebhookWorker`, `createMatchingWorker`, `createGeocodingWorker`, `createResumeParseWorker`, `createEsReindexWorker`, `createOnboardingDripWorker`, `createImageProcessingWorker`, `createSchedulerWorker`, `createRazorpayWebhookWorker`, `createInvoiceGenerationWorker`, `createFraudScanWorker`, `createBigQueryBillingWorker`, `createPaymentStatusPollWorker`, `createFollowerNotifyWorker`, `createReviewAggregateWorker`.
 
-It also starts one **non-BullMQ** long-running process, `startEmailImapPoller()` (§16.7.11), and then `startKafka()`, which brings up `startKafkaConsumer()` and `startDlqConsumer()` from `backend/src/kafka/`. Kafka startup is wrapped in try/catch; a failure sets `kafkaRunning = false` and leaves the workers running.
+It also starts one **non-BullMQ** long-running process, `startEmailImapPoller()` (§16.7.11), and then `startKafka()`, which brings up `startKafkaConsumer()` and `startDlqConsumer()` from `backend/src/kafka/`. Kafka startup is wrapped in try/catch; a failure sets `kafkaRunning = false` and leaves the workers running. In production each consumer also retries its own failed start every 30 seconds.
 
-Service-status rows are published for the ops dashboard via `updateService(...)`: `BullMQ Workers` → `Leader — 26 workers` or `Standby — monitoring`; `Kafka Consumer` → `Leader — consuming`, `Kafka not available`, or `Standby — monitoring`.
+Service-status rows are published for the ops dashboard via `updateService(...)`: `BullMQ Workers` → `Leader — 26 workers` or `Standby — monitoring`; `Kafka Consumer` → `Leader — starting`, `Leader — consuming`, `Leader — not consuming: <why>`, `Leader — dead-letter consumer down: <why>`, `Kafka not available`, or `Standby — monitoring`.
 
 #### 16.3.3 Renewal, demotion and promotion
 
@@ -23372,9 +23413,12 @@ or `SUPER_ADMIN`) also get process telemetry; everyone else gets only `status`, 
 ```
 
 `/health/ready` adds a `kafka` block from `utils/kafka-lag-monitor.getConsumerLag()`:
-`{ connected, lag, totalLag, healthy }`, where `healthy` is `totalLag < 10000`. Public callers get
-only `{ connected, healthy }`; the super-admin dashboard reads the full block through the BFF as a
-signed-in admin. Kafka lag never fails the probe — only DB and Redis do.
+`{ connected, consuming, lag, totalLag, healthy }`, where `consuming` means the backend group has a
+member and `healthy` is `consuming` with `totalLag < 10000`. Public callers get only
+`{ connected, consuming, healthy }`; the super-admin dashboard reads the full block through the BFF
+as a signed-in admin. Kafka never fails the probe — only DB and Redis do — and the probe waits at most
+2 seconds for it, because with the brokers down KafkaJS retries for longer than the probe's 5-second
+timeout.
 
 All three probes are **dual-format**: `sendDualFormat()` checks `isBrowserRequest(req)` and returns
 a styled HTML status page (`renderHealthPage` / `renderLivenessPage` / `renderReadinessPage`) to a
@@ -23984,11 +24028,12 @@ Without that fragment a guest could be served an authenticated user's uncapped c
 
 #### Platform statistics and trending
 
-| Method | Path                                  | Auth | Cache                 | Handler                                                                                                                                                                                                                                                    |
-| ------ | ------------------------------------- | ---- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/public/stats`                | none | `cache({ ttl: 600 })` | Inline: a single `prisma.$transaction` counting `jobPost` (`status: OPEN`), `companyProfile`, `candidateProfile`, `jobApplication`, and `jobApplication` with `status: 'HIRED'`. Returns `{ activeJobs, companies, candidates, applications, placements }` |
-| GET    | `/api/v1/public/jobs/category-counts` | none | `cache({ ttl: 600 })` | Inline `prisma.jobPost.groupBy({ by: ['department'], where: { status: OPEN, department: { not: null } } })` folded into `Record<string, number>`                                                                                                           |
-| GET    | `/api/v1/public/trending`             | none | `cache({ ttl: 60 })`  | Inline: `getTrendingJobs(limit)` + `getTrendingSearches(limit)` from `utils/trending.ts` (`limit` clamped to 20), then enriches each trending job id with title/location/type/company from Postgres                                                        |
+| Method | Path                                  | Auth | Cache                                                                   | Handler                                                                                                                                                                                                                                                    |
+| ------ | ------------------------------------- | ---- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/public/stats`                | none | `cache({ ttl: 600 })`                                                   | Inline: a single `prisma.$transaction` counting `jobPost` (`status: OPEN`), `companyProfile`, `candidateProfile`, `jobApplication`, and `jobApplication` with `status: 'HIRED'`. Returns `{ activeJobs, companies, candidates, applications, placements }` |
+| GET    | `/api/v1/public/jobs/category-counts` | none | `cache({ ttl: 600 })`                                                   | Inline `prisma.jobPost.groupBy({ by: ['department'], where: { status: OPEN, department: { not: null } } })` folded into `Record<string, number>`                                                                                                           |
+| GET    | `/api/v1/public/jobs/industries`      | none | `etagCache({ ttl: 600, publicCdnCache: true })` + `cache({ ttl: 600 })` | `publicStatsCtrl.jobIndustries`: what the Industry filters on `/jobs` and `/candidate/jobs` offer                                                                                                                                                          |
+| GET    | `/api/v1/public/trending`             | none | `cache({ ttl: 60 })`                                                    | Inline: `getTrendingJobs(limit)` + `getTrendingSearches(limit)` from `utils/trending.ts` (`limit` clamped to 20), then enriches each trending job id with title/location/type/company from Postgres                                                        |
 
 `applications` is the headline public metric because it counts something that happens entirely
 on-platform. `placements` is retained in the payload for API compatibility but is no longer surfaced
@@ -23997,14 +24042,15 @@ the number understates reality.
 
 #### Job board and company directory
 
-| Method | Path                                  | Auth           | Limiter         | Cache                                                                               | Controller                          |
-| ------ | ------------------------------------- | -------------- | --------------- | ----------------------------------------------------------------------------------- | ----------------------------------- |
-| GET    | `/api/v1/public/jobs`                 | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + auth-bucketed `cache({ ttl: 60 })` | `publicCtrl.searchJobs`             |
-| GET    | `/api/v1/public/jobs/:slug`           | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 300, publicCdnCache: true })` + `cache({ ttl: 300 })`             | `publicCtrl.getJobBySlug`           |
-| GET    | `/api/v1/public/companies`            | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + auth-bucketed `cache({ ttl: 60 })` | `publicCtrl.searchCompanies`        |
-| GET    | `/api/v1/public/companies/featured`   | none           | `publicLimiter` | `etagCache({ ttl: 1800, publicCdnCache: true })` + `cache({ ttl: 1800 })`           | `publicStatsCtrl.featuredCompanies` |
-| GET    | `/api/v1/public/companies/:slug`      | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 300, publicCdnCache: true })` + `cache({ ttl: 300 })`             | `publicCtrl.getCompanyBySlug`       |
-| GET    | `/api/v1/public/companies/:slug/jobs` | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + `cache({ ttl: 60 })`               | `publicCtrl.getCompanyJobsBySlug`   |
+| Method | Path                                  | Auth           | Limiter         | Cache                                                                               | Controller                                                                           |
+| ------ | ------------------------------------- | -------------- | --------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| GET    | `/api/v1/public/jobs`                 | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + auth-bucketed `cache({ ttl: 60 })` | `publicCtrl.searchJobs`                                                              |
+| GET    | `/api/v1/public/jobs/:slug`           | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 300, publicCdnCache: true })` + `cache({ ttl: 300 })`             | `publicCtrl.getJobBySlug`                                                            |
+| GET    | `/api/v1/public/companies`            | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + auth-bucketed `cache({ ttl: 60 })` | `publicCtrl.searchCompanies`                                                         |
+| GET    | `/api/v1/public/companies/featured`   | none           | `publicLimiter` | `etagCache({ ttl: 1800, publicCdnCache: true })` + `cache({ ttl: 1800 })`           | `publicStatsCtrl.featuredCompanies`                                                  |
+| GET    | `/api/v1/public/companies/industries` | none           | `publicLimiter` | `etagCache({ ttl: 600, publicCdnCache: true })` + `cache({ ttl: 600 })`             | `publicStatsCtrl.companyIndustries`: what the Industry filter on `/companies` offers |
+| GET    | `/api/v1/public/companies/:slug`      | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 300, publicCdnCache: true })` + `cache({ ttl: 300 })`             | `publicCtrl.getCompanyBySlug`                                                        |
+| GET    | `/api/v1/public/companies/:slug/jobs` | `optionalAuth` | `publicLimiter` | `etagCache({ ttl: 60, publicCdnCache: true })` + `cache({ ttl: 60 })`               | `publicCtrl.getCompanyJobsBySlug`                                                    |
 
 `/companies/featured` **must** stay above `/companies/:slug`; Express matches in declaration order
 and `:slug` would otherwise swallow the literal `featured` segment and return a 404 from
@@ -24028,10 +24074,11 @@ and `:slug` would otherwise swallow the literal `featured` segment and return a 
 | GET    | `/api/v1/public/curated/menu`          | none | `etagCache({ ttl: 600, publicCdnCache: true })` + `cache({ ttl: 600 })` | `curatedCtrl.listAllForMenu` |
 | GET    | `/api/v1/public/curated/footer`        | none | same                                                                    | `curatedCtrl.listForFooter`  |
 | GET    | `/api/v1/public/curated/by-slug/:slug` | none | `etagCache({ ttl: 300, publicCdnCache: true })` + `cache({ ttl: 300 })` | `curatedCtrl.getBySlug`      |
+| GET    | `/api/v1/public/curated/counts`        | none | `etagCache({ ttl: 600, publicCdnCache: true })` + `cache({ ttl: 600 })` | `curatedCtrl.counts`         |
 | GET    | `/api/v1/public/curated/:type`         | none | `etagCache({ ttl: 600, publicCdnCache: true })` + `cache({ ttl: 600 })` | `curatedCtrl.listByType`     |
 
-`/curated/by-slug/:slug` is declared before `/curated/:type` so a slug lookup is never matched as a
-`CuratedType`.
+`/curated/by-slug/:slug` and `/curated/counts` are declared before `/curated/:type` so neither is
+ever matched as a `CuratedType`.
 
 #### Homepage discovery widgets
 
@@ -34188,7 +34235,7 @@ The three dormant siblings, all still in the tree and fully implemented:
 
 - **`FeaturedCompaniesSlider`** — `publicStatsService.featuredCompanies(15)` under key `['public-companies-featured']`, `staleTime` 30 min; `TOTAL_SLOTS = 15` tall cards (logo, name, tagline, "View jobs"); card body → `/companies/{slug}?tab=overview`, the button → `/companies/{slug}?tab=jobs`; footer CTA → `/companies?featured=true`. Featured ranking is computed server-side from posting activity in the last 60 days.
 - **`TopCompanyCategoriesSlider`** — `publicStatsService.companyCategoryStats()` (`GET /api/v1/public/company-categories/stats`), key `['public-company-category-stats']`, 30-min stale time, sliced to 15; each card shows the category title, the count of companies with ≥1 OPEN public job, and 3–4 sample logos.
-- **`PopularRolesGrid`** — 18 hard-coded `ROLES` across three slides of 2×3 widgets (slide 1: Software Engineer, Sales Executive, Customer Care, Data Scientist, Marketing Manager, HR Executive; slide 2 is the high-volume Indian-market set: Delivery Person, Driver, Telecaller, Receptionist, Account Manager, Office Assistant; slide 3 specialised/entry-level, including Field Sales and Front Desk), each with a live open-jobs count from `/public/role-counts` and reduced-motion-aware slide animation.
+- **`PopularRolesGrid`** — 18 hard-coded `ROLES` across three slides of 2×3 widgets (slide 1: Software Engineer, Sales Executive, Customer Care, Data Scientist, Marketing Manager, HR Executive; slide 2 is the high-volume Indian-market set: Delivery Person, Driver, Telecaller, Receptionist, Account Manager, Office Assistant; slide 3 specialised/entry-level, including Field Sales and Front Desk), each linking to its curated page (`/jobs/collection/{slug}`) with that page's count from `/public/curated/counts`, and reduced-motion-aware slide animation.
 
 All three sliders share `useSnapSlider()` (`hooks/use-snap-slider.ts`) for scroll-snap paging, `atStart`/`atEnd` disabled states and swipe.
 
@@ -34267,20 +34314,20 @@ Two gradient panels, each led by a lazy-loaded 16:10 proof image.
 
 #### 23.1.13 Section 6 — Explore jobs by industry
 
-Eyebrow "By industry" → `<h2>Explore jobs by industry</h2>`. Eight 3:4 photo tiles, each with a progressive blur (`backdrop-blur-md` masked with `linear-gradient(to top, black 40%, transparent)`), a dark gradient anchor, a glass icon chip, and a live count from `getCategoryCount()` — falling back to the label "Browse jobs" when the count is zero.
+Eyebrow "By industry" → `<h2>Explore jobs by industry</h2>`. Eight 3:4 photo tiles, each with a progressive blur (`backdrop-blur-md` masked with `linear-gradient(to top, black 40%, transparent)`), a dark gradient anchor, a glass icon chip, and the linked page's count from `/public/curated/counts` — falling back to the label "Browse jobs" when the count is zero.
 
-| Card                   | Image                              | Link query                    |
-| ---------------------- | ---------------------------------- | ----------------------------- |
-| Technology & IT        | `/images/home/cat-technology.webp` | `department=Engineering`      |
-| Finance & Accounting   | `/images/home/cat-finance.webp`    | `department=Finance`          |
-| Design & Creative      | `/images/home/cat-design.webp`     | `department=Design`           |
-| Marketing & Sales      | `/images/home/cat-marketing.webp`  | `department=Marketing`        |
-| Customer Support       | `/images/home/cat-support.webp`    | `department=Customer Support` |
-| Education & Training   | `/images/home/cat-education.webp`  | `department=Education`        |
-| Healthcare & Pharma    | `/images/home/cat-healthcare.webp` | `industry=Healthcare`         |
-| Operations & Logistics | `/images/home/cat-operations.webp` | `department=Operations`       |
+| Card                   | Image                              | Links to                                |
+| ---------------------- | ---------------------------------- | --------------------------------------- |
+| Technology & IT        | `/images/home/cat-technology.webp` | `/jobs/category/it`                     |
+| Finance & Accounting   | `/images/home/cat-finance.webp`    | `/jobs/category/finance`                |
+| Design & Creative      | `/images/home/cat-design.webp`     | `/jobs/collection/design-creative-jobs` |
+| Marketing & Sales      | `/images/home/cat-marketing.webp`  | `/jobs/collection/marketing-sales-jobs` |
+| Customer Support       | `/images/home/cat-support.webp`    | `/jobs/category/bpo`                    |
+| Education & Training   | `/images/home/cat-education.webp`  | `/jobs/category/teaching`               |
+| Healthcare & Pharma    | `/images/home/cat-healthcare.webp` | `/jobs/category/healthcare`             |
+| Operations & Logistics | `/images/home/cat-operations.webp` | `/jobs/category/operations`             |
 
-The `query` values are a deliberate correction. These links previously built `?q=${title.split('&')[0]}`, dropping the card _name_ into free-text search — but the backend's `q` searches title, description, requirements, companyName, skills and tags only, so `?q=Technology` could never reach a job whose _industry_ was "Information Technology", and every card led to an empty page. `department` is a real indexed field matched with a `term`/`prefix` clause. Each link is `aria-label`led "Browse {title} jobs" and the value is URL-encoded before it reaches the href.
+Each card's number and its link come from one saved filter (`slug` in `jobCategories`, §7.21). They used to count by words in free-text departments and link to a different filter, so Customer Support said 66 jobs and opened an empty page.
 
 #### 23.1.14 Section 7 — Testimonials
 
@@ -34369,11 +34416,11 @@ The resolver returns a discriminated union:
 | `role-experience` | `ROLE_EXP_REGEX = /^(.+?)-jobs-for-(\d+)(?:-?\+)?(?:-?years?)?-?(?:experience)?$/`           | `/jobs/data-analyst-jobs-for-5-years-experience` |
 | `role`            | bare single-segment fallback                                                                 | `/jobs/product-manager`                          |
 
-`CURATED_PRESETS` holds thirteen values: `work-from-home`, `remote`, `fresher`, `part-time`, `full-time`, `walk-in`, `women`, `night-shift`, `mnc`, `startup`, `internship`, `contract`, `freelance`.
+`CURATED_PRESETS` holds seventeen values: `work-from-home`, `remote`, `fresher`, `part-time`, `full-time`, `walk-in`, `women`, `night-shift`, `mnc`, `startup`, `internship`, `contract`, `freelance`, `fresher-jobs`, `mnc-jobs`, `remote-jobs`, `women-jobs`. The short `remote`, `fresher`, `women`, `mnc` and `startup` are other addresses of the pages named `remote-jobs` and so on, and credit them as canonical.
 
 The role-city family accepts a wide alias surface. `ROLE_CITY_REGEX` is `/^(?:(top|best|hiring)-)?(.+?)-(?:jobs|vacancies|careers|openings|recruitment)-in-(.+)$/` — an optional `top-`/`best-`/`hiring-` modifier prefix, and five interchangeable nouns for "jobs". Two more aliases follow: `HIRING_PREFIX_REGEX = /^hiring-(.+?)-in-(.+)$/` (e.g. `hiring-frontend-developer-in-delhi`) and `RECRUITMENT_NOIN_REGEX = /^(.+?)-recruitment-([a-z0-9-]+?)$/` (e.g. `marketing-manager-recruitment-bangalore`), both tried before the bare-role fallback. **Every alias collapses to one canonical**: `/jobs/{role}-jobs-in-{city}`, set on both `generateMetadata` and the page's JSON-LD.
 
-`presetFromSlug(match)` turns the parsed match into the filter object the listing shell pre-applies — `role` → `{q}`, `city` → `{location}`, `role-city` → `{q, location}`, `role-experience` → `{q, experienceMin}`, `category`/`department` → title-cased values, `qualification` → uppercased, `collection` → raw slug, `curated` → `{preset}`. `defaultHeroFromSlug(match)` composes the visible `h1`/`subtitle` for each kind (e.g. role-city → "Top React Developer Jobs in Noida" / "Apply on Hire Adda — verified employers, fast hiring").
+`presetFromSlug(match)` turns the parsed match into what the page asks the search API for — `category`, `department`, `qualification`, `collection` and `curated` → `{curated: <listing slug>}` (`curatedSlugFromMatch`), `role` → `{role}`, `city` → `{location}`, `role-city` → `{role, location}`, `role-experience` → `{role, experienceMin}`, and with `experienceMax: 1` for 0 years, a fresher's page. The page's heading is its listing's `heroH1` where it has one, else `defaultHeroFromSlug(match)` (e.g. role-city → "Top React Developer Jobs in Noida"); its canonical is the listing's `canonical` or own page where it has one. §7.21 has the rules.
 
 **Job-detail branch.** `fetchJobBySlug` hits `GET /public/jobs/{slug}`; a miss calls `notFound()`. Metadata title is `{title} at {companyName}`, description is the job description stripped of HTML and sliced to 160 chars. The `@graph` carries four entities:
 
@@ -35839,9 +35886,9 @@ _Step `mfa`._ Two input modes. TOTP uses the six-box `OtpInput`; "Use backup cod
 
 _Step `mfa-recovery`._ Two sub-states. `request` shows the target email **masked** by `email.replace(/(.{2})(.*)(@.*)/, '$1***$3')` and an amber warning that recovery **disables two-factor authentication** on the account ("You can re-enable it after signing in"), then calls `authService.mfaRecoveryRequest(email)` and starts a 30-second resend timer. `verify` shows an `OtpInput`; on six digits `authService.mfaRecoveryVerify({ email, otp })` runs, and on success `queryClient.clear()`, `storeLogin(user)`, the toast "MFA has been disabled. You are now logged in.", and the dashboard redirect. The resend control is disabled while `resendTimer > 0` and displays "Resend code in Ns"; a "Back to MFA" link returns to the previous step.
 
-_Passkey._ Below the form, a `Divider label="OR"` and a full-width outline button with a `Fingerprint` icon, "Sign in with Passkey" (§24.18).
+_Passkey._ Below the form on the email and password steps, a `Divider label="OR"` and a full-width outline button with a `Fingerprint` icon, "Sign in with Passkey" (§24.18). It's hidden on the MFA and recovery steps, where a passkey would only lead back to the code; the portal form does the same.
 
-_Footer._ "Don't have an account? Sign Up" pointing at `REGISTER_HREF[role]`, and (when `showCrossLinks`) a small cross-role line back to the chooser.
+_Footer._ "Don't have an account? Sign Up" pointing at `REGISTER_HREF[role]`, on the email and password steps, and (when `showCrossLinks`) a small cross-role line back to the chooser.
 
 The social-login block (`SocialButtons` + `Divider`) is present but commented out, awaiting OAuth configuration in production.
 
@@ -37836,7 +37883,10 @@ re-parsing the values:
 onChange(positives.join(nextOp === 'OR' ? '|' : ',') || undefined);
 ```
 
-Parsing always splits on `/[,|]/`, so checkbox state survives an operator toggle. Option lists
+Parsing always splits on `/[,|]/`, so checkbox state survives an operator toggle. A section with
+`anyOfOnly` (each result holds one value of it, as on the job and company sidebars) has no pill, its
+picks are joined by `|` alone, as a value may hold a comma, and its chip always says "any of". A
+multiselect with nothing to pick renders nothing, not an empty box. Option lists
 scroll inside a 12 rem box with `overscroll-contain` and `data-lenis-prevent` so the smooth-scroll
 library does not hijack the wheel inside the panel. Radio sections always prepend an "All" option
 that clears the key.
@@ -45561,7 +45611,9 @@ The five control types render as follows.
   the _separator carries meaning_: a comma means AND ("all of"), a pipe means OR ("any
   of"). When two or more values are selected the block renders an `OperatorTogglePill`
   (from `components/job-search/`) that flips the joiner without re-parsing the values —
-  it splits on `/[,|]/`, filters empties and re-joins with the other separator. The
+  it splits on `/[,|]/`, filters empties and re-joins with the other separator. A section
+  with `anyOfOnly` (each result holds one value of it) shows no pill and joins its picks with
+  `|` alone, as a value may hold a comma. With no options at all the block renders nothing. The
   option list itself is a `max-h-48` scroll region marked `data-lenis-prevent` with
   `overscroll-contain`, holding native checkboxes; checkbox state is parsed with _both_
   separators so it survives an operator toggle. Selected rows take
@@ -52369,6 +52421,7 @@ so `kafka-0` becomes node 1 and `kafka-1` becomes node 2, matching the static vo
 | `KAFKA_NUM_PARTITIONS`                           | `3`                                                                                                 |
 | `KAFKA_DEFAULT_REPLICATION_FACTOR`               | `2`                                                                                                 |
 | `KAFKA_MIN_INSYNC_REPLICAS`                      | `1`                                                                                                 |
+| `KAFKA_LOG_DIRS`                                 | `/var/lib/kafka/data`                                                                               |
 | `KAFKA_LOG_RETENTION_HOURS`                      | `168` (7 days)                                                                                      |
 | `KAFKA_LOG_RETENTION_BYTES`                      | `5368709120` (5 GiB)                                                                                |
 | `KAFKA_LOG_SEGMENT_BYTES`                        | `1073741824` (1 GiB)                                                                                |
@@ -52384,7 +52437,9 @@ Probes are TCP on 9092 — liveness `initialDelaySeconds: 30`, `periodSeconds: 1
 `timeoutSeconds: 5`, `failureThreshold: 5`; readiness 20/10/5/3. Data volume `kafka-data`,
 `local-path`, **10 Gi** at `/var/lib/kafka/data`, Velero-excluded because topics are replayable
 from upstream sources and Kafka's continual log-rolling defeats Kopia's content-addressed dedup
-— each backup was uploading hundreds of MB of "changed" segment files.
+— each backup was uploading hundreds of MB of "changed" segment files. `KAFKA_LOG_DIRS` puts the
+data on that volume: without it Kafka writes to `/tmp/kafka-logs` inside the container, and both
+brokers stopping together wipes every topic and consumer offset.
 
 The sidecar is `danielqsj/kafka-exporter:v1.8.0` with `--kafka.server=localhost:9092` and
 `--topic.filter=ha\..*|hire-adda\..*`, on port 9308, requesting 15m/24Mi and limited to
@@ -54820,13 +54875,13 @@ Readiness is the traffic gate, and its contract is narrower than `/health`: **on
 const ready = dbReady && redisReady;
 ```
 
-Kafka is checked but is explicitly informational. `getConsumerLag()` is called inside a `try/catch` and its result is reported as a `kafka` object:
+Kafka is checked but is explicitly informational. `getConsumerLag()` is called inside a `try/catch`, with a 2-second limit so that a broker outage can't make the probe time out, and its result is reported as a `kafka` object:
 
 ```json
-"kafka": { "connected": true, "lag": { "<topic>": 0 }, "totalLag": 0, "healthy": true }
+"kafka": { "connected": true, "consuming": true, "lag": { "<topic>": 0 }, "totalLag": 0, "healthy": true }
 ```
 
-where `healthy` is `totalLag < 10000`. Public callers get only `{ connected, healthy }`: the topic names and lag counts go to the same in-cluster and admin audience. An unhealthy or entirely disconnected Kafka (`connected: false`, `totalLag: -1`) does **not** make the pod unready — search, notifications and analytics degrade, but the API still serves. Status code is `200` when ready, `503` when not.
+where `consuming` means the backend group has a member and `healthy` is `consuming` with `totalLag < 10000`. Public callers get only `{ connected, consuming, healthy }`: the topic names and lag counts go to the same in-cluster and admin audience. An unhealthy or entirely disconnected Kafka (`connected: false`, `totalLag: -1`) does **not** make the pod unready — search, notifications and analytics degrade, but the API still serves. Status code is `200` when ready, `503` when not.
 
 #### 34.4.4 How Kubernetes consumes them
 
@@ -54989,6 +55044,7 @@ Both burn alerts are `and`-joined across a short and a long window — the short
 | `HighMemoryUsage`                | `container_memory_working_set_bytes{namespace="hire-adda"} / container_spec_memory_limit_bytes{namespace="hire-adda"} > 0.9`                 | 5 m  | warning / infra    | "Container {{ $labels.container }} memory usage above 90%"                                                                                                 |
 | `KafkaBrokerDown`                | `count(kube_pod_container_status_ready{namespace="hire-adda",container="kafka"} == 1) < 2`                                                   | 2 m  | critical / infra   | "Kafka cluster has fewer than 2 ready brokers"; "Only {{ $value }} Kafka brokers are ready. KRaft requires both nodes for quorum."                         |
 | `KafkaConsumerLagHigh`           | `sum(kafka_consumergroup_lag{consumergroup="hire-adda-backend-group"}) > 10000`                                                              | 10 m | warning / backend  | "Kafka consumer lag exceeds 10,000 messages"; "Consumer group hire-adda-backend-group has {{ $value }} messages of lag."                                   |
+| `KafkaConsumerNotRunning`        | `kafka_consumergroup_members` below 1 or absent, for `hire-adda-backend-group` or `hire-adda-dlq-group`                                      | 15 m | critical / backend | "A Kafka consumer group has no members"; "Consumer group {{ $labels.consumergroup }} has had no members for 15 minutes."                                   |
 | `KafkaUnderReplicatedPartitions` | `kafka_topic_partition_under_replicated_partition > 0`                                                                                       | 5 m  | warning / infra    | "Kafka has under-replicated partitions"                                                                                                                    |
 | `KafkaNoActiveController`        | `kafka_controller_kafkacontroller_activecontrollercount != 1`                                                                                | 1 m  | critical / infra   | "Kafka has no active controller"                                                                                                                           |
 
@@ -56715,6 +56771,7 @@ Full broker environment:
 | `KAFKA_NUM_PARTITIONS`                           | `3`                                                                                                 | default partitions for auto-created topics               |
 | `KAFKA_DEFAULT_REPLICATION_FACTOR`               | `2`                                                                                                 | every topic is mirrored                                  |
 | `KAFKA_MIN_INSYNC_REPLICAS`                      | `1`                                                                                                 | production continues if one broker is down               |
+| `KAFKA_LOG_DIRS`                                 | `/var/lib/kafka/data`                                                                               |
 | `KAFKA_LOG_RETENTION_HOURS`                      | `168`                                                                                               | 7 days                                                   |
 | `KAFKA_LOG_RETENTION_BYTES`                      | `5368709120`                                                                                        | 5 GiB per partition cap                                  |
 | `KAFKA_LOG_SEGMENT_BYTES`                        | `1073741824`                                                                                        | 1 GiB segments                                           |
@@ -56728,7 +56785,9 @@ retention is what prunes, with the byte cap as a backstop.
 Probes are TCP on 9092 — liveness `initialDelaySeconds: 30`, `periodSeconds: 15`,
 `timeoutSeconds: 5`, `failureThreshold: 5`; readiness `initialDelaySeconds: 20`,
 `periodSeconds: 10`, `timeoutSeconds: 5`, `failureThreshold: 3`. Data mounts at
-`/var/lib/kafka/data`.
+`/var/lib/kafka/data`, and `KAFKA_LOG_DIRS` points Kafka at it. Without that setting Kafka
+writes to `/tmp/kafka-logs` inside the container, and both brokers stopping together wipes
+every topic and consumer offset.
 
 The `kafka-exporter` sidecar (`danielqsj/kafka-exporter:v1.8.0`) connects to
 `--kafka.server=localhost:9092` and filters with `--topic.filter=ha\..*|hire-adda\..*`,
@@ -56862,8 +56921,15 @@ a bare `baseEventSchema.passthrough()`. `EventSchemaMap` is a
 
 `kafka/consumer.ts` exports `startKafkaConsumer()`. It first checks the feature flag —
 `if (!(await isFeatureEnabled('enableKafka'))) return;` — then connects the shared
-consumer and subscribes to every value of `ConsolidatedTopics` with
+consumer and subscribes to every value of `ConsolidatedTopics` in one call, with
 `fromBeginning: false`.
+
+The one call and the retry both come from how a wiped broker behaves. Kafka creates any topic
+a request names and doesn't have, but answers `UNKNOWN_TOPIC_OR_PARTITION` while it does, and
+KafkaJS gives up on that answer. So after a wipe the call fails once, having created them all.
+In production a failed start tries again every 30 seconds, because `WorkerLeaderManager` starts
+it only once per leadership. Elsewhere a first start tries once, so a machine without Kafka
+runs without it.
 
 The run loop uses **manual offset commits**:
 
@@ -56984,7 +57050,8 @@ stack, timestamp }`, preserving the original key.
 and then, fire-and-forget, notifies every `SUPER_ADMIN` user through
 `notificationService.send` with title `Kafka DLQ Alert`, type `WARNING`, category
 `system`, channel `in_app`, and a message containing the origin topic and the first 200
-characters of the error. `stopDlqConsumer()` disconnects it on shutdown.
+characters of the error. `stopDlqConsumer()` disconnects it on shutdown. It retries a failed
+start the same way as the main consumer, and also after a crash KafkaJS won't restart from.
 
 Consumer groups in total: `hire-adda-backend-group` (the six `ha.*` topics) and
 `hire-adda-dlq-group` (`hire-adda.dlq`).
@@ -57025,12 +57092,17 @@ admin client is always disconnected in a `finally`. `getTotalLag()` sums the per
 map and returns `-1` when lag is unavailable. `/health/ready` in
 `controllers/health.controller.ts` surfaces this as the `kafka` block of its JSON.
 
+Lag can't show a consumer that's off, because the group's numbers go with the group. So each
+reading also counts the group's members with `describeGroups`, which `/health/ready` reports as
+`consuming`, and the `KafkaConsumerNotRunning` alert watches `kafka_consumergroup_members` for both
+groups.
+
 #### 35.4.11 Boot and shutdown
 
 `service-init.ts` verifies Kafka by connecting and immediately disconnecting an admin
 client, registering `Kafka` → `connected` with detail `4 consolidated topics`, and
-registers `Kafka Consumer` → `ready` / `Pending leader election` (the leader manager
-updates it once elected). `shutdownServices()` disconnects the producer; consumers are
+registers `Kafka Consumer` → `ready` / `Pending leader election` (updated once elected, by
+the leader manager and then by each consumer as it joins its group or fails). `shutdownServices()` disconnects the producer; consumers are
 stopped by `WorkerLeaderManager`.
 
 #### 35.4.12 Docker Compose equivalent
@@ -57043,8 +57115,8 @@ The compose broker is a single node under profile `vps-kafka`
 `KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1`,
 `KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1`, `KAFKA_DEFAULT_REPLICATION_FACTOR=1`), plus
 `KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0` for fast local start-up. Retention and segment
-settings match the cluster (168 h, 5368709120 bytes, 1073741824-byte segments); heap is
-larger at `-Xmx512m -Xms512m`. Its health check is
+settings match the cluster (168 h, 5368709120 bytes, 1073741824-byte segments), as does
+`KAFKA_LOG_DIRS=/var/lib/kafka/data`; heap is larger at `-Xmx512m -Xms512m`. Its health check is
 `/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092` on a 30 s
 interval with a 30 s start period. The profiled `kafka-exporter` uses
 `--kafka.server=kafka:9092` with the same `--topic.filter=ha\..*|hire-adda\..*`.
@@ -60707,7 +60779,7 @@ The runbook opens with the ownership map that determines who restores what:
 | Redis              | K3s StatefulSet      | VPS      | Not critical (cache, rebuilds on startup) |
 | OpenSearch         | K3s StatefulSet      | VPS      | Snapshot CronJob (daily 3 AM) + Velero    |
 | Mail Server        | Docker Compose       | VPS      | Docker volumes (manual)                   |
-| Kafka              | Managed (Aiven)      | External | Aiven handles                             |
+| Kafka              | K3s StatefulSet      | VPS      | None on purpose (events kept in Postgres) |
 | DNS                | Cloudflare/Registrar | External | Export zone file                          |
 
 Six scenarios follow, each with impact, detection signal, ordered recovery steps and — where recovery is non-trivial — an RTO and RPO.

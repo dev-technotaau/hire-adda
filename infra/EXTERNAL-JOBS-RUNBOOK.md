@@ -112,6 +112,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 - **Duplicates, Companies:** merge clusters, confirm company matches, merge an unclaimed profile into a registered employer's.
 - **Government Notices:** flags from the change watcher, and second checks before an official notice goes live.
 - **Weekly (Mondays), page-one audit:** the Overview's External share card shows the share of employers' jobs on page one of a search for their own title and city (target 95%). Below it, super-admins get a notification with the jobs that missed: lower Settings → ranking → default external weight or the first-page share.
+- **A functional-area rule changed (Rules page)?** Nothing to do. Every 5 minutes `reclassify-areas` notices and walks the live jobs 500 at a time, about an hour for 5,000, rewriting only those whose answer differs. It never overrides a field staff locked on a record. The category pages and their cards follow within minutes of each job changing. It logs `Reclassified functional areas`.
 
 ## Board discovery
 

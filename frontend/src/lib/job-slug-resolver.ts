@@ -4,7 +4,7 @@
  * Used by `/jobs/[...slug]/page.tsx` to dispatch incoming SEO-friendly
  * URL paths to the right rendering branch:
  *   - Job detail page (slug ends in 8-char shortid).
- *   - Curated preset (work-from-home, remote, fresher, etc.).
+ *   - Curated preset (work-from-home, remote-jobs, fresher-jobs, etc.).
  *   - Role + city alias ({role}-jobs-in-{city}, top-X-jobs, etc.).
  *   - Role + experience aliases.
  *   - Two-segment prefixes (category/, department/, qualification/, collection/, in/).
@@ -43,9 +43,26 @@ const CURATED_PRESETS = new Set([
   'internship',
   'contract',
   'freelance',
+  'fresher-jobs',
+  'mnc-jobs',
+  'remote-jobs',
+  'women-jobs',
 ]);
 
+/** Short addresses of pages whose curated listing has a longer name. */
+const CURATED_ALIASES: Record<string, string> = {
+  remote: 'remote-jobs',
+  fresher: 'fresher-jobs',
+  women: 'women-jobs',
+  mnc: 'mnc-jobs',
+  startup: 'startup-jobs',
+};
+
 const SHORTID_SUFFIX = /-([a-z0-9]{8})$/;
+// An 8-letter city ("sales-jobs-in-gurugram") reads like a job's short id, but a job's
+// address has its id after the title's own words.
+const ENDS_IN_CITY =
+  /(?:-(?:jobs|vacancies|careers|openings|recruitment)-in-|^hiring-.+-in-|-recruitment-)[a-z]{8}$/;
 // Canonical: {role}-jobs-in-{city}.
 // Aliases:   top-/best-/hiring- modifier prefix · vacancies/careers/openings/recruitment synonyms.
 const ROLE_CITY_REGEX =
@@ -66,7 +83,7 @@ export function parseJobSearchSlug(segments: string[]): JobSearchSlugMatch {
   const joined = segments.join('/').toLowerCase();
 
   // 1. Single-segment job-detail (slug ends in 8-char shortid).
-  if (segments.length === 1) {
+  if (segments.length === 1 && !ENDS_IN_CITY.test(first)) {
     const m = SHORTID_SUFFIX.exec(first);
     if (m) return { kind: 'detail', shortId: m[1], fullSlug: first };
   }
@@ -138,88 +155,175 @@ export function parseJobSearchSlug(segments: string[]): JobSearchSlugMatch {
   return { kind: 'unknown', raw: joined };
 }
 
+/** Words a plain capital would get wrong: "IT", not "It". */
+const WORD_FORMS: Record<string, string> = {
+  ai: 'AI',
+  aws: 'AWS',
+  bba: 'BBA',
+  bca: 'BCA',
+  bcom: 'B.Com',
+  bpo: 'BPO',
+  bsc: 'B.Sc',
+  btech: 'B.Tech',
+  ca: 'CA',
+  crm: 'CRM',
+  cs: 'CS',
+  erp: 'ERP',
+  hr: 'HR',
+  it: 'IT',
+  iti: 'ITI',
+  mba: 'MBA',
+  mca: 'MCA',
+  mcom: 'M.Com',
+  ml: 'ML',
+  mnc: 'MNC',
+  msc: 'M.Sc',
+  mtech: 'M.Tech',
+  ncr: 'NCR',
+  ngo: 'NGO',
+  qa: 'QA',
+  sap: 'SAP',
+  seo: 'SEO',
+  sql: 'SQL',
+  ui: 'UI',
+  ux: 'UX',
+};
+const SMALL_WORDS = new Set(['and', 'for', 'in', 'of', 'the']);
+
+/** A slug as people write it: "it" is IT, "delhi-ncr" is Delhi NCR, "sales-and-marketing" keeps its "and". */
+export function displayName(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((word, i) => {
+      const lower = word.toLowerCase();
+      if (WORD_FORMS[lower]) return WORD_FORMS[lower];
+      if (i > 0 && SMALL_WORDS.has(lower)) return lower;
+      return lower[0].toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+/** A role without the "-jobs" its address may end in: "/jobs/hotel-jobs" is about hotel jobs. */
+const roleBase = (role: string) => role.replace(/-jobs$/, '');
+
 /**
- * Build a filter-preset object from a parsed slug match — applied on
- * the listing page so the URL-derived filters are pre-set.
+ * The curated listing whose saved filter a page shows, by its slug in the
+ * database. Null for pages that don't have one of their own.
+ */
+export function curatedSlugFromMatch(match: JobSearchSlugMatch): string | null {
+  switch (match.kind) {
+    case 'category':
+      return `${match.category.toLowerCase()}-jobs`;
+    case 'department':
+      return `dept-${match.department.toLowerCase()}-jobs`;
+    case 'qualification':
+      return `${match.qualification.toLowerCase()}-jobs`;
+    case 'collection':
+      return match.collection.toLowerCase();
+    case 'curated':
+      return CURATED_ALIASES[match.preset] ?? match.preset;
+    case 'city':
+      return `jobs-in-${match.city.toLowerCase()}`;
+    default:
+      return null;
+  }
+}
+
+/** The listings a page might be, best first: a bare role may also be a curated page's name. */
+export function curatedSlugCandidates(match: JobSearchSlugMatch): string[] {
+  if (match.kind === 'role') {
+    const role = roleBase(match.role);
+    return [`${role}-jobs`, role];
+  }
+  const slug = curatedSlugFromMatch(match);
+  return slug ? [slug] : [];
+}
+
+/**
+ * What a landing page asks the search API for. A curated page sends its slug
+ * and the API applies its saved filter, so the page, its count and every card
+ * linking to it agree; none of this goes in the search box, which stays the
+ * visitor's own. A role goes by its curated page when it has one, else by job
+ * title (never free text over descriptions).
  */
 export function presetFromSlug(match: JobSearchSlugMatch): Record<string, string> {
-  const titleCase = (s: string) =>
-    s
-      .split('-')
-      .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
-      .join(' ');
   switch (match.kind) {
     case 'role':
-      return { q: titleCase(match.role) };
+      return { role: roleBase(match.role) };
     case 'city':
-      return { location: titleCase(match.city) };
+      return { location: displayName(match.city) };
     case 'role-city':
-      return { q: titleCase(match.role), location: titleCase(match.city) };
+      return { role: roleBase(match.role), location: displayName(match.city) };
     case 'role-experience':
-      return { q: titleCase(match.role), experienceMin: String(match.experienceYears) };
+      return {
+        role: roleBase(match.role),
+        experienceMin: String(match.experienceYears),
+        // "0 years" is a fresher's page: every job with a stated experience reaches 0+.
+        ...(match.experienceYears === 0 ? { experienceMax: '1' } : {}),
+      };
     case 'category':
-      return { category: titleCase(match.category) };
     case 'department':
-      return { department: titleCase(match.department) };
     case 'qualification':
-      return { qualification: match.qualification.toUpperCase() };
     case 'collection':
-      return { collection: match.collection };
     case 'curated':
-      return { preset: match.preset };
+      return { curated: curatedSlugFromMatch(match) as string };
     default:
       return {};
   }
 }
 
 /**
- * Compose a human-readable H1 from a parsed slug — used by curated
- * listing pages when no editorial heroH1 exists in the CuratedListing
- * row.
+ * Compose a human-readable H1 from a parsed slug — used by listing pages
+ * with no editorial heroH1 in a CuratedListing row.
  */
 export function defaultHeroFromSlug(match: JobSearchSlugMatch): {
   h1: string;
   subtitle: string;
 } {
-  const titleCase = (s: string) =>
-    s
-      .split('-')
-      .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
-      .join(' ');
   switch (match.kind) {
     case 'role':
-      return { h1: `${titleCase(match.role)} Jobs`, subtitle: 'Latest openings on Hire Adda' };
+      return {
+        h1: `${displayName(roleBase(match.role))} Jobs`,
+        subtitle: 'Latest openings on Hire Adda',
+      };
     case 'city':
       return {
-        h1: `Jobs in ${titleCase(match.city)}`,
+        h1: `Jobs in ${displayName(match.city)}`,
         subtitle: 'Latest openings, updated daily',
       };
     case 'role-city':
       return {
-        h1: `${match.modifier ? titleCase(match.modifier) + ' ' : ''}${titleCase(match.role)} Jobs in ${titleCase(match.city)}`,
+        h1: `${match.modifier ? displayName(match.modifier) + ' ' : ''}${displayName(roleBase(match.role))} Jobs in ${displayName(match.city)}`,
         subtitle: 'Latest openings, updated daily',
       };
     case 'role-experience':
       return {
-        h1: `${titleCase(match.role)} Jobs for ${match.experienceYears}+ Years Experience`,
+        h1:
+          match.experienceYears === 0
+            ? `${displayName(roleBase(match.role))} Jobs for Freshers`
+            : `${displayName(roleBase(match.role))} Jobs for ${match.experienceYears}+ Years Experience`,
         subtitle: 'Senior, mid, junior — find your next role',
       };
     case 'category':
-      return { h1: `${titleCase(match.category)} Jobs`, subtitle: 'Browse latest openings' };
+      return {
+        h1: `${displayName(roleBase(match.category))} Jobs`,
+        subtitle: 'Browse latest openings',
+      };
     case 'department':
       return {
-        h1: `${titleCase(match.department)} Jobs`,
+        h1: `${displayName(match.department)} Jobs`,
         subtitle: 'Department-specific openings',
       };
     case 'qualification':
       return {
-        h1: `${match.qualification.toUpperCase()} Jobs`,
+        h1: `${displayName(match.qualification)} Jobs`,
         subtitle: 'Qualification-matched openings',
       };
     case 'collection':
-      return { h1: titleCase(match.collection), subtitle: 'Curated by Hire Adda' };
+      return { h1: displayName(match.collection), subtitle: 'Latest openings on Hire Adda' };
     case 'curated':
-      return { h1: titleCase(match.preset), subtitle: 'Latest openings on Hire Adda' };
+      return { h1: displayName(match.preset), subtitle: 'Latest openings on Hire Adda' };
     default:
       return { h1: 'Find Jobs', subtitle: 'Browse the latest openings' };
   }

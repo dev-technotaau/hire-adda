@@ -26,17 +26,19 @@ import {
   parseJobSearchSlug,
   presetFromSlug,
   defaultHeroFromSlug,
+  curatedSlugCandidates,
+  displayName,
   type JobSearchSlugMatch,
 } from '@/lib/job-slug-resolver';
+import { curatedHref } from '@/lib/curated-href';
+import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
 import { jobPostedAt } from '@/lib/utils';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import type { ExternalJobInfo } from '@/types/job';
 
 export const revalidate = 300;
-
-/** A landing page with fewer jobs than this is thin: out of the index (task 1.20). */
-const MIN_LANDING_JOBS_TO_INDEX = 5;
 
 /**
  * The job, or null when the API says it doesn't exist or no longer takes
@@ -137,6 +139,42 @@ async function fetchTotalForPreset(
   }
 }
 
+/** The curated listing behind a landing page, when it has one. */
+async function curatedListingFor(match: JobSearchSlugMatch): Promise<CuratedListing | null> {
+  for (const slug of curatedSlugCandidates(match)) {
+    const row = await fetchCuratedListing(slug);
+    if (row) return row;
+  }
+  return null;
+}
+
+/** The page's heading: the listing's own where it has one, else one from its address. */
+function landingHero(match: JobSearchSlugMatch, row: CuratedListing | null) {
+  const fallback = defaultHeroFromSlug(match);
+  return {
+    h1: row?.heroH1 || fallback.h1,
+    subtitle: row?.heroSubtitle || fallback.subtitle,
+  };
+}
+
+/**
+ * The address search engines should credit. A listing's own page (or the page
+ * it says shows the same jobs); every role+city alias collapses to the
+ * gold-standard `{role}-jobs-in-{city}` form; everything else its own URL.
+ */
+function landingCanonical(
+  match: JobSearchSlugMatch,
+  segments: string[],
+  row: CuratedListing | null,
+): string {
+  if (match.kind === 'role-city') return `/jobs/${match.role}-jobs-in-${match.city}`;
+  if (row) {
+    const named = row.filterPreset?.canonical;
+    return typeof named === 'string' ? named : curatedHref(row);
+  }
+  return `/jobs/${segments.join('/')}`;
+}
+
 export async function generateMetadata({
   params,
   searchParams,
@@ -173,22 +211,19 @@ export async function generateMetadata({
     return metadata;
   }
 
-  const hero = defaultHeroFromSlug(match);
-  // Canonical URL: every role+city alias collapses to the gold-standard
-  // `{role}-jobs-in-{city}` form; everything else uses its own URL.
-  const canonical =
-    match.kind === 'role-city'
-      ? `/jobs/${match.role}-jobs-in-${match.city}`
-      : `/jobs/${segments.join('/')}`;
+  const row = await curatedListingFor(match);
+  const hero = landingHero(match, row);
+  const canonical = landingCanonical(match, segments, row);
 
   // Pagination link tags for the listing variants — same canonical
   // points to page 1 to avoid duplicate-content; prev/next encode the
   // adjacent pages so Bing/Yandex/screen-readers can navigate.
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
   const preset = presetFromSlug(match);
-  const [total, landingTotal] = await Promise.all([
+  const [total, landingTotal, everyJob] = await Promise.all([
     fetchTotalForPreset(preset),
     fetchTotalForPreset(preset, 'landingCounts'),
+    fetchTotalForPreset({}, 'landingCounts'),
   ]);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prev =
@@ -200,9 +235,9 @@ export async function generateMetadata({
     description: `${hero.h1}. ${hero.subtitle}. Search, save and set job alerts on Hire Adda.`,
     url: canonical,
     pagination: { prev, next },
-    // Thin landings stay out of the index (and the sitemap); a count we
-    // couldn't read never de-indexes a page.
-    noindex: landingTotal !== null && landingTotal < MIN_LANDING_JOBS_TO_INDEX,
+    // Thin landings, and ones listing nearly every job (the main list under
+    // another name), stay out of the index and the sitemap (task 1.20).
+    noindex: !landingWorthIndexing(landingTotal, everyJob),
   });
 }
 
@@ -343,15 +378,10 @@ export default async function JobsCatchAllPage({
 
   // Listing variant — apply preset filters + custom H1/SEO copy.
   const preset = presetFromSlug(match);
-  const hero = defaultHeroFromSlug(match);
-  const seoIntro = composeSeoIntro(match);
-
-  // Canonical URL: every role+city alias collapses to the gold-standard
-  // `{role}-jobs-in-{city}` form. Other listing variants use their path.
-  const canonical =
-    match.kind === 'role-city'
-      ? `/jobs/${match.role}-jobs-in-${match.city}`
-      : `/jobs/${segments.join('/')}`;
+  const row = await curatedListingFor(match);
+  const hero = landingHero(match, row);
+  const seoIntro = composeSeoIntro(match, hero.h1);
+  const canonical = landingCanonical(match, segments, row);
 
   // Concurrent fetch — top 10 results for ItemList JSON-LD + total
   // count for pagination prev/next link tags.
@@ -467,31 +497,29 @@ export default async function JobsCatchAllPage({
  * engines + AI crawlers extract this as the direct answer to queries
  * like "web developer jobs in noida".
  */
-function composeSeoIntro(match: JobSearchSlugMatch): string {
+function composeSeoIntro(match: JobSearchSlugMatch, heading: string): string {
   // Each branch must produce a 40–60 word, answer-friendly paragraph.
   // Voice assistants + AI search engines extract this as the direct
   // answer to user queries. Use plain prose, name the surface
   // explicitly, and end with the value-prop.
-  const dehyphen = (s: string) => s.replace(/-/g, ' ').trim();
   switch (match.kind) {
     case 'role-city':
-      return `Browse the latest ${dehyphen(match.role)} jobs in ${dehyphen(match.city)} on Hire Adda, with salary ranges in Indian rupees. Filter by experience, work mode, salary and shift to find your match, save the jobs you like, and set alerts for new openings. Free for candidates.`;
+      return `Browse the latest ${heading} on Hire Adda, with salary ranges in Indian rupees. Filter by experience, work mode, salary and shift to find your match, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'role-experience':
-      return `Looking for ${dehyphen(match.role)} jobs with ${match.experienceYears}+ years of experience? Hire Adda lists openings across India that match your seniority. Filter by location, salary and work mode, save the search, and get alerts when new openings arrive. Free for candidates.`;
+      return `Looking for ${heading}? Hire Adda lists openings across India that match your seniority. Filter by location, salary and work mode, save the search, and get alerts when new openings arrive. Free for candidates.`;
     case 'city':
-      return `Find the latest jobs in ${dehyphen(match.city)} on Hire Adda, across IT, sales, marketing, finance, healthcare, manufacturing and more. Filter by experience, salary and work mode, save jobs, and get email alerts for new openings. Free for candidates.`;
+      return `Find the latest ${heading} on Hire Adda, across IT, sales, marketing, finance, healthcare, manufacturing and more. Filter by experience, salary and work mode, save jobs, and get email alerts for new openings. Free for candidates.`;
     case 'role':
-      return `Looking for ${dehyphen(match.role)} jobs? Hire Adda lists ${dehyphen(match.role)} openings across India, from freshers to senior leadership. Filter by city, experience and salary to narrow the results, save the jobs you like, and set alerts for new openings. Free for candidates.`;
+      return `Looking for ${heading}? Hire Adda lists these openings across India, from freshers to senior leadership. Filter by city, experience and salary to narrow the results, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'curated':
-      return `Browse ${dehyphen(match.preset)} on Hire Adda: a curated collection of job openings across India. Filter by location, experience and salary, save searches, and set alerts for new openings. Free for candidates.`;
-    case 'category':
-      return `Explore ${dehyphen(match.category)} jobs across India on Hire Adda, for freshers and experienced candidates alike. Filter by city, salary and work mode, save the jobs you like, and set alerts for new ${dehyphen(match.category)} openings. Free for candidates.`;
-    case 'department':
-      return `Browse ${dehyphen(match.department)} jobs across India on Hire Adda, at every level from junior roles to leadership. Filter by location, salary and work mode, save jobs, and set alerts for new openings. Free for candidates.`;
-    case 'qualification':
-      return `Find jobs that ask for ${dehyphen(match.qualification)} on Hire Adda, across IT, finance, healthcare, sales and more. Filter by city, experience and salary, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'collection':
-      return `Explore the ${dehyphen(match.collection)} collection on Hire Adda: a hand-picked set of openings, updated daily. Filter by location, experience and salary, save the search to come back to, and set alerts for new openings.`;
+      return `Browse ${heading} on Hire Adda, with openings from employers across India. Filter by location, experience and salary, save searches, and set alerts for new openings. Free for candidates.`;
+    case 'category':
+      return `Explore ${heading} on Hire Adda, for freshers and experienced candidates alike. Filter by city, salary and work mode, save the jobs you like, and set alerts for new openings. Free for candidates.`;
+    case 'department':
+      return `Browse ${heading} on Hire Adda, at every level from junior roles to leadership. Filter by location, salary and work mode, save jobs, and set alerts for new openings. Free for candidates.`;
+    case 'qualification':
+      return `Find ${heading} on Hire Adda, across IT, finance, healthcare, sales and more. Filter by city, experience and salary, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     default:
       return 'Browse the latest jobs on Hire Adda, India’s job portal. Search by job title, skills or company, and filter by location, experience, salary and work mode. Save jobs and set alerts for new openings. Free for all candidates.';
   }

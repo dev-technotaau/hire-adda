@@ -2,6 +2,7 @@
  * Frontend client for /api/v1/public/companies.
  */
 import api from '@/lib/api';
+import type { IndustryOption } from './public-jobs.service';
 
 export interface PublicCompanyCardData {
   id: string;
@@ -114,6 +115,14 @@ export interface PublicCompanyDetailResult {
 }
 
 export const publicCompaniesService = {
+  /** What the Industry filter offers: the values listed companies really hold. */
+  async industries(): Promise<IndustryOption[]> {
+    const { data } = await api.get<BackendEnvelope<{ items: IndustryOption[] }>>(
+      '/public/companies/industries',
+    );
+    return data?.data?.items ?? [];
+  },
+
   async search(
     params: Record<string, string | number | boolean | undefined>,
   ): Promise<PublicCompanySearchResult> {

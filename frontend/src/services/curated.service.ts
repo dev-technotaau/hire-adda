@@ -38,6 +38,13 @@ interface BackendEnvelope<T> {
   data: T;
 }
 
+/** Per page (null: couldn't be read), and everything there is to compare them with. */
+export interface CuratedCounts {
+  counts: Record<string, number | null>;
+  allJobs: number | null;
+  allCompanies: number | null;
+}
+
 export const curatedService = {
   async listByType(type: CuratedType, opts: { featured?: boolean; limit?: number } = {}) {
     const { data } = await api.get<BackendEnvelope<{ items: CuratedListing[] }>>(
@@ -62,6 +69,14 @@ export const curatedService = {
     const { data } =
       await api.get<BackendEnvelope<Record<CuratedType, CuratedListing[]>>>('/public/curated/menu');
     return data?.data ?? ({} as Record<CuratedType, CuratedListing[]>);
+  },
+
+  /** How many results each page shows, from its own saved filter. */
+  async counts(slugs: string[]): Promise<CuratedCounts> {
+    const { data } = await api.get<BackendEnvelope<CuratedCounts>>('/public/curated/counts', {
+      params: { slugs: slugs.join(',') },
+    });
+    return data.data;
   },
 
   async footer(): Promise<Record<CuratedType, CuratedListing[]>> {
@@ -94,6 +109,43 @@ export async function fetchCuratedMenu(): Promise<Record<CuratedType, CuratedLis
     return body?.data ?? ({} as Record<CuratedType, CuratedListing[]>);
   } catch {
     return {} as Record<CuratedType, CuratedListing[]>;
+  }
+}
+
+/** The public listing with this slug, or null: drives a landing page's heading and canonical. */
+export async function fetchCuratedListing(slug: string): Promise<CuratedListing | null> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  try {
+    const res = await fetch(`${apiBase}/public/curated/by-slug/${encodeURIComponent(slug)}`, {
+      next: { revalidate: 300, tags: [CURATED_TAG] },
+    });
+    if (!res.ok) return null;
+    const row = (await res.json())?.data as CuratedListing | undefined;
+    return row?.isPublic ? row : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Result counts for server renders; nulls throughout when they can't be read. */
+export async function fetchCuratedCounts(slugs: string[]): Promise<CuratedCounts> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  const unread: CuratedCounts = { counts: {}, allJobs: null, allCompanies: null };
+  try {
+    const res = await fetch(
+      `${apiBase}/public/curated/counts?slugs=${encodeURIComponent(slugs.join(','))}`,
+      { next: { revalidate: 600, tags: [CURATED_TAG] } },
+    );
+    if (!res.ok) return unread;
+    return ((await res.json())?.data as CuratedCounts | undefined) ?? unread;
+  } catch {
+    return unread;
   }
 }
 

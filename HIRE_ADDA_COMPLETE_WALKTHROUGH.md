@@ -20553,7 +20553,7 @@ Two deliberate exceptions exist, where silent degradation would be worse than a 
 | Firebase Realtime Database                         | Presence                      | Live "who is online" indicators across the admin surfaces                                                           | Admins viewing user lists and record screens                  |
 | Firebase Firestore                                 | Live counters and plan mirror | Real-time platform counters and each customer's current plan entitlements                                           | Super-admin dashboard, and browsers reacting to a plan change |
 | Firebase Remote Config                             | Feature flags                 | Runtime on and off switches for every integration, changeable without a redeploy                                    | Operations                                                    |
-| Apache Kafka (Aiven)                               | Event backbone                | Carries domain events to notifications, webhooks, analytics, counters and search                                    | The whole platform, indirectly                                |
+| Apache Kafka                                       | Event backbone                | Carries domain events to notifications, webhooks, analytics, counters and search                                    | The whole platform, indirectly                                |
 | Redis                                              | Cache, queues, coordination   | Background job queues, caching, rate limits and leader election                                                     | The whole platform                                            |
 | PostgreSQL                                         | Primary database              | The system of record for every business entity                                                                      | The whole platform                                            |
 | OpenSearch                                         | Search engine                 | Job, candidate and employer search, plus the second tier of recommendations                                         | Candidates and employers searching                            |
@@ -20860,7 +20860,7 @@ Kafka carries Hire Adda's domain events. It is the reason a single action — po
 
 It also gives super-admins three operational tools: a live event viewer, a dead-letter queue for events that failed, and a time-range replay.
 
-The deployment is Aiven-hosted Kafka, secured with encryption in transit and authenticated connections. The certificate authority is shipped with the platform; if it is missing, the connection falls back to the system trust store with a warning rather than failing outright.
+Kafka runs inside the platform's own cluster as two brokers, with no route to the internet and network rules limiting who can reach it. Its data is kept on the server's disk, so it survives a restart, and it is deliberately left out of backups because the events are also journalled in the database. The platform can instead connect to a managed Kafka service, secured with encryption in transit and authenticated connections. The certificate authority for that is shipped with the platform; if it is missing, the connection falls back to the system trust store with a warning rather than failing outright.
 
 #### Forty-nine events over six channels
 
@@ -23531,7 +23531,7 @@ A written disaster-recovery runbook ships with the platform and covers six scena
 | 5   | Total loss of the server      | Every alert fires; the site is unreachable          | 30 to 60 minutes           | Up to 24 hours                             |
 | 6   | Security breach or ransomware | Investigation-driven                                | As scenario 5              | As scenario 5                              |
 
-The runbook also records who owns what. The backend and frontend, the database, Redis and the search cluster all run on the platform's own server and are covered by the backups above. The Kafka event stream is a managed external service, with backup handled by that provider. The mail server runs separately and its storage is backed up manually. The DNS configuration is held with Cloudflare and the domain registrar, and is exported as a zone file.
+The runbook also records who owns what. The backend and frontend, the database, Redis and the search cluster all run on the platform's own server and are covered by the backups above. The Kafka event stream runs there too but has no backup of its own, on purpose: its events are also journalled in the database. The mail server runs separately and its storage is backed up manually. The DNS configuration is held with Cloudflare and the domain registrar, and is exported as a zone file.
 
 #### Scenario 1 — a single service crashes
 

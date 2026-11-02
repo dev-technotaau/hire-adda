@@ -94,6 +94,15 @@ router.get(
   }
 );
 
+// What the Industry filters offer. IMPORTANT: above `/jobs/:slug`, which would take "industries" for a slug.
+router.get(
+  '/jobs/industries',
+  publicLimiter,
+  etagCache({ ttl: 600, publicCdnCache: true }),
+  cache({ ttl: 600 }),
+  publicStatsCtrl.jobIndustries
+);
+
 // Trending jobs & searches — cached for 60s
 router.get(
   '/trending',
@@ -213,6 +222,14 @@ router.get(
   cache({ ttl: 30 * 60 }),
   publicStatsCtrl.featuredCompanies
 );
+// What the /companies Industry filter offers (above `/companies/:slug`, as above).
+router.get(
+  '/companies/industries',
+  publicLimiter,
+  etagCache({ ttl: 600, publicCdnCache: true }),
+  cache({ ttl: 600 }),
+  publicStatsCtrl.companyIndustries
+);
 router.get(
   '/companies/:slug',
   publicLimiter,
@@ -286,6 +303,15 @@ router.get(
   etagCache({ ttl: 300, publicCdnCache: true }),
   cache({ ttl: 300, tags: curatedTags }),
   curatedCtrl.getBySlug
+);
+// How many results each page shows, for the cards that link to them.
+// IMPORTANT: above `/curated/:type`, which would otherwise take "counts" for a type.
+router.get(
+  '/curated/counts',
+  publicLimiter,
+  etagCache({ ttl: 600, publicCdnCache: true }),
+  cache({ ttl: 600, tags: curatedTags }),
+  curatedCtrl.counts
 );
 router.get(
   '/curated/:type',

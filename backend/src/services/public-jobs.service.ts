@@ -9,7 +9,7 @@
  *   - Sitemap generators (`listPublicJobsForSitemap`)
  */
 import { prisma } from '../config/prisma';
-import { searchService } from './search.service';
+import { searchService, type SearchScope } from './search.service';
 import { sanitiseJobForPublic, applyGuestResultCap } from './public-sanitiser';
 import {
   RECRUITER_COMPANY_SELECT,
@@ -23,10 +23,28 @@ import { type SearchSurface } from '../ingest/search-profile';
 import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { resolveIndiaPlace } from '../ingest/geo/india-places';
+import { getBySlug } from './curated.service';
+import {
+  isCompanyListing,
+  jobSearchFromPreset,
+  titleClause,
+  type JobPresetSearch,
+} from './curated-filters';
+import { companyIdsWithOpenJobs } from './curated-companies';
+import { hasOperatorChars, parseMultiValue } from '../lib/operator-parser';
 
 export interface PublicJobSearchInput {
   /** Free-text. */
   query?: string;
+  /** A curated page's slug: its saved filter, beneath the visitor's own choices. */
+  curated?: string;
+  /**
+   * A landing URL's role ("it", "software-engineer"): the curated page of that
+   * name when there is one, else jobs with those words in their title.
+   */
+  role?: string;
+  /** Jobs with these words in their title. */
+  title?: string;
   /** Comma-separated. Operators: `,` AND, `|` OR, `!` NOT prefix. */
   skills?: string;
   designation?: string;
@@ -34,13 +52,17 @@ export interface PublicJobSearchInput {
   location?: string;
   experienceMin?: number;
   experienceMax?: number;
+  /** These six and `industry` take a sidebar's several picks (lib/filter-picks.ts). */
   workMode?: string;
   jobType?: string;
+  shiftType?: string;
+  experienceLevel?: string;
+  educationRequired?: string;
+  companyType?: string;
   industry?: string;
   department?: string;
   category?: string;
   qualification?: string;
-  shiftType?: string;
   salaryMin?: number;
   salaryMax?: number;
   postedAfter?: string;
@@ -105,6 +127,7 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
   // Compose filters for the existing ES search. `searchJobs` pages with
   // from/size; page/limit were passed alone until Oct 2026, so every page
   // returned page 1.
+  const plan = await publicSearchPlan(input);
   const filters: Record<string, unknown> = {
     page,
     limit,
@@ -112,10 +135,10 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
     size: limit,
     sortBy: input.sortBy ?? 'relevance',
     ...(searchAfter ? { searchAfter } : {}),
-    ...(await publicSearchFilters(input)),
+    ...plan.filters,
   };
 
-  const result = await searchService.searchJobs(input.query || '', filters);
+  const result = await searchService.searchJobs(input.query || '', filters, { scope: plan.scope });
   return finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
 }
 
@@ -124,51 +147,182 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
  * 1.20): the same filters as `searchPublicJobs`, counted without hits.
  */
 export async function countPublicJobsMatching(input: PublicJobSearchInput): Promise<number> {
-  const result = await searchService.searchJobs(
-    input.query || '',
-    await publicSearchFilters(input),
-    {
-      countOnly: true,
-    }
-  );
+  const plan = await publicSearchPlan(input);
+  const result = await searchService.searchJobs(input.query || '', plan.filters, {
+    countOnly: true,
+    scope: plan.scope,
+  });
   return result.total;
 }
 
-/** A public search's filters: what the visitor asked for, and only public, open jobs. */
-async function publicSearchFilters(input: PublicJobSearchInput): Promise<Record<string, unknown>> {
-  const filters: Record<string, unknown> = {};
-  // Operator-aware skills parsing — `,` AND (default), `|` OR, `!` NOT.
-  if (input.skills) {
-    const { parseMultiValue, hasOperatorChars } = await import('../lib/operator-parser');
-    if (hasOperatorChars(input.skills)) {
-      filters.skillsBool = parseMultiValue(input.skills);
-    } else {
-      filters.skills = input.skills;
+const LISTING_SLUG = /^[a-z0-9-]{1,120}$/;
+
+/** A curated job page's search, or null when it shows nothing. */
+async function curatedJobSearch(slug: string): Promise<JobPresetSearch | null> {
+  if (!LISTING_SLUG.test(slug)) return null;
+  const row = await getBySlug(slug);
+  if (!row?.isPublic || isCompanyListing(row.type)) return null;
+  return jobSearchFromPreset(row.filterPreset);
+}
+
+/** A role from a landing URL: a curated page by that name, else its words in the job's title. */
+async function roleJobSearch(role: string): Promise<JobPresetSearch | null> {
+  const slug = role.trim().toLowerCase();
+  if (LISTING_SLUG.test(slug)) {
+    for (const candidate of [`${slug}-jobs`, slug]) {
+      const row = await getBySlug(candidate);
+      if (row?.isPublic && !isCompanyListing(row.type)) {
+        return jobSearchFromPreset(row.filterPreset);
+      }
     }
   }
-  if (input.designation) filters.designation = input.designation;
-  if (input.cities) filters.cities = input.cities;
-  if (input.location) filters.location = input.location;
-  if (input.experienceMin != null) filters.experienceMin = input.experienceMin;
-  if (input.experienceMax != null) filters.experienceMax = input.experienceMax;
-  if (input.workMode) filters.workMode = input.workMode;
-  if (input.jobType) filters.type = input.jobType;
-  if (input.industry) filters.industry = input.industry;
-  if (input.department) filters.department = input.department;
-  if (input.category) filters.roleCategory = input.category;
-  if (input.qualification) filters.educationRequired = input.qualification;
-  if (input.shiftType) filters.shiftType = input.shiftType;
-  if (input.salaryMin != null) filters.salaryMin = input.salaryMin;
-  if (input.salaryMax != null) filters.salaryMax = input.salaryMax;
-  if (input.postedAfter) filters.postedAfter = input.postedAfter;
-  if (input.surface) filters.surface = input.surface;
-  if (input.listedAfter) filters.listedAfter = input.listedAfter;
-  if (input.easyApply) filters.easyApply = true;
-  if (input.origin) filters.origin = input.origin;
+  const clause = titleClause(slug);
+  return clause ? { params: {}, filters: {}, clauses: [clause], mustNot: [] } : null;
+}
+
+/** Regions that are several cities; each is one of the names jobs are filed under. */
+const REGION_CITIES: Record<string, string> = {
+  'delhi ncr': 'Delhi,Gurugram,Gurgaon,Noida,Faridabad,Ghaziabad',
+  ncr: 'Delhi,Gurugram,Gurgaon,Noida,Faridabad,Ghaziabad',
+};
+
+/**
+ * A location as the index files it: a region's cities, or a city's current name
+ * as well as the one typed. External jobs say "Bengaluru" and "Gurugram" while
+ * people (and employers on Hire Adda) still write "Bangalore" and "Gurgaon".
+ */
+function locationFilters(location: string): { location?: string; cities?: string } {
+  const typed = location.trim();
+  const key = typed.toLowerCase().replace(/[-\s]+/g, ' ');
+  const region = REGION_CITIES[key];
+  if (region) return { cities: region };
+  // A plain name only: "Noida, Uttar Pradesh" from the suggestions already matches as written.
+  if (!/^[a-z .]+$/.test(key)) return { location };
+  const city = resolveIndiaPlace(typed)?.city;
+  return city && city.toLowerCase() !== key ? { cities: `${city},${typed}` } : { location };
+}
+
+/**
+ * Which jobs suit an experience in years. A job with no upper limit stays open
+ * to anyone past its minimum. "5+" (no maximum asked) means the job's own range
+ * reaches 5 years or more, so each landing page holds different jobs. Jobs whose
+ * source states no experience match no value (stored as 0).
+ */
+function experienceClauses(min?: number, max?: number): Array<Record<string, unknown>> {
+  if (min == null && max == null) return [];
+  if (min == null) return [{ range: { experienceMin: { lte: max } } }];
+  const noUpperLimit = { bool: { must_not: [{ exists: { field: 'experienceMax' } }] } };
+  const reachesMin = { range: { experienceMax: { gte: min } } };
+  if (max == null) {
+    return [
+      {
+        bool: {
+          should: [{ range: { experienceMin: { gte: min } } }, reachesMin],
+          minimum_should_match: 1,
+        },
+      },
+    ];
+  }
+  return [
+    { range: { experienceMin: { lte: max } } },
+    { bool: { should: [reachesMin, noUpperLimit], minimum_should_match: 1 } },
+  ];
+}
+
+const definedFields = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/**
+ * A public search: what the visitor asked for over any landing page's saved
+ * filter, and only public, open jobs.
+ */
+async function publicSearchPlan(
+  input: PublicJobSearchInput
+): Promise<{ filters: Record<string, unknown>; scope?: SearchScope }> {
+  const filters: Record<string, unknown> = {};
+  const clauses: Array<Record<string, unknown>> = [];
+  const mustNot: Array<Record<string, unknown>> = [];
+  const nothing = { filters, scope: { none: true } };
+
+  let asked: PublicJobSearchInput = input;
+  const landing =
+    input.curated !== undefined
+      ? await curatedJobSearch(input.curated)
+      : input.role !== undefined
+        ? await roleJobSearch(input.role)
+        : undefined;
+  if (landing === null) return nothing;
+  if (landing) {
+    // These three are how pages used to filter: an old link can still carry them in its address.
+    const {
+      category: _category,
+      department: _department,
+      qualification: _qualification,
+      ...own
+    } = input;
+    asked = { ...landing.params, ...definedFields(own) };
+    Object.assign(filters, landing.filters);
+    clauses.push(...landing.clauses);
+    mustNot.push(...landing.mustNot);
+    if (landing.companyOpenJobsAtLeast) {
+      const ids = await companyIdsWithOpenJobs(landing.companyOpenJobsAtLeast);
+      if (ids.length === 0) return nothing;
+      // The field has no mapping of its own: a text field, whose exact value is under .keyword.
+      clauses.push({ terms: { 'companyId.keyword': ids } });
+    }
+    if (landing.params.sortBy && !input.sortBy) filters.sortBy = landing.params.sortBy;
+  }
+  if (input.title) {
+    const clause = titleClause(input.title);
+    if (!clause) return nothing;
+    clauses.push(clause);
+  }
+
+  // Operator-aware skills parsing — `,` AND (default), `|` OR, `!` NOT.
+  if (asked.skills) {
+    if (hasOperatorChars(asked.skills)) {
+      filters.skillsBool = parseMultiValue(asked.skills);
+    } else {
+      filters.skills = asked.skills;
+    }
+  }
+  if (asked.designation) filters.designation = asked.designation;
+  if (asked.cities) filters.cities = asked.cities;
+  if (asked.location) {
+    Object.assign(
+      filters,
+      asked.cities ? { location: asked.location } : locationFilters(asked.location)
+    );
+  }
+  const experience = experienceClauses(asked.experienceMin, asked.experienceMax);
+  if (experience.length > 0) {
+    clauses.push(...experience);
+    mustNot.push({ term: { experienceKnown: false } });
+  }
+  if (asked.workMode) filters.workMode = asked.workMode;
+  if (asked.jobType) filters.type = asked.jobType;
+  if (asked.shiftType) filters.shiftType = asked.shiftType;
+  if (asked.experienceLevel) filters.experienceLevel = asked.experienceLevel;
+  if (asked.companyType) filters.companyType = asked.companyType;
+  if (asked.industry) filters.industry = asked.industry;
+  if (asked.department) filters.department = asked.department;
+  if (asked.category) filters.roleCategory = asked.category;
+  const education = asked.educationRequired ?? asked.qualification;
+  if (education) filters.educationRequired = education;
+  if (asked.salaryMin != null) filters.salaryMin = asked.salaryMin;
+  if (asked.salaryMax != null) filters.salaryMax = asked.salaryMax;
+  if (asked.postedAfter) filters.postedAfter = asked.postedAfter;
+  if (asked.surface) filters.surface = asked.surface;
+  if (asked.listedAfter) filters.listedAfter = asked.listedAfter;
+  if (asked.easyApply) filters.easyApply = true;
+  if (asked.origin) filters.origin = asked.origin;
   // Public-only filter — excludes private/confidential jobs from the board.
   filters.publicSearchable = true;
   filters.status = 'OPEN';
-  return filters;
+  return {
+    filters,
+    scope: clauses.length > 0 || mustNot.length > 0 ? { clauses, mustNot } : undefined,
+  };
 }
 
 /** Sanitise a public search's hits, attach ratings and apply the guest cap. */

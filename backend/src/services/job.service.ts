@@ -24,7 +24,16 @@ import {
   Role,
   ScreeningQuestionType,
   UrgencyLevel,
+  JobType as JobTypes,
+  WorkMode as WorkModes,
+  ShiftType as ShiftTypes,
+  ExperienceLevel as ExperienceLevels,
+  EducationLevel as EducationLevels,
+  CompanyType as CompanyTypes,
+  FunctionalArea as FunctionalAreas,
+  GenderPreference as GenderPreferences,
 } from '@prisma/client';
+import { enumCondition, textPicksOf } from '../lib/filter-picks';
 import { searchService } from './search.service';
 import {
   candidateContactChannels,
@@ -958,28 +967,35 @@ export class JobService {
     if (filters.location) {
       where.location = { contains: filters.location, mode: 'insensitive' };
     }
+    // One value per job: several picks mean any of them, as in the search (lib/filter-picks.ts).
     if (filters.type) {
-      where.type = filters.type;
+      where.type = enumCondition(filters.type, JobTypes);
       // A job whose source states no job type isn't counted as one.
       where.jobTypeKnown = true;
     }
-    if (filters.industry) {
-      where.industry = { contains: filters.industry, mode: 'insensitive' };
+    const industries = textPicksOf(filters.industry);
+    if (industries.length > 0) {
+      where.AND = [
+        { OR: industries.map((value) => ({ industry: { equals: value, mode: 'insensitive' } })) },
+      ];
     }
     if (filters.isRemote) {
       where.isRemote = true;
     }
     if (filters.workMode) {
-      where.workMode = filters.workMode;
+      where.workMode = enumCondition(filters.workMode, WorkModes);
     }
     if (filters.shiftType) {
-      where.shiftType = filters.shiftType;
+      where.shiftType = enumCondition(filters.shiftType, ShiftTypes);
     }
     if (filters.experienceLevel) {
-      where.experienceLevel = filters.experienceLevel;
+      where.experienceLevel = enumCondition(filters.experienceLevel, ExperienceLevels);
     }
     if (filters.educationRequired) {
-      where.educationRequired = filters.educationRequired;
+      where.educationRequired = enumCondition(filters.educationRequired, EducationLevels);
+    }
+    if (filters.companyType) {
+      where.company = { companyType: enumCondition(filters.companyType, CompanyTypes) };
     }
     if (filters.salaryMin) {
       where.salaryMax = { ...where.salaryMax, gte: filters.salaryMin };
@@ -1004,7 +1020,7 @@ export class JobService {
       where.experienceKnown = true;
     }
     if (filters.urgencyLevel) {
-      where.urgencyLevel = filters.urgencyLevel;
+      where.urgencyLevel = enumCondition(filters.urgencyLevel, UrgencyLevel);
     }
     if (filters.isFeatured !== undefined) {
       where.isFeatured = filters.isFeatured;
@@ -1034,7 +1050,7 @@ export class JobService {
     }
     // Enterprise filters (Prisma fallback)
     if (filters.functionalArea) {
-      where.functionalArea = filters.functionalArea;
+      where.functionalArea = enumCondition(filters.functionalArea, FunctionalAreas);
     }
     if (filters.noticePeriodPreference && filters.noticePeriodPreference.length > 0) {
       where.noticePeriodPreference = { hasSome: filters.noticePeriodPreference };
@@ -1046,7 +1062,7 @@ export class JobService {
       where.visaSponsorshipAvailable = filters.visaSponsorshipAvailable;
     }
     if (filters.genderPreference) {
-      where.genderPreference = filters.genderPreference;
+      where.genderPreference = enumCondition(filters.genderPreference, GenderPreferences);
     }
     if (filters.diversityTags && filters.diversityTags.length > 0) {
       where.diversityTags = { hasSome: filters.diversityTags };

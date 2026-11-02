@@ -16,6 +16,8 @@ import logger from '../config/logger';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { CURATED_TAG, bumpTags } from './cache-tags';
 import type { Prisma } from '@prisma/client';
+import { BadRequestError, NotFoundError } from '../exceptions';
+import { curatedPresetProblem } from './curated-filters';
 
 const CACHE_TTL_SEC = 300;
 
@@ -182,6 +184,8 @@ export interface AdminCreateInput {
 }
 
 export async function adminCreate(input: AdminCreateInput) {
+  const problem = curatedPresetProblem(input.type, input.filterPreset);
+  if (problem) throw new BadRequestError(problem);
   const row = await prisma.curatedListing.create({
     data: {
       slug: input.slug.trim(),
@@ -205,6 +209,18 @@ export async function adminCreate(input: AdminCreateInput) {
 export type AdminUpdateInput = Partial<AdminCreateInput>;
 
 export async function adminUpdate(id: string, input: AdminUpdateInput) {
+  if (input.filterPreset !== undefined || input.type !== undefined) {
+    const existing = await prisma.curatedListing.findUnique({
+      where: { id },
+      select: { type: true, filterPreset: true },
+    });
+    if (!existing) throw new NotFoundError('Curated listing not found');
+    const problem = curatedPresetProblem(
+      input.type ?? existing.type,
+      input.filterPreset ?? existing.filterPreset
+    );
+    if (problem) throw new BadRequestError(problem);
+  }
   const data: Record<string, unknown> = {};
   if (input.slug !== undefined) data.slug = input.slug.trim();
   if (input.type !== undefined) data.type = input.type;

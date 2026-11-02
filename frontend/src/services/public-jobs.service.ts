@@ -69,7 +69,21 @@ export interface PublicJobDetailResult {
   related: PublicJobCardData[];
 }
 
+/** One choice of an Industry filter: `value` is what is searched for, `count` how many hold it. */
+export interface IndustryOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
 export const publicJobsService = {
+  /** What the Industry filter offers: the values open jobs really hold. */
+  async industries(): Promise<IndustryOption[]> {
+    const { data } =
+      await api.get<BackendEnvelope<{ items: IndustryOption[] }>>('/public/jobs/industries');
+    return data?.data?.items ?? [];
+  },
+
   async search(
     params: Record<string, string | number | boolean | undefined>,
   ): Promise<PublicJobSearchResult> {

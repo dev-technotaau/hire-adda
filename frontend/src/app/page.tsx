@@ -66,6 +66,7 @@ import FaqAccordion from '@/components/home/FaqAccordion';
 import SectionBackdrop from '@/components/home/SectionBackdrop';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { HOME_TESTIMONIALS } from '@/data/testimonials';
+import { fetchCuratedCounts } from '@/services/curated.service';
 
 export const metadata: Metadata = buildMetadata({
   title: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
@@ -174,47 +175,10 @@ async function fetchPublicStats(): Promise<PublicStats> {
   }
 }
 
-async function fetchCategoryCounts(): Promise<Record<string, number>> {
-  try {
-    const res = await fetch(`${API_URL}/public/jobs/category-counts`, {
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return {};
-    const json = await res.json();
-    return json.data ?? {};
-  } catch {
-    return {};
-  }
-}
-
 function formatNumber(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k+`;
   if (n > 0) return `${n}+`;
   return '0';
-}
-
-// Maps each display category to possible department values (case-insensitive match)
-const categoryKeywords: Record<string, string[]> = {
-  'Technology & IT': ['technology', 'it', 'engineering', 'software', 'tech', 'development'],
-  'Finance & Accounting': ['finance', 'accounting', 'banking', 'financial'],
-  'Design & Creative': ['design', 'creative', 'ux', 'ui', 'graphic'],
-  'Marketing & Sales': ['marketing', 'sales', 'business development', 'growth'],
-  'Customer Support': ['customer support', 'support', 'customer service', 'service'],
-  'Education & Training': ['education', 'training', 'learning', 'teaching'],
-  'Healthcare & Pharma': ['healthcare', 'pharma', 'medical', 'health', 'pharmaceutical'],
-  'Operations & Logistics': ['operations', 'logistics', 'supply chain', 'warehouse'],
-};
-
-function getCategoryCount(categoryTitle: string, departmentCounts: Record<string, number>): number {
-  const keywords = categoryKeywords[categoryTitle] ?? [];
-  let total = 0;
-  for (const [dept, count] of Object.entries(departmentCounts)) {
-    const lower = dept.toLowerCase();
-    if (keywords.some((kw) => lower.includes(kw))) {
-      total += count;
-    }
-  }
-  return total;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,72 +269,67 @@ const employerBenefits = [
 ];
 
 /**
- * Homepage industry cards.
- *
- * `query` is the URL search-string each card links to. It used to be built as
- * `?q=${title.split('&')[0]}` — i.e. the card NAME dropped into free-text
- * search. That could never work: the backend's `q` searches title,
- * description, requirements, companyName, skills and tags only, so
- * `?q=Technology` never reaches a job whose *industry* is "Information
- * Technology". Every card led to an empty result page.
- *
- * These now use `department`, a real indexed field, matched with a `term` OR
- * `prefix` clause on the backend.
- *
- * Honest caveat: `department` is free-text entered by employers and is
- * currently null or empty on most job records, so several of these will show
- * no results until job data is tagged consistently. That is a data problem,
- * not a link problem — but the link is now at least pointed at the right
- * field, so these pages start working the moment tagging improves.
+ * Homepage industry cards. Each links to a curated page, and its number is
+ * that page's count from the same saved filter (`slug`), so the two can't
+ * disagree. They used to count by words in free-text departments and link to a
+ * different filter: Customer Support said 66 jobs and opened an empty page.
  */
 const jobCategories = [
   {
     icon: Code,
     title: 'Technology & IT',
     image: '/images/home/cat-technology.webp',
-    query: 'department=Engineering',
+    slug: 'it-jobs',
+    href: '/jobs/category/it',
   },
   {
     icon: BarChart3,
     title: 'Finance & Accounting',
     image: '/images/home/cat-finance.webp',
-    query: 'department=Finance',
+    slug: 'finance-jobs',
+    href: '/jobs/category/finance',
   },
   {
     icon: PenTool,
     title: 'Design & Creative',
     image: '/images/home/cat-design.webp',
-    query: 'department=Design',
+    slug: 'design-creative-jobs',
+    href: '/jobs/collection/design-creative-jobs',
   },
   {
     icon: Megaphone,
     title: 'Marketing & Sales',
     image: '/images/home/cat-marketing.webp',
-    query: 'department=Marketing',
+    slug: 'marketing-sales-jobs',
+    href: '/jobs/collection/marketing-sales-jobs',
   },
   {
     icon: Headphones,
     title: 'Customer Support',
     image: '/images/home/cat-support.webp',
-    query: 'department=Customer Support',
+    slug: 'bpo-jobs',
+    href: '/jobs/category/bpo',
   },
   {
     icon: GraduationCap,
     title: 'Education & Training',
     image: '/images/home/cat-education.webp',
-    query: 'department=Education',
+    slug: 'teaching-jobs',
+    href: '/jobs/category/teaching',
   },
   {
     icon: Stethoscope,
     title: 'Healthcare & Pharma',
     image: '/images/home/cat-healthcare.webp',
-    query: 'industry=Healthcare',
+    slug: 'healthcare-jobs',
+    href: '/jobs/category/healthcare',
   },
   {
     icon: Truck,
     title: 'Operations & Logistics',
     image: '/images/home/cat-operations.webp',
-    query: 'department=Operations',
+    slug: 'operations-jobs',
+    href: '/jobs/category/operations',
   },
 ];
 
@@ -450,7 +409,10 @@ const faqs = [
 // ---------------------------------------------------------------------------
 
 export default async function Home() {
-  const [stats, categoryCounts] = await Promise.all([fetchPublicStats(), fetchCategoryCounts()]);
+  const [stats, categoryCounts] = await Promise.all([
+    fetchPublicStats(),
+    fetchCuratedCounts(jobCategories.map((cat) => cat.slug)),
+  ]);
 
   return (
     <PublicLayout>
@@ -876,11 +838,11 @@ export default async function Home() {
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {jobCategories.map((cat) => {
-              const count = getCategoryCount(cat.title, categoryCounts);
+              const count = categoryCounts.counts[cat.slug] ?? 0;
               return (
                 <Link
                   key={cat.title}
-                  href={`/jobs?${cat.query.replace(/=(.*)$/, (_, v) => `=${encodeURIComponent(v)}`)}`}
+                  href={cat.href}
                   aria-label={`Browse ${cat.title} jobs`}
                   className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-[var(--border)] shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl"
                 >
@@ -914,7 +876,7 @@ export default async function Home() {
                     </h3>
                     <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-white/90">
                       {count > 0
-                        ? `${count} active ${count === 1 ? 'job' : 'jobs'}`
+                        ? `${count.toLocaleString('en-IN')} active ${count === 1 ? 'job' : 'jobs'}`
                         : 'Browse jobs'}
                       <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                     </p>

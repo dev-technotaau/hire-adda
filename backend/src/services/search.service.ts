@@ -26,6 +26,7 @@ import { KafkaTopics } from '../kafka/topics';
 import { searchProfileFor } from '../ingest/search-profile';
 import { getGlobalSettings } from '../ingest/policy/global-settings';
 import { sourceLogos, sourceShareCaps } from '../ingest/surface-scope';
+import { anyOfClauses, textAnyOfClause } from '../lib/filter-picks';
 
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
@@ -350,6 +351,31 @@ function withSearchDates(items: unknown, keys: readonly string[]): unknown {
     }
     return copy;
   });
+}
+
+/** Job fields with one value per job, whose filters take several picks (lib/filter-picks.ts). */
+const ONE_VALUE_JOB_FIELDS = [
+  'type',
+  'workMode',
+  'shiftType',
+  'experienceLevel',
+  'educationRequired',
+  'companyType',
+  'urgencyLevel',
+  'functionalArea',
+  'genderPreference',
+] as const;
+
+/**
+ * Query clauses a service built itself, for what the flat filters can't say
+ * (services/curated-filters.ts). An option, never a filter: some callers build
+ * `filters` from a request's query string, which must not reach the query as raw clauses.
+ */
+export interface SearchScope {
+  /** Nothing can match: answer empty without asking the index */
+  none?: boolean;
+  clauses?: Array<Record<string, unknown>>;
+  mustNot?: Array<Record<string, unknown>>;
 }
 
 // ─── Advanced Index Settings ────────────────────────────────────────────────
@@ -2057,18 +2083,23 @@ class SearchService {
   async searchJobs(
     query: any,
     filters: any = {},
-    options: { track?: boolean; countOnly?: boolean } = {}
+    options: { track?: boolean; countOnly?: boolean; scope?: SearchScope } = {}
   ) {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
       return { hits: [], total: 0, facets: {} };
     }
+    if (options.scope?.none) return { hits: [], total: 0, facets: {}, nextCursor: null };
 
     // Check Redis cache before hitting ES. The key carries the jobs search
     // tag's version: any applied job change bumps it (services/cache-tags.ts).
     const cacheHash = createHash('md5')
       .update(
-        JSON.stringify(options.countOnly ? { query, filters, countOnly: true } : { query, filters })
+        JSON.stringify(
+          options.countOnly
+            ? { query, filters, countOnly: true, scope: options.scope }
+            : { query, filters, scope: options.scope }
+        )
       )
       .digest('hex');
     const version = await tagVersions([SEARCH_TAGS.jobs]);
@@ -2086,8 +2117,8 @@ class SearchService {
     }
 
     const must: any[] = [];
-    const filter: any[] = [];
-    const mustNot: any[] = [];
+    const filter: any[] = [...(options.scope?.clauses ?? [])];
+    const mustNot: any[] = [...(options.scope?.mustNot ?? [])];
 
     // The external-job fields (task 1.9) exist once the jobs index has been
     // rebuilt with them; until the alias switches, search reads the old layout.
@@ -2213,38 +2244,31 @@ class SearchService {
     } else if (Array.isArray(filters.cities) && filters.cities.length > 0) {
       filter.push({ terms: { 'location.keyword': filters.cities } });
     }
-    if (filters.type) {
-      filter.push({ term: { type: filters.type } });
+    for (const field of ONE_VALUE_JOB_FIELDS) {
+      const picks = anyOfClauses(field, filters[field]);
+      filter.push(...picks.filter);
+      mustNot.push(...picks.mustNot);
       // A job whose source states no job type isn't counted as one (master §8 row 3).
-      mustNot.push({ term: { jobTypeKnown: false } });
+      if (field === 'type' && picks.filter.length + picks.mustNot.length > 0) {
+        mustNot.push({ term: { jobTypeKnown: false } });
+      }
     }
     if (filters.isRemote !== undefined) filter.push({ term: { isRemote: filters.isRemote } });
-    if (filters.workMode) filter.push({ term: { workMode: filters.workMode } });
-    if (filters.shiftType) filter.push({ term: { shiftType: filters.shiftType } });
-    // `prefix`, NOT `match_phrase_prefix`. Both fields are mapped `keyword`
-    // (see the JOBS mapping above: `industry: { type: 'keyword' }`,
-    // `department: { type: 'keyword' }`), and match_phrase_prefix is valid only
-    // on `text` fields — OpenSearch rejects it with
+    // Whole values, as the Industry filters offer them; they used to match by
+    // prefix, which gave "Information Technology" the jobs of "Information
+    // Technology and Services" too, more than its count said.
+    const industry = textAnyOfClause('industry', filters.industry);
+    if (industry) filter.push(industry);
+    // `prefix`, NOT `match_phrase_prefix`. The field is mapped `keyword`
+    // (see the JOBS mapping above: `department: { type: 'keyword' }`), and
+    // match_phrase_prefix is valid only on `text` fields — OpenSearch rejects it with
     //   "Can only use phrase prefix queries on text fields"
     // which surfaced as HTTP 500 on the PUBLIC job search for any request
-    // carrying ?industry= or ?department=. Every other match_phrase_prefix in
-    // this file targets a genuine text field (e.g. `location`); these two were
-    // the only mismatch.
+    // carrying ?department=. Every other match_phrase_prefix in this file
+    // targets a genuine text field (e.g. `location`).
     //
     // Caveat worth knowing: `prefix` on a keyword anchors to the START of the
-    // whole term and is case-sensitive, so ?industry=Technology will NOT match
-    // "Healthcare Technology". That is a data-tagging problem, not a query bug.
-    if (filters.industry) {
-      filter.push({
-        bool: {
-          should: [
-            { term: { industry: filters.industry } },
-            { prefix: { industry: filters.industry } },
-          ],
-          minimum_should_match: 1,
-        },
-      });
-    }
+    // whole term and is case-sensitive. That is a data-tagging problem, not a query bug.
     if (filters.department) {
       filter.push({
         bool: {
@@ -2255,12 +2279,6 @@ class SearchService {
           minimum_should_match: 1,
         },
       });
-    }
-    if (filters.experienceLevel) {
-      filter.push({ term: { experienceLevel: filters.experienceLevel } });
-    }
-    if (filters.educationRequired) {
-      filter.push({ term: { educationRequired: filters.educationRequired } });
     }
     if (filters.experience) {
       // Parse range format: "3-5", "12+", or plain number
@@ -2338,7 +2356,6 @@ class SearchService {
     if (Array.isArray(filters.skillsExclude) && filters.skillsExclude.length > 0) {
       mustNot.push({ terms: { skills: filters.skillsExclude } });
     }
-    if (filters.companyType) filter.push({ term: { companyType: filters.companyType } });
     if (filters.companySize) filter.push({ term: { companySize: filters.companySize } });
     if (filters.postedAfter || filters.postedBefore) {
       const range: any = {};
@@ -2355,7 +2372,6 @@ class SearchService {
       filter.push({ range: { publishedAt: range } });
     }
     if (filters.tags?.length > 0) filter.push({ terms: { tags: filters.tags } });
-    if (filters.urgencyLevel) filter.push({ term: { urgencyLevel: filters.urgencyLevel } });
     if (filters.isFeatured !== undefined) filter.push({ term: { isFeatured: filters.isFeatured } });
     if (filters.isWalkIn !== undefined) filter.push({ term: { isWalkIn: filters.isWalkIn } });
     // "Easy apply on Hire Adda" (task 2.8): jobs that take applications here.
@@ -2378,7 +2394,6 @@ class SearchService {
       });
     }
     // Enterprise filters
-    if (filters.functionalArea) filter.push({ term: { functionalArea: filters.functionalArea } });
     if (filters.noticePeriodPreference?.length > 0) {
       filter.push({ terms: { noticePeriodPreference: filters.noticePeriodPreference } });
     }
@@ -2387,9 +2402,6 @@ class SearchService {
     }
     if (filters.visaSponsorshipAvailable !== undefined) {
       filter.push({ term: { visaSponsorshipAvailable: filters.visaSponsorshipAvailable } });
-    }
-    if (filters.genderPreference) {
-      filter.push({ term: { genderPreference: filters.genderPreference } });
     }
     if (filters.diversityTags?.length > 0) {
       filter.push({ terms: { diversityTags: filters.diversityTags } });
@@ -3449,9 +3461,10 @@ class SearchService {
     if (filters.location || filters.city) {
       internalFilters.location = filters.location || filters.city;
     }
-    if (filters.size) internalFilters.companySize = filters.size;
+    if (filters.companySize) internalFilters.companySize = filters.companySize;
     if (filters.companyType) internalFilters.companyType = filters.companyType;
     if (filters.isVerified) internalFilters.isVerified = true;
+    if (Array.isArray(filters.ids)) internalFilters.ids = filters.ids;
 
     const result = await this.searchEmployers(query, internalFilters);
     // Public-search filter — applied client-side because the ES schema
@@ -3468,6 +3481,7 @@ class SearchService {
   async searchEmployers(query: any, filters: any = {}) {
     const must: any[] = [];
     const filter: any[] = [];
+    const mustNot: any[] = [];
 
     if (query) {
       must.push({
@@ -3485,9 +3499,15 @@ class SearchService {
         },
       });
     }
-    if (filters.industry) filter.push({ term: { industry: filters.industry } });
-    if (filters.companySize) filter.push({ term: { companySize: filters.companySize } });
-    if (filters.companyType) filter.push({ term: { companyType: filters.companyType } });
+    // A company holds one of each: several picks mean any of them (lib/filter-picks.ts).
+    const industry = textAnyOfClause('industry', filters.industry);
+    if (industry) filter.push(industry);
+    for (const field of ['companySize', 'companyType'] as const) {
+      const picks = anyOfClauses(field, filters[field]);
+      filter.push(...picks.filter);
+      mustNot.push(...picks.mustNot);
+    }
+    if (Array.isArray(filters.ids)) filter.push({ terms: { id: filters.ids } });
     if (filters.isVerified !== undefined) filter.push({ term: { isVerified: filters.isVerified } });
     if (filters.location) {
       filter.push({
@@ -3522,7 +3542,7 @@ class SearchService {
 
     const result = await (elasticClient.search as any)({
       index: ELASTIC_INDICES.EMPLOYERS,
-      query: { bool: { must, filter } },
+      query: { bool: { must, filter, ...(mustNot.length > 0 ? { must_not: mustNot } : {}) } },
       aggs,
       from: filters.from || 0,
       size: filters.size || 20,

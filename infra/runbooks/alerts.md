@@ -157,6 +157,28 @@ The backend consumer group is over 10,000 messages behind. Check that the
 worker leader's Kafka consumer is running (its log) and look for errors in
 `kafka/consumer`.
 
+### KafkaConsumerNotRunning
+
+The consumer group named in the alert has no members. The lag alert can't see
+this, because its series goes with the group. While `hire-adda-backend-group` is
+off, a sign-up gets no welcome or onboarding emails, a new job starts no candidate
+matching, and webhooks and BigQuery events stop. While `hire-adda-dlq-group` is
+off, dead letters wait unrecorded. `/health/ready` and the super-admin dashboard's
+Kafka card read not healthy while `hire-adda-backend-group` is off, but nothing
+users see shows either.
+
+Both run on the worker leader, the pod that logged `Worker leader elected`, and
+retry a failed start every 30 seconds. Read that pod's log for
+`Failed to start Kafka` or `crashed`, and see KafkaBrokerDown if the brokers are
+the cause. If Kafka was switched off on purpose with the `enableKafka` flag,
+silence this.
+
+A consumer that comes back carries on from its committed offset. If the group's
+offsets are gone it starts at the newest message, so look in `KafkaEvent` for
+`user.registered` and `job.posted` from the gap and replay only those:
+`POST /api/v1/admin/kafka-replay` with `startTime`, `endTime` and `eventTypes`, at
+most 1,000 a call.
+
 ### KafkaUnderReplicatedPartitions
 
 A partition has fewer in-sync replicas than configured. A broker is down or

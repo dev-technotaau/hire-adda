@@ -124,6 +124,9 @@ export default function RoleLoginForm({
   const [resendTimer, setResendTimer] = useState(0);
   // A Turnstile token works once: each recovery request gets a fresh widget.
   const [recoveryTurnstileKey, setRecoveryTurnstileKey] = useState(0);
+  // Past the password or passkey only the code is left: another way in, or a new account, would
+  // just lead back to it.
+  const askingForCode = step === 'mfa' || step === 'mfa-recovery';
 
   const {
     register,
@@ -703,34 +706,38 @@ export default function RoleLoginForm({
           </AnimatePresence>
         </form>
 
-        {/* Passkey Login */}
-        <div className="mt-4">
-          <Divider label="OR" className="my-4" />
-          <Button
-            type="button"
-            variant="outline"
-            fullWidth
-            onClick={handlePasskeyLogin}
-            isLoading={passkeyLoading}
-            tooltip="Authenticate using your passkey or biometrics"
-          >
-            <Fingerprint className="mr-2 h-4 w-4" />
-            Sign in with Passkey
-          </Button>
-        </div>
+        {!askingForCode && (
+          <>
+            {/* Passkey Login */}
+            <div className="mt-4">
+              <Divider label="OR" className="my-4" />
+              <Button
+                type="button"
+                variant="outline"
+                fullWidth
+                onClick={handlePasskeyLogin}
+                isLoading={passkeyLoading}
+                tooltip="Authenticate using your passkey or biometrics"
+              >
+                <Fingerprint className="mr-2 h-4 w-4" />
+                Sign in with Passkey
+              </Button>
+            </div>
 
-        {/* Footer */}
-        <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
-          Don&apos;t have an account?{' '}
-          <Tooltip content="Create a new account" inline>
-            <Link
-              href={REGISTER_HREF[role]}
-              className="text-primary hover:text-primary-hover font-medium"
-            >
-              Sign Up
-            </Link>
-          </Tooltip>
-        </p>
+            {/* Footer */}
+            <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
+              Don&apos;t have an account?{' '}
+              <Tooltip content="Create a new account" inline>
+                <Link
+                  href={REGISTER_HREF[role]}
+                  className="text-primary hover:text-primary-hover font-medium"
+                >
+                  Sign Up
+                </Link>
+              </Tooltip>
+            </p>
+          </>
+        )}
 
         {/* Switch role — fallback to chooser for users on the wrong page. The
           other role is always reachable from here, regardless of which

@@ -11,6 +11,11 @@ import {
   Gender,
   DisabilityType,
 } from '@prisma/client';
+import { isEnumPicks } from '../lib/filter-picks';
+
+/** One value of an enum, or a sidebar's several picks of them (lib/filter-picks.ts). */
+const enumPicks = (values: Record<string, string>, error: string) =>
+  z.string({ error }).refine((raw) => isEnumPicks(raw, values), { error });
 
 // --- Job search schema ---
 
@@ -23,8 +28,8 @@ export const searchJobsSchema = z.object({
     location: z.string().optional(),
     type: z.string().optional(), // JobType as string from query
     isRemote: z.string().optional(), // "true"/"false"
-    workMode: z.nativeEnum(WorkMode, { error: 'Invalid work mode' }).optional(),
-    shiftType: z.nativeEnum(ShiftType, { error: 'Invalid shift type' }).optional(),
+    workMode: enumPicks(WorkMode, 'Invalid work mode').optional(),
+    shiftType: enumPicks(ShiftType, 'Invalid shift type').optional(),
 
     // Industry & Department
     industry: z.string().optional(),
@@ -32,19 +37,15 @@ export const searchJobsSchema = z.object({
 
     // Experience & Education
     experience: z.string().optional(), // min experience years
-    experienceLevel: z
-      .nativeEnum(ExperienceLevel, { error: 'Invalid experience level' })
-      .optional(),
-    educationRequired: z
-      .nativeEnum(EducationLevel, { error: 'Invalid education level' })
-      .optional(),
+    experienceLevel: enumPicks(ExperienceLevel, 'Invalid experience level').optional(),
+    educationRequired: enumPicks(EducationLevel, 'Invalid education level').optional(),
 
     // Salary
     salaryMin: z.string().optional(),
     salaryMax: z.string().optional(),
 
     // Company filters (denormalized)
-    companyType: z.nativeEnum(CompanyType, { error: 'Invalid company type' }).optional(),
+    companyType: enumPicks(CompanyType, 'Invalid company type').optional(),
     companySize: z.string().optional(),
 
     // Date filters

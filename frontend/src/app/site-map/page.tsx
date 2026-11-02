@@ -106,8 +106,8 @@ const SECTIONS: Section[] = [
       },
       {
         label: 'Jobs by City',
-        href: '/jobs/in/bangalore',
-        description: 'Pattern: /jobs/in/{city} — e.g. /jobs/in/bangalore, /jobs/in/delhi',
+        href: '/jobs/in/bengaluru',
+        description: 'Pattern: /jobs/in/{city} — e.g. /jobs/in/bengaluru, /jobs/in/delhi',
         badge: 'pattern',
       },
       {
@@ -124,7 +124,7 @@ const SECTIONS: Section[] = [
       },
       {
         label: 'Jobs by Category',
-        href: '/jobs/category/it-software',
+        href: '/jobs/category/it',
         description: 'Pattern: /jobs/category/{kebab}',
         badge: 'pattern',
       },
@@ -142,7 +142,7 @@ const SECTIONS: Section[] = [
       },
       {
         label: 'Jobs by Collection',
-        href: '/jobs/collection/remote-india-jobs',
+        href: '/jobs/collection/entry-level-jobs',
         description: 'Pattern: /jobs/collection/{kebab} — curated thematic sets',
         badge: 'pattern',
       },
@@ -180,13 +180,13 @@ const SECTIONS: Section[] = [
       },
       {
         label: 'Companies by Category',
-        href: '/companies/category/unicorn',
+        href: '/companies/category/banking',
         description: 'Pattern: /companies/category/{kebab} — curated industry segments',
         badge: 'pattern',
       },
       {
         label: 'Companies by Collection',
-        href: '/companies/collection/featured',
+        href: '/companies/collection/hiring-now',
         description: 'Pattern: /companies/collection/{kebab} — curated company sets',
         badge: 'pattern',
       },

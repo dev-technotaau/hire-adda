@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { jobService } from '../services/job.service';
 import { revealHrContact as revealHrContactForJob } from '../services/recruiter-contact.service';
 import { AppError } from '../middleware/error';
+import { picksOf } from '../lib/filter-picks';
 import type { JobStatus, ApplicationStatus } from '@prisma/client';
 
 /** Convert service result to standard PaginatedData shape */
@@ -81,7 +82,7 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       tags: typeof q.tags === 'string' ? q.tags.split(',') : undefined,
       urgencyLevel: typeof q.urgencyLevel === 'string' ? (q.urgencyLevel as any) : undefined,
       isFeatured: q.isFeatured === 'true' ? true : undefined,
-      isWalkIn: q.isWalkIn === 'true' ? true : undefined,
+      isWalkIn: yesNo(q.isWalkIn),
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
       latitude: q.latitude ? Number(q.latitude) : undefined,
       longitude: q.longitude ? Number(q.longitude) : undefined,
@@ -92,13 +93,14 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       functionalArea: typeof q.functionalArea === 'string' ? (q.functionalArea as any) : undefined,
       noticePeriodPreference:
         typeof q.noticePeriodPreference === 'string'
-          ? (q.noticePeriodPreference.split(',') as any)
+          ? (picksOf(q.noticePeriodPreference).picked as any)
           : undefined,
-      isPwdFriendly: q.isPwdFriendly === 'true' ? true : undefined,
-      visaSponsorshipAvailable: q.visaSponsorshipAvailable === 'true' ? true : undefined,
+      isPwdFriendly: yesNo(q.isPwdFriendly),
+      visaSponsorshipAvailable: yesNo(q.visaSponsorshipAvailable),
       genderPreference:
         typeof q.genderPreference === 'string' ? (q.genderPreference as any) : undefined,
-      diversityTags: typeof q.diversityTags === 'string' ? q.diversityTags.split(',') : undefined,
+      diversityTags:
+        typeof q.diversityTags === 'string' ? picksOf(q.diversityTags).picked : undefined,
       postingVisibility:
         typeof q.postingVisibility === 'string' ? (q.postingVisibility as any) : undefined,
       // "Easy apply on Hire Adda": jobs that take applications here (task 2.8)
@@ -122,6 +124,12 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
     next(error);
   }
 };
+
+/** A sidebar's yes-or-no filter: "No Walk-in" is a choice too. Anything else asks for neither. */
+function yesNo(value: unknown): boolean | undefined {
+  if (value === 'true') return true;
+  return value === 'false' ? false : undefined;
+}
 
 /**
  * Apply to a job

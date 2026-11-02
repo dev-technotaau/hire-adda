@@ -15,6 +15,8 @@ import { CuratedType, JobStatus, ReviewStatus, type Prisma } from '@prisma/clien
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
+import { companyFacts, companyIdsForPreset } from './curated-companies';
+import { industryOptions, type IndustryOption } from '../lib/industry-options';
 
 // ─────────────────────────────────────────────────────────────────────
 // Section 2 — top company categories with per-category stats
@@ -27,7 +29,7 @@ export interface CompanyCategoryStat {
   label: string;
   /** Public URL (drives the click → category landing). */
   href: string;
-  /** Companies actively hiring in this category (≥1 OPEN public job). */
+  /** Companies its page lists: the same saved filter (curated-companies.ts). */
   totalCompanies: number;
   /** Up to 4 sample logos for visual richness. */
   sampleLogos: string[];
@@ -38,29 +40,6 @@ export interface CompanyCategoryStat {
 }
 
 const SECTION_2_TARGET = 15;
-
-function buildCompanyWhere(
-  filterPreset: Record<string, unknown> | null | undefined
-): Record<string, unknown> {
-  if (!filterPreset || typeof filterPreset !== 'object') return {};
-  const where: Record<string, unknown> = {};
-  if (typeof filterPreset.companyType === 'string') {
-    where.companyType = filterPreset.companyType;
-  }
-  if (typeof filterPreset.industry === 'string') {
-    where.industry = filterPreset.industry;
-  }
-  // COMPANY_COLLECTION editorial filters — only verified-employer is a
-  // real DB field today. Other COLLECTION presets (sponsored, featured,
-  // trending, hasDiversityProgram) don't map to columns, so we let
-  // them fall through to the baseline "any actively-hiring company"
-  // count — fine because those collections are editorially curated and
-  // the ALL-companies-with-open-jobs count is still meaningful.
-  if (filterPreset.isVerified === true) {
-    where.isVerified = true;
-  }
-  return where;
-}
 
 /**
  * Build the public URL for any CuratedListing entry — mirrors the
@@ -97,25 +76,10 @@ export async function listCompanyCategoryStats(): Promise<CompanyCategoryStat[]>
 
   const stats: CompanyCategoryStat[] = [];
   for (const row of rows) {
-    const baseWhere = buildCompanyWhere(row.filterPreset as Record<string, unknown>);
-    const where = {
-      ...baseWhere,
-      publicSearchable: true,
-      // Unclaimed profiles (external jobs) are listed until the employer
-      // opts out (§3.18).
-      OR: [{ claimStatus: { not: 'UNCLAIMED' as const } }, { seoIndexable: true }],
-      // Active hiring = at least one OPEN, publicSearchable job
-      jobs: {
-        some: {
-          status: 'OPEN' as const,
-          publicSearchable: true,
-        },
-      },
-    };
-
     try {
-      const [totalCompanies, samples, ratedCompanies] = await prisma.$transaction([
-        prisma.companyProfile.count({ where }),
+      const ids = await companyIdsForPreset(row.filterPreset);
+      const where = { id: { in: ids } };
+      const [samples, ratedCompanies] = await prisma.$transaction([
         prisma.companyProfile.findMany({
           where: {
             ...where,
@@ -155,7 +119,7 @@ export async function listCompanyCategoryStats(): Promise<CompanyCategoryStat[]>
         slug: row.slug,
         label: row.label,
         href: curatedListingHref(row.slug, row.type),
-        totalCompanies,
+        totalCompanies: ids.length,
         sampleLogos: samples.map((s) => s.logo).filter((l): l is string => Boolean(l)),
         averageRating,
         totalReviews,
@@ -425,6 +389,33 @@ export async function countJobsForRoles(roles: string[]): Promise<RoleCount[]> {
   );
 
   return cleaned.map((role, i) => ({ role, count: counts[i] ?? 0 }));
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// What the Industry filters offer: the values open jobs and listed
+// companies really hold.
+// ─────────────────────────────────────────────────────────────────────
+
+export async function listJobIndustries(): Promise<IndustryOption[]> {
+  const groups = await prisma.jobPost.groupBy({
+    by: ['industry'],
+    where: {
+      status: 'OPEN',
+      publicSearchable: true,
+      industry: { not: null },
+      AND: [await jobSurfaceWhere('landingCounts')],
+    },
+    _count: { _all: true },
+  });
+  return industryOptions(groups.map((g) => ({ industry: g.industry, count: g._count._all })));
+}
+
+export async function listCompanyIndustries(): Promise<IndustryOption[]> {
+  const counts = new Map<string, number>();
+  for (const { industry } of await companyFacts()) {
+    if (industry) counts.set(industry, (counts.get(industry) ?? 0) + 1);
+  }
+  return industryOptions([...counts].map(([industry, count]) => ({ industry, count })));
 }
 
 /**

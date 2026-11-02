@@ -1,6 +1,8 @@
 import type { KafkaMessage } from 'kafkajs';
+import { env } from '../config/env';
 import { consumer, producer } from '../config/kafka';
 import logger from '../config/logger';
+import { forgetConsumer, reportConsumer } from './consumer-status';
 import { ConsolidatedTopics, KafkaTopics } from './topics';
 import { isFeatureEnabled } from '../config/feature-flags';
 import { isProcessed, markProcessed } from '../utils/idempotency';
@@ -8,12 +10,12 @@ import { validateEvent } from './schemas';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
 const DLQ_TOPIC = 'hire-adda.dlq';
-/** After a crash kafkajs won't restart from by itself */
-const CRASH_RESTART_DELAY_MS = 30_000;
+/** Before trying again, after a failed start or a crash kafkajs won't restart from by itself */
+const RESTART_DELAY_MS = 30_000;
 
 let consumerWanted = false;
 let restartTimer: NodeJS.Timeout | null = null;
-let watchingForCrashes = false;
+let watching = false;
 
 /**
  * Publish a failed message to the Dead Letter Queue topic.
@@ -453,20 +455,27 @@ function scheduleRestart(): void {
   restartTimer = setTimeout(() => {
     restartTimer = null;
     if (consumerWanted) void startKafkaConsumer();
-  }, CRASH_RESTART_DELAY_MS);
+  }, RESTART_DELAY_MS);
 }
 
 /**
  * kafkajs restarts by itself after most crashes, but gives up on an error it calls
- * permanent, and the leader would then consume nothing and say nothing.
+ * permanent, and the leader would then consume nothing and say nothing. Joining the group is
+ * the only sign this is consuming: run() also returns after a failed join.
  */
-function watchForCrashes(): void {
-  if (!consumer || watchingForCrashes) return;
-  watchingForCrashes = true;
+function watchConsumer(): void {
+  if (!consumer || watching) return;
+  watching = true;
+  consumer.on(consumer.events.GROUP_JOIN, () => {
+    if (consumerWanted) reportConsumer('main', { state: 'consuming' });
+  });
   consumer.on(consumer.events.CRASH, ({ payload }) => {
     logger.error(`Kafka consumer crashed: ${payload.error?.message}`, {
       restart: payload.restart,
     });
+    if (consumerWanted) {
+      reportConsumer('main', { state: 'down', why: `${payload.error?.message}, trying again` });
+    }
     if (!payload.restart) scheduleRestart();
   });
 }
@@ -474,28 +483,36 @@ function watchForCrashes(): void {
 export const startKafkaConsumer = async (): Promise<void> => {
   if (!(await isFeatureEnabled('enableKafka'))) {
     logger.info('Kafka disabled via feature flag — skipping consumer start');
+    reportConsumer('main', { state: 'off', why: 'Turned off by the enableKafka flag' });
     return;
   }
 
   if (!consumer) {
     logger.warn('Kafka consumer not available - skipping consumer start');
+    reportConsumer('main', { state: 'off', why: 'Kafka not available' });
     return;
   }
 
-  // Still wanted means this is a restart after a crash, which keeps trying. A first start
-  // that fails only logs, as ever: a machine without Kafka just runs without it.
-  const isRestart = consumerWanted;
+  // In production this keeps trying, because nothing else would: it runs once per leadership,
+  // so a start that only logged left the consumer off until the next deploy, for 8 days in
+  // Oct 2026. Elsewhere a first start tries once, so a machine without Kafka runs without it.
+  // Still wanted means a restart after a crash, which keeps trying everywhere.
+  const keepTrying = consumerWanted || env.NODE_ENV === 'production';
   consumerWanted = true;
-  watchForCrashes();
+  watchConsumer();
 
   try {
     await consumer.connect();
 
-    // Subscribe to all 4 consolidated topics
+    // All in one call. Kafka creates any topic a request names and doesn't have, but answers
+    // "unknown topic" while it does, and kafkajs gives up on that answer. So after a wipe this
+    // fails once, having created them all, and the next try finds them. One call per topic
+    // needed one start per topic.
     const topics = Object.values(ConsolidatedTopics);
-    for (const topic of topics) {
-      await consumer.subscribe({ topic, fromBeginning: false });
-    }
+    await consumer.subscribe({ topics, fromBeginning: false });
+
+    // Stopped while a retry was starting: no leader is waiting to stop it afterwards.
+    if (!consumerWanted) return;
 
     await consumer.run({
       autoCommit: false,
@@ -512,12 +529,17 @@ export const startKafkaConsumer = async (): Promise<void> => {
     logger.info(`Kafka consumer started, subscribed to: ${topics.join(', ')}`);
   } catch (error) {
     logger.error('Failed to start Kafka consumer:', error);
-    if (isRestart) scheduleRestart();
+    if (consumerWanted) {
+      const why = (error as Error).message;
+      reportConsumer('main', { state: 'down', why: keepTrying ? `${why}, trying again` : why });
+    }
+    if (keepTrying) scheduleRestart();
   }
 };
 
 export const stopKafkaConsumer = async (): Promise<void> => {
   consumerWanted = false;
+  forgetConsumer('main');
   if (restartTimer) {
     clearTimeout(restartTimer);
     restartTimer = null;

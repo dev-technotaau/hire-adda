@@ -33,6 +33,7 @@ import AutoSuggest, {
 } from '@/components/ui/AutoSuggest';
 import AdvancedFilters, {
   ActiveFilterTags,
+  withOptions,
   type FilterSection,
 } from '@/components/ui/AdvancedFilters';
 import PublicCompanyCard from './PublicCompanyCard';
@@ -65,6 +66,8 @@ interface Props {
 
 const FILTER_KEYS = [
   'q',
+  // What a landing page shows (its address says so; this only arrives here from old links)
+  'curated',
   'industry',
   'location',
   'city',
@@ -79,11 +82,18 @@ const FILTER_KEYS = [
 ] as const;
 
 const FILTER_SECTIONS: FilterSection[] = [
-  { key: 'companyType', label: 'Company Type', type: 'multiselect', options: COMPANY_TYPE_LABELS },
+  {
+    key: 'companyType',
+    label: 'Company Type',
+    type: 'multiselect',
+    options: COMPANY_TYPE_LABELS,
+    anyOfOnly: true,
+  },
   {
     key: 'size',
     label: 'Company Size',
     type: 'multiselect',
+    anyOfOnly: true,
     options: {
       '1-10': '1-10',
       '11-50': '11-50',
@@ -95,7 +105,7 @@ const FILTER_SECTIONS: FilterSection[] = [
       '10000+': '10000+',
     },
   },
-  { key: 'industry', label: 'Industry', type: 'multiselect' },
+  { key: 'industry', label: 'Industry', type: 'multiselect', anyOfOnly: true },
   {
     key: 'isVerified',
     label: 'Verified Only',
@@ -119,10 +129,15 @@ function paramsToFilters(sp: URLSearchParams): Record<string, string> {
   return out;
 }
 
-function filtersToParams(filters: Record<string, string>, page: number): URLSearchParams {
+/** The address's query: what the visitor chose, not what the landing page already says. */
+function filtersToParams(
+  filters: Record<string, string>,
+  page: number,
+  initialFilters?: Record<string, string>,
+): URLSearchParams {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(filters)) {
-    if (v && v !== '') sp.set(k, v);
+    if (v && v !== '' && initialFilters?.[k] !== v) sp.set(k, v);
   }
   if (page > 1) sp.set('page', String(page));
   return sp;
@@ -149,19 +164,29 @@ export default function PublicCompanyListingShell({
   const [locationQuery, setLocationQuery] = useState<string>(filters.location ?? '');
 
   useEffect(() => {
-    const sp = filtersToParams(filters, page);
+    const sp = filtersToParams(filters, page, initialFilters);
     const next = sp.toString();
     const current = searchParams?.toString() ?? '';
     if (next !== current) {
       router.replace(next ? `?${next}` : '?', { scroll: false });
     }
-  }, [filters, page, router, searchParams]);
+  }, [filters, page, router, searchParams, initialFilters]);
 
   const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['public-companies', filters, page],
     queryFn: () => publicCompaniesService.search({ ...filters, page, limit: 20 }),
     placeholderData: (prev) => prev,
   });
+
+  const { data: industries } = useQuery({
+    queryKey: ['public-company-industries'],
+    queryFn: () => publicCompaniesService.industries(),
+    staleTime: 10 * 60 * 1000,
+  });
+  const filterSections = useMemo(
+    () => withOptions(FILTER_SECTIONS, 'industry', industries),
+    [industries],
+  );
 
   // ── Location autosuggest (mirrors job shell) ──
   const { data: locationSuggestions, isLoading: isLoadingLocations } =
@@ -384,7 +409,7 @@ export default function PublicCompanyListingShell({
           {activeFilterCount > 0 && (
             <ActiveFilterTags
               className="mt-3"
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}
@@ -421,7 +446,7 @@ export default function PublicCompanyListingShell({
               )}
             </div>
             <AdvancedFilters
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}
@@ -560,7 +585,7 @@ export default function PublicCompanyListingShell({
               </button>
             </div>
             <AdvancedFilters
-              sections={FILTER_SECTIONS}
+              sections={filterSections}
               values={filters}
               onChange={handleAdvancedChange}
               onClear={handleClearAdvanced}

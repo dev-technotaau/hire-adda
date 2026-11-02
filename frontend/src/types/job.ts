@@ -560,16 +560,17 @@ export interface JobSearchFilters {
   location?: string;
   type?: string;
   isRemote?: string;
-  workMode?: WorkMode;
-  shiftType?: ShiftType;
+  /** This, `type` and the fields so marked below can hold a sidebar's several picks. */
+  workMode?: string;
+  shiftType?: string;
   industry?: string;
   department?: string;
   experience?: string;
-  experienceLevel?: ExperienceLevel;
-  educationRequired?: EducationLevel;
+  experienceLevel?: string;
+  educationRequired?: string;
   salaryMin?: string;
   salaryMax?: string;
-  companyType?: CompanyType;
+  companyType?: string;
   companySize?: string;
   postedAfter?: string;
   postedBefore?: string;
@@ -586,7 +587,7 @@ export interface JobSearchFilters {
   page?: string;
   limit?: string;
   // Enterprise filters
-  functionalArea?: FunctionalArea;
+  functionalArea?: string;
   noticePeriodPreference?: string;
   isPwdFriendly?: string;
   visaSponsorshipAvailable?: string;

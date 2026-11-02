@@ -5,14 +5,9 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import { displayName } from '@/lib/job-slug-resolver';
 
 export const revalidate = 300;
-
-const titleCase = (s: string) =>
-  s
-    .split('-')
-    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(' ');
 
 export async function generateMetadata({
   params,
@@ -20,7 +15,7 @@ export async function generateMetadata({
   params: Promise<{ ind: string }>;
 }): Promise<Metadata> {
   const { ind } = await params;
-  const label = titleCase(ind);
+  const label = displayName(ind);
   return buildMetadata({
     title: `${label} Industry Companies`,
     description: `Discover ${label} companies hiring in India. View open roles, culture, benefits, and apply with one click on Hire Adda.`,
@@ -34,7 +29,7 @@ export default async function CompanyByIndustryPage({
   params: Promise<{ ind: string }>;
 }) {
   const { ind } = await params;
-  const label = titleCase(ind);
+  const label = displayName(ind);
 
   const jsonLd = graph(
     collectionPageSchema({

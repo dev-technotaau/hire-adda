@@ -337,55 +337,85 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  */
 import { JOBS_SHARD_BASE, SHARD_PAGE_SIZE, getShardIds, getShardMap } from '@/lib/sitemap-shards';
 import { parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
+import { landingWorthIndexing } from '@/lib/landing-index';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { fetchCuratedCounts } from '@/services/curated.service';
 
-/** A job landing page with fewer jobs than this is noindex, and out of the sitemap (task 1.20). */
-const MIN_LANDING_JOBS = 5;
 /** Landing presets per counts request (the API's JSON bodies are small). */
 const LANDING_COUNT_BATCH = 40;
+/** Curated company pages per counts request: the API's limit. */
+const COMPANY_COUNT_BATCH = 30;
 
 /**
- * Drop the job landing pages that show fewer than MIN_LANDING_JOBS jobs: they
- * are noindex (`jobs/[...slug]/page.tsx`), and a sitemap shouldn't list
- * pages search engines are told to skip. Other URLs pass through, and so does
- * any landing whose count couldn't be read (never drop a page on an error).
+ * The curated listing behind a company landing URL, or null for any other URL.
+ * The inverse of `curatedSlugToPath`.
+ */
+function companyListingSlug(pathname: string): string | null {
+  const category = /^\/companies\/category\/([^/]+)$/.exec(pathname);
+  if (category) return `companies-${category[1]}`;
+  const collection = /^\/companies\/collection\/([^/]+)$/.exec(pathname);
+  return collection ? collection[1] : null;
+}
+
+/**
+ * Drop the landing pages search engines are told to skip (`landingWorthIndexing`:
+ * thin, or nearly everything under another name): a sitemap shouldn't list them.
+ * Other URLs pass through, and so does any landing whose count couldn't be read
+ * (never drop a page on an error).
  */
 async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  const landings: Array<{ index: number; preset: Record<string, string> }> = [];
+  const jobLandings: Array<{ index: number; preset: Record<string, string> }> = [];
+  const companyLandings: Array<{ index: number; slug: string }> = [];
   items.forEach((item, index) => {
     const pathname = item.url.replace(BASE_URL, '').split('?')[0];
+    const companySlug = companyListingSlug(pathname);
+    if (companySlug) {
+      companyLandings.push({ index, slug: companySlug });
+      return;
+    }
     if (!pathname.startsWith('/jobs/')) return;
     const match = parseJobSearchSlug(pathname.slice('/jobs/'.length).split('/').filter(Boolean));
     if (match.kind === 'detail' || match.kind === 'unknown') return;
-    landings.push({ index, preset: presetFromSlug(match) });
+    jobLandings.push({ index, preset: presetFromSlug(match) });
   });
-  if (landings.length === 0) return items;
+  if (jobLandings.length === 0 && companyLandings.length === 0) return items;
 
-  const thin = new Set<number>();
-  for (let start = 0; start < landings.length; start += LANDING_COUNT_BATCH) {
-    const batch = landings.slice(start, start + LANDING_COUNT_BATCH);
+  const skipped = new Set<number>();
+  for (let start = 0; start < jobLandings.length; start += LANDING_COUNT_BATCH) {
+    const batch = jobLandings.slice(start, start + LANDING_COUNT_BATCH);
     try {
       const res = await fetch(`${apiBase}/public/jobs/landing-counts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...serverRenderHeaders() },
-        body: JSON.stringify({ presets: batch.map((l) => l.preset) }),
+        // The empty preset first: every job, to compare each page with.
+        body: JSON.stringify({ presets: [{}, ...batch.map((l) => l.preset)] }),
         cache: 'no-store',
       });
       if (!res.ok) continue;
-      const counts: Array<number | null> = (await res.json())?.data?.counts ?? [];
+      const [everyJob = null, ...counts]: Array<number | null> =
+        (await res.json())?.data?.counts ?? [];
       batch.forEach((landing, i) => {
-        const count = counts[i];
-        if (typeof count === 'number' && count < MIN_LANDING_JOBS) thin.add(landing.index);
+        const count = counts[i] ?? null;
+        if (!landingWorthIndexing(count, everyJob)) skipped.add(landing.index);
       });
     } catch {
       /* counts unavailable for this batch: keep its pages */
     }
   }
-  return thin.size === 0 ? items : items.filter((_, index) => !thin.has(index));
+  for (let start = 0; start < companyLandings.length; start += COMPANY_COUNT_BATCH) {
+    const batch = companyLandings.slice(start, start + COMPANY_COUNT_BATCH);
+    const { counts, allCompanies } = await fetchCuratedCounts(batch.map((l) => l.slug));
+    for (const landing of batch) {
+      if (!landingWorthIndexing(counts[landing.slug] ?? null, allCompanies)) {
+        skipped.add(landing.index);
+      }
+    }
+  }
+  return skipped.size === 0 ? items : items.filter((_, index) => !skipped.has(index));
 }
 
 export async function generateSitemaps() {
@@ -422,10 +452,17 @@ async function fetchCuratedSitemapItems(): Promise<ShardItem[]> {
     const body = await res.json();
     const grouped: Record<
       string,
-      Array<{ slug: string; type: string; updatedAt: string }>
+      Array<{
+        slug: string;
+        type: string;
+        updatedAt: string;
+        filterPreset?: { canonical?: unknown };
+      }>
     > = body?.data ?? {};
     const all = Object.values(grouped).flat();
     for (const item of all) {
+      // It shows another page's jobs, and tells search engines to credit that page.
+      if (item.filterPreset?.canonical) continue;
       const path = curatedSlugToPath(item.slug, item.type);
       if (path) {
         items.push({

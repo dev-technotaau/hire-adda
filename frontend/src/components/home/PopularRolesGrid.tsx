@@ -6,10 +6,11 @@
  * Heading on the LEFT; slider box on the RIGHT showing role widgets in a
  * 2-col × 3-row grid (= 6 widgets per slide). 3 slides × 6 = 18 roles. Each
  * widget has a role-specific icon, a live open-jobs count, and animates on
- * slide change (reduced-motion aware). Counts come from /public/role-counts.
+ * slide change (reduced-motion aware). Each links to the role's curated page, and
+ * its number is that page's count (/public/curated/counts).
  */
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -38,31 +39,32 @@ import {
   HardHat,
   type LucideIcon,
 } from 'lucide-react';
-import { publicStatsService } from '@/services/public-stats.service';
+import { curatedService } from '@/services/curated.service';
 
 const ROLES = [
   // Slide 1 — top tier
-  'Software Engineer',
-  'Sales Executive',
-  'Customer Care',
-  'Data Scientist',
-  'Marketing Manager',
-  'HR Executive',
+  { label: 'Software Engineer', slug: 'software-engineer-jobs' },
+  { label: 'Sales Executive', slug: 'sales-executive-jobs' },
+  { label: 'Customer Care', slug: 'customer-care-jobs' },
+  { label: 'Data Scientist', slug: 'data-scientist-jobs' },
+  { label: 'Marketing Manager', slug: 'marketing-manager-jobs' },
+  { label: 'HR Executive', slug: 'hr-executive-jobs' },
   // Slide 2 — high-volume Indian-market roles
-  'Delivery Person',
-  'Driver',
-  'Telecaller',
-  'Receptionist',
-  'Account Manager',
-  'Office Assistant',
+  { label: 'Delivery Person', slug: 'delivery-person-jobs' },
+  { label: 'Driver', slug: 'driver-jobs' },
+  { label: 'Telecaller', slug: 'telecaller-jobs' },
+  { label: 'Receptionist', slug: 'receptionist-jobs' },
+  { label: 'Account Manager', slug: 'account-manager-jobs' },
+  { label: 'Office Assistant', slug: 'office-assistant-jobs' },
   // Slide 3 — specialised + entry-level
-  'Field Sales',
-  'Front Desk',
-  'Cashier',
-  'Security Guard',
-  'Graphic Designer',
-  'Civil Engineer',
+  { label: 'Field Sales', slug: 'field-sales-jobs' },
+  { label: 'Front Desk', slug: 'front-desk-jobs' },
+  { label: 'Cashier', slug: 'cashier-jobs' },
+  { label: 'Security Guard', slug: 'security-guard-jobs' },
+  { label: 'Graphic Designer', slug: 'graphic-designer-jobs' },
+  { label: 'Civil Engineer', slug: 'civil-engineer-jobs' },
 ];
+const ROLE_SLUGS = ROLES.map((role) => role.slug);
 
 /** Per-role icon so the row reads with variety (was a single repeated Briefcase). */
 const ICON_BY_ROLE: Record<string, LucideIcon> = {
@@ -101,16 +103,10 @@ interface Props {
 
 export default function PopularRolesGrid({ className }: Props) {
   const { data } = useQuery({
-    queryKey: ['public-role-counts', ROLES.join(',')],
-    queryFn: () => publicStatsService.roleCounts(ROLES),
+    queryKey: ['public-role-counts', ROLE_SLUGS.join(',')],
+    queryFn: () => curatedService.counts(ROLE_SLUGS),
     staleTime: 30 * 60 * 1000,
   });
-
-  const countByRole = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of data ?? []) m.set(r.role.toLowerCase(), r.count);
-    return m;
-  }, [data]);
 
   const reduce = useReducedMotion();
   const [[slide, dir], setSlide] = useState<[number, number]>([0, 0]);
@@ -173,12 +169,12 @@ export default function PopularRolesGrid({ className }: Props) {
               transition={{ duration: reduce ? 0 : 0.3, ease: 'easeOut' }}
               className="grid grid-cols-1 gap-3 sm:grid-cols-2"
             >
-              {visibleRoles.map((role) => {
-                const count = countByRole.get(role.toLowerCase()) ?? 0;
-                const Icon = ICON_BY_ROLE[role] ?? Briefcase;
-                const href = `/jobs?q=${encodeURIComponent(role)}`;
+              {visibleRoles.map(({ label, slug }) => {
+                const count = data?.counts[slug] ?? 0;
+                const Icon = ICON_BY_ROLE[label] ?? Briefcase;
+                const href = `/jobs/collection/${slug}`;
                 return (
-                  <li key={role} role="listitem">
+                  <li key={slug} role="listitem">
                     <Link
                       href={href}
                       className="group flex h-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/40 hover:shadow-md"
@@ -189,7 +185,7 @@ export default function PopularRolesGrid({ className }: Props) {
                         </span>
                         <div className="min-w-0">
                           <p className="line-clamp-1 text-sm font-semibold text-[var(--text)]">
-                            {role}
+                            {label}
                           </p>
                           <p className="text-xs text-[var(--text-muted)]">
                             {count > 0

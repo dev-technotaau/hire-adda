@@ -49,9 +49,11 @@ const AdvancedFilters = dynamic(
 );
 import {
   ActiveFilterTags,
+  withOptions,
   type FilterSection,
   type FacetBucket,
 } from '@/components/ui/AdvancedFilters';
+import { publicJobsService, type IndustryOption } from '@/services/public-jobs.service';
 import { showToast } from '@/components/ui/Toast';
 import {
   useJobSearch,
@@ -165,8 +167,20 @@ function facetToOptions(buckets?: FacetBucket[]): Record<string, string> {
   return Object.fromEntries(buckets.map((b) => [b.key, b.key]));
 }
 
+const NOTICE_PERIOD_OPTIONS: Record<string, string> = {
+  IMMEDIATE: 'Immediate',
+  FIFTEEN_DAYS: '15 Days',
+  ONE_MONTH: '1 Month',
+  TWO_MONTHS: '2 Months',
+  THREE_MONTHS: '3 Months',
+  NEGOTIABLE: 'Negotiable',
+};
+
 /** Build filter sections from static config + live facets. */
-function buildFilterSections(facets: SearchFacets): FilterSection[] {
+function buildFilterSections(
+  facets: SearchFacets,
+  industries: IndustryOption[] | undefined,
+): FilterSection[] {
   return [
     {
       key: 'workMode',
@@ -174,6 +188,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: WORK_MODE_LABELS,
       facets: facets.workMode,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: true,
     },
@@ -183,6 +198,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: JOB_TYPE_LABELS,
       facets: facets.type,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: true,
     },
@@ -192,6 +208,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: EXPERIENCE_LEVEL_LABELS,
       facets: facets.experienceLevel,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: true,
     },
@@ -249,23 +266,24 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: COMPANY_TYPE_LABELS,
       facets: facets.companyType,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
-    // Industry (dynamic from ES facets)
-    ...(facets.industry?.length
-      ? [
-          {
-            key: 'industry',
-            label: 'Industry',
-            type: 'multiselect' as const,
-            options: facetToOptions(facets.industry),
-            facets: facets.industry,
-            collapsible: true,
-            defaultOpen: false,
-          },
-        ]
-      : []),
+    // Industry: what open jobs hold, so a second pick stays on offer. This search's
+    // facets shrink to the first pick, and stand in only until the list arrives.
+    {
+      key: 'industry',
+      label: 'Industry',
+      type: 'multiselect' as const,
+      options: industries?.length
+        ? Object.fromEntries(industries.map((item) => [item.value, item.label]))
+        : facetToOptions(facets.industry),
+      facets: facets.industry,
+      anyOfOnly: true,
+      collapsible: true,
+      defaultOpen: false,
+    },
     // Top Locations (dynamic from ES facets)
     ...(facets.topLocations?.length
       ? [
@@ -286,6 +304,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: EDUCATION_LEVEL_LABELS,
       facets: facets.educationRequired,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
@@ -295,6 +314,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: SHIFT_TYPE_LABELS,
       facets: facets.shiftType,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
@@ -313,6 +333,7 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       type: 'multiselect' as const,
       options: FUNCTIONAL_AREA_LABELS,
       facets: facets.functionalArea,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
@@ -358,7 +379,9 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       key: 'diversityTags',
       label: 'Diversity Tags',
       type: 'multiselect' as const,
+      options: facetToOptions(facets.diversityTags),
       facets: facets.diversityTags,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
@@ -366,14 +389,8 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
       key: 'noticePeriodPreference',
       label: 'Notice Period',
       type: 'multiselect' as const,
-      options: {
-        IMMEDIATE: 'Immediate',
-        FIFTEEN_DAYS: '15 Days',
-        ONE_MONTH: '1 Month',
-        TWO_MONTHS: '2 Months',
-        THREE_MONTHS: '3 Months',
-        NEGOTIABLE: 'Negotiable',
-      },
+      options: NOTICE_PERIOD_OPTIONS,
+      anyOfOnly: true,
       collapsible: true,
       defaultOpen: false,
     },
@@ -382,13 +399,26 @@ function buildFilterSections(facets: SearchFacets): FilterSection[] {
 
 /** Flat filter sections (used for ActiveFilterTags). */
 const FLAT_FILTER_SECTIONS: FilterSection[] = [
-  { key: 'workMode', label: 'Work Mode', type: 'multiselect', options: WORK_MODE_LABELS },
-  { key: 'type', label: 'Job Type', type: 'multiselect', options: JOB_TYPE_LABELS },
+  {
+    key: 'workMode',
+    label: 'Work Mode',
+    type: 'multiselect',
+    options: WORK_MODE_LABELS,
+    anyOfOnly: true,
+  },
+  {
+    key: 'type',
+    label: 'Job Type',
+    type: 'multiselect',
+    options: JOB_TYPE_LABELS,
+    anyOfOnly: true,
+  },
   {
     key: 'experienceLevel',
     label: 'Experience Level',
     type: 'multiselect',
     options: EXPERIENCE_LEVEL_LABELS,
+    anyOfOnly: true,
   },
   {
     key: 'salaryBucket',
@@ -403,21 +433,35 @@ const FLAT_FILTER_SECTIONS: FilterSection[] = [
     type: 'radio',
     options: Object.fromEntries(Object.keys(EXPERIENCE_BUCKET_MAP).map((k) => [k, k])),
   },
-  { key: 'companyType', label: 'Company Type', type: 'multiselect', options: COMPANY_TYPE_LABELS },
-  { key: 'industry', label: 'Industry', type: 'multiselect' },
+  {
+    key: 'companyType',
+    label: 'Company Type',
+    type: 'multiselect',
+    options: COMPANY_TYPE_LABELS,
+    anyOfOnly: true,
+  },
+  { key: 'industry', label: 'Industry', type: 'multiselect', anyOfOnly: true },
   {
     key: 'educationRequired',
     label: 'Education',
     type: 'multiselect',
     options: EDUCATION_LEVEL_LABELS,
+    anyOfOnly: true,
   },
-  { key: 'shiftType', label: 'Shift Type', type: 'multiselect', options: SHIFT_TYPE_LABELS },
+  {
+    key: 'shiftType',
+    label: 'Shift Type',
+    type: 'multiselect',
+    options: SHIFT_TYPE_LABELS,
+    anyOfOnly: true,
+  },
   { key: 'urgencyLevel', label: 'Urgency', type: 'select', options: URGENCY_LEVEL_LABELS },
   {
     key: 'functionalArea',
     label: 'Functional Area',
     type: 'multiselect',
     options: FUNCTIONAL_AREA_LABELS,
+    anyOfOnly: true,
   },
   {
     key: 'easyApply',
@@ -425,15 +469,37 @@ const FLAT_FILTER_SECTIONS: FilterSection[] = [
     type: 'select',
     options: { true: 'Easy apply on Hire Adda' },
   },
-  { key: 'isPwdFriendly', label: 'PwD Friendly', type: 'select' },
-  { key: 'isWalkIn', label: 'Walk-in Interview', type: 'select' },
-  { key: 'visaSponsorshipAvailable', label: 'Visa Sponsorship', type: 'select' },
-  { key: 'genderPreference', label: 'Gender Preference', type: 'select' },
-  { key: 'diversityTags', label: 'Diversity Tags', type: 'multiselect' },
+  {
+    key: 'isPwdFriendly',
+    label: 'PwD Friendly',
+    type: 'select',
+    options: { true: 'PwD Friendly Only', false: 'Not PwD Friendly' },
+  },
+  {
+    key: 'isWalkIn',
+    label: 'Walk-in Interview',
+    type: 'select',
+    options: { true: 'Walk-in Available', false: 'No Walk-in' },
+  },
+  {
+    key: 'visaSponsorshipAvailable',
+    label: 'Visa Sponsorship',
+    type: 'select',
+    options: { true: 'Visa Sponsored', false: 'No Visa Sponsorship' },
+  },
+  {
+    key: 'genderPreference',
+    label: 'Gender Preference',
+    type: 'select',
+    options: { ANY: 'Any Gender', MALE: 'Male', FEMALE: 'Female', OTHER: 'Other' },
+  },
+  { key: 'diversityTags', label: 'Diversity Tags', type: 'multiselect', anyOfOnly: true },
   {
     key: 'noticePeriodPreference',
     label: 'Notice Period',
     type: 'multiselect',
+    options: NOTICE_PERIOD_OPTIONS,
+    anyOfOnly: true,
   },
 ];
 
@@ -575,6 +641,11 @@ export default function JobSearchPage() {
   const jobs: Job[] = data?.data?.items || [];
   const pagination = data?.data;
   const facets: SearchFacets = (data?.data as unknown as { facets?: SearchFacets })?.facets || {};
+  const { data: industries } = useQuery({
+    queryKey: ['public-job-industries'],
+    queryFn: () => publicJobsService.industries(),
+    staleTime: 10 * 60 * 1000,
+  });
 
   // Candidate skills (for skill match indicators on cards) — 1 cached query, no per-card fetch
   const { data: profileData } = useQuery({
@@ -667,7 +738,14 @@ export default function JobSearchPage() {
   }, [dismissedIds]);
 
   // ── Derived ──
-  const filterSections = useMemo(() => buildFilterSections(facets), [facets]);
+  const filterSections = useMemo(
+    () => buildFilterSections(facets, industries),
+    [facets, industries],
+  );
+  const flatFilterSections = useMemo(
+    () => withOptions(FLAT_FILTER_SECTIONS, 'industry', industries),
+    [industries],
+  );
 
   const activeFilterCount =
     Object.entries(filters).filter(
@@ -704,6 +782,13 @@ export default function JobSearchPage() {
       educationRequired: filters.educationRequired,
       functionalArea: filters.functionalArea,
       industry: filters.industry,
+      easyApply: filters.easyApply,
+      isPwdFriendly: filters.isPwdFriendly,
+      isWalkIn: filters.isWalkIn,
+      visaSponsorshipAvailable: filters.visaSponsorshipAvailable,
+      genderPreference: filters.genderPreference,
+      diversityTags: filters.diversityTags,
+      noticePeriodPreference: filters.noticePeriodPreference,
       salaryMin: filters.salaryMin,
       salaryMax: filters.salaryMax,
       salaryBucket,
@@ -1131,7 +1216,7 @@ export default function JobSearchPage() {
 
         {/* ── Active Filter Tags ── */}
         <ActiveFilterTags
-          sections={FLAT_FILTER_SECTIONS}
+          sections={flatFilterSections}
           values={filterValues}
           onChange={handleFilterChange}
           onClear={clearFilters}

@@ -6,7 +6,7 @@
  * added in Phase 4). For detail, we hit Prisma + Cloudinary URLs and
  * include up to 6 active jobs from the same company.
  */
-import type { CompanyClaimStatus } from '@prisma/client';
+import { CompanyType, type CompanyClaimStatus, type Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { sanitiseCompanyForPublic, applyGuestResultCap } from './public-sanitiser';
 import { sanitiseJobForPublic } from './public-sanitiser';
@@ -15,6 +15,10 @@ import { searchService } from './search.service';
 import logger from '../config/logger';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
+import { getBySlug } from './curated.service';
+import { isCompanyListing } from './curated-filters';
+import { companyIdsForPreset, companyIdsWithOpenJobs, openJobCounts } from './curated-companies';
+import { enumCondition, picksOf, textPicksOf } from '../lib/filter-picks';
 
 /**
  * What a company page's job cards read beyond the card fields: an external
@@ -64,11 +68,15 @@ export function companyJobCard<T extends CompanyJobRow>(
 
 export interface PublicCompanySearchInput {
   query?: string;
+  /** A curated page's slug: its saved filter, beneath the visitor's own choices. */
+  curated?: string;
   industry?: string;
   location?: string;
   city?: string;
   cities?: string;
   size?: string;
+  companyType?: string;
+  /** The older name of `companyType`, which old links still send. */
   category?: string;
   isVerified?: boolean;
   hasOpenJobs?: boolean;
@@ -97,6 +105,14 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   const capExempt = Boolean(input.authenticated || input.serverRender);
   const limit = Math.min(input.limit ?? 20, MAX_PAGE_SIZE);
   const page = Math.max(input.page ?? 1, 1);
+
+  if (input.curated) {
+    return finishCompanyList(await curatedCompanySearch(input.curated, input, page, limit), {
+      page,
+      limit,
+      capExempt,
+    });
+  }
 
   // Featured mode — delegates to the public-stats featured ranker.
   // The ranker handles cold-start (when no recent posting activity
@@ -127,9 +143,11 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   if (input.city) filters.city = input.city;
   if (input.cities) filters.cities = input.cities;
   if (input.size) filters.companySize = input.size;
-  if (input.category) filters.companyType = input.category;
+  const companyType = input.companyType ?? input.category;
+  if (companyType) filters.companyType = companyType;
   if (input.isVerified) filters.isVerified = input.isVerified;
-  if (input.hasOpenJobs) filters.hasOpenJobs = input.hasOpenJobs;
+  // The directory's index doesn't hold who is hiring: ask for them by id.
+  if (input.hasOpenJobs) filters.ids = await companyIdsWithOpenJobs(1);
 
   // Until Phase 4 ships `searchService.searchCompanies`, this falls
   // back to a Prisma query so the public surface still works on day 1.
@@ -174,6 +192,14 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     }
   }
 
+  return finishCompanyList(result, { page, limit, capExempt });
+}
+
+/** Sanitise a company list, attach ratings and apply the guest cap. */
+async function finishCompanyList(
+  result: { items: any[]; total: number },
+  { page, limit, capExempt }: { page: number; limit: number; capExempt: boolean }
+) {
   const sanitised = result.items.map((c) => sanitiseCompanyForPublic(c));
   // Attach averageRating + totalReviews per company so cards render the
   // rating badge without an N+1 fetch. Aggregate row may be missing
@@ -198,6 +224,112 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   );
 }
 
+/** What a visitor picked in the sidebar, as database conditions (lib/filter-picks.ts). */
+function pickedCompanyConditions(input: PublicCompanySearchInput) {
+  const conditions: Prisma.CompanyProfileWhereInput[] = [];
+  const industries = textPicksOf(input.industry);
+  if (industries.length > 0) {
+    conditions.push({
+      OR: industries.map((value) => ({
+        industry: { equals: value, mode: 'insensitive' as const },
+      })),
+    });
+  }
+  const sizes = picksOf(input.size).picked;
+  if (sizes.length > 0) conditions.push({ companySize: { in: sizes } });
+  const companyType = input.companyType ?? input.category;
+  if (companyType) {
+    conditions.push({
+      companyType: enumCondition(companyType, CompanyType) as Prisma.EnumCompanyTypeNullableFilter,
+    });
+  }
+  if (input.isVerified) conditions.push({ isVerified: true });
+  if (input.hasOpenJobs) {
+    conditions.push({ jobs: { some: { status: 'OPEN', publicSearchable: true } } });
+  }
+  return conditions;
+}
+
+/** What a company card shows. */
+const COMPANY_CARD_SELECT = {
+  id: true,
+  slug: true,
+  companyName: true,
+  tagline: true,
+  logo: true,
+  industry: true,
+  companySize: true,
+  city: true,
+  state: true,
+  headquarters: true,
+  isVerified: true,
+  companyType: true,
+} as const;
+
+/**
+ * A curated company page: the same companies its count says, most open jobs
+ * first (the directory's index holds neither what they are hiring for nor how
+ * much), narrowed by whatever the visitor picked.
+ */
+async function curatedCompanySearch(
+  slug: string,
+  input: PublicCompanySearchInput,
+  page: number,
+  limit: number
+): Promise<{ items: any[]; total: number }> {
+  const row = /^[a-z0-9-]{1,120}$/.test(slug) ? await getBySlug(slug) : null;
+  if (!row?.isPublic || !isCompanyListing(row.type)) return { items: [], total: 0 };
+  let ids = await companyIdsForPreset(row.filterPreset);
+
+  const narrowed = pickedCompanyConditions(input);
+  if (input.query) {
+    narrowed.push({
+      OR: [
+        { companyName: { contains: input.query, mode: 'insensitive' } },
+        { description: { contains: input.query, mode: 'insensitive' } },
+        { industry: { contains: input.query, mode: 'insensitive' } },
+      ],
+    });
+  }
+  const places = [input.location, input.city, ...(input.cities?.split(',') ?? [])]
+    .map((place) => place?.trim())
+    .filter((place): place is string => Boolean(place));
+  if (places.length > 0) {
+    narrowed.push({
+      OR: places.flatMap((place) => [
+        { city: { contains: place, mode: 'insensitive' as const } },
+        { state: { contains: place, mode: 'insensitive' as const } },
+        { headquarters: { contains: place, mode: 'insensitive' as const } },
+      ]),
+    });
+  }
+  if (narrowed.length > 0 && ids.length > 0) {
+    const kept = await prisma.companyProfile.findMany({
+      where: { id: { in: ids }, AND: narrowed },
+      select: { id: true },
+    });
+    const keptIds = new Set(kept.map((k) => k.id));
+    ids = ids.filter((id) => keptIds.has(id));
+  }
+
+  const pageIds = ids.slice((page - 1) * limit, page * limit);
+  const [rows, open] = await Promise.all([
+    prisma.companyProfile.findMany({
+      where: { id: { in: pageIds } },
+      select: COMPANY_CARD_SELECT,
+    }),
+    openJobCounts(pageIds),
+  ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return {
+    total: ids.length,
+    items: pageIds.flatMap((id) => {
+      const company = byId.get(id);
+      return company ? [{ ...company, openJobsCount: open.get(id) ?? 0 }] : [];
+    }),
+  };
+}
+
 /**
  * Prisma fallback for company search — used when ES isn't ready or
  * fails. Fewer features than the ES path but still functional.
@@ -215,29 +347,13 @@ async function prismaCompanyFallback(input: PublicCompanySearchInput, page: numb
       { industry: { contains: input.query, mode: 'insensitive' } },
     ];
   }
-  if (input.industry) where.industry = input.industry;
   if (input.city) where.city = input.city;
-  if (input.size) where.companySize = input.size;
-  if (input.category) where.companyType = input.category;
-  if (input.isVerified) where.isVerified = true;
+  where.AND = pickedCompanyConditions(input);
 
   const [items, total] = await Promise.all([
     prisma.companyProfile.findMany({
       where,
-      select: {
-        id: true,
-        slug: true,
-        companyName: true,
-        tagline: true,
-        logo: true,
-        industry: true,
-        companySize: true,
-        city: true,
-        state: true,
-        headquarters: true,
-        isVerified: true,
-        companyType: true,
-      },
+      select: COMPANY_CARD_SELECT,
       orderBy:
         input.sortBy === 'alphabetical'
           ? { companyName: 'asc' }

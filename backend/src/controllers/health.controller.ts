@@ -4,7 +4,7 @@ import prisma from '../config/prisma';
 import { redis } from '../config/redis';
 import elasticClient from '../config/elasticsearch';
 import { fromCluster } from '../middleware/cluster-only';
-import { getConsumerLag } from '../utils/kafka-lag-monitor';
+import { getConsumerGroupMembers, getConsumerLag } from '../utils/kafka-lag-monitor';
 import {
   isBrowserRequest,
   renderHealthPage,
@@ -13,6 +13,22 @@ import {
 } from '../utils/pretty-page';
 
 const startedAt = new Date().toISOString();
+
+/**
+ * Longest a readiness probe waits for Kafka. It's informational, so it must never cost the probe:
+ * with the brokers down kafkajs retries for 8 to 11 seconds (measured, Nov 2026), and Kubernetes
+ * gives up on the probe after 5, which would take every backend pod out of service.
+ */
+const KAFKA_CHECK_LIMIT_MS = 2_000;
+
+/** The reading if it comes in time. A late one still lands in the monitor's cache. */
+function withinLimit<T>(reading: Promise<T>, limitMs: number): Promise<T | null> {
+  let timer: NodeJS.Timeout;
+  const limit = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), limitMs);
+  });
+  return Promise.race([reading, limit]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Uptime, memory, the Node version and per-topic Kafka lag go only to callers
@@ -140,24 +156,29 @@ export const checkReadiness = async (req: Request, res: Response) => {
   // Check Kafka consumer lag (non-blocking, informational)
   let kafkaInfo: {
     connected: boolean;
+    consuming: boolean;
     lag: Record<string, number> | null;
     totalLag: number;
     healthy: boolean;
   } = {
     connected: false,
+    consuming: false,
     lag: null,
     totalLag: -1,
     healthy: false,
   };
   try {
-    const lag = await getConsumerLag();
+    const lag = await withinLimit(getConsumerLag(), KAFKA_CHECK_LIMIT_MS);
     if (lag) {
       const totalLag = Object.values(lag).reduce((sum, val) => sum + val, 0);
+      // Lag alone read as healthy with the consumer off: no group, nothing to be behind on.
+      const consuming = getConsumerGroupMembers() > 0;
       kafkaInfo = {
         connected: true,
+        consuming,
         lag,
         totalLag,
-        healthy: totalLag < 10000, // Healthy if lag < 10k messages
+        healthy: consuming && totalLag < 10000, // Healthy if consuming and lag < 10k messages
       };
     }
   } catch {
@@ -173,7 +194,11 @@ export const checkReadiness = async (req: Request, res: Response) => {
       redis: redisReady ? 'up' : 'down',
       kafka: showDetails(req)
         ? kafkaInfo
-        : { connected: kafkaInfo.connected, healthy: kafkaInfo.healthy },
+        : {
+            connected: kafkaInfo.connected,
+            consuming: kafkaInfo.consuming,
+            healthy: kafkaInfo.healthy,
+          },
     },
     timestamp: new Date().toISOString(),
   };

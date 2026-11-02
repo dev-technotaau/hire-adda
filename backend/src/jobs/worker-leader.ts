@@ -171,11 +171,8 @@ class WorkerLeaderManager {
     if (!this._isLeader) return;
     this.startMetricsCollection();
     updateService('BullMQ Workers', 'ready', `Leader — ${this.workers.length} workers`);
-    updateService(
-      'Kafka Consumer',
-      this.kafkaRunning ? 'ready' : 'disabled',
-      this.kafkaRunning ? 'Leader — consuming' : 'Kafka not available'
-    );
+    // The Kafka Consumer row comes from the consumers themselves (kafka/consumer-status.ts).
+    if (!this.kafkaRunning) updateService('Kafka Consumer', 'disabled', 'Kafka not available');
   }
 
   private startWorkers(): void {
@@ -238,6 +235,7 @@ class WorkerLeaderManager {
   }
 
   private async startKafka(): Promise<void> {
+    updateService('Kafka Consumer', 'ready', 'Leader — starting');
     try {
       await startKafkaConsumer();
       await startDlqConsumer();
