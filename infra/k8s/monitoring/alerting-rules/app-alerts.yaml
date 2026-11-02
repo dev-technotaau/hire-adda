@@ -182,6 +182,24 @@ spec:
             description: 'Consumer group hire-adda-backend-group has {{ $value }} messages of lag.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkaconsumerlaghigh'
 
+        # The lag alert can't see a consumer that's off: its series goes with the group. That
+        # left the main consumer off for 8 days in Oct 2026, and again from 2 Nov, unnoticed.
+        # absent(): after a wipe a group doesn't exist until a consumer joins it.
+        # 15m: leadership moves during a rollout, and each move empties a group for seconds.
+        - alert: KafkaConsumerNotRunning
+          expr: |
+            max by (consumergroup) (kafka_consumergroup_members{consumergroup=~"hire-adda-backend-group|hire-adda-dlq-group"}) < 1
+            or absent(kafka_consumergroup_members{consumergroup="hire-adda-backend-group"})
+            or absent(kafka_consumergroup_members{consumergroup="hire-adda-dlq-group"})
+          for: 15m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'A Kafka consumer group has no members'
+            description: 'Consumer group {{ $labels.consumergroup }} has had no members for 15 minutes.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#kafkaconsumernotrunning'
+
         - alert: KafkaUnderReplicatedPartitions
           expr: |
             max by (topic, partition) (kafka_topic_partition_under_replicated_partition) > 0
