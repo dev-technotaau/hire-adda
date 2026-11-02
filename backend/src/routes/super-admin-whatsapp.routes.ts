@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { RedisStore } from 'rate-limit-redis';
+import { createRedisStore } from '../middleware/rate-limit';
 import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
@@ -11,7 +11,6 @@ import { trackAdminActivity } from '../middleware/admin-activity';
 import { WHATSAPP_FALLBACK, WHATSAPP_PERMISSION_RULES } from '../config/permission-maps';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
-import { redis } from '../config/redis';
 import * as ctrl from '../controllers/whatsapp-inbox.controller';
 import * as tplCtrl from '../controllers/whatsapp-template.controller';
 import * as contactCtrl from '../controllers/whatsapp-contact.controller';
@@ -77,10 +76,7 @@ const waSendLimiter = rateLimit({
   // These routes always run behind `protect` + `restrictTo`, so req.user is
   // guaranteed — key per-admin (no IP fallback, which would need ipKeyGenerator).
   keyGenerator: (req) => req.user?.id ?? 'anonymous',
-  store: new RedisStore({
-    prefix: 'rl:wa-send:',
-    sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
-  }),
+  store: createRedisStore('wa-send'),
   message: {
     status: 'fail',
     message: 'Too many WhatsApp send requests. Please slow down.',

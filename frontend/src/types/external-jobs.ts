@@ -893,6 +893,8 @@ export interface NoticeRow {
   sentAt: string | null;
   deliveredAt: string | null;
   bouncedAt: string | null;
+  /** Why it bounced, in the list of boards only. */
+  bounceReason?: string | null;
   optedOutAt: string | null;
   consentedAt: string | null;
   createdBy: string | null;
@@ -1620,7 +1622,11 @@ export interface BrandingLock {
 export interface CompanyBranding {
   version: 1;
   logo: {
-    via: 'feed' | 'workable-account' | 'job-page' | 'admin' | 'existing';
+    via: 'feed' | 'workable-account' | 'job-page' | 'website' | 'admin' | 'existing';
+    /** Where on the employer's website, or its careers site's named logo */
+    how?: string;
+    /** A white logo: its sizes are on a dark tile */
+    tile?: 'dark';
     sourceKey?: string | null;
     boardKey?: string | null;
     recordId?: string | null;
@@ -1642,6 +1648,12 @@ export interface CompanyBranding {
   } | null;
   website?: { value: string; via: string; at: string };
   locked?: { logo?: BrandingLock; cover?: BrandingLock };
+  /** The last look at the employer's website */
+  websiteCheck?: {
+    at: string;
+    outcome: string;
+    url?: string | null;
+  };
   checkedAt?: string;
   nextCheckAt?: string;
   lastOutcome?: string;

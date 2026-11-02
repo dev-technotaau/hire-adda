@@ -227,6 +227,7 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
         scheduledRunId: scheduled.id,
         rerunOfId: scheduled.rerunOfId,
         triggeredBy: scheduled.createdBy,
+        background: true,
       });
       await prisma.jobScheduledRun.update({
         where: { id: scheduled.id },

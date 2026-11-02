@@ -5,8 +5,10 @@ import {
   httpRequestsTotal,
 } from '../routes/metrics.routes';
 
-// Kubelet probes and Prometheus's own scrapes would drown out real traffic.
-const UNMEASURED = /^\/(?:health|metrics)(?:\/|$)/i;
+// Kubelet probes and Prometheus's own scrapes would drown out real traffic, and an
+// email's images wait on the sender's server, which says nothing about this API's speed.
+const UNMEASURED =
+  /^\/(?:health|metrics)(?:\/|$)|^\/api\/v1\/super-admin\/email\/(?:mailbox\/)?image\/?$/i;
 
 /**
  * The route a request matched, as its pattern with the mount path

@@ -1,21 +1,38 @@
 import type { Request } from 'express';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, type Store } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { env } from '../config/env';
+import logger from '../config/logger';
 import { redis } from '../config/redis';
 import { verifyAccessToken } from '../utils/jwt';
+import { ResilientLimiterStore } from '../utils/resilient-limiter-store';
 import { isServerRender } from '../utils/server-render';
 import { extractAccessToken } from './auth';
 
+const FALLBACK_WARNING_EVERY_MS = 60_000;
+let lastFallbackWarning = 0;
+
+/** A request can fall back many times a second: one line a minute says enough. */
+function warnOfFallback(error: unknown): void {
+  const now = Date.now();
+  if (now - lastFallbackWarning < FALLBACK_WARNING_EVERY_MS) return;
+  lastFallbackWarning = now;
+  logger.warn(
+    `Rate limits: Redis isn't answering, counting in this pod's memory (${error instanceof Error ? error.message : error})`
+  );
+}
+
 /**
- * Create a fresh RedisStore instance for each limiter.
+ * Create a fresh store for each limiter: Redis, falling back to this process's
+ * memory when Redis refuses or doesn't answer, so a full Redis can't fail requests.
  * Each must have a unique prefix to avoid ERR_ERL_STORE_REUSE.
  */
-function createRedisStore(prefix: string): RedisStore {
-  return new RedisStore({
+export function createRedisStore(prefix: string): Store {
+  const shared = new RedisStore({
     prefix: `rl:${prefix}:`,
     sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
   });
+  return new ResilientLimiterStore(shared, `rl:${prefix}:`, warnOfFallback);
 }
 
 /**

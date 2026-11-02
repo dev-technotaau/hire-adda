@@ -327,7 +327,7 @@ const envSchema = z
     INGEST_TAKEDOWN_ADDRESS: z.string().email().optional(), // the takedown mailbox (default takedown@hireadda.in)
     INGEST_WORKER_INLINE: z.enum(['true', 'false']).optional(), // run the engine inside the API (dev only)
     INGEST_METRICS_PORT: z.string().optional(), // the ingest worker's metrics/health port (default 9464)
-    INGEST_HEAP_SNAPSHOT_DIR: z.string().optional(), // where Node writes the ingest worker's heap snapshots
+    INGEST_HEAP_PROFILE_DIR: z.string().optional(), // where the ingest worker keeps its heap profile
     INGEST_WORK_DIR: z.string().optional(), // scratch space for downloaded feeds (default os.tmpdir()/ingest)
     // Google Indexing API for job pages (task 2.9): a service account that is an
     // owner of the Search Console property; off when unset.

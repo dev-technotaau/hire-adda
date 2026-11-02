@@ -20,6 +20,7 @@ import { SEARCH_TAGS, bumpTags, companySlugTag } from '../../services/cache-tags
 import { companyUrl } from '../../services/indexnow.service';
 import { ingestItemsQueue, ingestNoticeQueue } from '../queues';
 import { ExternalCloseReason, applyToLiveJob, purgeRecords } from '../persist/lifecycle';
+import type { BounceReport } from './bounce-report';
 import { approvedNoticeVersion } from './template';
 import { makeToken } from './tokens';
 import { notifyAdmins } from '../notify/admin';
@@ -338,43 +339,126 @@ export async function sendNotice(noticeId: string): Promise<void> {
   }
 }
 
-/** A bounce for a notice (from the inbox's DSN handling). */
-export async function recordNoticeBounce(noticeId: string, status: string | null): Promise<void> {
-  const notice = await prisma.employerNotice.findUnique({ where: { id: noticeId } });
-  if (!notice || notice.status === EmployerNoticeStatus.SUPERSEDED) return;
-  await prisma.employerNotice.update({
+/** A notice can bounce once it counts as sent. An opt-out or consent shows it arrived anyway. */
+const BOUNCEABLE: EmployerNoticeStatus[] = [
+  EmployerNoticeStatus.SENT,
+  EmployerNoticeStatus.DELIVERED,
+];
+/** How long after a send a report naming only the address is taken to be about that notice. */
+const REPORT_WINDOW_MS = 14 * 86_400_000;
+/** A report can carry an earlier time than the send, by the receiving side's clock. */
+const REPORT_CLOCK_SLACK_MS = 3_600_000;
+
+/** The latest notice to an address, for a report that quotes no headers. */
+async function noticeSentTo(address: string | null, at: Date): Promise<string | null> {
+  if (!address) return null;
+  const notice = await prisma.employerNotice.findFirst({
+    where: {
+      recipient: address,
+      status: { in: BOUNCEABLE },
+      sentAt: {
+        gte: new Date(at.getTime() - REPORT_WINDOW_MS),
+        lte: new Date(at.getTime() + REPORT_CLOCK_SLACK_MS),
+      },
+    },
+    orderBy: { sentAt: 'desc' },
+    select: { id: true },
+  });
+  return notice?.id ?? null;
+}
+
+/**
+ * A bounce report: the notice it is about goes to Bounced. False when it is about no
+ * notice, or one that can't bounce (it did already, was replaced, or the employer
+ * answered it), so reading a report twice changes nothing. Nothing else about the
+ * board changes: whether a live board stays live is a person's decision.
+ */
+export async function recordBounceReport(report: BounceReport): Promise<boolean> {
+  const at = report.reportedAt ?? new Date();
+  const noticeId = report.noticeId ?? (await noticeSentTo(report.failedRecipient, at));
+  if (!noticeId) return false;
+  const notice = await prisma.employerNotice.findUnique({
     where: { id: noticeId },
-    data: { status: EmployerNoticeStatus.BOUNCED, bouncedAt: new Date(), noticePeriodEndsAt: null },
+    select: { boardId: true },
   });
-  // The board waits for a person to confirm another contact.
-  await prisma.jobSourceBoard.updateMany({
-    where: { id: notice.boardId, status: JobBoardStatus.NOTICE_PERIOD },
-    data: { noticePeriodEndsAt: null },
+  if (!notice) return false;
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.employerNotice.updateMany({
+      where: { id: noticeId, status: { in: BOUNCEABLE } },
+      data: {
+        status: EmployerNoticeStatus.BOUNCED,
+        bouncedAt: at,
+        deliveredAt: null,
+        noticePeriodEndsAt: null,
+      },
+    });
+    if (changed.count === 0) return false;
+    // A board in a notice period waits for a person to confirm another contact.
+    await tx.jobSourceBoard.updateMany({
+      where: { id: notice.boardId, status: JobBoardStatus.NOTICE_PERIOD },
+      data: { noticePeriodEndsAt: null },
+    });
+    await tx.employerNoticeEvent.create({
+      data: {
+        noticeId,
+        boardId: notice.boardId,
+        type: EmployerNoticeEventType.BOUNCED,
+        channel: 'SYSTEM',
+        reason: [report.status, report.diagnostic].filter(Boolean).join(' · ') || null,
+        evidence: { failedRecipient: report.failedRecipient, reportedAt: at.toISOString() },
+      },
+    });
+    return true;
   });
-  await addEvent({
-    noticeId,
-    boardId: notice.boardId,
-    type: EmployerNoticeEventType.BOUNCED,
-    channel: 'SYSTEM',
-    reason: status,
+}
+
+const BOUNCE_ALERT_KEY = 'ingest.noticeBounces.alertedUpTo';
+
+/** One alert for the bounces since the last one: a batch of notices can bounce by the hundred. */
+async function alertNoticeBounces(): Promise<number> {
+  const marker = await prisma.systemConfig.findUnique({ where: { key: BOUNCE_ALERT_KEY } });
+  const since = (marker?.value as { at?: string } | null)?.at;
+  const bounces = await prisma.employerNoticeEvent.findMany({
+    where: {
+      type: EmployerNoticeEventType.BOUNCED,
+      ...(since ? { createdAt: { gt: new Date(since) } } : {}),
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true, boardId: true, notice: { select: { recipient: true } } },
   });
+  const last = bounces[bounces.length - 1];
+  if (!last) return 0;
+  const value = { at: last.createdAt.toISOString() };
+  await prisma.systemConfig.upsert({
+    where: { key: BOUNCE_ALERT_KEY },
+    create: { key: BOUNCE_ALERT_KEY, value },
+    update: { value },
+  });
+  const one = bounces.length === 1;
   await notifyAdmins({
     kind: 'OPT_OUT',
-    title: 'An employer notice bounced',
-    message: `The notice to ${notice.recipient} bounced. Set another contact and resend it from Employer notices.`,
-    link: `/super-admin/external-jobs/notices?boardId=${notice.boardId}`,
+    title: one ? 'An employer notice bounced' : `${bounces.length} employer notices bounced`,
+    message: one
+      ? `The notice to ${last.notice?.recipient ?? 'an employer'} bounced. Set another contact and resend it from Employer notices.`
+      : 'Set other contacts and resend them from Employer notices.',
+    link: one
+      ? `/super-admin/external-jobs/notices?boardId=${last.boardId}`
+      : '/super-admin/external-jobs/notices?notice=BOUNCED',
   });
+  return bounces.length;
 }
 
 /**
  * Every 15 minutes: notices accepted 48 hours ago without a bounce count as
  * delivered; boards whose notice period ended (and whose notice didn't
- * bounce) go ACTIVE; pending notices whose template is now approved are sent.
+ * bounce) go ACTIVE; pending notices whose template is now approved are sent;
+ * and any new bounces bring one alert.
  */
 export async function processNoticePeriods(): Promise<{
   delivered: number;
   live: number;
   queued: number;
+  bounced: number;
 }> {
   const now = new Date();
   const delivered = await prisma.employerNotice.updateMany({
@@ -441,7 +525,7 @@ export async function processNoticePeriods(): Promise<{
       queued++;
     }
   }
-  return { delivered: delivered.count, live, queued };
+  return { delivered: delivered.count, live, queued, bounced: await alertNoticeBounces() };
 }
 
 /** Block an employer across every source: by its domain, or by its name when it has none. */

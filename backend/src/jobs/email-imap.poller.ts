@@ -2,6 +2,8 @@ import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser';
 import { env } from '../config/env';
 import logger from '../config/logger';
+import { prisma } from '../config/prisma';
+import { readBounceReport } from '../ingest/notices/bounce-report';
 import { ingestInbound, type InboundEmail } from '../services/email-inbound.service';
 
 /**
@@ -18,19 +20,28 @@ let timer: NodeJS.Timeout | null = null;
 let idleClient: ImapFlow | null = null;
 let idleReconnectTimer: NodeJS.Timeout | null = null;
 const MAX_PER_MAILBOX = 200;
+/** How far the sending account has been read, by UID. */
+const SENDING_ACCOUNT_POSITION_KEY = 'email.sendingAccount.readUpTo';
+/** A report's useful part comes early; a message longer than this is someone's attachment. */
+const REPORT_BYTES = 256 * 1024;
 
 /**
  * The system mailbox. It is reached through the K8s service
  * (mailserver-external), so TLS checks the certificate against the actual
  * mail domain, as the SMTP transport does (services/email.service.ts).
  */
-function mailboxConnection(): ImapFlowOptions {
+function mailboxConnection(
+  auth: { user: string; pass: string } = {
+    user: env.IMAP_USER as string,
+    pass: env.IMAP_PASS as string,
+  }
+): ImapFlowOptions {
   return {
     host: env.IMAP_HOST as string,
     port: parseInt(env.IMAP_PORT, 10) || 993,
     secure: env.IMAP_SECURE !== 'false',
     servername: 'mail.hireadda.in',
-    auth: { user: env.IMAP_USER as string, pass: env.IMAP_PASS as string },
+    auth,
     logger: false,
   };
 }
@@ -48,9 +59,13 @@ export function startEmailImapPoller(): void {
   running = true;
   const interval = parseInt(env.IMAP_POLL_INTERVAL_MS, 10) || 60_000;
   logger.info(`Email IMAP poller started (every ${interval}ms)`);
+  const sending = sendingAccount();
+  if (sending) logger.info(`Bounce reports are read from ${sending.user}`);
   const tick = (): void => {
     void pollOnce()
       .catch((e) => logger.warn(`Email IMAP poll failed: ${(e as Error).message}`))
+      .then(() => pollSendingAccount())
+      .catch((e) => logger.warn(`Bounce report poll failed: ${(e as Error).message}`))
       .finally(() => {
         if (running) timer = setTimeout(tick, interval);
       });
@@ -156,6 +171,81 @@ async function pollOnce(): Promise<void> {
   } finally {
     await client.logout().catch(() => {});
   }
+}
+
+/** The account mail goes out from, unless the poll above reads it already. */
+function sendingAccount(): { user: string; pass: string } | null {
+  const { SMTP_USER: user, SMTP_PASS: pass, IMAP_USER: polled } = env;
+  if (!imapConfigured() || !user || !pass) return null;
+  return user.toLowerCase() === polled?.toLowerCase() ? null : { user, pass };
+}
+
+/**
+ * A bounce report comes back to the address a message went out from. That is the
+ * app's SMTP login (noreply@), not the mailbox polled above, so reports about employer
+ * notices arrive there. Only those are acted on. Employers' auto-replies there are
+ * not conversations for the inbox, and other reports (a user's mistyped address) would
+ * feed the suppression list, which stops digests too.
+ *
+ * The mailbox opens read-only, so nothing in it is marked or moved. How far it has been
+ * read is kept by UID, and reading a report again changes nothing, so the first poll
+ * simply starts with the reports already there.
+ */
+async function pollSendingAccount(): Promise<void> {
+  const account = sendingAccount();
+  if (!account) return;
+  const client = new ImapFlow(mailboxConnection(account));
+  await client.connect();
+  try {
+    const lock = await client.getMailboxLock('INBOX', { readOnly: true });
+    try {
+      await readNewReports(client);
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+}
+
+async function readNewReports(client: ImapFlow): Promise<void> {
+  if (!client.mailbox) return;
+  const uidValidity = String(client.mailbox.uidValidity);
+  const saved = await prisma.systemConfig.findUnique({
+    where: { key: SENDING_ACCOUNT_POSITION_KEY },
+  });
+  const position = saved?.value as { uidValidity?: string; uid?: number } | null;
+  const after = position?.uidValidity === uidValidity ? (position.uid ?? 0) : 0;
+  // A range ending in * always includes the newest message, even one read already.
+  const found = (await client.search({ uid: `${after + 1}:*` }, { uid: true })) || [];
+  const uids = found.filter((uid) => uid > after).slice(0, MAX_PER_MAILBOX);
+  if (!uids.length) return;
+  const messages = await client.fetchAll(
+    uids,
+    { uid: true, source: { maxLength: REPORT_BYTES } },
+    { uid: true }
+  );
+  const { recordBounceReport } = await import('../ingest/notices/notices');
+  let upTo = after;
+  let recorded = 0;
+  try {
+    for (const msg of [...messages].sort((a, b) => a.uid - b.uid)) {
+      const report = readBounceReport(msg.source?.toString('utf8') ?? '');
+      if (report && (await recordBounceReport(report))) recorded++;
+      upTo = msg.uid;
+    }
+  } finally {
+    // A failure stops here, and the next poll carries on from the message that failed.
+    if (upTo > after) {
+      const value = { uidValidity, uid: upTo };
+      await prisma.systemConfig.upsert({
+        where: { key: SENDING_ACCOUNT_POSITION_KEY },
+        create: { key: SENDING_ACCOUNT_POSITION_KEY, value },
+        update: { value },
+      });
+    }
+  }
+  if (recorded) logger.info(`Recorded ${recorded} bounced employer notice(s)`);
 }
 
 function addressList(a: AddressObject | AddressObject[] | undefined): string[] {

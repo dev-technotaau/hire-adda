@@ -14,7 +14,9 @@ import { useAuthStore } from '@/store/auth.store';
  * MFA_REQUIRED) every few seconds. Here the page doesn't mount at all.
  *
  * The decision uses the cached user; both MFA screens call `useAuth`, which
- * re-reads the user from the server, so a stale cache corrects itself.
+ * re-reads the user from the server, so a stale cache corrects itself. Only a
+ * definite false counts: a user cached without the field is not MFA turned off
+ * (the API checks MFA itself on every request either way).
  */
 export default function AdminMfaGate({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user);
@@ -33,7 +35,7 @@ export default function AdminMfaGate({ children }: { children: React.ReactNode }
     );
   }
 
-  if (user && !user.mfaEnabled) {
+  if (user && user.mfaEnabled === false) {
     if (user.role === 'SUPER_ADMIN') return <SuperAdminMfaSetup />;
     if (user.role === 'ADMIN') return <AdminMfaRequired />;
   }

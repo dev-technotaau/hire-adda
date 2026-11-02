@@ -392,6 +392,7 @@ const LOGO_VIA_LABEL: Record<NonNullable<CompanyBranding['logo']>['via'], string
   feed: "The job's own data",
   'workable-account': "Workable's account API",
   'job-page': "The job page's structured data",
+  website: "The employer's own website",
   admin: 'Uploaded here',
   existing: 'Set when the company was created',
 };
@@ -409,6 +410,28 @@ const BRANDING_OUTCOME: Record<string, string> = {
   'cover-only': 'No logo found; the cover was drawn from the name',
   skipped: 'Nothing to do',
   error: 'The check failed; see the last error',
+  working: 'Still looking. Reload this page in a minute to see what it found',
+};
+
+/** Where on the site the logo came from, beside "The employer's own website". */
+const LOGO_HOW_LABEL: Record<string, string> = {
+  'structured-data': 'the logo it declares for search engines',
+  'page-logo': 'the logo in its header',
+  'other-logo': 'an image it names as its logo',
+  'touch-icon': 'its phone icon',
+  'site-icon': 'its browser icon',
+  'default-icon': 'its browser icon',
+  'careers-site': 'the logo its careers site names',
+};
+
+const WEBSITE_CHECK_LABEL: Record<string, string> = {
+  found: 'Logo found there',
+  'no-website': 'No website known for this company',
+  'not-this-company': "The site doesn't look like this company's, so nothing was taken",
+  refused: 'The site refuses crawlers (robots.txt or a challenge page)',
+  unreachable: "The site couldn't be reached",
+  'no-image': 'No usable image on the site',
+  skipped: 'Not looked at: a logo came from elsewhere, or logos are off for its sources',
 };
 
 function hostOf(url: string): string {
@@ -451,6 +474,8 @@ function BrandingSection({ c, canEdit }: { c: CompanyDetail; canEdit: boolean })
     : b?.logo
       ? [
           LOGO_VIA_LABEL[b.logo.via],
+          b.logo.how ? LOGO_HOW_LABEL[b.logo.how] : null,
+          b.logo.tile === 'dark' ? 'white logo, on a dark tile' : null,
           b.logo.sourceKey
             ? `${b.logo.sourceKey}${b.logo.boardKey ? ` · ${b.logo.boardKey}` : ''}`
             : null,
@@ -476,7 +501,7 @@ function BrandingSection({ c, canEdit }: { c: CompanyDetail; canEdit: boolean })
   return (
     <Section
       title="Logo and cover"
-      description="The logo is the employer's own, from its careers stack where the source's licence allows logos, re-hosted as PNG; the cover is drawn from the logo's colours. Upkeep checks again monthly and leaves anything removed or uploaded here alone until you fetch again."
+      description="The logo is the employer's own, from its careers stack or else its own website, where the source's licence allows logos, re-hosted as PNG; the cover is drawn from the logo's colours. Upkeep checks again monthly and leaves anything removed or uploaded here alone until you fetch again."
       actions={
         canEdit && (
           <>
@@ -611,6 +636,12 @@ function BrandingSection({ c, canEdit }: { c: CompanyDetail; canEdit: boolean })
               ) : (
                 '—'
               ),
+            ],
+            [
+              "Employer's website",
+              b?.websiteCheck
+                ? `${WEBSITE_CHECK_LABEL[b.websiteCheck.outcome] ?? b.websiteCheck.outcome} · ${fmtDateTime(b.websiteCheck.at)}`
+                : 'Not looked at yet',
             ],
             ['Last check', b?.checkedAt ? fmtDateTime(b.checkedAt) : 'Not yet'],
             ['Next check', b?.nextCheckAt ? fmtDateTime(b.nextCheckAt) : 'Within the hour'],

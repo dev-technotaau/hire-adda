@@ -319,7 +319,7 @@ function BoardsTab({
       value: (b) => (b.notice ? NOTICE_STATUS_LABEL[b.notice.status] : null),
       exportValue: (b) =>
         b.notice
-          ? `${NOTICE_STATUS_LABEL[b.notice.status]}${b.notice.sentAt ? `, sent ${fmtDate(b.notice.sentAt)}` : ''}`
+          ? `${NOTICE_STATUS_LABEL[b.notice.status]}${b.notice.sentAt ? `, sent ${fmtDate(b.notice.sentAt)}` : ''}${b.notice.bounceReason ? `: ${b.notice.bounceReason}` : ''}`
           : 'No notice',
       headerClassName: T.th,
       cellClassName: T.td,
@@ -330,8 +330,11 @@ function BoardsTab({
             <div className="mt-0.5 text-xs text-[var(--text-muted)]">
               {b.notice.sentAt ? `Sent ${fmtDate(b.notice.sentAt)}` : 'Not sent yet'}
               {b.notice.deliveredAt ? ' · delivered' : ''}
-              {b.notice.bouncedAt ? ' · bounced' : ''}
+              {b.notice.bouncedAt ? ` · bounced ${fmtDate(b.notice.bouncedAt)}` : ''}
             </div>
+            {b.notice.bounceReason && (
+              <div className="mt-0.5 max-w-xs text-xs text-red-600">{b.notice.bounceReason}</div>
+            )}
           </>
         ) : (
           <span className="text-xs text-[var(--text-muted)]">No notice</span>

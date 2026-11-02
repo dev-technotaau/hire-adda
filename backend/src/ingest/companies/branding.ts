@@ -9,6 +9,21 @@ import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
 import { ingestHttp } from '../http/client';
 import type { NormalisedJob } from '../types';
+import {
+  afterCareersLogo,
+  careersLogoOf,
+  defaultIconCandidates,
+  imageUrlOf,
+  isWebsiteIcon,
+  largestIconFrame,
+  logoCandidatesFrom,
+  lookOnWhite,
+  pageNamesOf,
+  siteBelongsTo,
+  type LogoLook,
+  type WebsiteLogoCandidate,
+  type WebsiteLogoHow,
+} from './website-logo';
 
 /**
  * Logos and covers for the company profiles the engine creates (owner
@@ -23,6 +38,14 @@ import type { NormalisedJob } from '../types';
  * (robots and the safe-host rule on every hop); Cloudinary converts it to PNG,
  * SVG included, and pads the square sizes, so no third-party image is decoded
  * here (sharp's SVG and HEIF libraries have open advisories).
+ *
+ * When none of that gives a logo, the employer's own website does (owner
+ * decision, 1 Nov 2026; website-logo.ts): the logo its home page declares or
+ * shows, then the logo its careers site names (a Workday job page's `og:image`),
+ * then the site's icons. Same licence gate, same client, and each image is tried
+ * out first, since a home page can offer a white logo that wouldn't show on our
+ * white cards. Existing companies without a logo are looked up the same way by
+ * the hourly upkeep; a logo in place is never put at risk by any of this.
  *
  * The cover is never copied: it is drawn here from the logo's colours, or
  * from the company name when there is no logo.
@@ -57,9 +80,39 @@ const RECHECK_MISSING_MS = 7 * DAY_MS;
 const RECHECK_ERROR_MS = DAY_MS;
 /** Companies branded per hourly upkeep run */
 export const BRANDING_BATCH = 25;
+/** A wide logo may be this short: 150×30 is a fine wordmark, 32×16 a stray graphic */
+const MIN_WIDE_LOGO_WIDTH = 64;
+const MIN_WIDE_LOGO_HEIGHT = 16;
+/** Addresses tried for an employer's website (many answer only on www, or only without) */
+const MAX_WEBSITE_ADDRESSES = 4;
+/** Images tried out for a logo, across the website and the careers site */
+const MAX_WEBSITE_IMAGES = 6;
+/** A white logo on a dark tile beats a smaller icon than this */
+const GOOD_ICON_PX = 96;
+/** The tile behind a white logo that would vanish on white */
+const DARK_TILE = 'rgb:1f2937';
+/** A record's page that is gone says nothing: another of the board's records is tried */
+const RECORDS_PER_BOARD = 2;
+/** The whole look at an employer's website: no more addresses or images after this */
+const WEBSITE_BUDGET_MS = 90_000;
+/** An upkeep run starts no new company after this */
+const BRANDING_RUN_MS = 20 * 60_000;
+/** A request begun just before the look's deadline still gets this long */
+const REQUEST_GRACE_MS = 30_000;
+/** How long "Fetch again" waits before telling the super-admin it is still working */
+const REFETCH_WAIT_MS = 25_000;
 
-type LogoVia = 'feed' | 'workable-account' | 'job-page' | 'admin' | 'existing';
+type LogoVia = 'feed' | 'workable-account' | 'job-page' | 'website' | 'admin' | 'existing';
 type LockKind = 'removed' | 'replaced' | 'opt-out';
+/** How a look at the employer's website went */
+export type WebsiteOutcome =
+  | 'found'
+  | 'no-website'
+  | 'not-this-company'
+  | 'refused'
+  | 'unreachable'
+  | 'no-image'
+  | 'skipped';
 
 interface PartLock {
   kind: LockKind;
@@ -78,6 +131,10 @@ export interface BrandingState {
     pageUrl?: string | null;
     /** The image as the employer publishes it */
     imageUrl?: string | null;
+    /** Where on the employer's website, or its careers site's named logo */
+    how?: WebsiteLogoHow | 'careers-site';
+    /** A white logo: its sizes are on a dark tile, not on white */
+    tile?: 'dark';
     format?: string | null;
     width?: number | null;
     height?: number | null;
@@ -95,6 +152,8 @@ export interface BrandingState {
   website?: { value: string; via: LogoVia; at: string };
   /** Parts a super-admin removed or replaced, or an opt-out cleared: upkeep leaves them */
   locked?: { logo?: PartLock; cover?: PartLock };
+  /** The last look at the employer's website. Upkeep looks once for any company without one */
+  websiteCheck?: { at: string; outcome: WebsiteOutcome; url?: string | null };
   checkedAt?: string;
   nextCheckAt?: string;
   lastOutcome?: string;
@@ -120,6 +179,17 @@ interface FoundLogo {
   recordId: string;
 }
 
+/** What one of a company's records says about its logo and website. */
+interface LogoLookup {
+  found: FoundLogo | null;
+  /** The logo its careers site's pages name: after the employer's website, before its icons */
+  careersLogo: FoundLogo | null;
+  /** The employer's website as its careers stack gives it, logo or no logo */
+  website: { value: string; via: FoundLogo['via'] } | null;
+  /** The record's page could not be read: it may be gone, so another record can be tried */
+  pageFailed?: boolean;
+}
+
 interface UploadedImage {
   url: string;
   variants: { thumbnail: string; small: string; medium: string; original: string };
@@ -141,6 +211,7 @@ const COMPANY_SELECT = {
   logo: true,
   coverImage: true,
   website: true,
+  primaryDomain: true,
   externalBranding: true,
 } satisfies Prisma.CompanyProfileSelect;
 
@@ -156,6 +227,7 @@ function stateOf(value: unknown): BrandingState {
     cover: v.cover ?? null,
     ...(v.website ? { website: v.website } : {}),
     ...(v.locked ? { locked: v.locked } : {}),
+    ...(v.websiteCheck ? { websiteCheck: v.websiteCheck } : {}),
     ...(v.checkedAt ? { checkedAt: v.checkedAt } : {}),
     ...(v.nextCheckAt ? { nextCheckAt: v.nextCheckAt } : {}),
     ...(v.lastOutcome ? { lastOutcome: v.lastOutcome } : {}),
@@ -189,23 +261,6 @@ function httpUrl(value: string, base?: string | null): string | null {
   }
 }
 
-/** The first image URL in a schema.org `logo`/`image` value (a URL or an ImageObject). */
-function imageUrlOf(value: unknown): string | null {
-  if (typeof value === 'string') return value.trim() || null;
-  if (Array.isArray(value)) {
-    for (const v of value) {
-      const url = imageUrlOf(v);
-      if (url) return url;
-    }
-    return null;
-  }
-  if (value && typeof value === 'object') {
-    const o = value as Record<string, unknown>;
-    return imageUrlOf(o.url ?? o.contentUrl);
-  }
-  return null;
-}
-
 function stringsOf(value: unknown): string[] {
   if (typeof value === 'string') return [value];
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
@@ -214,39 +269,54 @@ function stringsOf(value: unknown): string[] {
 const NOT_A_COMPANY_SITE =
   /(^|\.)(linkedin|facebook|twitter|x|instagram|youtube|wikipedia|glassdoor|crunchbase|naukri|indeed)\.(com|org|in)$/i;
 
+/** An applicant-tracking platform's own host: where the jobs are, never the employer's website. */
+const ATS_HOST =
+  /(^|\.)(workable\.com|lever\.co|greenhouse\.io|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|breezy\.hr|bamboohr\.com|teamtailor\.com|recruitee\.com|applytojob\.com|personio\.(de|com)|icims\.com|taleo\.net|successfactors\.(com|eu)|jobs2web\.com|jobvite\.com|zohorecruit\.(com|in)|darwinbox\.(in|com)|keka\.com|freshteam\.com)$/i;
+
 /** The employer's own website from a `sameAs`/`url` value: never an ATS or a social profile. */
 function companySiteOf(values: string[], base: string | null): string | null {
   for (const raw of values) {
     const url = httpUrl(raw, base);
     if (!url) continue;
     const { origin, hostname } = new URL(url);
-    if (detectJobBoard(url) || NOT_A_COMPANY_SITE.test(hostname)) continue;
+    if (detectJobBoard(url) || ATS_HOST.test(hostname) || NOT_A_COMPANY_SITE.test(hostname)) {
+      continue;
+    }
     return origin;
   }
   return null;
 }
 
-/** The company's logo as one of its records' sources publishes it, or null. */
+/** The company's logo and website, as one of its records' sources publishes them. */
 async function findLogo(
   candidate: Candidate,
   source: JobSource,
   board: Pick<JobSourceBoard, 'boardKey'> | null
-): Promise<FoundLogo | null> {
+): Promise<LogoLookup> {
   const base = {
     sourceKey: source.key,
     boardKey: board?.boardKey ?? null,
     recordId: candidate.id,
   };
   const job = candidate.normalised as unknown as Partial<NormalisedJob> | null;
+  const jobSite = job?.companyWebsite ? companySiteOf([job.companyWebsite], null) : null;
+  const siteOnly = (site: string | null, via: FoundLogo['via']): LogoLookup => ({
+    found: null,
+    careersLogo: null,
+    website: site ? { value: site, via } : null,
+  });
   // The job's own data: careers sites' JSON-LD, partner and employer feeds.
   const fromFeed = job?.companyLogoUrl ? httpUrl(job.companyLogoUrl, candidate.sourceUrl) : null;
   if (fromFeed) {
     return {
-      ...base,
-      imageUrl: fromFeed,
-      via: 'feed',
-      pageUrl: candidate.sourceUrl,
-      website: job?.companyWebsite ? companySiteOf([job.companyWebsite], null) : null,
+      ...siteOnly(jobSite, 'feed'),
+      found: {
+        ...base,
+        imageUrl: fromFeed,
+        via: 'feed',
+        pageUrl: candidate.sourceUrl,
+        website: jobSite,
+      },
     };
   }
   // Workable's job pages carry no JSON-LD; its account API has the logo.
@@ -259,41 +329,65 @@ async function findLogo(
     });
     const logo = res.outcome === 'ok' ? imageUrlOf(data?.logo) : null;
     const imageUrl = logo ? httpUrl(logo, apiUrl) : null;
-    if (!imageUrl) return null;
+    const site = companySiteOf(stringsOf(data?.url), null);
+    const lookup = siteOnly(site ?? jobSite, 'workable-account');
+    if (!imageUrl) return lookup;
     return {
-      ...base,
-      imageUrl,
-      via: 'workable-account',
-      pageUrl: apiUrl,
-      website: companySiteOf(stringsOf(data?.url), null),
+      ...lookup,
+      found: {
+        ...base,
+        imageUrl,
+        via: 'workable-account',
+        pageUrl: apiUrl,
+        website: site,
+      },
     };
   }
   // The job's page: the JobPosting JSON-LD's hiringOrganization.
   const pageUrl = httpUrl(candidate.sourceUrl);
-  if (!pageUrl) return null;
+  if (!pageUrl) return siteOnly(jobSite, 'feed');
   const res = await ingestHttp.request(pageUrl, {
     accept: 'text/html,application/xhtml+xml',
     maxBytes: MAX_PAGE_BYTES,
     timeoutMs: 30_000,
     retries: 1,
   });
-  if (res.outcome !== 'ok') return null;
+  if (res.outcome !== 'ok') return { ...siteOnly(jobSite, 'feed'), pageFailed: true };
+  let pageSite: string | null = null;
   for (const node of extractJobPostingNodes(res.body)) {
     const raw = (node as Record<string, unknown>).hiringOrganization;
     const org = (Array.isArray(raw) ? raw[0] : raw) as Record<string, unknown> | undefined;
     if (!org || typeof org !== 'object') continue;
+    const site = companySiteOf([...stringsOf(org.sameAs), ...stringsOf(org.url)], res.url);
+    pageSite ??= site;
     const logo = imageUrlOf(org.logo);
     const imageUrl = logo ? httpUrl(logo, res.url) : null;
     if (!imageUrl) continue;
     return {
-      ...base,
-      imageUrl,
-      via: 'job-page',
-      pageUrl: res.url,
-      website: companySiteOf([...stringsOf(org.sameAs), ...stringsOf(org.url)], res.url),
+      ...siteOnly(site ?? jobSite, 'job-page'),
+      found: {
+        ...base,
+        imageUrl,
+        via: 'job-page',
+        pageUrl: res.url,
+        website: site,
+      },
     };
   }
-  return null;
+  // No JSON-LD logo: the logo the page names for sharing, kept for after the website.
+  const careersImage = careersLogoOf(res.body, res.url);
+  return {
+    ...siteOnly(pageSite ?? jobSite, 'job-page'),
+    careersLogo: careersImage
+      ? {
+          ...base,
+          imageUrl: careersImage,
+          via: 'job-page',
+          pageUrl: res.url,
+          website: pageSite ?? jobSite,
+        }
+      : null,
+  };
 }
 
 // ── Images ──────────────────────────────────────────────────────────────
@@ -328,11 +422,20 @@ function eagerUrls(result: object): string[] {
   return (eager ?? []).map((e) => e.secure_url ?? '');
 }
 
+const LOGO_FORMATS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico'];
+
+/** The size rule for a logo: a wide wordmark may be shorter, where the caller allows it. */
+function bigEnough(width: number, height: number, wideOk: boolean): boolean {
+  if (width >= MIN_LOGO_PX && height >= MIN_LOGO_PX) return true;
+  return wideOk && width >= MIN_WIDE_LOGO_WIDTH && height >= MIN_WIDE_LOGO_HEIGHT;
+}
+
 /** Upload a logo: PNG, at most 512 px, with padded square sizes. Null if it is too small. */
 async function uploadLogo(
   companyId: string,
   bytes: Buffer,
-  kind: ImageKind
+  kind: ImageKind | 'ico',
+  opts: { wideOk?: boolean; background?: string } = {}
 ): Promise<UploadedImage | null> {
   const { uploadImage, deleteImage } = await import('../../config/cloudinary');
   const result = await uploadImage(bytes, {
@@ -343,18 +446,18 @@ async function uploadLogo(
     resource_type: 'image',
     format: 'png',
     colors: true,
-    allowed_formats: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'],
+    allowed_formats: LOGO_FORMATS,
     // A vector logo is drawn at full size; a bitmap is only ever shrunk.
     transformation: [{ width: 512, height: 512, crop: kind === 'svg' ? 'fit' : 'limit' }],
     eager: LOGO_SIZES.map((size) => ({
       width: size,
       height: size,
       crop: 'pad',
-      background: 'white',
+      background: opts.background ?? 'white',
       format: 'png',
     })),
   });
-  if ((result.width ?? 0) < MIN_LOGO_PX || (result.height ?? 0) < MIN_LOGO_PX) {
+  if (!bigEnough(result.width ?? 0, result.height ?? 0, opts.wideOk ?? false)) {
     await deleteImage(result.public_id).catch(() => {});
     return null;
   }
@@ -365,7 +468,8 @@ async function uploadLogo(
       thumbnail: thumbnail || result.secure_url,
       small: small || result.secure_url,
       medium: medium || result.secure_url,
-      original: result.secure_url,
+      // A white logo's own file is white on nothing: only its tile shows it.
+      original: opts.background ? medium || result.secure_url : result.secure_url,
     },
     publicId: result.public_id,
     width: result.width,
@@ -537,14 +641,30 @@ async function renderCover(colour: string | null, seed: string): Promise<Buffer>
 
 export interface BrandingResult {
   companyId: string;
-  outcome: 'branded' | 'unchanged' | 'no-logo' | 'cover-only' | 'skipped' | 'busy' | 'error';
+  outcome:
+    | 'branded'
+    | 'unchanged'
+    | 'no-logo'
+    | 'cover-only'
+    | 'skipped'
+    | 'busy'
+    | 'error'
+    /** "Fetch again" stopped waiting; the look carries on */
+    | 'working';
   logo: boolean;
   cover: boolean;
   website: boolean;
   reason?: string;
 }
 
-/** The company's records to look for a logo in: the newest, one per source and board. */
+const boardOf = (link: Pick<Candidate, 'sourceId' | 'boardId'>) =>
+  `${link.sourceId}:${link.boardId ?? ''}`;
+
+/**
+ * The company's records to look for a logo in: the newest, one per source and board, and
+ * one more per board in case the newest's page has gone (logoFromCandidates only reads
+ * that one then).
+ */
 async function candidatesFor(companyId: string): Promise<Candidate[]> {
   const links = await prisma.externalJobLink.findMany({
     where: { companyId },
@@ -552,14 +672,15 @@ async function candidatesFor(companyId: string): Promise<Candidate[]> {
     take: 50,
     select: { id: true, sourceId: true, boardId: true, sourceUrl: true, normalised: true },
   });
-  const seen = new Set<string>();
+  const perBoard = new Map<string, number>();
   const out: Candidate[] = [];
   for (const link of links) {
-    const key = `${link.sourceId}:${link.boardId ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const key = boardOf(link);
+    const taken = perBoard.get(key) ?? 0;
+    if (taken === 0 && perBoard.size >= MAX_CANDIDATES) continue;
+    if (taken >= RECORDS_PER_BOARD) continue;
+    perBoard.set(key, taken + 1);
     out.push(link);
-    if (out.length >= MAX_CANDIDATES) break;
   }
   return out;
 }
@@ -575,10 +696,20 @@ async function logoFromCandidates(
 ): Promise<{
   found: FoundLogo | null;
   allowed: boolean;
+  careersLogo: FoundLogo | null;
+  website: LogoLookup['website'];
 }> {
   const { loadSource, policiesFor } = await import('../runner/context');
   let allowed = false;
+  let careersLogo: FoundLogo | null = null;
+  let website: LogoLookup['website'] = null;
+  const read = new Set<string>();
+  const pageGone = new Set<string>();
   for (const candidate of candidates) {
+    const boardKey = boardOf(candidate);
+    // A board's second record only stands in for a first whose page has gone.
+    if (read.has(boardKey) && !pageGone.has(boardKey)) continue;
+    pageGone.delete(boardKey);
     const source = await loadSource(candidate.sourceId);
     if (!source) continue;
     const board = candidate.boardId
@@ -594,8 +725,12 @@ async function logoFromCandidates(
     }
     allowed = true;
     try {
-      const found = await findLogo(candidate, source, board);
-      if (found) return { found, allowed };
+      read.add(boardKey);
+      const lookup = await findLogo(candidate, source, board);
+      if (lookup.pageFailed) pageGone.add(boardKey);
+      website ??= lookup.website;
+      if (lookup.found) return { found: lookup.found, allowed, careersLogo, website };
+      careersLogo ??= lookup.careersLogo;
     } catch (err) {
       logger.debug('Logo lookup failed', {
         recordId: candidate.id,
@@ -603,7 +738,272 @@ async function logoFromCandidates(
       });
     }
   }
-  return { found: null, allowed };
+  return { found: null, allowed, careersLogo, website };
+}
+
+// ── The employer's own website ──────────────────────────────────────────
+
+const WEBSITE_REASON: Record<Exclude<WebsiteOutcome, 'found' | 'skipped'>, string> = {
+  'no-website': 'no website is known for this company',
+  'not-this-company': "the website doesn't look like this company's",
+  refused: 'the website refuses the crawler (robots.txt or a challenge page)',
+  unreachable: "the website couldn't be reached",
+  'no-image': 'no usable image on the website',
+};
+
+/**
+ * The client waits out a site's Crawl-delay before each request (Concentrix asks for a
+ * minute), as it should, but the look doesn't wait past its deadline for that. The request
+ * finishes on its own; its answer just isn't used.
+ */
+async function beforeDeadline<T>(request: Promise<T>, deadline: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(deadline - Date.now(), 0) + REQUEST_GRACE_MS);
+  });
+  try {
+    return await Promise.race([request, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The addresses a website may answer on. Many answer on only one of www and the bare name. */
+function websiteAddresses(values: string[]): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    const site = companySiteOf([value], null);
+    if (!site) continue;
+    const { hostname } = new URL(site);
+    const bare = hostname.replace(/^www\./, '');
+    for (const address of [`https://${hostname}`, `https://www.${bare}`, `https://${bare}`]) {
+      if (!out.includes(address)) out.push(address);
+    }
+  }
+  return out;
+}
+
+/**
+ * The employer's home page: the images it offers as a logo, and how the look went.
+ * A page that answers but can't be read (403, too big) still has its usual icons.
+ */
+async function readWebsite(
+  companyName: string,
+  addresses: string[],
+  deadline: number
+): Promise<{
+  outcome: WebsiteOutcome;
+  url: string | null;
+  images: WebsiteLogoCandidate[];
+}> {
+  if (addresses.length === 0) return { outcome: 'no-website', url: null, images: [] };
+  let outcome: WebsiteOutcome = 'unreachable';
+  let answered: string | null = null;
+  for (const address of addresses.slice(0, MAX_WEBSITE_ADDRESSES)) {
+    if (Date.now() > deadline) break;
+    const res = await beforeDeadline(
+      ingestHttp.request(address, {
+        accept: 'text/html,application/xhtml+xml',
+        maxBytes: MAX_PAGE_BYTES,
+        maxRedirects: 5,
+        timeoutMs: 25_000,
+        headersTimeoutMs: 15_000,
+        retries: 0,
+      }),
+      deadline
+    );
+    if (!res) break;
+    if (res.outcome === 'ok' && res.body) {
+      if (siteBelongsTo(companyName, res.url, pageNamesOf(res.body))) {
+        return {
+          outcome: 'no-image',
+          url: res.url,
+          images: logoCandidatesFrom(res.body, res.url, companyName),
+        };
+      }
+      outcome = 'not-this-company';
+    } else if (
+      ['challenge', 'robots_disallowed', 'circuit_open', 'rate_limited'].includes(res.outcome)
+    ) {
+      if (outcome !== 'not-this-company') outcome = 'refused';
+    } else if (res.outcome === 'http_error' || res.outcome === 'too_large') {
+      answered ??= res.url;
+    }
+  }
+  if (answered && siteBelongsTo(companyName, answered)) {
+    return { outcome: 'no-image', url: answered, images: defaultIconCandidates(answered) };
+  }
+  return { outcome, url: addresses[0], images: [] };
+}
+
+/**
+ * Try an image under a name of its own first, so that what is live isn't touched until
+ * it passes: big enough, and able to show on a white page. What is judged is Cloudinary's
+ * own PNG of it, never the third party's bytes (see the note on sharp at the top).
+ */
+async function tryOutLogo(
+  companyId: string,
+  bytes: Buffer,
+  kind: ImageKind | 'ico'
+): Promise<{ look: LogoLook | 'too-small'; width: number; height: number }> {
+  const { uploadImage, deleteImage } = await import('../../config/cloudinary');
+  const trial = await uploadImage(bytes, {
+    folder: FOLDER,
+    public_id: `${companyId}-logo-trial`,
+    overwrite: true,
+    resource_type: 'image',
+    format: 'png',
+    allowed_formats: LOGO_FORMATS,
+    transformation: [{ width: 512, height: 512, crop: kind === 'svg' ? 'fit' : 'limit' }],
+  });
+  const size = { width: trial.width ?? 0, height: trial.height ?? 0 };
+  try {
+    if (!bigEnough(size.width, size.height, true)) return { look: 'too-small', ...size };
+    const res = await fetch(trial.secure_url, { signal: AbortSignal.timeout(20_000) });
+    // Cloudinary not answering says nothing about the logo.
+    if (!res.ok) return { look: 'ok', ...size };
+    const sharp = (await import('sharp')).default;
+    const { data, info } = await sharp(Buffer.from(await res.arrayBuffer()))
+      .resize(200, 200, { fit: 'inside', withoutEnlargement: true })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return { look: lookOnWhite(data, info.width, info.height), ...size };
+  } finally {
+    await deleteImage(trial.public_id).catch(() => {});
+  }
+}
+
+interface LogoFound {
+  uploaded: UploadedImage;
+  kind: ImageKind | 'ico';
+  how: WebsiteLogoHow | 'careers-site';
+  onDark: boolean;
+  imageUrl: string;
+  pageUrl: string | null;
+  careers: FoundLogo | null;
+}
+
+interface LogoFromWebsite {
+  outcome: WebsiteOutcome;
+  url: string | null;
+  logo?: LogoFound;
+}
+
+/**
+ * The employer's logo from its own website: what the home page declares or shows, then
+ * the logo its careers site names, then the site's icons, a blurry last resort. The
+ * first image that passes is uploaded under the company's logo name. A white logo waits
+ * for anything better, then goes on a dark tile: the way its own site shows it.
+ */
+async function logoFromWebsite(
+  company: Pick<BrandableCompany, 'id' | 'companyName' | 'website' | 'primaryDomain'>,
+  hints: string[],
+  careersLogo: FoundLogo | null
+): Promise<LogoFromWebsite> {
+  const deadline = Date.now() + WEBSITE_BUDGET_MS;
+  const addresses = websiteAddresses(
+    [
+      company.website,
+      company.primaryDomain ? `https://${company.primaryDomain}` : null,
+      ...hints,
+    ].filter((v): v is string => Boolean(v))
+  );
+  const site = await readWebsite(company.companyName, addresses, deadline);
+
+  type Attempt = Omit<WebsiteLogoCandidate, 'how'> & { how: LogoFound['how'] };
+  const attempts: Attempt[] = [...site.images];
+  if (careersLogo) {
+    const next = site.images.findIndex(afterCareersLogo);
+    const entry: Attempt = { how: 'careers-site', url: careersLogo.imageUrl };
+    attempts.splice(next === -1 ? attempts.length : next, 0, entry);
+  }
+
+  const found = (
+    attempt: Attempt,
+    image: { kind: ImageKind | 'ico' },
+    uploaded: UploadedImage,
+    onDark: boolean
+  ): LogoFromWebsite => {
+    const careers = attempt.how === 'careers-site' ? careersLogo : null;
+    return {
+      outcome: careers ? site.outcome : 'found',
+      url: site.url,
+      logo: {
+        uploaded,
+        kind: image.kind,
+        how: attempt.how,
+        onDark,
+        imageUrl: attempt.url,
+        pageUrl: careers ? careers.pageUrl : site.url,
+        careers,
+      },
+    };
+  };
+
+  let light: { attempt: Attempt; image: { bytes: Buffer; kind: ImageKind | 'ico' } } | null = null;
+  let triedOut = 0;
+  let judged = 0;
+  let failure: unknown = null;
+  for (const attempt of attempts) {
+    if (triedOut >= MAX_WEBSITE_IMAGES) break;
+    // A slow website has had its time, but the careers site is another host: it still gets a turn.
+    const careersTurn = attempt.how === 'careers-site';
+    if (Date.now() > deadline && !careersTurn) continue;
+    try {
+      let bytes = attempt.bytes;
+      if (!bytes) {
+        const res = await beforeDeadline(
+          ingestHttp.request(attempt.url, {
+            accept: 'image/png,image/svg+xml,image/webp,image/jpeg,image/gif;q=0.9,*/*;q=0.5',
+            binary: true,
+            maxBytes: MAX_IMAGE_BYTES,
+            timeoutMs: 20_000,
+            retries: 0,
+          }),
+          careersTurn ? Date.now() : deadline
+        );
+        if (res?.outcome !== 'ok' || !res.data) continue;
+        bytes = res.data;
+      }
+      // A favicon file: only its biggest picture, which may well be a PNG.
+      const frame = largestIconFrame(bytes);
+      const kind = frame ? frame.kind : sniffImage(bytes);
+      if (!kind) continue;
+      const image = { bytes: frame ? frame.bytes : bytes, kind };
+      triedOut++;
+      const trial = await tryOutLogo(company.id, image.bytes, image.kind);
+      judged++;
+      if (trial.look === 'light') {
+        light ??= { attempt, image };
+        continue;
+      }
+      if (trial.look !== 'ok') continue;
+      if (light && isWebsiteIcon(attempt) && Math.max(trial.width, trial.height) < GOOD_ICON_PX) {
+        break;
+      }
+      const uploaded = await uploadLogo(company.id, image.bytes, image.kind, { wideOk: true });
+      if (uploaded) return found(attempt, image, uploaded, false);
+    } catch (err) {
+      // A broken image: Cloudinary refuses it. The next one may be fine.
+      failure = err;
+      logger.debug('Website logo attempt failed', {
+        companyId: company.id,
+        url: attempt.url,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+  // Not one image could be judged: Cloudinary is down, so try again tomorrow, not next week.
+  if (failure && judged === 0) throw failure;
+  if (light) {
+    const uploaded = await uploadLogo(company.id, light.image.bytes, light.image.kind, {
+      wideOk: true,
+      background: DARK_TILE,
+    });
+    if (uploaded) return found(light.attempt, light.image, uploaded, true);
+  }
+  return { outcome: site.outcome, url: site.url };
 }
 
 /**
@@ -625,7 +1025,8 @@ export async function brandCompany(
     website: false,
   };
   const lockKey = `lock:company-branding:${companyId}`;
-  const token = await acquireLock(lockKey, 180);
+  // Long enough for the job pages, the employer's website and the uploads.
+  const token = await acquireLock(lockKey, 360);
   if (!token) return { ...result, outcome: 'busy' };
   try {
     const company = await prisma.companyProfile.findUnique({
@@ -647,7 +1048,7 @@ export async function brandCompany(
     try {
       if (!state.locked?.logo) {
         const candidates = opts.candidates ?? (await candidatesFor(companyId));
-        const { found, allowed } = await logoFromCandidates(
+        const { found, allowed, careersLogo, website } = await logoFromCandidates(
           candidates,
           opts.candidates ? opts.logoAllowed : undefined
         );
@@ -706,6 +1107,57 @@ export async function brandCompany(
         } else if (!allowed) {
           result.reason = "no record's source allows logos";
         }
+
+        // The careers stack gave no logo: the employer's own website, under the same licence
+        // gate. A logo in place stays out of this, unless "Fetch again" asks for one found
+        // here (or uploaded) to be looked up again.
+        const lookAgain = opts.force && (Boolean(state.logo?.how) || state.logo?.via === 'admin');
+        if (allowed && !result.logo && (!company.logo || lookAgain)) {
+          // A careers site on the employer's own host is its website too: about.puma.com.
+          const hints = [
+            ...(website ? [website.value] : []),
+            ...(found?.website ? [found.website] : []),
+            ...candidates.map((c) => c.sourceUrl),
+          ];
+          const site = await logoFromWebsite(company, hints, careersLogo);
+          state.websiteCheck = { at: now.toISOString(), outcome: site.outcome, url: site.url };
+          if (site.logo) {
+            const { uploaded, careers } = site.logo;
+            data.logo = uploaded.url;
+            data.logoVariants = uploaded.variants;
+            state.logo = {
+              via: careers ? 'job-page' : 'website',
+              how: site.logo.how,
+              ...(site.logo.onDark ? { tile: 'dark' as const } : {}),
+              sourceKey: careers?.sourceKey ?? null,
+              boardKey: careers?.boardKey ?? null,
+              recordId: careers?.recordId ?? null,
+              pageUrl: site.logo.pageUrl,
+              imageUrl: site.logo.imageUrl,
+              format: site.logo.kind,
+              width: uploaded.width,
+              height: uploaded.height,
+              colour: uploaded.colour,
+              publicId: uploaded.publicId,
+              fetchedAt: now.toISOString(),
+            };
+            colour = uploaded.colour;
+            coverFrom = colour ? 'logo' : 'name';
+            logoChanged = true;
+            recheckMs = RECHECK_FOUND_MS;
+            result.logo = true;
+            result.reason = undefined;
+          } else if (site.outcome !== 'found' && site.outcome !== 'skipped') {
+            result.reason ??= WEBSITE_REASON[site.outcome];
+          }
+        }
+
+        // The employer's website, once known: the careers stack can name it with or without a logo.
+        if (!company.website && !data.website && website) {
+          data.website = website.value;
+          state.website = { value: website.value, via: website.via, at: now.toISOString() };
+          result.website = true;
+        }
       }
 
       // The cover: drawn again when the logo (its colours) changed, or when there is none.
@@ -758,6 +1210,8 @@ export async function brandCompany(
       logger.warn('Company branding failed', { companyId, err: message });
     }
 
+    // Whatever happened above, this company has had its turn: see brandDueCompanies.
+    state.websiteCheck ??= { at: now.toISOString(), outcome: 'skipped' };
     state.checkedAt = now.toISOString();
     state.nextCheckAt = new Date(now.getTime() + recheckMs).toISOString();
     data.externalBranding = state as unknown as Prisma.InputJsonValue;
@@ -800,7 +1254,12 @@ export async function brandNewCompany(
   clearTimeout(timer);
 }
 
-/** Upkeep (hourly): unclaimed companies never branded, or due a check. */
+/**
+ * Upkeep (hourly): unclaimed companies never branded, or due a check, and any company
+ * without a logo that has never had a look at its website. That last one is what
+ * brings the companies from before the website step in, at the upkeep's pace, covers
+ * and all, whenever their next check would have been.
+ */
 export async function brandDueCompanies(batch = BRANDING_BATCH): Promise<{
   checked: number;
   branded: number;
@@ -818,6 +1277,7 @@ export async function brandDueCompanies(batch = BRANDING_BATCH): Promise<{
       OR: [
         { externalBranding: { equals: Prisma.DbNull } },
         { externalBranding: { path: ['nextCheckAt'], lt: now } },
+        { logo: null, externalBranding: { path: ['websiteCheck', 'at'], equals: Prisma.AnyNull } },
       ],
     },
     orderBy: { createdAt: 'asc' },
@@ -825,7 +1285,10 @@ export async function brandDueCompanies(batch = BRANDING_BATCH): Promise<{
     select: { id: true },
   });
   const out = { checked: 0, branded: 0, covers: 0, errors: 0 };
+  const stopAt = Date.now() + BRANDING_RUN_MS;
   for (const { id } of due) {
+    // Slow websites shouldn't hold a housekeeping slot for an hour: the rest stay due.
+    if (Date.now() > stopAt) break;
     const r = await brandCompany(id);
     out.checked++;
     if (r.logo) out.branded++;
@@ -858,6 +1321,7 @@ export async function clearCompanyBranding(
       url && url.includes('res.cloudinary.com') ? extractPublicId(url) : null;
     await deleteAsset(state.logo?.publicId ?? cloudinaryId(c.logo));
     await deleteAsset(state.cover?.publicId ?? cloudinaryId(c.coverImage));
+    await deleteAsset(`${FOLDER}/${c.id}-logo-trial`);
     const lock: PartLock = { kind, by: actorId, at };
     const next: BrandingState = {
       ...state,
@@ -918,7 +1382,23 @@ export async function refetchCompanyBranding(companyId: string) {
     where: { id: companyId },
     data: { externalBranding: state as unknown as Prisma.InputJsonValue },
   });
-  const result = await brandCompany(companyId, { force: true });
+  // A slow website can take longer than a browser request waits: the look carries on.
+  const work = brandCompany(companyId, { force: true }).catch((err): BrandingResult => {
+    logger.warn('Company branding failed', {
+      companyId,
+      err: err instanceof Error ? err.message : err,
+    });
+    return { companyId, outcome: 'error', logo: false, cover: false, website: false };
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const waiting = new Promise<BrandingResult>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ companyId, outcome: 'working', logo: false, cover: false, website: false }),
+      REFETCH_WAIT_MS
+    );
+  });
+  const result = await Promise.race([work, waiting]);
+  clearTimeout(timer);
   if (result.outcome === 'busy') {
     throw new AppError('The company is being branded right now; try again in a minute', 409);
   }

@@ -63,6 +63,102 @@ function notifyLockedOnce(userId: string, previousLock: Date | null, lockUntil: 
     .catch(() => {});
 }
 
+/** A wrong MFA code counts towards the account's lock, as a wrong password does. */
+export async function countFailedMfaCode(user: {
+  id: string;
+  loginAttempts: number;
+  lockUntil: Date | null;
+}): Promise<void> {
+  const newAttempts = user.loginAttempts + 1;
+  const lockData: Record<string, unknown> = { loginAttempts: newAttempts };
+  let lockUntil: Date | null = null;
+  if (newAttempts >= parseInt(env.MAX_LOGIN_ATTEMPTS, 10)) {
+    lockUntil = new Date(Date.now() + parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10) * 60 * 1000);
+    lockData.lockUntil = lockUntil;
+  }
+  await prisma.user.update({ where: { id: user.id }, data: lockData });
+  if (lockUntil) notifyLockedOnce(user.id, user.lockUntil, lockUntil);
+}
+
+/**
+ * The password step of a sign-in: whether the account can sign in at all, and the
+ * password itself. A wrong one counts towards the lock.
+ */
+async function checkPassword(
+  user: {
+    id: string;
+    email: string;
+    isActive: boolean;
+    isSuspended: boolean;
+    lockUntil: Date | null;
+    password: string | null;
+    loginAttempts: number;
+  },
+  password: string
+): Promise<void> {
+  // Check if account is active
+  if (!user.isActive) {
+    throw new AppError('Your account has been deactivated. Please contact support.', 403);
+  }
+
+  // Check if account is suspended
+  if (user.isSuspended) {
+    throw new AppError('Your account has been suspended. Please contact support.', 403);
+  }
+
+  // Check if account is locked
+  if (user.lockUntil && user.lockUntil > new Date()) {
+    const minutesLeft = Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000);
+    throw new AppError(`Account is locked. Try again in ${minutesLeft} minutes.`, 423);
+  }
+
+  // Verify password
+  if (!user.password) {
+    throw new AppError('Invalid email or password', 401);
+  }
+  const isPasswordValid = await bcrypt.compare(password, user.password);
+  if (!isPasswordValid) {
+    // Increment login attempts
+    const maxAttempts = parseInt(env.MAX_LOGIN_ATTEMPTS, 10);
+    const newAttempts = user.loginAttempts + 1;
+
+    if (newAttempts >= maxAttempts) {
+      // Lock account
+      const lockDuration = parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10);
+      const lockUntil = new Date(Date.now() + lockDuration * 60 * 1000);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          loginAttempts: newAttempts,
+          lockUntil,
+        },
+      });
+      logger.warn(`Account locked due to failed attempts: ${user.email}`);
+      notifyLockedOnce(user.id, user.lockUntil, lockUntil);
+      throw new AppError(
+        `Too many failed attempts. Account locked for ${lockDuration} minutes.`,
+        423
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { loginAttempts: newAttempts },
+    });
+
+    throw new AppError('Invalid email or password', 401);
+  }
+}
+
+/** The password step alone, for a request that needs it before anything happens. */
+export async function assertPassword(rawEmail: string, password: string): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { email: rawEmail.toLowerCase() } });
+  if (!user) {
+    throw new AppError('Invalid email or password', 401);
+  }
+  await checkPassword(user, password);
+}
+
 function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
   const cooldown = getOtpResendCooldown();
   const maxAttempts = getOtpMaxResendAttempts();
@@ -420,58 +516,7 @@ export const login = async (
     throw new AppError('Invalid email or password', 401);
   }
 
-  // Check if account is active
-  if (!user.isActive) {
-    throw new AppError('Your account has been deactivated. Please contact support.', 403);
-  }
-
-  // Check if account is suspended
-  if (user.isSuspended) {
-    throw new AppError('Your account has been suspended. Please contact support.', 403);
-  }
-
-  // Check if account is locked
-  if (user.lockUntil && user.lockUntil > new Date()) {
-    const minutesLeft = Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000);
-    throw new AppError(`Account is locked. Try again in ${minutesLeft} minutes.`, 423);
-  }
-
-  // Verify password
-  if (!user.password) {
-    throw new AppError('Invalid email or password', 401);
-  }
-  const isPasswordValid = await bcrypt.compare(password, user.password);
-  if (!isPasswordValid) {
-    // Increment login attempts
-    const maxAttempts = parseInt(env.MAX_LOGIN_ATTEMPTS, 10);
-    const newAttempts = user.loginAttempts + 1;
-
-    if (newAttempts >= maxAttempts) {
-      // Lock account
-      const lockDuration = parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10);
-      const lockUntil = new Date(Date.now() + lockDuration * 60 * 1000);
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          loginAttempts: newAttempts,
-          lockUntil,
-        },
-      });
-      logger.warn(`Account locked due to failed attempts: ${email}`);
-      notifyLockedOnce(user.id, user.lockUntil, lockUntil);
-      throw new AppError(
-        `Too many failed attempts. Account locked for ${lockDuration} minutes.`,
-        423
-      );
-    }
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { loginAttempts: newAttempts },
-    });
-
-    throw new AppError('Invalid email or password', 401);
-  }
+  await checkPassword(user, password);
 
   // Check email verification (after password to prevent enumeration)
   if (!user.isEmailVerified) {
@@ -515,17 +560,7 @@ export const login = async (
       const isMfaValid = await verifyMfaToken(user.id, mfaCode);
       if (!isMfaValid) {
         // Increment login attempts on MFA failure (prevents brute-force)
-        const newAttempts = user.loginAttempts + 1;
-        const lockData: Record<string, unknown> = { loginAttempts: newAttempts };
-        let lockUntil: Date | null = null;
-        if (newAttempts >= parseInt(env.MAX_LOGIN_ATTEMPTS, 10)) {
-          lockUntil = new Date(
-            Date.now() + parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10) * 60 * 1000
-          );
-          lockData.lockUntil = lockUntil;
-        }
-        await prisma.user.update({ where: { id: user.id }, data: lockData });
-        if (lockUntil) notifyLockedOnce(user.id, user.lockUntil, lockUntil);
+        await countFailedMfaCode(user);
         throw new AppError('Invalid MFA code', 401);
       }
 
@@ -1121,6 +1156,10 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
       password: hashedPassword,
       passwordResetToken: null,
       passwordResetExpires: null,
+      // MFA recovery waits after this, and a code asked for before it stops working.
+      passwordResetAt: new Date(),
+      mfaRecoveryToken: null,
+      mfaRecoveryExpires: null,
     },
   });
 
@@ -1134,6 +1173,11 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
 
   // GA4: track password_reset
   trackEvent(getClientId(user.id), { name: 'password_reset' }).catch(() => {});
+
+  // Tell the owner (fire-and-forget): if it wasn't them, the recovery hold gives them time.
+  void import('./notification.service')
+    .then(({ notificationService }) => notificationService.notifyPasswordChanged(user.id))
+    .catch(() => {});
 
   logger.info(`Password reset completed: ${user.email}`);
 };

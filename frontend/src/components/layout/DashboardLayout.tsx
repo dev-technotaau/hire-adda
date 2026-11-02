@@ -90,7 +90,7 @@ export default function DashboardLayout({
   }
 
   const isAdminRoute = requiredRole?.some((r) => r === 'ADMIN' || r === 'SUPER_ADMIN');
-  if (isAdminRoute && !user.mfaEnabled) {
+  if (isAdminRoute && user.mfaEnabled === false) {
     if (user.role === 'ADMIN') return <AdminMfaRequired />;
     if (user.role === 'SUPER_ADMIN') return <SuperAdminMfaSetup />;
   }

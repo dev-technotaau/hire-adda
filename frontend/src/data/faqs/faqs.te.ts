@@ -84,7 +84,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'lost-mfa-device': {
     question: 'నా authenticator device పోయింది — ఖాతా ను ఎలా recover చేయాలి?',
     answer:
-      '2FA prompt లో "Can\'t access authenticator?" → "Send Recovery Code" క్లిక్ చేయండి. మీ ఖాతా email కు 6-digit code email చేస్తాము. దాన్ని నమోదు చేయడం 2FA disable చేస్తుంది మరియు sign in చేయవచ్చు. వెంటనే 2FA మళ్లీ enable చేయండి. ప్రారంభంలో 2FA enable చేసేటప్పుడు saved backup codes లో ఏదైనా ఒకదాన్ని కూడా ఉపయోగించవచ్చు — ప్రతి backup code ఒకసారి మాత్రమే పనిచేస్తుంది.',
+      '2FA prompt లో "Can\'t access authenticator?" → మీ password నమోదు చేయండి → "Send Recovery Code" క్లిక్ చేయండి. మీ ఖాతా email కు 6-digit code email చేస్తాము. దాన్ని నమోదు చేయడం 2FA disable చేస్తుంది మరియు sign in చేయవచ్చు. వెంటనే 2FA మళ్లీ enable చేయండి. మీ భద్రత కోసం, password reset చేసిన తర్వాత 24 గంటలు ఇది అందుబాటులో ఉండదు. ప్రారంభంలో 2FA enable చేసేటప్పుడు saved backup codes లో ఏదైనా ఒకదాన్ని కూడా ఉపయోగించవచ్చు — ప్రతి backup code ఒకసారి మాత్రమే పనిచేస్తుంది.',
   },
   'data-privacy': {
     question: 'Hire Adda నా వ్యక్తిగత డేటాను ఎలా రక్షిస్తుంది?',

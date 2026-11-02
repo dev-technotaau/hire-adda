@@ -31,6 +31,9 @@ const TRUSTED_DEVICE_DAYS = 30;
 const PENDING_SETUP_SECONDS = 30 * 60;
 const pendingSetupKey = (userId: string) => `mfa:setup:${userId}`;
 
+/** How long MFA recovery waits after "forgot password" sets a new password. */
+const RECOVERY_HOLD_HOURS = 24;
+
 /**
  * Generate a new MFA secret for a user, or return the pending one while its
  * setup is under PENDING_SETUP_SECONDS old (`regenerate` forces a new one).
@@ -583,6 +586,7 @@ export const revokeTrustedDevices = async (userId: string): Promise<void> => {
  * Silent return if user not found or MFA not enabled (prevent enumeration).
  */
 export const requestMfaRecovery = async (email: string): Promise<void> => {
+  // The caller has checked the password: authController.mfaRecoveryRequest.
   const normalizedEmail = email.toLowerCase();
 
   const user = await prisma.user.findUnique({
@@ -593,6 +597,7 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
       role: true,
       mfaEnabled: true,
       lockUntil: true,
+      passwordResetAt: true,
       isWhatsappVerified: true,
       whatsappNumber: true,
       mobileNumber: true,
@@ -618,6 +623,21 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
       423,
       'ACCOUNT_LOCKED'
     );
+  }
+
+  // Someone holding only the inbox can reset the password, then pass the password check.
+  // So recovery waits after a reset, long enough for the real owner to see the alert.
+  if (user.passwordResetAt) {
+    const msLeft = user.passwordResetAt.getTime() + RECOVERY_HOLD_HOURS * 3_600_000 - Date.now();
+    if (msLeft > 0) {
+      const hoursLeft = Math.ceil(msLeft / 3_600_000);
+      logger.warn(`MFA recovery refused for user ${user.id}: password reset under 24 hours ago`);
+      throw new AppError(
+        `For your security, account recovery isn't available for ${RECOVERY_HOLD_HOURS} hours after a password reset. Try again in ${hoursLeft} hour${hoursLeft === 1 ? '' : 's'}, or sign in with a backup code.`,
+        403,
+        'MFA_RECOVERY_HELD'
+      );
+    }
   }
 
   const otp = generateOtp(getOtpLength());

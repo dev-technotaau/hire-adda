@@ -18,6 +18,7 @@ import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
+import { EMAIL_IMAGE_PATH, proxyEmailImages } from '@/lib/email-html';
 import { cn } from '@/lib/utils';
 import { mailboxService } from '@/services/mailbox.service';
 import type { MailAddress, MailAttachmentMeta, MailDetail } from '@/types/email-mailbox';
@@ -66,7 +67,7 @@ function snippet(text: string | null, max = 100): string {
 
 /** Sandboxed iframe document mirroring MailReader — email JS can never run. */
 function buildSrcDoc(html: string): string {
-  return `<!doctype html><html><head><base target="_blank"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:12px;overflow-wrap:anywhere}img{max-width:100%}a{color:#2563eb}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><base target="_blank"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:12px;overflow-wrap:anywhere}img{max-width:100%}a{color:#2563eb}</style></head><body>${proxyEmailImages(html, EMAIL_IMAGE_PATH.mailbox)}</body></html>`;
 }
 
 export default function MailThreadReader({

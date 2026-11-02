@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Mail,
@@ -39,11 +39,12 @@ import {
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
 import AttachmentPicker from '@/components/super-admin/email/AttachmentPicker';
+import EmailHtmlFrame from '@/components/super-admin/email/EmailHtmlFrame';
 import {
   notifyInbound,
   ensureNotificationPermission,
 } from '@/components/super-admin/email/email-notify';
-import type { EmailThreadStatus, OutboundAttachmentRef } from '@/types/email';
+import type { EmailMessage, EmailThreadStatus, OutboundAttachmentRef } from '@/types/email';
 
 export default function SuperAdminEmailInboxPage() {
   const qc = useQueryClient();
@@ -396,6 +397,35 @@ function ScheduledRepliesPanel() {
   );
 }
 
+/**
+ * A received email as its sender designed it, with the plain text a click away.
+ * Our own replies stay as they were typed.
+ */
+function MessageBody({ message, onRendered }: { message: EmailMessage; onRendered: () => void }) {
+  const [plain, setPlain] = useState(false);
+  const html = message.direction === 'INBOUND' ? message.htmlBody : null;
+  const text = (
+    // `anywhere`, not `break-word`: a long unbroken link must not set the
+    // width the pane needs (break-word still counts it)
+    <p className="wrap-anywhere whitespace-pre-wrap">
+      {message.textBody || message.snippet || '(no text)'}
+    </p>
+  );
+  if (!html) return text;
+  return (
+    <>
+      {plain ? text : <EmailHtmlFrame html={html} onRendered={onRendered} />}
+      <button
+        type="button"
+        onClick={() => setPlain((p) => !p)}
+        className="mt-1 text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+      >
+        {plain ? 'Show as designed' : 'Show plain text'}
+      </button>
+    </>
+  );
+}
+
 function ThreadDetail({ threadId }: { threadId: string }) {
   const qc = useQueryClient();
   const { socket } = useSocket();
@@ -406,6 +436,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
   const [attach, setAttach] = useState<OutboundAttachmentRef[]>([]);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const userScrolled = useRef(false);
 
   const { data } = useQuery({
     queryKey: ['email-thread', threadId],
@@ -434,12 +465,22 @@ function ThreadDetail({ threadId }: { threadId: string }) {
     };
   }, [socket, threadId, qc]);
 
-  // To the newest message. Only the message list scrolls: scrollIntoView also
-  // moved the page, sliding the inbox under the sidebar.
-  useEffect(() => {
+  // To the start of the newest message, so a long email is read from its top. Only
+  // the message list scrolls: scrollIntoView also moved the page, sliding the inbox
+  // under the sidebar. An email's frame grows as it loads, so this runs again then,
+  // until the reader has scrolled for themselves.
+  const scrollToNewest = useCallback(() => {
     const list = listRef.current;
-    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
-  }, [messages.length]);
+    const last = list?.lastElementChild;
+    if (!list || !last || userScrolled.current) return;
+    const offset = last.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTo({ top: list.scrollTop + offset - 16, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    userScrolled.current = false;
+    scrollToNewest();
+  }, [threadId, messages.length, scrollToNewest]);
 
   async function act(fn: () => Promise<unknown>, msg: string) {
     await fn();
@@ -600,7 +641,17 @@ function ThreadDetail({ threadId }: { threadId: string }) {
         )}
       </div>
 
-      <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4" data-lenis-prevent>
+      <div
+        ref={listRef}
+        onWheel={() => {
+          userScrolled.current = true;
+        }}
+        onTouchMove={() => {
+          userScrolled.current = true;
+        }}
+        className="flex-1 space-y-3 overflow-y-auto p-4"
+        data-lenis-prevent
+      >
         {messages.map((m) => (
           <div
             key={m.id}
@@ -608,7 +659,8 @@ function ThreadDetail({ threadId }: { threadId: string }) {
           >
             <div
               className={cn(
-                'max-w-[75%] min-w-0 rounded-xl px-3 py-2 text-sm',
+                'min-w-0 rounded-xl px-3 py-2 text-sm',
+                m.direction === 'INBOUND' && m.htmlBody ? 'w-full' : 'max-w-[75%]',
                 m.direction === 'OUTBOUND'
                   ? 'bg-blue-600 text-white'
                   : 'bg-[var(--bg-secondary)] text-[var(--text)]',
@@ -617,11 +669,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
               {m.subject && m.direction === 'INBOUND' && (
                 <p className="mb-1 text-xs font-semibold wrap-anywhere opacity-70">{m.subject}</p>
               )}
-              {/* `anywhere`, not `break-word`: a long unbroken link must not set the
-                  width the pane needs (break-word still counts it) */}
-              <p className="wrap-anywhere whitespace-pre-wrap">
-                {m.textBody || m.snippet || '(no text)'}
-              </p>
+              <MessageBody message={m} onRendered={scrollToNewest} />
               {m.attachments && m.attachments.length > 0 && (
                 <div className="mt-2 space-y-1 border-t border-white/20 pt-2">
                   {m.attachments.map((a, i) => (

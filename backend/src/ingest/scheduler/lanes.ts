@@ -10,7 +10,7 @@ import { acquireLock, releaseLock, renewLock } from '../../utils/distributed-loc
 import { connectorFor } from '../connectors/registry';
 
 /**
- * Two lanes for sync runs
+ * Lanes for sync runs
  * ═══════════════════════════════════════════════════════════════════════
  *
  * A run holds its worker slot until it ends, and some runs take hours: a
@@ -18,6 +18,12 @@ import { connectorFor } from '../connectors/registry';
  * October 2026 Oracle's boards held nearly all of the four slots for two days
  * while every other source waited. So runs that take long get their own queue
  * and slots (ingest-sync-slow), and one source may hold only part of them.
+ *
+ * Those slots can stay full for hours, which is no answer to someone pressing Run
+ * now. So a long run someone is waiting for goes to a third queue with slots of its
+ * own (ingest-sync-person). The schedule and bulk actions never reach it (RUN_PRIORITY
+ * in ../queues.ts), so it is free unless people have started that many long runs
+ * themselves. It can't overload a site: a host's rate is shared by every lane.
  *
  * Nothing here is written per source. A board's last run says how long it takes,
  * so any source that turns slow moves by itself, and a board that gets quicker

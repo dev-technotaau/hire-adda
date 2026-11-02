@@ -84,7 +84,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'lost-mfa-device': {
     question: 'Authenticator device தொலைந்துவிட்டது — கணக்கை எப்படி recover செய்வது?',
     answer:
-      '2FA prompt-இல் "Can\'t access authenticator?" → "Send Recovery Code" அழுத்தவும். உங்கள் account email-க்கு 6-digit code அனுப்புவோம். அதை உள்ளிட்டால் 2FA disable ஆகி sign-in முடியும். உடனே 2FA மீண்டும் enable செய்யவும். ஆரம்பத்தில் 2FA enable செய்தபோது சேமித்த backup codes-ல் ஏதேனும் ஒன்றையும் பயன்படுத்தலாம் — ஒவ்வொரு backup code-ம் ஒருமுறை மட்டுமே வேலை செய்யும்.',
+      '2FA prompt-இல் "Can\'t access authenticator?" → உங்கள் password-ஐ உள்ளிடவும் → "Send Recovery Code" அழுத்தவும். உங்கள் account email-க்கு 6-digit code அனுப்புவோம். அதை உள்ளிட்டால் 2FA disable ஆகி sign-in முடியும். உடனே 2FA மீண்டும் enable செய்யவும். உங்கள் பாதுகாப்பிற்காக, password reset செய்த பிறகு 24 மணி நேரம் இது கிடைக்காது. ஆரம்பத்தில் 2FA enable செய்தபோது சேமித்த backup codes-ல் ஏதேனும் ஒன்றையும் பயன்படுத்தலாம் — ஒவ்வொரு backup code-ம் ஒருமுறை மட்டுமே வேலை செய்யும்.',
   },
   'data-privacy': {
     question: 'Hire Adda எனது தனிப்பட்ட தரவை எப்படி பாதுகாக்கிறது?',

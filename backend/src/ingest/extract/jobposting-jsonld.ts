@@ -154,6 +154,14 @@ function parseLenient(text: string): unknown {
   }
 }
 
+/** Every JSON-LD object on a page, of any type, as published. */
+export function extractJsonLdNodes(html: string): Json[] {
+  const parsed = jsonLdBlocks(html)
+    .map(parseLenient)
+    .filter((v) => v !== undefined);
+  return nodes(parsed);
+}
+
 /** Every `JobPosting` object on a page, as published (for the ingest's field map). */
 export function extractJobPostingNodes(html: string): Json[] {
   const parsed = jsonLdBlocks(html)

@@ -47,7 +47,7 @@ import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
 import { workItem } from '../../services/staff-work-items';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
-import { requeueRun, runPriority, type RunLane } from '../queues';
+import { RUN_PRIORITY, requeueRun, runPriority, type RunLane } from '../queues';
 import { SLOW_PLACE_RETRY_MS, runIsSlow, withSlowPlace } from '../scheduler/lanes';
 import { publishRunSummary } from '../events';
 
@@ -102,9 +102,14 @@ async function finishRun(run: JobIngestRun, data: Prisma.JobIngestRunUpdateInput
 
 /**
  * Execute a queued run. Safe to call twice: only a QUEUED run starts. A run that
- * takes long moves to the slow lane first, where each source has a limit.
+ * takes long moves first: to the person lane if someone is waiting for it, otherwise
+ * to the slow lane, where each source has a limit.
  */
-export async function executeRun(runId: string, lane: RunLane = 'fast'): Promise<void> {
+export async function executeRun(
+  runId: string,
+  lane: RunLane = 'fast',
+  jobPriority?: number
+): Promise<void> {
   const queued = await prisma.jobIngestRun.findFirst({
     where: { id: runId, status: IngestRunStatus.QUEUED },
     select: {
@@ -118,13 +123,18 @@ export async function executeRun(runId: string, lane: RunLane = 'fast'): Promise
     },
   });
   if (!queued) return;
-  const priority = runPriority(queued.trigger);
+  const priority = jobPriority || runPriority(queued.trigger);
   if (lane === 'fast') {
     if (await runIsSlow(queued)) {
-      await requeueRun(runId, { delayMs: 0, lane: 'slow', priority });
+      const longLane = priority === RUN_PRIORITY.person ? 'person' : 'slow';
+      await requeueRun(runId, { delayMs: 0, lane: longLane, priority });
     } else {
       await startRun(runId, lane, priority);
     }
+    return;
+  }
+  if (lane === 'person') {
+    await startRun(runId, lane, priority);
     return;
   }
   const placed = await withSlowPlace(queued.sourceId, () => startRun(runId, lane, priority));

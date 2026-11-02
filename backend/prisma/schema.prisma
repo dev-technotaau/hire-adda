@@ -72,6 +72,8 @@ model User {
   // Password Reset
   passwordResetToken   String?
   passwordResetExpires DateTime?
+  /// When "forgot password" last set a new password: MFA recovery waits 24 hours after it
+  passwordResetAt      DateTime?
 
   // MFA (TOTP)
   mfaSecret      String?

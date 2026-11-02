@@ -106,6 +106,7 @@ export const authService = {
     }
   },
 
+  // An account with MFA answers `requireMfa` and a `mfaToken`: finish with completeMfaChallenge.
   async firebaseLogin(
     idToken: string,
     role?: string,
@@ -114,6 +115,23 @@ export const authService = {
       const res = await axios.post(
         '/api/auth/firebase-login',
         { idToken, role },
+        { withCredentials: true },
+      );
+      return res.data;
+    } catch (err) {
+      toBffError(err);
+    }
+  },
+
+  /** The second step of a sign-in through Google, LinkedIn or Firebase, on an account with MFA. */
+  async completeMfaChallenge(
+    mfaToken: string,
+    mfaCode: string,
+  ): Promise<ApiResponse<BffAuthResponse>> {
+    try {
+      const res = await axios.post(
+        '/api/auth/mfa-challenge',
+        { mfaToken, mfaCode },
         { withCredentials: true },
       );
       return res.data;
@@ -205,9 +223,23 @@ export const authService = {
     return res.data;
   },
 
-  async mfaRecoveryRequest(email: string): Promise<ApiResponse<null>> {
-    const res = await api.post(API.AUTH.MFA_RECOVERY_REQUEST, { email });
-    return res.data;
+  async mfaRecoveryRequest(
+    data: { email: string; password: string },
+    turnstileToken?: string,
+  ): Promise<ApiResponse<null>> {
+    try {
+      const res = await axios.post(
+        '/api/auth/mfa-recovery/request',
+        {
+          ...data,
+          ...(turnstileToken && { 'cf-turnstile-response': turnstileToken }),
+        },
+        { withCredentials: true },
+      );
+      return res.data;
+    } catch (err) {
+      toBffError(err);
+    }
   },
 
   async mfaRecoveryVerify(data: {

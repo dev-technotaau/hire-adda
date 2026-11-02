@@ -101,6 +101,24 @@ const LOCK_KEY = 'ha:worker-leader';
 const LOCK_TTL = 30; // seconds — auto-expires if leader crashes
 const RENEW_INTERVAL = 10_000; // ms — renew every 10s (3 chances before TTL)
 const MONITOR_INTERVAL = 5_000; // ms — standby checks every 5s
+/** Each thing being stopped gets this long, so one stuck stop can't hold up the rest. */
+const STOP_TIMEOUT_MS = 20_000;
+
+/** Wait for something to stop, but not forever. */
+async function stopWithin(what: string, stopping: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), STOP_TIMEOUT_MS);
+  });
+  try {
+    const tooLong = await Promise.race([stopping.then(() => false), late]);
+    if (tooLong) logger.error(`${what} did not stop in ${STOP_TIMEOUT_MS / 1000} s; moving on`);
+  } catch (error) {
+    logger.error(`${what} failed to stop:`, error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Manages BullMQ worker and Kafka consumer lifecycle via Redis-based leader election.
@@ -118,6 +136,7 @@ class WorkerLeaderManager {
   private workers: Worker<any>[] = [];
   private _isLeader = false;
   private kafkaRunning = false;
+  private steppingDown = false;
 
   get isLeader(): boolean {
     return this._isLeader;
@@ -130,17 +149,7 @@ class WorkerLeaderManager {
   async tryBecomeLeader(): Promise<boolean> {
     this.lockValue = await acquireLock(LOCK_KEY, LOCK_TTL);
     if (this.lockValue) {
-      this._isLeader = true;
-      this.startWorkers();
-      await this.startKafka();
-      this.startRenewal();
-      this.startMetricsCollection();
-      updateService('BullMQ Workers', 'ready', `Leader — ${this.workers.length} workers`);
-      updateService(
-        'Kafka Consumer',
-        this.kafkaRunning ? 'ready' : 'disabled',
-        this.kafkaRunning ? 'Leader — consuming' : 'Kafka not available'
-      );
+      await this.lead();
       return true;
     }
     // Standby mode — monitor for leader failure
@@ -148,6 +157,25 @@ class WorkerLeaderManager {
     updateService('BullMQ Workers', 'ready', 'Standby — monitoring');
     updateService('Kafka Consumer', 'ready', 'Standby — monitoring');
     return false;
+  }
+
+  /**
+   * Won the lock. Renewal starts first: Kafka can take longer to start than the lock lasts,
+   * and a lock that lapses meanwhile hands the other pod the job as well.
+   */
+  private async lead(): Promise<void> {
+    this._isLeader = true;
+    this.startRenewal();
+    this.startWorkers();
+    await this.startKafka();
+    if (!this._isLeader) return;
+    this.startMetricsCollection();
+    updateService('BullMQ Workers', 'ready', `Leader — ${this.workers.length} workers`);
+    updateService(
+      'Kafka Consumer',
+      this.kafkaRunning ? 'ready' : 'disabled',
+      this.kafkaRunning ? 'Leader — consuming' : 'Kafka not available'
+    );
   }
 
   private startWorkers(): void {
@@ -218,18 +246,18 @@ class WorkerLeaderManager {
       logger.error('Failed to start Kafka consumers on leader:', error);
       this.kafkaRunning = false;
     }
+    // The lock was lost while these were starting: they must not outlive it.
+    if (!this._isLeader) await this.stopKafka();
   }
 
   private async stopKafka(): Promise<void> {
     if (!this.kafkaRunning) return;
-    try {
-      await stopDlqConsumer();
-      await stopKafkaConsumer();
-      this.kafkaRunning = false;
-      logger.info('Stopped Kafka consumers');
-    } catch (error) {
-      logger.error('Error stopping Kafka consumers:', error);
-    }
+    this.kafkaRunning = false;
+    await Promise.all([
+      stopWithin('The Kafka dead-letter consumer', stopDlqConsumer()),
+      stopWithin('The Kafka consumer', stopKafkaConsumer()),
+    ]);
+    logger.info('Stopped Kafka consumers');
   }
 
   private startMetricsCollection(): void {
@@ -267,19 +295,53 @@ class WorkerLeaderManager {
    * transition to standby mode.
    */
   private startRenewal(): void {
+    this.clearTimer();
+    const lock = this.lockValue;
+    let renewing = false;
+    let lastRenewed = Date.now();
     this.timer = setInterval(async () => {
-      const renewed = await renewLock(LOCK_KEY, this.lockValue!, LOCK_TTL);
-      if (!renewed) {
-        logger.warn('Lost worker leadership (lock renewal failed)');
-        this._isLeader = false;
-        this.stopMetricsCollection();
-        await this.stopWorkers();
-        await this.stopKafka();
-        updateService('BullMQ Workers', 'ready', 'Standby — monitoring');
-        updateService('Kafka Consumer', 'ready', 'Standby — monitoring');
-        this.startMonitoring();
+      if (renewing) {
+        // Redis isn't answering. The lock can't outlast its TTL, so leading mustn't either.
+        if (Date.now() - lastRenewed >= LOCK_TTL * 1000) await this.stepDown();
+        return;
       }
+      renewing = true;
+      const renewed = await renewLock(LOCK_KEY, lock!, LOCK_TTL);
+      renewing = false;
+      // An answer about a lock from before this process last stepped down means nothing now.
+      if (lock !== this.lockValue) return;
+      if (renewed) lastRenewed = Date.now();
+      else await this.stepDown();
     }, RENEW_INTERVAL);
+  }
+
+  /**
+   * The lock is gone. The renewal timer stops first, because stepping down can take a
+   * while. Kafka and the workers stop side by side, each with a limit: a job that won't
+   * finish must not keep the consumers running. On 2 Nov 2026 that kept one consuming for
+   * four hours without the lock, logging this warning every 10 seconds.
+   */
+  private async stepDown(): Promise<void> {
+    if (!this._isLeader || this.steppingDown) return;
+    this.steppingDown = true;
+    this.clearTimer();
+    logger.warn('Lost worker leadership (lock renewal failed)');
+    this._isLeader = false;
+    this.lockValue = null;
+    await this.stopEverything();
+    updateService('BullMQ Workers', 'ready', 'Standby — monitoring');
+    updateService('Kafka Consumer', 'ready', 'Standby — monitoring');
+    this.steppingDown = false;
+    this.startMonitoring();
+  }
+
+  private async stopEverything(): Promise<void> {
+    await Promise.all([this.stopKafka(), this.stopWorkers()]);
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
   }
 
   /**
@@ -287,33 +349,35 @@ class WorkerLeaderManager {
    * When detected, acquire it and start workers + Kafka consumers.
    */
   private startMonitoring(): void {
-    if (this.timer) clearInterval(this.timer);
+    this.clearTimer();
+    let trying = false;
     this.timer = setInterval(async () => {
-      const acquired = await acquireLock(LOCK_KEY, LOCK_TTL);
-      if (acquired) {
-        this.lockValue = acquired;
-        this._isLeader = true;
-        if (this.timer) clearInterval(this.timer);
-        this.startWorkers();
-        await this.startKafka();
-        this.startRenewal();
-        this.startMetricsCollection();
-        updateService('BullMQ Workers', 'ready', `Leader — ${this.workers.length} workers`);
-        updateService(
-          'Kafka Consumer',
-          this.kafkaRunning ? 'ready' : 'disabled',
-          this.kafkaRunning ? 'Leader — consuming' : 'Kafka not available'
-        );
+      // A slow Redis must not stack up attempts.
+      if (trying) return;
+      trying = true;
+      try {
+        const acquired = await acquireLock(LOCK_KEY, LOCK_TTL);
+        if (acquired) {
+          this.lockValue = acquired;
+          await this.lead();
+        }
+      } catch (error) {
+        logger.error('Failed to take over as worker leader:', error);
+      } finally {
+        trying = false;
       }
     }, MONITOR_INTERVAL);
   }
 
   private async stopWorkers(): Promise<void> {
     this.stopMetricsCollection();
-    await stopEmailImapPoller();
-    await stopSearchSyncPoller();
-    await Promise.allSettled(this.workers.map((w) => w.close()));
+    const closing = this.workers;
     this.workers = [];
+    await Promise.all([
+      stopWithin('The email IMAP poller', stopEmailImapPoller()),
+      stopWithin('The search sync poller', stopSearchSyncPoller()),
+      stopWithin('The BullMQ workers', Promise.allSettled(closing.map((w) => w.close()))),
+    ]);
     logger.info('Stopped all BullMQ workers');
   }
 
@@ -321,9 +385,8 @@ class WorkerLeaderManager {
    * Graceful shutdown: stop workers, Kafka consumers, and release the leader lock.
    */
   async shutdown(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
-    await this.stopWorkers();
-    await this.stopKafka();
+    this.clearTimer();
+    await this.stopEverything();
     if (this.lockValue) {
       await releaseLock(LOCK_KEY, this.lockValue);
       logger.info('Released worker leader lock');

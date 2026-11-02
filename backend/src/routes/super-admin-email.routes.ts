@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { RedisStore } from 'rate-limit-redis';
+import { createRedisStore } from '../middleware/rate-limit';
 import { Role } from '@prisma/client';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
@@ -11,7 +11,6 @@ import { trackAdminActivity } from '../middleware/admin-activity';
 import { EMAIL_FALLBACK, EMAIL_PERMISSION_RULES } from '../config/permission-maps';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
-import { redis } from '../config/redis';
 import * as ctrl from '../controllers/email.controller';
 import * as mbox from '../controllers/email-mailbox.controller';
 import {
@@ -92,10 +91,7 @@ const emailSendLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.user?.id ?? 'anonymous',
-  store: new RedisStore({
-    prefix: 'rl:email-send:',
-    sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
-  }),
+  store: createRedisStore('email-send'),
   message: { status: 'fail', message: 'Too many email send requests. Please slow down.' },
 });
 
@@ -497,6 +493,7 @@ router.put(
 );
 
 // ── Inbox (threads) ──
+router.get('/image', mbox.getEmailImage);
 router.get('/threads', ctrl.listThreads);
 router.get('/threads/unread-count', ctrl.unreadThreadCount);
 router.post(
@@ -556,6 +553,7 @@ router.delete('/rules/:id', ctrl.deleteRule);
 
 // ── One-on-one mailbox (webmail: personal IMAP/SMTP accounts) ──
 // Accounts
+router.get('/mailbox/image', mbox.getEmailImage);
 router.get('/mailbox/accounts', mbox.listAccounts);
 router.post(
   '/mailbox/accounts',

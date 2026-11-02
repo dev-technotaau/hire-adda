@@ -122,6 +122,8 @@ export default function RoleLoginForm({
   const [recoveryOtp, setRecoveryOtp] = useState('');
   const [recoveryLoading, setRecoveryLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  // A Turnstile token works once: each recovery request gets a fresh widget.
+  const [recoveryTurnstileKey, setRecoveryTurnstileKey] = useState(0);
 
   const {
     register,
@@ -268,10 +270,15 @@ export default function RoleLoginForm({
   // MFA Recovery: request OTP
   const handleRecoveryRequest = useCallback(async () => {
     const email = getValues('email');
+    const password = getValues('password');
     if (!email) return;
+    if (!password) {
+      showToast.error('Please enter your password');
+      return;
+    }
     setRecoveryLoading(true);
     try {
-      await authService.mfaRecoveryRequest(email);
+      await authService.mfaRecoveryRequest({ email, password }, turnstileToken || undefined);
       showToast.success('Recovery code sent to your email.');
       setRecoveryStep('verify');
       setResendTimer(30);
@@ -279,9 +286,11 @@ export default function RoleLoginForm({
       const error = err as ApiError;
       showToast.error(error.message || 'Failed to send recovery code');
     } finally {
+      setTurnstileToken('');
+      setRecoveryTurnstileKey((k) => k + 1);
       setRecoveryLoading(false);
     }
-  }, [getValues]);
+  }, [getValues, turnstileToken]);
 
   // MFA Recovery: verify OTP → login
   const handleRecoveryVerify = async () => {
@@ -320,7 +329,10 @@ export default function RoleLoginForm({
     if (step === 'email') handleEmailNext();
     else if (step === 'password') handleSubmit(onSubmit)();
     else if (step === 'mfa') handleMfaSubmit();
-    else if (step === 'mfa-recovery') handleRecoveryVerify();
+    else if (step === 'mfa-recovery') {
+      if (recoveryStep === 'request') handleRecoveryRequest();
+      else handleRecoveryVerify();
+    }
   };
 
   const slideVariants = {
@@ -328,6 +340,32 @@ export default function RoleLoginForm({
     center: { x: 0, opacity: 1 },
     exit: { x: -20, opacity: 0 },
   };
+
+  // The sign-in step and MFA recovery ask for the password the same way.
+  const passwordInput = (
+    <Input
+      label="Password"
+      type={showPassword ? 'text' : 'password'}
+      placeholder="Enter your password"
+      leftIcon={<Lock className="h-4 w-4" />}
+      rightIcon={
+        <Tooltip content={showPassword ? 'Hide password' : 'Show password'}>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => setShowPassword(!showPassword)}
+            className="text-[var(--text-muted)] hover:text-[var(--text)]"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+          >
+            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </Tooltip>
+      }
+      error={errors.password?.message}
+      autoFocus
+      {...register('password')}
+    />
+  );
 
   return (
     <>
@@ -401,32 +439,7 @@ export default function RoleLoginForm({
                   </Tooltip>
                 </div>
 
-                <Input
-                  label="Password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter your password"
-                  leftIcon={<Lock className="h-4 w-4" />}
-                  rightIcon={
-                    <Tooltip content={showPassword ? 'Hide password' : 'Show password'}>
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="text-[var(--text-muted)] hover:text-[var(--text)]"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </Tooltip>
-                  }
-                  error={errors.password?.message}
-                  autoFocus
-                  {...register('password')}
-                />
+                {passwordInput}
 
                 <div className="mt-3 flex items-center justify-between">
                   <Checkbox label="Remember me" {...register('rememberMe')} />
@@ -559,6 +572,8 @@ export default function RoleLoginForm({
                       setRecoveryStep('request');
                       setRecoveryOtp('');
                       setMfaCode('');
+                      // The sign-in used up the one from the password step.
+                      setTurnstileToken('');
                     }}
                     className="mt-4 w-full text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
                   >
@@ -582,7 +597,7 @@ export default function RoleLoginForm({
                     <div className="mb-6 text-center">
                       <h3 className="text-lg font-semibold text-[var(--text)]">Account Recovery</h3>
                       <p className="mt-1 text-sm text-[var(--text-muted)]">
-                        We&apos;ll send a 6-digit recovery code to{' '}
+                        Enter your password and we&apos;ll send a 6-digit recovery code to{' '}
                         <strong className="text-[var(--text-secondary)]">
                           {getValues('email')?.replace(/(.{2})(.*)(@.*)/, '$1***$3')}
                         </strong>
@@ -594,9 +609,29 @@ export default function RoleLoginForm({
                       You can re-enable it after signing in.
                     </p>
 
+                    {passwordInput}
+
+                    <div className="mt-2 text-right">
+                      <Tooltip content="Reset your password">
+                        <Link
+                          href={`${ROUTES.AUTH.FORGOT_PASSWORD}?email=${encodeURIComponent(getValues('email') || '')}`}
+                          className="text-primary hover:text-primary-hover text-sm whitespace-nowrap"
+                        >
+                          Forgot password?
+                        </Link>
+                      </Tooltip>
+                    </div>
+
+                    <Turnstile
+                      key={recoveryTurnstileKey}
+                      onSuccess={setTurnstileToken}
+                      onExpire={() => setTurnstileToken('')}
+                    />
+
                     <Button
                       type="button"
                       fullWidth
+                      className="mt-4"
                       onClick={handleRecoveryRequest}
                       isLoading={recoveryLoading}
                       tooltip="Send a recovery code to your email"
@@ -636,7 +671,11 @@ export default function RoleLoginForm({
                     <Tooltip content="Resend the recovery code to your email">
                       <button
                         type="button"
-                        onClick={handleRecoveryRequest}
+                        onClick={() => {
+                          // Back to the password and a fresh Turnstile: each send needs them.
+                          setRecoveryStep('request');
+                          setRecoveryOtp('');
+                        }}
                         disabled={resendTimer > 0 || recoveryLoading}
                         className="mt-3 w-full text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
                       >

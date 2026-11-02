@@ -12,7 +12,7 @@ How to switch on, run and look after the external jobs engine: jobs read from em
 
 The worker waits for its migration (`20261022120000_external_jobs`) before it starts, so a deploy that rolls the image before CD's migration finishes is harmless.
 
-Every run starts on the `ingest-sync` queue (4 slots, `INGEST_SYNC_CONCURRENCY`). A run whose board's last run took 5 minutes or more moves to `ingest-sync-slow` (3 slots, `INGEST_SLOW_SYNC_CONCURRENCY`), as does the first run of a board whose connector reads job by job. There one source may hold 2 slots, so no source can hold up the others, whichever it is, and nothing needs setting per source (`ingest/scheduler/lanes.ts`). Employer notices go out at `INGEST_NOTICES_PER_MINUTE` (6), so a batch approval spreads over time.
+Every run starts on the `ingest-sync` queue (4 slots, `INGEST_SYNC_CONCURRENCY`). A run whose board's last run took 5 minutes or more moves to `ingest-sync-slow` (3 slots, `INGEST_SLOW_SYNC_CONCURRENCY`), as does the first run of a board whose connector reads job by job. There one source may hold 2 slots, so no source can hold up the others, whichever it is, and nothing needs setting per source (`ingest/scheduler/lanes.ts`). A long run someone is waiting for (Run now on up to 3 boards, a re-run, a dry run) goes to `ingest-sync-person` instead (3 slots, `INGEST_PERSON_SYNC_CONCURRENCY`). The schedule and bulk actions never use it, so such a run starts at once unless people already have 3 long runs going. Run now on more boards than that goes ahead of the schedule in the shared queues. Run now on a board whose scheduled run is still queued makes that run theirs in the same way. Employer notices go out at `INGEST_NOTICES_PER_MINUTE` (6), so a batch approval spreads over time.
 
 ## Listed until the employer opts out (owner decision, 23 Oct 2026)
 
@@ -34,12 +34,17 @@ An external job and its company work like an employer's own on Hire Adda until t
 - **Consent given by email or phone:** Employer Notices → the board's green shield (**Record consent**), with the reason and any evidence. It is logged as a manual opt-in under your name.
 - **An opt-out** (notice link, `/bot`, a request a super-admin actions) purges the employer's jobs, hides its unclaimed company page (it 404s and leaves search engines), and blocks its domain, or its name when it has none, across every source.
 - **Consent** shows the full descriptions with JobPosting markup (the ingest worker updates the live jobs).
-- **Logos and covers** (owner decision, 29 Oct 2026; `backend/src/ingest/companies/branding.ts`): an unclaimed company gets the employer's own logo, as its careers stack publishes it, and a cover drawn from that logo's colours.
+- **Logos and covers** (owner decisions, 29 Oct and 1 Nov 2026; `backend/src/ingest/companies/branding.ts`, `website-logo.ts`): an unclaimed company gets the employer's own logo, as its careers stack or its own website publishes it, and a cover drawn from that logo's colours.
   - **Where the logo comes from:** the job's own data (careers sites' JSON-LD, partner and employer feeds), Workable's account API, or the JobPosting JSON-LD on the job's page (`hiringOrganization.logo`: Greenhouse, Lever, Ashby, Breezy and most others). The same data fills in a missing website.
-  - **Only where the source allows logos:** the policy's **Allow re-hosting the logo** (on by default for public ATS, careers-site and partner sources; off for aggregators) and the field policy's logo. Robots.txt and the safe-host rule apply to every request.
+  - **When the careers stack has none, the employer's own website:** first the logo the home page declares for search engines (schema.org) or shows in its header, linking home; then the logo the careers site names (`og:image`: Workday's `{site}/assets/logo`); then the site's big icons, any other image naming itself the company's logo, and small icons as a last resort. The home page is tried on https, with and without www, then the website the careers stack names, then a careers site on the employer's own host (`about.puma.com`). Only image references are read, no text and no job data (D25 stands; D32).
+  - **Each image is tried out first,** under its own name on Cloudinary (`{companyId}-logo-trial`, deleted straight after), so a logo in place is never touched by a bad one. It must be big enough and show on white. A white logo drawn for a dark header waits for anything better, then goes on a dark tile (`tile: dark`).
+  - **A name check guards against a wrong domain:** the site's domain or the name its page gives itself must match the company, or nothing is taken from it.
+  - **Only where the source allows logos:** the policy's **Allow re-hosting the logo** (on by default for public ATS, careers-site and partner sources; off for aggregators) and the field policy's logo; the website step sits behind the same gate. Robots.txt and the safe-host rule apply to every request, and a challenge page is never worked around (rule L1).
   - **Re-hosted on Cloudinary** (`hire_adda/companies/external/{companyId}-logo|-cover`): converted to PNG (SVG included), with padded square sizes in `logoVariants`. The cover is generated, never copied: a gradient in the logo's colours, or by the company name when there is no logo.
-  - **When:** as the company is created (the record that created it), then the hourly `company-branding` housekeeping (25 a run; needs the code master on and the engine `RUNNING`): companies never branded, found logos again monthly, misses weekly.
-  - **Provenance** for takedowns: Companies → company → **Logo and cover** shows where the logo was found and the employer's original image. There you can **Fetch again**, **Upload** a logo or cover, or **Remove** either; upkeep leaves anything removed or uploaded alone until you fetch again.
+  - **When:** as the company is created (the record that created it), then the hourly `company-branding` housekeeping (25 a run; needs the code master on and the engine `RUNNING`): companies never branded, companies without a logo never looked up on their website (`websiteCheck` in `externalBranding`: how the ones from before 1 Nov get theirs, 5 hours for 125), found logos again monthly, misses weekly. A logo already in place isn't looked up on the website again unless someone presses **Fetch again**.
+  - **Provenance** for takedowns: Companies → company → **Logo and cover** shows where the logo was found and the employer's original image, and how the last look at the employer's website went. There you can **Fetch again**, **Upload** a logo or cover, or **Remove** either; upkeep leaves anything removed or uploaded alone until you fetch again.
+  - **It can't always succeed.** A site can refuse crawlers (robots.txt on its images, a challenge page), have no website on record, or offer only a 16 px icon. Those stay without a logo, keep the cover drawn from the company's name, and are looked up again weekly; **Upload** covers them by hand.
+  - **A logo looks wrong?** Check **Employer's image** on the company's page. If the website gave someone else's picture, **Upload** the right one or **Remove** it: upkeep then leaves it alone. A wrong domain on the company is the likelier cause when a whole site's logo is wrong: correct the website, then **Fetch again**.
   - Claimed and native companies are never touched. **An opt-out clears both images** and deletes them from Cloudinary.
 
 What stays limited: external jobs rank below native ones (weight 0.6, native boost), they reach candidates through daily digests only, public-API jobs never go to Cloud Talent or partners' webhooks, and aggregators stay out of search engines and feeds unless their publisher agreement allows them (the source's policy).
@@ -102,6 +107,7 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 - **Overview:** source health, open SLAs, live jobs, engine state.
 - **Review:** decide quarantined, held and staged records. Unmapped values become Rules.
 - **Reports & Takedowns:** rights-holder takedowns within 3 hours, other reports by their deadlines. Enough verified reports of a scam or fee hide a job pending review.
+- **Employer Notices → filter Bounced:** notices that never arrived, each with the mail system's reason. Set another contact and resend. Bounced only records the fact: the board's jobs stay listed. Reports come back to the sending account (`noreply@`), which the backend reads every minute without marking anything. A notice with no report for 48 hours counts as Delivered, and a later report still moves it to Bounced.
 - **Employer Notices → Requests:** opt-outs within 24 hours. A request confirmed from the company's own domain is carried out at once. Otherwise pick the boards and unclaimed companies it means (matched by domain and name), and tick **Everything on {domain}** to take the whole domain out.
 - **Duplicates, Companies:** merge clusters, confirm company matches, merge an unclaimed profile into a registered employer's.
 - **Government Notices:** flags from the change watcher, and second checks before an official notice goes live.
@@ -169,13 +175,15 @@ kubectl -n hire-adda scale deploy/ingest-worker --replicas=1      # start it aga
 kubectl -n hire-adda port-forward deploy/ingest-worker 9464:9464  # then curl localhost:9464/metrics
 ```
 
-### Heap snapshots
+### Heap profile
 
-When the worker's heap nears its limit, Node writes a snapshot to `/heap` before it dies. The worker's log names the file when it starts again, and it keeps only the newest. It survives a container restart but not a new pod, so copy it out before the next deploy:
+The worker records what holds its heap: which code allocated what is still in memory (`backend/src/utils/heap-profile.ts`). It saves this to `/heap` every 5 minutes, one file per process start, so a crash leaves one at most 5 minutes old. The worker's log names it when it starts again, and it keeps the last 5. They survive a container restart but not a new pod, so copy them out before the next deploy:
 
 ```bash
 kubectl -n hire-adda exec deploy/ingest-worker -- ls -la /heap
-kubectl -n hire-adda cp <pod>:/heap/<file>.heapsnapshot ./worker.heapsnapshot
+kubectl -n hire-adda cp <pod>:/heap/<file>.heapprofile ./worker.heapprofile
 ```
 
-Open it in Chrome DevTools → Memory. A snapshot holds whatever was in memory, secrets and personal data included: keep it off shared places and delete it when done.
+Open it in Chrome DevTools → Memory → Load profile. It holds function names and sizes, no data.
+
+Don't take a heap snapshot on this worker: one needs about 7x the heap in extra memory, which is more than its limit allows and more than the node has free. The kernel killed the worker 15 seconds into one on 1 Nov 2026.

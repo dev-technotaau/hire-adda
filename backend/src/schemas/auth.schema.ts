@@ -209,6 +209,7 @@ export type MfaRegenerateBackupInput = z.infer<typeof mfaRegenerateBackupSchema>
 export const mfaRecoveryRequestSchema = z.object({
   body: z.object({
     email: z.string().email('Invalid email address'),
+    password: z.string().min(1, 'Password is required'),
   }),
 });
 
@@ -225,6 +226,14 @@ export const mfaRecoveryVerifySchema = z.object({
 });
 
 export type MfaRecoveryVerifyInput = z.infer<typeof mfaRecoveryVerifySchema>['body'];
+
+// The second step of a sign-in through a provider, on an account with MFA
+export const mfaChallengeSchema = z.object({
+  body: z.object({
+    mfaToken: z.string().min(20).max(200),
+    mfaCode: z.string().min(6).max(9),
+  }),
+});
 
 // ===============================
 // Mobile Verification

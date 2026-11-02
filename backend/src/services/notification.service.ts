@@ -153,6 +153,8 @@ interface SendNotificationParams {
   };
   /** If true, ALL channels bypass user preferences (security/account critical). */
   isEssential?: boolean;
+  /** No `notification.sent` event: for alerts about Kafka itself, which must not feed Kafka. */
+  skipKafkaEvent?: boolean;
 }
 
 class NotificationService {
@@ -264,15 +266,17 @@ class NotificationService {
       await Promise.allSettled(dispatches);
 
       // Publish Kafka event for analytics pipeline
-      Promise.all([import('../kafka/producer'), import('../kafka/topics')])
-        .then(([{ publishEvent }, { KafkaTopics }]) =>
-          publishEvent(KafkaTopics.NOTIFICATION_SENT, userId, {
-            userId,
-            type,
-            channels: allowedChannels,
-          })
-        )
-        .catch(() => {});
+      if (!params.skipKafkaEvent) {
+        Promise.all([import('../kafka/producer'), import('../kafka/topics')])
+          .then(([{ publishEvent }, { KafkaTopics }]) =>
+            publishEvent(KafkaTopics.NOTIFICATION_SENT, userId, {
+              userId,
+              type,
+              channels: allowedChannels,
+            })
+          )
+          .catch(() => {});
+      }
 
       span.setStatus({ code: SpanStatusCode.OK });
       span.end();

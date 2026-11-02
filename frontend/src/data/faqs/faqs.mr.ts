@@ -84,7 +84,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'lost-mfa-device': {
     question: 'माझे authenticator device हरवले आहे — खाते कसे recover करू?',
     answer:
-      '2FA prompt वर "Can\'t access authenticator?" → "Send Recovery Code" क्लिक करा. आम्ही आपल्या खाते email वर 6-digit code पाठवू. हे प्रविष्ट केल्याने आपल्या खात्यावर 2FA disable होते आणि आपण sign in करू शकता. लगेच 2FA पुन्हा enable करा. आपण प्रथम 2FA enable केल्यावर सेव्ह केलेल्या backup codes पैकी एक देखील वापरू शकता — प्रत्येक backup code एकदाच कार्य करते.',
+      '2FA prompt वर "Can\'t access authenticator?" → आपला पासवर्ड प्रविष्ट करा → "Send Recovery Code" क्लिक करा. आम्ही आपल्या खाते email वर 6-digit code पाठवू. हे प्रविष्ट केल्याने आपल्या खात्यावर 2FA disable होते आणि आपण sign in करू शकता. लगेच 2FA पुन्हा enable करा. आपल्या सुरक्षेसाठी, password reset केल्यानंतर 24 तास हे उपलब्ध नसते. आपण प्रथम 2FA enable केल्यावर सेव्ह केलेल्या backup codes पैकी एक देखील वापरू शकता — प्रत्येक backup code एकदाच कार्य करते.',
   },
   'data-privacy': {
     question: 'Hire Adda माझ्या वैयक्तिक डेटाचे संरक्षण कसे करते?',

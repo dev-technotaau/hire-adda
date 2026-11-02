@@ -11,7 +11,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { connectorFor } from '../connectors/registry';
-import { enqueueRun, runPriority } from '../queues';
+import { RUN_PRIORITY, enqueueRun, requeueRun, runPriority } from '../queues';
 
 /**
  * A source's five operations and how runs are made (free-routes §3.13)
@@ -149,7 +149,11 @@ export async function ensureOperations(
   });
 }
 
-/** Create a run row and queue it. Refuses a second run of the same operation and board at once. */
+/**
+ * Create a run row and queue it. Refuses a second run of the same operation and board
+ * at once. If that run is still waiting its turn and someone is now asking for it, it
+ * becomes theirs and moves up as their own run would.
+ */
 export async function createRun(args: {
   sourceId: string;
   boardId?: string | null;
@@ -161,7 +165,11 @@ export async function createRun(args: {
   scheduledRunId?: string | null;
   rerunOfId?: string | null;
   delayMs?: number;
+  /** Nobody is waiting for this run: it was asked for in bulk, or for later. */
+  background?: boolean;
 }): Promise<{ runId: string; duplicate: boolean }> {
+  const trigger = args.dryRun ? IngestTrigger.DRY_RUN : args.trigger;
+  const priority = args.background ? RUN_PRIORITY.background : runPriority(args.trigger);
   const active = await prisma.jobIngestRun.findFirst({
     where: {
       sourceId: args.sourceId,
@@ -170,15 +178,24 @@ export async function createRun(args: {
       dryRun: args.dryRun ?? false,
       status: { in: [IngestRunStatus.QUEUED, IngestRunStatus.RUNNING] },
     },
-    select: { id: true },
+    select: { id: true, status: true },
   });
-  if (active) return { runId: active.id, duplicate: true };
+  if (active) {
+    if (active.status === IngestRunStatus.QUEUED && priority === RUN_PRIORITY.person) {
+      await prisma.jobIngestRun.updateMany({
+        where: { id: active.id, status: IngestRunStatus.QUEUED },
+        data: { trigger, triggeredBy: args.triggeredBy ?? null, itemLimit: args.itemLimit ?? null },
+      });
+      await requeueRun(active.id, { delayMs: 0, lane: 'fast', priority });
+    }
+    return { runId: active.id, duplicate: true };
+  }
   const run = await prisma.jobIngestRun.create({
     data: {
       sourceId: args.sourceId,
       boardId: args.boardId ?? null,
       operation: args.operation,
-      trigger: args.dryRun ? IngestTrigger.DRY_RUN : args.trigger,
+      trigger,
       dryRun: args.dryRun ?? false,
       itemLimit: args.itemLimit ?? null,
       triggeredBy: args.triggeredBy ?? null,
@@ -188,9 +205,6 @@ export async function createRun(args: {
     },
     select: { id: true },
   });
-  await enqueueRun(run.id, {
-    delayMs: args.delayMs,
-    priority: runPriority(args.trigger),
-  });
+  await enqueueRun(run.id, { delayMs: args.delayMs, priority });
   return { runId: run.id, duplicate: false };
 }

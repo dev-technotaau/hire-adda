@@ -1,7 +1,7 @@
 import { Worker, type Job } from 'bullmq';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
-import { INGEST_QUEUES } from './queues';
+import { FEW_RUNS, INGEST_QUEUES, type RunLane } from './queues';
 import { runHousekeeping } from './housekeeping';
 import { executeRun } from './runner/execute';
 import { processBulkJob } from './warehouse/bulk';
@@ -22,6 +22,10 @@ function concurrency(name: string, fallback: number): number {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
+/** A sync run: its queue is its lane, and the job remembers how it was asked for. */
+const syncRun = (lane: RunLane) => async (job: Job<{ runId: string }>) =>
+  executeRun(job.data.runId, lane, job.priority);
+
 export function createIngestWorkers(): Worker[] {
   const workers: Worker[] = [
     new Worker(INGEST_QUEUES.dispatch, async (job: Job) => runHousekeeping(job.name), {
@@ -29,25 +33,23 @@ export function createIngestWorkers(): Worker[] {
       concurrency: 4,
       lockDuration: 15 * 60_000,
     }),
-    new Worker(
-      INGEST_QUEUES.sync,
-      async (job: Job<{ runId: string }>) => executeRun(job.data.runId, 'fast'),
-      {
-        connection: redis,
-        concurrency: concurrency('INGEST_SYNC_CONCURRENCY', 4),
-        lockDuration: 10 * 60_000,
-      }
-    ),
+    new Worker(INGEST_QUEUES.sync, syncRun('fast'), {
+      connection: redis,
+      concurrency: concurrency('INGEST_SYNC_CONCURRENCY', 4),
+      lockDuration: 10 * 60_000,
+    }),
     // Runs that take long (scheduler/lanes.ts): mostly waiting on a host's rate.
-    new Worker(
-      INGEST_QUEUES.syncSlow,
-      async (job: Job<{ runId: string }>) => executeRun(job.data.runId, 'slow'),
-      {
-        connection: redis,
-        concurrency: concurrency('INGEST_SLOW_SYNC_CONCURRENCY', 3),
-        lockDuration: 10 * 60_000,
-      }
-    ),
+    new Worker(INGEST_QUEUES.syncSlow, syncRun('slow'), {
+      connection: redis,
+      concurrency: concurrency('INGEST_SLOW_SYNC_CONCURRENCY', 3),
+      lockDuration: 10 * 60_000,
+    }),
+    // The same, when someone is waiting for the run: nothing else gets these slots.
+    new Worker(INGEST_QUEUES.syncPerson, syncRun('person'), {
+      connection: redis,
+      concurrency: concurrency('INGEST_PERSON_SYNC_CONCURRENCY', FEW_RUNS),
+      lockDuration: 10 * 60_000,
+    }),
     new Worker(
       INGEST_QUEUES.items,
       async (job: Job) => {

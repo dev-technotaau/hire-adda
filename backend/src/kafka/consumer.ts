@@ -1,3 +1,4 @@
+import type { KafkaMessage } from 'kafkajs';
 import { consumer, producer } from '../config/kafka';
 import logger from '../config/logger';
 import { ConsolidatedTopics, KafkaTopics } from './topics';
@@ -7,6 +8,12 @@ import { validateEvent } from './schemas';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
 const DLQ_TOPIC = 'hire-adda.dlq';
+/** After a crash kafkajs won't restart from by itself */
+const CRASH_RESTART_DELAY_MS = 30_000;
+
+let consumerWanted = false;
+let restartTimer: NodeJS.Timeout | null = null;
+let watchingForCrashes = false;
 
 /**
  * Publish a failed message to the Dead Letter Queue topic.
@@ -323,6 +330,147 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
   }
 }
 
+/**
+ * Deal with one message. It never throws: a message that can't be handled goes to the
+ * dead-letter queue. Committing its offset is the caller's job, and separate on purpose.
+ */
+async function handleMessage(
+  topic: string,
+  partition: number,
+  message: KafkaMessage
+): Promise<void> {
+  const rawValue = message.value?.toString() || null;
+  const rawKey = message.key?.toString() || null;
+
+  try {
+    // Nothing to handle: the caller's commit moves past it, so we don't get stuck.
+    if (!rawValue) return;
+
+    const data = JSON.parse(rawValue);
+    const eventType = data.eventType;
+
+    logger.debug(`Kafka message received: ${topic} → ${eventType} [partition: ${partition}]`, {
+      key: rawKey,
+      timestamp: data.timestamp,
+    });
+
+    if (!eventType) {
+      logger.warn(`Kafka message on ${topic} missing eventType field, skipping`);
+      return;
+    }
+
+    // Schema validation — invalid messages go to DLQ
+    const validation = validateEvent(eventType, data);
+    if (!validation.valid) {
+      logger.warn(
+        `Kafka consumer schema validation failed for ${eventType}: ${validation.errors.join(', ')}`
+      );
+      await publishToDlq(
+        topic,
+        partition,
+        message.offset,
+        rawKey,
+        rawValue,
+        new Error(`Schema validation failed: ${validation.errors.join(', ')}`)
+      );
+      return;
+    }
+
+    // Idempotency check — skip if already processed
+    const idempotencyKey = `${topic}:${partition}:${message.offset}`;
+    if (await isProcessed(idempotencyKey)) {
+      logger.debug(`Skipping already-processed message: ${idempotencyKey}`);
+      return;
+    }
+
+    // Push to event buffer for admin viewer
+    pushToEventBuffer(eventType, topic, rawKey);
+
+    // Extract trace context from Kafka headers for distributed tracing
+    const traceCarrier: Record<string, string> = {};
+    if (message.headers) {
+      for (const [k, v] of Object.entries(message.headers)) {
+        if (v) traceCarrier[k] = Buffer.isBuffer(v) ? v.toString() : String(v);
+      }
+    }
+
+    await withExtractedContext(traceCarrier, `kafka.process ${eventType}`, SpanKind.CONSUMER, () =>
+      routeByEventType(eventType, data)
+    );
+
+    // Mark as processed for idempotency
+    await markProcessed(idempotencyKey);
+  } catch (error) {
+    logger.error(`Error processing Kafka message on topic ${topic}:`, error);
+
+    // Publish failed message to DLQ
+    await publishToDlq(
+      topic,
+      partition,
+      message.offset,
+      rawKey,
+      rawValue,
+      error instanceof Error ? error : new Error(String(error))
+    );
+  }
+}
+
+/** The broker's own answer inside the errors kafkajs wraps it in. */
+function brokerAnswer(error: unknown): unknown {
+  let answer = error;
+  for (let depth = 0; depth < 5; depth++) {
+    const cause = (answer as { cause?: unknown } | null)?.cause;
+    if (!cause) break;
+    answer = cause;
+  }
+  return answer;
+}
+
+/**
+ * Tell Kafka a message is dealt with. A refusal says nothing about the message: it means
+ * this consumer has lost its place in the group. It has to reach kafkajs, which rejoins
+ * the group, the message comes again, and its idempotency key skips it.
+ *
+ * kafkajs decides to rejoin from the type of the broker's answer, but its retrier hides
+ * that in a wrapper, and rethrowing the wrapper would crash the consumer for good, so
+ * the answer itself is what goes up. Treating this as a failed message once sent every
+ * message to the dead-letter queue, whose alerts made more messages (2 Nov 2026).
+ */
+async function commitOffset(topic: string, partition: number, offset: string): Promise<void> {
+  try {
+    await consumer!.commitOffsets([{ topic, partition, offset: (Number(offset) + 1).toString() }]);
+  } catch (error) {
+    logger.warn(
+      `Kafka commit refused on ${topic}[${partition}]:${offset}, rejoining the group: ${(error as Error).message}`
+    );
+    throw brokerAnswer(error);
+  }
+}
+
+/** Try again later, for as long as this process should be consuming. */
+function scheduleRestart(): void {
+  if (restartTimer || !consumerWanted) return;
+  restartTimer = setTimeout(() => {
+    restartTimer = null;
+    if (consumerWanted) void startKafkaConsumer();
+  }, CRASH_RESTART_DELAY_MS);
+}
+
+/**
+ * kafkajs restarts by itself after most crashes, but gives up on an error it calls
+ * permanent, and the leader would then consume nothing and say nothing.
+ */
+function watchForCrashes(): void {
+  if (!consumer || watchingForCrashes) return;
+  watchingForCrashes = true;
+  consumer.on(consumer.events.CRASH, ({ payload }) => {
+    logger.error(`Kafka consumer crashed: ${payload.error?.message}`, {
+      restart: payload.restart,
+    });
+    if (!payload.restart) scheduleRestart();
+  });
+}
+
 export const startKafkaConsumer = async (): Promise<void> => {
   if (!(await isFeatureEnabled('enableKafka'))) {
     logger.info('Kafka disabled via feature flag — skipping consumer start');
@@ -333,6 +481,12 @@ export const startKafkaConsumer = async (): Promise<void> => {
     logger.warn('Kafka consumer not available - skipping consumer start');
     return;
   }
+
+  // Still wanted means this is a restart after a crash, which keeps trying. A first start
+  // that fails only logs, as ever: a machine without Kafka just runs without it.
+  const isRestart = consumerWanted;
+  consumerWanted = true;
+  watchForCrashes();
 
   try {
     await consumer.connect();
@@ -346,146 +500,28 @@ export const startKafkaConsumer = async (): Promise<void> => {
     await consumer.run({
       autoCommit: false,
       eachMessage: async ({ topic, partition, message, heartbeat }) => {
-        const rawValue = message.value?.toString() || null;
-        const rawKey = message.key?.toString() || null;
-
-        try {
-          if (!rawValue) {
-            // Commit offset for empty messages so we don't get stuck
-            await consumer!.commitOffsets([
-              {
-                topic,
-                partition,
-                offset: (Number(message.offset) + 1).toString(),
-              },
-            ]);
-            return;
-          }
-
-          const data = JSON.parse(rawValue);
-          const eventType = data.eventType;
-
-          logger.debug(
-            `Kafka message received: ${topic} → ${eventType} [partition: ${partition}]`,
-            {
-              key: rawKey,
-              timestamp: data.timestamp,
-            }
-          );
-
-          if (!eventType) {
-            logger.warn(`Kafka message on ${topic} missing eventType field, skipping`);
-            await consumer!.commitOffsets([
-              {
-                topic,
-                partition,
-                offset: (Number(message.offset) + 1).toString(),
-              },
-            ]);
-            return;
-          }
-
-          // Schema validation — invalid messages go to DLQ
-          const validation = validateEvent(eventType, data);
-          if (!validation.valid) {
-            logger.warn(
-              `Kafka consumer schema validation failed for ${eventType}: ${validation.errors.join(', ')}`
-            );
-            await publishToDlq(
-              topic,
-              partition,
-              message.offset,
-              rawKey,
-              rawValue,
-              new Error(`Schema validation failed: ${validation.errors.join(', ')}`)
-            );
-            await consumer!.commitOffsets([
-              { topic, partition, offset: (Number(message.offset) + 1).toString() },
-            ]);
-            return;
-          }
-
-          // Idempotency check — skip if already processed
-          const idempotencyKey = `${topic}:${partition}:${message.offset}`;
-          if (await isProcessed(idempotencyKey)) {
-            logger.debug(`Skipping already-processed message: ${idempotencyKey}`);
-            await consumer!.commitOffsets([
-              {
-                topic,
-                partition,
-                offset: (Number(message.offset) + 1).toString(),
-              },
-            ]);
-            return;
-          }
-
-          // Push to event buffer for admin viewer
-          pushToEventBuffer(eventType, topic, rawKey);
-
-          // Extract trace context from Kafka headers for distributed tracing
-          const traceCarrier: Record<string, string> = {};
-          if (message.headers) {
-            for (const [k, v] of Object.entries(message.headers)) {
-              if (v) traceCarrier[k] = Buffer.isBuffer(v) ? v.toString() : String(v);
-            }
-          }
-
-          await withExtractedContext(
-            traceCarrier,
-            `kafka.process ${eventType}`,
-            SpanKind.CONSUMER,
-            () => routeByEventType(eventType, data)
-          );
-
-          // Mark as processed for idempotency
-          await markProcessed(idempotencyKey);
-
-          // Commit offset after successful processing
-          await consumer!.commitOffsets([
-            {
-              topic,
-              partition,
-              offset: (Number(message.offset) + 1).toString(),
-            },
-          ]);
-
-          await heartbeat();
-        } catch (error) {
-          logger.error(`Error processing Kafka message on topic ${topic}:`, error);
-
-          // Publish failed message to DLQ
-          await publishToDlq(
-            topic,
-            partition,
-            message.offset,
-            rawKey,
-            rawValue,
-            error instanceof Error ? error : new Error(String(error))
-          );
-
-          // Commit offset so we don't re-process the same failed message forever
-          await consumer!
-            .commitOffsets([
-              {
-                topic,
-                partition,
-                offset: (Number(message.offset) + 1).toString(),
-              },
-            ])
-            .catch((commitErr) => {
-              logger.error('Failed to commit offset after DLQ publish:', commitErr);
-            });
-        }
+        await handleMessage(topic, partition, message);
+        // Outside handleMessage on purpose: a refused commit or heartbeat isn't a failed
+        // message, and has to reach kafkajs. A message that did fail is in the dead-letter
+        // queue by now, so committing it means we don't re-process it forever.
+        await commitOffset(topic, partition, message.offset);
+        await heartbeat();
       },
     });
 
     logger.info(`Kafka consumer started, subscribed to: ${topics.join(', ')}`);
   } catch (error) {
     logger.error('Failed to start Kafka consumer:', error);
+    if (isRestart) scheduleRestart();
   }
 };
 
 export const stopKafkaConsumer = async (): Promise<void> => {
+  consumerWanted = false;
+  if (restartTimer) {
+    clearTimeout(restartTimer);
+    restartTimer = null;
+  }
   if (!consumer) return;
   try {
     await consumer.disconnect();

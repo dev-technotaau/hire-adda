@@ -20,6 +20,7 @@ import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
+import { EMAIL_IMAGE_PATH, proxyEmailImages } from '@/lib/email-html';
 import { cn } from '@/lib/utils';
 import { mailboxService } from '@/services/mailbox.service';
 import type { MailAddress, MailAttachmentMeta } from '@/types/email-mailbox';
@@ -134,7 +135,7 @@ export default function MailReader({
     }
   };
 
-  const srcDoc = `<!doctype html><html><head><base target="_blank"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:12px;overflow-wrap:anywhere}img{max-width:100%}a{color:#2563eb}</style></head><body>${detail.html ?? ''}</body></html>`;
+  const srcDoc = `<!doctype html><html><head><base target="_blank"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:12px;overflow-wrap:anywhere}img{max-width:100%}a{color:#2563eb}</style></head><body>${proxyEmailImages(detail.html ?? '', EMAIL_IMAGE_PATH.mailbox)}</body></html>`;
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg)]">

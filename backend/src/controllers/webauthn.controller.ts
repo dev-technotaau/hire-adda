@@ -1,7 +1,7 @@
-import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { webauthnService } from '../services/webauthn.service';
-import { generateTokens } from '../services/auth.service';
+import { generateTokens, getCurrentUser } from '../services/auth.service';
+import { finishMfaChallenge, startMfaChallenge } from '../services/mfa-challenge.service';
 import { verifyMfaToken } from '../services/mfa.service';
 
 import { AppError } from '../middleware/error';
@@ -12,7 +12,6 @@ import { trackEvent, getClientId } from '../services/analytics.service';
 import { setTokenCookies } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
 import prisma from '../config/prisma';
-import redis from '../config/redis';
 
 /**
  * Stable session ID for registration challenge matching: the signed-in user.
@@ -24,24 +23,6 @@ function getSessionId(req: Request): string {
   const user = (req as any).user;
   if (user?.id) return user.id;
   return req.ip || 'unknown';
-}
-
-const MFA_PENDING_TTL = 300; // 5 minutes
-/** Wrong codes allowed on one passkey sign-in before the passkey step must be redone. */
-const MFA_MAX_ATTEMPTS = 5;
-
-/**
- * Passkey sign-in on an account with MFA takes two calls. The first verifies
- * the passkey and returns a one-time token naming that user; the second sends
- * it back with the code. (Keying this by IP linked everyone together: every
- * request reaches the backend from the same internal address.)
- */
-function mfaPendingKey(mfaToken: string): string {
-  return `webauthn:mfa-pending:${mfaToken}`;
-}
-
-function mfaAttemptsKey(mfaToken: string): string {
-  return `webauthn:mfa-attempts:${mfaToken}`;
 }
 
 /**
@@ -153,39 +134,7 @@ export const verifyAuthentication = async (
 
     // Second call in the passkey + MFA flow
     if (mfaToken) {
-      const pendingUserId = await redis.get(mfaPendingKey(mfaToken));
-      if (!pendingUserId) {
-        throw new AppError(
-          'Your passkey sign-in expired. Sign in with your passkey again.',
-          401,
-          'MFA_SESSION_EXPIRED'
-        );
-      }
-      const pendingUser = await prisma.user.findUnique({ where: { id: pendingUserId } });
-      if (!pendingUser) {
-        throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-      }
-      if (!pendingUser.isActive || pendingUser.isSuspended) {
-        throw new AppError('Account is suspended or inactive', 403, 'ACCOUNT_SUSPENDED');
-      }
-      if (!(await verifyMfaToken(pendingUser.id, mfaCode))) {
-        const attempts = await redis.incr(mfaAttemptsKey(mfaToken));
-        if (attempts === 1) await redis.expire(mfaAttemptsKey(mfaToken), MFA_PENDING_TTL);
-        if (attempts >= MFA_MAX_ATTEMPTS) {
-          await redis.del(mfaPendingKey(mfaToken), mfaAttemptsKey(mfaToken));
-        }
-        throw new AppError('Invalid MFA code', 401, 'INVALID_MFA');
-      }
-      // One sign-in per token, even if the same code arrives twice at once.
-      if ((await redis.del(mfaPendingKey(mfaToken))) !== 1) {
-        throw new AppError(
-          'Your passkey sign-in expired. Sign in with your passkey again.',
-          401,
-          'MFA_SESSION_EXPIRED'
-        );
-      }
-      await redis.del(mfaAttemptsKey(mfaToken));
-      user = pendingUser;
+      user = await finishMfaChallenge(mfaToken, mfaCode, { countsTowardsLock: false });
     }
 
     // Otherwise verify the passkey itself
@@ -210,8 +159,7 @@ export const verifyAuthentication = async (
       if (mfaUser?.mfaEnabled) {
         if (!mfaCode) {
           // The second call sends this back with the code, skipping WebAuthn
-          const pendingToken = crypto.randomBytes(32).toString('base64url');
-          await redis.set(mfaPendingKey(pendingToken), webauthnUser.id, 'EX', MFA_PENDING_TTL);
+          const pendingToken = await startMfaChallenge(webauthnUser.id);
 
           res.status(200).json({
             status: 'success',
@@ -254,6 +202,10 @@ export const verifyAuthentication = async (
       },
     });
 
+    // The same details as GET /auth/me: the app keeps this as the signed-in user,
+    // and its admin pages go by mfaEnabled.
+    const account = await getCurrentUser(user.id);
+
     const tokens = await generateTokens(user, userAgent, ipAddress);
     runSignInChecks(user.id, req);
 
@@ -273,13 +225,7 @@ export const verifyAuthentication = async (
       status: 'success',
       message: 'Logged in with passkey',
       data: {
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          firstName: user.firstName,
-          lastName: user.lastName,
-        },
+        user: account,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
         sessionId: tokens.sessionId,

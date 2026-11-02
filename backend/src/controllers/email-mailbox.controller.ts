@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import * as accounts from '../services/email-account.service';
+import { fetchEmailImage } from '../services/email-image.service';
 import * as mailbox from '../services/email-mailbox.service';
 import { putBufferToR2 } from '../services/storage.service';
 
@@ -101,6 +102,15 @@ export const getMessage = wrap(async (req, res) => {
     req.query.peek !== 'true'
   );
   ok(res, detail);
+});
+
+/** An outside image from a received email, for the Inbox and the Mailbox alike. */
+export const getEmailImage = wrap(async (req, res) => {
+  const image = await fetchEmailImage(String(req.query.url ?? ''));
+  res.setHeader('Content-Type', image.contentType);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(image.body);
 });
 
 export const getAttachment = wrap(async (req, res) => {

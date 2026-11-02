@@ -1060,7 +1060,7 @@ External managed services the backend integrates with: Cloudflare R2 (S3-compati
 - starts the long-running IMAP poller `startEmailImapPoller()`,
 - runs a 30-second metrics loop that publishes `waiting`/`active`/`completed`/`failed` counts for 23 queues into the `bullmq_queue_*` Prometheus gauges.
 
-If lock renewal fails, the leader stops workers and Kafka consumers, flips to standby and resumes monitoring. On shutdown it releases the lock so the standby promotes immediately.
+If renewal says the lock is gone, or Redis hasn't answered for a whole TTL, the leader stops its renewal timer first, then stops Kafka consumers and workers side by side, giving each thing 20 seconds (`STOP_TIMEOUT_MS`), flips to standby and resumes monitoring. So a job that won't finish can't keep a consumer running. On 2 Nov 2026 a consumer ran for four hours without the lock, most likely because `stopKafka` was waiting behind a `stopWorkers` that never finished. Renewal starts before Kafka does, so a slow Kafka start can't let the lock lapse. On shutdown it releases the lock so the standby promotes immediately.
 
 ### 1.5 The Request Lifecycle, End to End
 
@@ -1414,7 +1414,7 @@ Producers emit ~60 fine-grained event types (`KafkaTopics` enum in `backend/src/
 | `ha.billing`       | 18 `billing.*` events — order created/paid/refunded, payment captured/failed, subscription activated/charged/cancelled/charged_failed, invoice issued, entitlement granted/consumed/expired, refund processed, fraud flagged, coupon redeemed, quote received, custom offer sent |
 | `ha.whatsapp`      | `whatsapp.message.inbound`, `whatsapp.contact.created`, `whatsapp.contact.opted_out`, `whatsapp.campaign.completed`                                                                                                                                                              |
 
-`backend/src/kafka/consumer.ts` subscribes to all consolidated topics with `fromBeginning: false`, de-duplicates by an idempotency key of `${topic}:${partition}:${message.offset}`, keeps an in-memory ring buffer feeding the super-admin Kafka event viewer (`KafkaEvent`), dispatches matching events to registered outbound webhooks, and pushes unprocessable messages to `hire-adda.dlq`. `backend/src/kafka/dlq-consumer.ts` reads that DLQ and persists each message as a `KafkaDlqMessage` row. Topics are provisioned with `make kafka-create-topics` (3 partitions each, replication factor 1; DLQ 1 partition).
+`backend/src/kafka/consumer.ts` subscribes to all consolidated topics with `fromBeginning: false`, de-duplicates by an idempotency key of `${topic}:${partition}:${message.offset}`, keeps an in-memory ring buffer feeding the super-admin Kafka event viewer (`KafkaEvent`), dispatches matching events to registered outbound webhooks, and pushes unprocessable messages to `hire-adda.dlq`. `backend/src/kafka/dlq-consumer.ts` reads that DLQ, persists each message as a `KafkaDlqMessage` row and alerts super-admins, at most once an hour for each kind of failure. Topics are provisioned with `make kafka-create-topics` (3 partitions each, replication factor 1; DLQ 1 partition).
 
 ### 1.11 Real-Time
 
@@ -3943,16 +3943,23 @@ and is invoked implicitly by every MFA-disable path.
 
 **Who it serves:** a candidate or employer who has lost their authenticator **and** their backup
 codes. Explicitly not available to `ADMIN`.
-**Journey:** on the login form's MFA step, _"Lost your device?"_ moves to the `mfa-recovery` step:
-request a code, receive it by email (and WhatsApp when verified), enter it, and land signed in with
-MFA switched off — with an explicit security email saying so.
+**Journey:** on the login form's MFA step, _"Can't access authenticator?"_ moves to the `mfa-recovery`
+step: enter the password and pass Turnstile, receive a code by email (and WhatsApp when verified),
+enter it, and land signed in with MFA switched off — with an explicit security email saying so.
+
+`authService.assertPassword(email, password)` runs first (`POST /auth/mfa/recovery/request`, through
+the BFF route `/api/auth/mfa-recovery/request`, behind `verifyTurnstile`). It is the same check as
+login: `401` for an unknown address or wrong password, `403` for a suspended or deactivated account,
+`423` when locked, and a wrong password counts towards the lock.
 
 `requestMfaRecovery(email)`:
 
-- Returns **silently** when the account does not exist or has MFA off — no enumeration.
+- Returns **silently** when the account has MFA off.
 - `role === 'ADMIN'` → `403 ADMIN_MFA_MANAGED` ("Admin MFA recovery is not available. Contact a Super
   Admin.").
 - `lockUntil > now` → `423 ACCOUNT_LOCKED`.
+- `passwordResetAt` under 24 hours old → `403 MFA_RECOVERY_HELD`: someone holding only the inbox
+  could otherwise reset the password and pass the check above.
 - Stores `mfaRecoveryToken: hashToken(otp)` with `mfaRecoveryExpires = now + OTP_EXPIRY_MINUTES`.
 - Sends the `mfaRecoveryOtp` email template and, when WhatsApp is verified, the
   `mfa_recovery_otp` WhatsApp template. Audits `MFA_RECOVERY_REQUESTED`.
@@ -4173,8 +4180,10 @@ WhatsApp `password_reset` template is additionally enqueued whenever WhatsApp is
 `POST /api/v1/auth/reset-password` accepts `{ token | otp, password, confirmPassword }` (the schema
 enforces the match). `resetPassword()` finds the user by `passwordResetToken: hashToken(code)` with a
 live expiry, applies `checkOtpAttempts`, re-runs `validatePasswordStrength`, checks HIBP (a breached
-password is logged, not blocked), hashes with bcrypt cost 12, clears the reset fields, **revokes every
-refresh token for the account**, resets the OTP attempt counter, and tracks GA4 `password_reset`.
+password is logged, not blocked), hashes with bcrypt cost 12, clears the reset fields and any pending
+MFA recovery code, stamps `passwordResetAt` (MFA recovery waits 24 hours after it), **revokes every
+refresh token for the account**, resets the OTP attempt counter, tracks GA4 `password_reset`, and
+sends the `notifyPasswordChanged` security alert.
 
 #### 3.16.3 Change password while signed in
 
@@ -13512,13 +13521,14 @@ router.use(enforcePermissionMap(EMAIL_PERMISSION_RULES, EMAIL_FALLBACK));
 Two upload middlewares and one send limiter guard the expensive routes:
 
 ```ts
-const upload     = multer({ storage: memoryStorage(), limits: { fileSize:  8 * 1024 * 1024 } }); // template images
+const upload = multer({ storage: memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } }); // template images
 const mailUpload = multer({ storage: memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } }); // mail attachments
 
 const emailSendLimiter = rateLimit({
-  windowMs: 60_000, max: 60,
+  windowMs: 60_000,
+  max: 60,
   keyGenerator: (req) => req.user?.id ?? 'anonymous',
-  store: new RedisStore({ prefix: 'rl:email-send:' , ... }),
+  store: createRedisStore('email-send'),
 });
 ```
 
@@ -20170,9 +20180,16 @@ done. Per message:
 5. Push `{ eventType, topic, key, timestamp }` to the admin event ring buffer.
 6. Extract W3C trace headers into a carrier and run the routing inside
    `withExtractedContext(carrier, 'kafka.process <eventType>', SpanKind.CONSUMER, …)`.
-7. Commit offset `(Number(message.offset) + 1)`, then `heartbeat()`.
-8. On any throw: publish to DLQ, then commit anyway — a poison message must not block the partition
+7. On any throw in the steps above: publish to DLQ — a poison message must not block the partition
    forever; it is now recorded in the DLQ for replay.
+8. Commit offset `(Number(message.offset) + 1)`, then `heartbeat()`. These sit outside that handling on
+   purpose: a refused commit or heartbeat isn't a failed message, it means this consumer has lost its
+   place in the group. The broker's answer goes up to kafkajs, unwrapped, because its retrier hides the
+   type kafkajs decides by. kafkajs rejoins, the message comes again and step 4 skips it. Treating this
+   as a failed message sent every message to the DLQ for four hours on 2 Nov 2026.
+
+A crash kafkajs won't restart from by itself is logged, and the consumer is started again after 30
+seconds, for as long as this pod is the leader.
 
 `routeByEventType(eventType, data)` fires three fan-out concerns unconditionally and in parallel, all
 fire-and-forget:
@@ -20246,8 +20263,12 @@ model KafkaDlqMessage {
 ```
 
 …and every `SUPER_ADMIN` receives an in-app notification: _"Kafka DLQ Alert — Failed message from
-`<topic>`: `<error, first 200 chars>`"_. The alert is fire-and-forget inside a void IIFE so a
-notification failure can't stall DLQ ingestion.
+`<topic>`: `<error, first 200 chars>`"_. At most once an hour for each topic and error, and for no more
+than 10 kinds an hour (`shouldAlert`: memory first, so a burst never reaches Redis, then a Redis key so a
+second pod doesn't repeat it); every message is still recorded. The alert passes `skipKafkaEvent`, so it
+publishes no `notification.sent`: an alert about Kafka must never put another message on Kafka, or a
+failure feeds itself (1.27 million notifications in four hours on 2 Nov 2026). The alert is
+fire-and-forget inside a void IIFE so a notification failure can't stall DLQ ingestion.
 
 #### Event store and replay — `backend/src/services/kafka-replay.service.ts`
 
@@ -20853,7 +20874,7 @@ A NetworkPolicy can't do this job, because the ingress itself must reach `backen
 
 ### 15.4 Rate limiting
 
-`middleware/rate-limit.ts` exports ten named limiters, all built on `express-rate-limit` with `rate-limit-redis`. Every limiter constructs its **own** `RedisStore` through `createRedisStore(prefix)` with a distinct key prefix — sharing a store instance across limiters raises `ERR_ERL_STORE_REUSE`, so the factory exists specifically to guarantee uniqueness. All ten set `standardHeaders: true` and `legacyHeaders: false`. The CORS config additionally exposes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` to browsers.
+`middleware/rate-limit.ts` exports ten named limiters, all built on `express-rate-limit` with `rate-limit-redis`. Every limiter constructs its **own** `RedisStore` through `createRedisStore(prefix)` with a distinct key prefix — sharing a store instance across limiters raises `ERR_ERL_STORE_REUSE`, so the factory exists specifically to guarantee uniqueness. Each store is wrapped in `ResilientLimiterStore` (`utils/resilient-limiter-store.ts`): when Redis refuses or hasn't answered in 2 seconds, the limiter counts in that pod's memory instead, so a full Redis can't fail requests and sign-in and MFA stay limited. With two pods a client can get up to twice its limit for that time. All ten set `standardHeaders: true` and `legacyHeaders: false`. The CORS config additionally exposes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` to browsers.
 
 | Export                | Redis prefix        | Window                                               | Max                                             | Applied to                                                                              |
 | --------------------- | ------------------- | ---------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -21950,7 +21971,7 @@ Hire Adda uses three distinct dead-letter mechanisms.
 
 **2. A database-backed retry sweep for payment webhooks.** Razorpay webhook events are persisted as `RazorpayWebhookEvent` rows before processing. When BullMQ's 5 attempts are exhausted the row lands in `status = FAILED`. The `webhook-retry-sweep` cron (every 5 minutes) then resurrects it — up to `MAX_TOTAL_ATTEMPTS = 10` combined attempts, `SWEEP_BATCH_SIZE = 50` rows per tick — and after the cap the row is left for manual super-admin replay. Details in §16.8.32.
 
-**3. A Kafka DLQ topic with alerting.** `backend/src/kafka/dlq-consumer.ts` (started by the leader alongside the workers) consumes topic `hire-adda.dlq` under group `hire-adda-dlq-group`, persists each failed message to the `KafkaDlqMessage` table (`originalTopic`, `partition`, `offset`, `originalValue`, `error`, `stack`, `timestamp`) and fires an in-app `Kafka DLQ Alert` notification to every `SUPER_ADMIN`.
+**3. A Kafka DLQ topic with alerting.** `backend/src/kafka/dlq-consumer.ts` (started by the leader alongside the workers) consumes topic `hire-adda.dlq` under group `hire-adda-dlq-group`, persists each failed message to the `KafkaDlqMessage` table (`originalTopic`, `partition`, `offset`, `originalValue`, `error`, `stack`, `timestamp`) and fires an in-app `Kafka DLQ Alert` notification to every `SUPER_ADMIN`, at most once an hour for each kind of failure.
 
 #### 16.4.4 Idempotent job IDs — `safeJobId()`
 

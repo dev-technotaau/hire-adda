@@ -1,12 +1,11 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
-import { RedisStore } from 'rate-limit-redis';
+import { createRedisStore } from '../middleware/rate-limit';
 import { z } from 'zod';
 import { ExternalApplyStatus } from '@prisma/client';
 import { optionalAuth, protect } from '../middleware/auth';
 import { verifyTurnstile } from '../middleware/turnstile';
 import { validate } from '../validators/validate';
-import { redis } from '../config/redis';
 import {
   externalJobSummary,
   listExternalApplications,
@@ -43,10 +42,7 @@ function limiter(prefix: string, windowMs: number, max: number) {
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    store: new RedisStore({
-      prefix: `rl:${prefix}:`,
-      sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
-    }),
+    store: createRedisStore(prefix),
     message: {
       success: false,
       error: { code: 'RATE_LIMIT', message: 'Too many requests, please try again later.' },

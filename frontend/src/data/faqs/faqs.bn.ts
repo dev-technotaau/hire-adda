@@ -84,7 +84,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'lost-mfa-device': {
     question: 'আমার authenticator device হারিয়ে গেছে — কীভাবে অ্যাকাউন্ট recover করব?',
     answer:
-      '2FA prompt-এ "Can\'t access authenticator?" → "Send Recovery Code" ক্লিক করুন। আমরা আপনার অ্যাকাউন্ট email-এ একটি 6-digit code পাঠাব। এটি লিখলে আপনার অ্যাকাউন্টে 2FA disable হয় এবং আপনি sign in করতে পারেন। অবিলম্বে 2FA পুনরায় enable করুন। আপনি প্রথমে 2FA enable করার সময় সংরক্ষিত backup codes-গুলির একটিও ব্যবহার করতে পারেন — প্রতিটি backup code একবার এবং শুধুমাত্র একবার কাজ করে।',
+      '2FA prompt-এ "Can\'t access authenticator?" → আপনার password লিখুন → "Send Recovery Code" ক্লিক করুন। আমরা আপনার অ্যাকাউন্ট email-এ একটি 6-digit code পাঠাব। এটি লিখলে আপনার অ্যাকাউন্টে 2FA disable হয় এবং আপনি sign in করতে পারেন। অবিলম্বে 2FA পুনরায় enable করুন। আপনার নিরাপত্তার জন্য, password reset করার পর 24 ঘণ্টা এটি পাওয়া যাবে না। আপনি প্রথমে 2FA enable করার সময় সংরক্ষিত backup codes-গুলির একটিও ব্যবহার করতে পারেন — প্রতিটি backup code একবার এবং শুধুমাত্র একবার কাজ করে।',
   },
   'data-privacy': {
     question: 'Hire Adda আমার ব্যক্তিগত ডেটা কীভাবে রক্ষা করে?',

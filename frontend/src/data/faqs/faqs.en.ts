@@ -176,7 +176,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['lost authenticator', 'lost phone', 'cannot 2fa', 'recovery code'],
     question: 'I lost my authenticator device — how do I recover my account?',
     answer:
-      'On the 2FA prompt, click "Can\'t access authenticator?" → "Send Recovery Code". We will email a 6-digit code to your account email. Entering it disables 2FA on your account so you can sign in. Re-enable 2FA immediately afterwards. You can also use one of the backup codes saved when you first enabled 2FA — each backup code works once and only once.',
+      'On the 2FA prompt, click "Can\'t access authenticator?" → enter your password → "Send Recovery Code". We will email a 6-digit code to your account email. Entering it disables 2FA on your account so you can sign in. Re-enable 2FA immediately afterwards. For your security, this isn\'t available for 24 hours after a password reset. You can also use one of the backup codes saved when you first enabled 2FA — each backup code works once and only once.',
   },
   {
     id: 'data-privacy',

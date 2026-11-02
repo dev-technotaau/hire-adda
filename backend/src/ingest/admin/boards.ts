@@ -16,6 +16,7 @@ import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { upsertDiscoveredBoard } from '../discovery/discover';
 import { normaliseSeedWebsite } from '../discovery/seed-website';
 import { approveBoard, pauseBoard, rejectBoard, resumeBoard } from '../notices/boards';
+import { FEW_RUNS } from '../queues';
 import { createRun } from '../scheduler/operations';
 import { ExternalCloseReason, purgeRecords } from '../persist/lifecycle';
 import { countsBy, csvList, pageArgs, paged, serialiseRun, tableSort } from './util';
@@ -374,7 +375,8 @@ export const boardActionSchema = z.object({
 export async function boardAction(
   id: string,
   input: z.infer<typeof boardActionSchema>,
-  actorId: string
+  actorId: string,
+  opts: { background?: boolean } = {}
 ) {
   switch (input.action) {
     case 'approve':
@@ -400,6 +402,7 @@ export async function boardAction(
         operation: IngestOperation.FETCH_NEW,
         trigger: IngestTrigger.MANUAL,
         triggeredBy: actorId,
+        background: opts.background,
       });
     }
     case 'purge': {
@@ -416,9 +419,10 @@ export const boardBulkSchema = boardActionSchema.extend({
 export async function bulkBoards(input: z.infer<typeof boardBulkSchema>, actorId: string) {
   let succeeded = 0;
   const failures: Array<{ id: string; error: string }> = [];
+  const background = input.ids.length > FEW_RUNS;
   for (const id of input.ids) {
     try {
-      await boardAction(id, input, actorId);
+      await boardAction(id, input, actorId, { background });
       succeeded++;
     } catch (err) {
       failures.push({ id, error: err instanceof Error ? err.message : String(err) });

@@ -38,8 +38,7 @@ spec:
         app: ingest-worker
         tier: app
       annotations:
-        # Feed downloads are scratch: never worth a Velero file-system backup. Heap
-        # snapshots hold whatever was in memory, secrets included: never backed up.
+        # Feed downloads and heap profiles are scratch: never worth a Velero file-system backup.
         backup.velero.io/backup-volumes-excludes: work,tmp,heap
     spec:
       serviceAccountName: backend-sa
@@ -78,18 +77,17 @@ spec:
             # `service` field in Loki and OpenSearch).
             - name: OTEL_SERVICE_NAME
               value: 'hire-adda-ingest-worker'
-            # The heap grows while the engine runs, about 27 MiB/h until Node dies,
-            # and nothing shows why yet. So when it nears its limit Node writes a
-            # snapshot to /heap, once per process start. The old space stays at the
-            # 512MB it had under the old 1Gi limit, so the crash comes about when it did
+            # The heap grows while the engine runs, until Node dies, and nothing shows
+            # why yet. The old space stays at the 512MB it had under the old 1Gi limit
             # (V8 adds a larger new space under this limit: 608MiB in all, not 560).
+            # No --heapsnapshot-near-heap-limit: a snapshot takes about 7x the heap in
+            # extra memory, and the kernel killed the worker partway through one.
             - name: NODE_OPTIONS
-              value: '--max-old-space-size=512 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/heap'
-            - name: INGEST_HEAP_SNAPSHOT_DIR
+              value: '--max-old-space-size=512'
+            # A record of what holds the heap instead (utils/heap-profile.ts).
+            - name: INGEST_HEAP_PROFILE_DIR
               value: /heap
-          # Writing a snapshot takes about twice the heap again (Node's docs), which
-          # the limit has to allow or the kernel kills the process halfway through.
-          # It is only used then: the request stays put, and limits reserve nothing.
+          # The heap limit above comes first; the request stays put, and limits reserve nothing.
           resources:
             requests:
               memory: '384Mi'
@@ -135,12 +133,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
-        # Survives a container restart, not a new pod (a deploy): read a snapshot
-        # before the next one. The worker keeps the newest as it starts, so the
-        # most it holds is that one and the next, at up to ~2.6x the heap each.
+        # Survives a container restart, not a new pod (a deploy): read a profile
+        # before the next one. Each is small, and the worker keeps the last few.
         - name: heap
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 256Mi
       imagePullSecrets:
         - name: ghcr-credentials
       # Workers finish their current jobs on SIGTERM (up to 60 s).

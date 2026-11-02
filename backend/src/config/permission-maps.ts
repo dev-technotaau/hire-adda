@@ -166,6 +166,7 @@ export const WHATSAPP_FALLBACK = 'whatsapp.inbox.view';
 export const EMAIL_PERMISSION_RULES: PermissionRule[] = [
   // ── Webmail (entirely separate from the campaign system) ──
   { method: 'GET', path: '/mailbox/accounts', permission: 'email.mailbox.view' },
+  { method: 'GET', path: '/mailbox/image', permission: 'email.mailbox.view' },
   { method: 'POST', path: '/mailbox/accounts', permission: 'email.mailbox.accounts' },
   { method: 'POST', path: '/mailbox/accounts/test', permission: 'email.mailbox.accounts' },
   { method: 'PUT', path: '/mailbox/accounts/:id', permission: 'email.mailbox.accounts' },

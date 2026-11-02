@@ -7,9 +7,8 @@ import {
 } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { RedisStore } from 'rate-limit-redis';
+import { createRedisStore } from '../middleware/rate-limit';
 import { z } from 'zod';
-import { redis } from '../config/redis';
 import { optionalAuth } from '../middleware/auth';
 import { verifyTurnstile } from '../middleware/turnstile';
 import { AppError } from '../middleware/error';
@@ -48,10 +47,7 @@ function limiter(prefix: string, windowMs: number, max: number) {
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    store: new RedisStore({
-      prefix: `rl:${prefix}:`,
-      sendCommand: (...args: string[]) => redis.call(args[0], ...args.slice(1)) as Promise<number>,
-    }),
+    store: createRedisStore(prefix),
     message: {
       success: false,
       error: { code: 'RATE_LIMIT', message: 'Too many requests, please try again later.' },

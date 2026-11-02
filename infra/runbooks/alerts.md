@@ -79,6 +79,15 @@ safe to clear: the pods read the
 backend again and carry on. Without Redis the frontend keeps a cache per pod,
 as before.
 
+A full Redis refuses writes (`OOM command not allowed`; the policy is
+`noeviction`). Rate limits carry on in each pod's memory, so requests still get
+answered, but queues, caches and the duplicate-message checks are refused until
+there is room. `--bigkeys` and `--memkeys` walk every key, so on a busy Redis
+check `DBSIZE` first and sample with `--scan | head -1000`. Pass the password
+through `REDISCLI_AUTH`, never `-a`, which shows it in the process list. On
+2 Nov 2026 `idempotency:ha.notifications:*` (kept a day) and `bull:in-app-queue`
+filled it during a dead-letter loop.
+
 ### OpenSearchDown
 
 An OpenSearch container is not ready. Search degrades, and logs stop reaching
@@ -113,8 +122,9 @@ A Node.js pod has used over 70% of its V8 heap for 10 minutes. Next comes
 about 87% in October 2026. In the short term, restart the pod or raise its heap:
 `--max-old-space-size` in `NODE_OPTIONS` where the manifest sets it (the frontend,
 the ingest worker), otherwise its memory limit, which the heap limit follows. Then
-find the leak with a heap snapshot. The ingest worker writes its own; see
-[the engine's runbook](../EXTERNAL-JOBS-RUNBOOK.md#heap-snapshots).
+find the leak. A heap snapshot needs about 7x the heap in extra memory, so check the
+pod's limit and the node's free memory first. The ingest worker keeps a lighter
+profile by itself; see [the engine's runbook](../EXTERNAL-JOBS-RUNBOOK.md#heap-profile).
 
 ### HighMemoryUsage
 
@@ -124,6 +134,17 @@ Kubernetes / Compute Resources dashboards). Raise the limit in its manifest,
 not by hand.
 
 ## Kafka
+
+### "Kafka DLQ Alert" notifications
+
+Not a Prometheus alert: the in-app notification super-admins get when a message
+reaches the dead-letter topic. It comes at most once an hour for each topic and
+error, and for at most 10 kinds an hour, so its count says nothing about how
+many failed. Every message is recorded: see the dead-letter list on `/super-admin`.
+
+`Kafka commit refused on …, rejoining the group` in the leader's log is normal
+around a rebalance and doesn't reach the dead-letter topic. If it keeps repeating,
+the consumer can't stay in the group: see KafkaBrokerDown and the node's health.
 
 ### KafkaBrokerDown
 
@@ -281,7 +302,10 @@ worth a ticket: find the routes with errors.
 ### SLOBudgetExhausted
 
 The 28-day error budget is used up. Freeze risky releases until it recovers,
-and review the incidents that consumed it on the SLO dashboard.
+and review the incidents that consumed it on the SLO dashboard. It can stay on
+for up to 28 days after an incident ends, until the bad period leaves the
+window. It doesn't page, and it isn't a sign of a new problem: the burn-rate
+alerts are the ones that show that.
 
 ### SLOLatencyDegraded
 

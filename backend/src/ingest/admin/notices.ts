@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import {
   CompanyClaimStatus,
   CompanyOrigin,
+  EmployerNoticeEventType,
   EmployerNoticeStatus,
   JobBoardStatus,
   OptOutRequestStatus,
@@ -78,6 +79,14 @@ function noticeBoardWhere(f: z.infer<typeof noticeFilterSchema>): Prisma.JobSour
   return where;
 }
 
+/** The latest bounce event of a notice: why it bounced. */
+const WHY_IT_BOUNCED = {
+  where: { type: EmployerNoticeEventType.BOUNCED },
+  orderBy: { createdAt: 'desc' },
+  take: 1,
+  select: { reason: true },
+} satisfies Prisma.EmployerNotice$eventsArgs;
+
 export async function listNotices(f: z.infer<typeof noticeFilterSchema>) {
   const p = pageArgs(f);
   const where = noticeBoardWhere(f);
@@ -107,6 +116,7 @@ export async function listNotices(f: z.infer<typeof noticeFilterSchema>) {
           where: { status: { not: EmployerNoticeStatus.SUPERSEDED } },
           orderBy: { createdAt: 'desc' },
           take: 1,
+          include: { events: WHY_IT_BOUNCED },
         },
       },
     }),
@@ -124,7 +134,12 @@ export async function listNotices(f: z.infer<typeof noticeFilterSchema>) {
   ]);
   return {
     ...paged(
-      boards.map(({ notices, ...b }) => ({ ...b, notice: notices[0] ?? null })),
+      boards.map(({ notices, ...b }) => {
+        const [latest] = notices;
+        if (!latest) return { ...b, notice: null };
+        const { events, ...notice } = latest;
+        return { ...b, notice: { ...notice, bounceReason: events[0]?.reason ?? null } };
+      }),
       total,
       p
     ),
@@ -296,6 +311,7 @@ const EXPORT_COLUMNS = [
   'sentAt',
   'deliveredAt',
   'bouncedAt',
+  'bounceReason',
   'noticePeriodEndsAt',
   'optedOutAt',
   'consentedAt',
@@ -313,6 +329,7 @@ export async function exportNotices(f: z.infer<typeof noticeFilterSchema>, forma
         where: { status: { not: EmployerNoticeStatus.SUPERSEDED } },
         orderBy: { createdAt: 'desc' },
         take: 1,
+        include: { events: WHY_IT_BOUNCED },
       },
     },
   });
@@ -332,6 +349,7 @@ export async function exportNotices(f: z.infer<typeof noticeFilterSchema>, forma
       sentAt: iso(n?.sentAt),
       deliveredAt: iso(n?.deliveredAt),
       bouncedAt: iso(n?.bouncedAt),
+      bounceReason: n?.events[0]?.reason ?? '',
       noticePeriodEndsAt: iso(b.noticePeriodEndsAt),
       optedOutAt: iso(b.optedOutAt),
       consentedAt: iso(b.consentAt),

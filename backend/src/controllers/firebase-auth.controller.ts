@@ -2,7 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { auth } from '../config/firebase';
 import prisma from '../config/prisma';
 import { AppError } from '../middleware/error';
-import { generateTokens } from '../services/auth.service';
+import { generateTokens, getCurrentUser } from '../services/auth.service';
+import { startMfaChallenge } from '../services/mfa-challenge.service';
 
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -21,6 +22,7 @@ const getClientInfo = (req: Request) => ({
 /**
  * POST /api/v1/auth/firebase-login
  * Accepts a Firebase ID token, verifies it, finds or creates the user, and returns JWT tokens.
+ * An account with MFA gets `requireMfa` and a token for POST /auth/mfa/challenge instead.
  */
 export const firebaseLogin = async (
   req: Request,
@@ -39,19 +41,32 @@ export const firebaseLogin = async (
     }
 
     // Verify the Firebase ID token
-    const decodedToken = await auth.verifyIdToken(idToken);
+    let decodedToken;
+    try {
+      decodedToken = await auth.verifyIdToken(idToken);
+    } catch {
+      throw new AppError('Invalid or expired sign-in token', 401, 'INVALID_FIREBASE_TOKEN');
+    }
 
     if (!decodedToken.email) {
       throw new AppError('Firebase account must have an email address', 400);
     }
 
+    // Anyone can put any address on a Firebase account they create, so an address
+    // Firebase hasn't verified says nothing about who this is.
+    if (!decodedToken.email_verified) {
+      throw new AppError(
+        'Verify your email address with your sign-in provider first.',
+        403,
+        'PROVIDER_EMAIL_NOT_VERIFIED'
+      );
+    }
+
+    const email = decodedToken.email.toLowerCase();
     const { userAgent, ipAddress } = getClientInfo(req);
 
     // Find existing user or create a new one
-    let user = await prisma.user.findUnique({
-      where: { email: decodedToken.email },
-      include: { companyProfile: { select: { logo: true, coverImage: true, companyName: true } } },
-    });
+    let user = await prisma.user.findUnique({ where: { email } });
 
     let isNewUser = false;
 
@@ -61,16 +76,13 @@ export const firebaseLogin = async (
 
       user = await prisma.user.create({
         data: {
-          email: decodedToken.email,
+          email,
           firstName: decodedToken.name?.split(' ')[0] || null,
           lastName: decodedToken.name?.split(' ').slice(1).join(' ') || null,
           avatar: decodedToken.picture || null,
           role: userRole,
-          isEmailVerified: decodedToken.email_verified || false,
+          isEmailVerified: true,
           googleId: decodedToken.uid,
-        },
-        include: {
-          companyProfile: { select: { logo: true, coverImage: true, companyName: true } },
         },
       });
 
@@ -88,6 +100,31 @@ export const firebaseLogin = async (
         params: { method: 'firebase', role: user.role },
       }).catch(() => {});
     } else {
+      if (!user.isActive || user.isSuspended) {
+        throw new AppError('Account is suspended or inactive', 403, 'ACCOUNT_SUSPENDED');
+      }
+
+      // On an account with MFA nothing is signed in, or changed, until the code checks out.
+      if (user.mfaEnabled) {
+        const mfaToken = await startMfaChallenge(user.id);
+        res.status(200).json({
+          status: 'success',
+          message: 'MFA required',
+          data: {
+            requireMfa: true,
+            mfaToken,
+            user: {
+              id: user.id,
+              email: user.email,
+              role: user.role,
+              firstName: user.firstName,
+              lastName: user.lastName,
+            },
+          },
+        });
+        return;
+      }
+
       // Update last login
       await prisma.user.update({
         where: { id: user.id },
@@ -109,6 +146,9 @@ export const firebaseLogin = async (
       );
     }
 
+    // The same details as GET /auth/me: the app keeps this as the signed-in user.
+    const account = await getCurrentUser(user.id);
+
     // Generate JWT tokens (session created inside generateTokens)
     const tokens = await generateTokens(user, userAgent, ipAddress);
     // A new account's first device is remembered, not announced
@@ -121,15 +161,7 @@ export const firebaseLogin = async (
       status: 'success',
       message: isNewUser ? 'Account created and logged in via Firebase' : 'Logged in via Firebase',
       data: {
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          avatar: user.avatar,
-          companyProfile: user.companyProfile,
-        },
+        user: account,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
         sessionId: tokens.sessionId,

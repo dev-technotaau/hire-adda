@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import crypto from 'crypto';
 import * as authController from '../controllers/auth.controller';
 import * as firebaseAuthController from '../controllers/firebase-auth.controller';
 import { validate } from '../validators/validate';
@@ -32,6 +31,7 @@ import {
   resendEmailVerificationSchema,
   firebaseLoginSchema,
   giveConsentSchema,
+  mfaChallengeSchema,
   mfaRegenerateBackupSchema,
   mfaRecoveryRequestSchema,
   mfaRecoveryVerifySchema,
@@ -247,6 +247,7 @@ router.get('/mfa/backup-codes/count', protect, authController.mfaBackupCodeCount
 router.post(
   '/mfa/recovery/request',
   authLimiter,
+  verifyTurnstile,
   validate(mfaRecoveryRequestSchema),
   authController.mfaRecoveryRequest
 );
@@ -255,6 +256,14 @@ router.post(
   authLimiter,
   validate(mfaRecoveryVerifySchema),
   authController.mfaRecoveryVerify
+);
+
+// The second step of a sign-in through Google, LinkedIn or Firebase, on an account with MFA
+router.post(
+  '/mfa/challenge',
+  mfaLimiter,
+  validate(mfaChallengeSchema),
+  authController.completeMfaChallenge
 );
 
 router.post('/verify-mobile', validate(verifyMobileSchema), authController.verifyMobile);
@@ -350,31 +359,35 @@ function pickOAuthRole(input: unknown): OAuthRole {
   return 'CANDIDATE';
 }
 
+// `state` carries the role hint and the anti-forgery value. An object, not a string:
+// passport-oauth2 then hands it to the state store (config/oauth-state.ts), which adds
+// the value and checks it on the way back.
+const withRole = (role: OAuthRole) =>
+  ({ state: { role } }) as unknown as passport.AuthenticateOptions;
+
 // Google (pass ?role=EMPLOYER to register accordingly).
-// `state` doubles as the OAuth-spec CSRF guard plus the role hint —
-// passport echoes it back to the callback unchanged.
 router.get('/google', (req, res, next) => {
   const role = pickOAuthRole(req.query.role);
-  passport.authenticate('google', { scope: ['profile', 'email'], state: role })(req, res, next);
+  passport.authenticate('google', { scope: ['profile', 'email'], ...withRole(role) })(
+    req,
+    res,
+    next
+  );
 });
 router.get(
   '/google/callback',
-  passport.authenticate('google', { failureRedirect: '/login', session: false }),
+  authController.providerCallback('google'),
   authController.socialCallback
 );
 
-// LinkedIn — encode role into a `<ROLE>:<nonce>` state so first-time
-// signups via LinkedIn respect ?role=… the same way Google does. The
-// random nonce preserves CSRF protection.
+// LinkedIn (pass ?role=EMPLOYER to register accordingly).
 router.get('/linkedin', (req, res, next) => {
   const role = pickOAuthRole(req.query.role);
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const state = `${role}:${nonce}`;
-  passport.authenticate('linkedin', { state })(req, res, next);
+  passport.authenticate('linkedin', withRole(role))(req, res, next);
 });
 router.get(
   '/linkedin/callback',
-  passport.authenticate('linkedin', { failureRedirect: '/login', session: false }),
+  authController.providerCallback('linkedin'),
   authController.socialCallback
 );
 

@@ -1,14 +1,13 @@
-import fs from 'fs';
 import http from 'http';
-import path from 'path';
 import client from 'prom-client';
 import type { Worker } from 'bullmq';
 import { initTelemetry } from './config/telemetry';
 import logger from './config/logger';
 import { prisma } from './config/prisma';
 import { redis } from './config/redis';
-import { acquireLock, releaseLock } from './utils/distributed-lock';
+import { acquireLock, releaseLock, renewLock } from './utils/distributed-lock';
 import { ensureDefaultMetrics } from './utils/default-metrics';
+import { startHeapProfile } from './utils/heap-profile';
 import { instrumentWorkers } from './utils/queue-metrics';
 
 /**
@@ -31,29 +30,6 @@ const INSTANCE_LOCK = 'lock:ingest-worker:instance';
 let workers: Worker[] = [];
 let ready = false;
 let shuttingDown = false;
-
-/**
- * Node writes a heap snapshot as the heap nears its limit (NODE_OPTIONS in the
- * manifest), so each crash leaves one, over a gigabyte for a full heap, and going
- * over the volume's size limit gets the pod evicted. Keep the newest, and say so.
- */
-function pruneHeapSnapshots(): void {
-  const dir = process.env.INGEST_HEAP_SNAPSHOT_DIR;
-  if (!dir) return;
-  try {
-    const snapshots = fs
-      .readdirSync(dir)
-      .filter((name) => name.endsWith('.heapsnapshot'))
-      .map((name) => ({ name, at: fs.statSync(path.join(dir, name)).mtimeMs }))
-      .sort((a, b) => b.at - a.at);
-    for (const { name } of snapshots.slice(1)) fs.rmSync(path.join(dir, name), { force: true });
-    if (snapshots[0]) {
-      logger.warn(`Heap snapshot from an earlier crash: ${path.join(dir, snapshots[0].name)}`);
-    }
-  } catch (err) {
-    logger.warn(`Couldn't check ${dir} (${err instanceof Error ? err.message : err})`);
-  }
-}
 
 async function waitForMigration(): Promise<void> {
   for (let attempt = 1; ; attempt++) {
@@ -97,7 +73,9 @@ function startMetricsServer(): http.Server {
 
 async function main(): Promise<void> {
   initTelemetry();
-  pruneHeapSnapshots();
+  if (process.env.INGEST_HEAP_PROFILE_DIR) {
+    await startHeapProfile(process.env.INGEST_HEAP_PROFILE_DIR);
+  }
   const server = startMetricsServer();
   redis.on('end', () => {
     logger.error('Ingest worker: Redis connection ended; exiting so the pod restarts');
@@ -112,8 +90,18 @@ async function main(): Promise<void> {
     lock = await acquireLock(INSTANCE_LOCK, 60);
     if (!lock) await new Promise((resolve) => setTimeout(resolve, 15_000));
   }
+  // renewLock and acquireLock never reject, and renewLock only renews a lock that is still
+  // ours. A plain SET here was refused when Redis filled up, and the unhandled refusal killed
+  // the process (31 restarts on 2 Nov 2026).
+  const keepLock = async (held: string): Promise<void> => {
+    if (await renewLock(INSTANCE_LOCK, held, 60)) return;
+    // A freeze longer than the lock's minute lets it lapse: take it back if it's free.
+    const again = await acquireLock(INSTANCE_LOCK, 60);
+    if (again) lock = again;
+    else logger.warn('Ingest worker: could not renew its instance lock');
+  };
   const renew = setInterval(() => {
-    if (lock) void redis.set(INSTANCE_LOCK, lock, 'EX', 60, 'XX');
+    if (lock) void keepLock(lock);
   }, 20_000);
 
   // The engine reads its feature flags (enableJobIngestion) from Firebase
@@ -160,6 +148,14 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 }
+
+// As in the API (server.ts): one failed fire-and-forget call must not take down the
+// long runs in flight. Without this, Node exits on any unhandled rejection.
+process.on('unhandledRejection', (reason: unknown) => {
+  logger.error('Ingest worker: unhandled rejection', {
+    err: reason instanceof Error ? reason.stack : reason,
+  });
+});
 
 main().catch((err) => {
   logger.error('Ingest worker failed to start', { err: err instanceof Error ? err.stack : err });

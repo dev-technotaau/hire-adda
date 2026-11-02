@@ -1,10 +1,15 @@
 import type { Request, Response, NextFunction } from 'express';
+import passport from 'passport';
 import * as authService from '../services/auth.service';
 import * as mfaService from '../services/mfa.service';
+import { finishMfaChallenge, startMfaChallenge } from '../services/mfa-challenge.service';
 import { AppError } from '../middleware/error';
 import prisma from '../config/prisma';
 import { env } from '../config/env';
+import logger from '../config/logger';
 import { auth as firebaseAuth } from '../config/firebase';
+import { publishEvent } from '../kafka/producer';
+import { KafkaTopics } from '../kafka/topics';
 import { setTokenCookies, clearTokenCookies, COOKIE_NAMES } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
 
@@ -485,7 +490,9 @@ export const mfaRecoveryRequest = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { email } = req.body;
+    const { email, password } = req.body;
+    // The code turns MFA off and signs in, so an inbox alone mustn't be able to ask for it.
+    await authService.assertPassword(email, password);
     await mfaService.requestMfaRecovery(email);
     res.status(200).json({
       status: 'success',
@@ -640,6 +647,29 @@ export const resendChangeMobileOtp = async (
 // ===============================
 // Social Auth Callbacks
 // ===============================
+/**
+ * A provider's redirect back (Google, LinkedIn). When it doesn't end in a sign-in,
+ * refused by config/passport.ts or cancelled at the provider, the app's callback
+ * page says why, rather than a bare error on this host.
+ */
+export const providerCallback =
+  (provider: 'google' | 'linkedin') =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    const finished = (err: unknown, user?: Express.User | false | null, info?: unknown): void => {
+      if (user && !err) {
+        req.user = user;
+        next();
+        return;
+      }
+      if (err) {
+        logger.warn(`${provider} sign-in failed: ${err instanceof Error ? err.message : err}`);
+      }
+      const reason = (info as { reason?: string } | undefined)?.reason ?? 'signin_failed';
+      res.redirect(`${env.FRONTEND_URL}/auth/callback#error=${encodeURIComponent(reason)}`);
+    };
+    passport.authenticate(provider, { session: false }, finished)(req, res, next);
+  };
+
 export const socialCallback = async (
   req: Request,
   res: Response,
@@ -651,6 +681,14 @@ export const socialCallback = async (
     if (!user) {
       // Should be handled by passport, but safe fallback
       res.redirect(`${env.FRONTEND_URL}/login?error=auth_failed`);
+      return;
+    }
+
+    // On an account with MFA nothing is signed in until the code checks out: the
+    // app's callback page asks for it, and sends it to completeMfaChallenge.
+    if (user.mfaEnabled) {
+      const mfaToken = await startMfaChallenge(user.id);
+      res.redirect(`${env.FRONTEND_URL}/auth/callback#mfa_token=${encodeURIComponent(mfaToken)}`);
       return;
     }
 
@@ -674,6 +712,55 @@ export const socialCallback = async (
     // to set first-party httpOnly cookies, then clears the hash immediately.
     const fragment = `access_token=${encodeURIComponent(accessToken)}&refresh_token=${encodeURIComponent(refreshToken)}&session_id=${encodeURIComponent(sessionId)}`;
     res.redirect(`${env.FRONTEND_URL}/auth/callback#${fragment}`);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ===============================
+// Second step of a provider sign-in
+// ===============================
+export const completeMfaChallenge = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { mfaToken, mfaCode } = req.body;
+    const user = await finishMfaChallenge(mfaToken, mfaCode, { countsTowardsLock: true });
+    const { userAgent, ipAddress } = getClientInfo(req);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        lastLoginAt: new Date(),
+        lastLoginIp: ipAddress,
+        loginAttempts: 0,
+        lockUntil: null,
+      },
+    });
+    const account = await authService.getCurrentUser(user.id);
+
+    const tokens = await authService.generateTokens(user, userAgent, ipAddress);
+    runSignInChecks(user.id, req);
+    setTokenCookies(res, tokens.accessToken, tokens.refreshToken, true, tokens.sessionId);
+
+    publishEvent(KafkaTopics.USER_LOGIN, user.id, {
+      userId: user.id,
+      email: user.email,
+      method: 'provider-mfa',
+    });
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Signed in',
+      data: {
+        user: account,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        sessionId: tokens.sessionId,
+      },
+    });
   } catch (error) {
     next(error);
   }

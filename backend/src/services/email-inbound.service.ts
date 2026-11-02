@@ -172,7 +172,7 @@ export async function ingestInbound(
   } catch (e) {
     logger.warn(`Inbound effect (${kind}) failed for ${messageId}: ${(e as Error).message}`);
   }
-  await routeExternalJobsMail(email, kind, dsn?.status ?? null).catch((e) =>
+  await routeExternalJobsMail(email, kind).catch((e) =>
     logger.warn(`External jobs inbound handling failed for ${messageId}: ${(e as Error).message}`)
   );
 
@@ -261,22 +261,18 @@ function recipientsOf(email: InboundEmail): Set<string> {
 }
 
 /**
- * Mail for the external jobs engine: a bounce of an employer notice (it
- * carries X-HA-Notice), and messages to the takedown mailbox (To, Cc or Bcc),
- * which become takedown requests with a 3-hour SLA (free-routes §3.7, §3.11).
+ * Mail for the external jobs engine: a bounce of an employer notice (most reach
+ * the sending account instead: jobs/email-imap.poller.ts), and messages to the
+ * takedown mailbox (To, Cc or Bcc), which become takedown requests with a 3-hour
+ * SLA (free-routes §3.7, §3.11).
  */
-async function routeExternalJobsMail(
-  email: InboundEmail,
-  kind: InboundKind,
-  dsnStatus: string | null
-): Promise<void> {
+async function routeExternalJobsMail(email: InboundEmail, kind: InboundKind): Promise<void> {
   if (kind === 'bounce') {
-    const noticeId = email.raw.match(
-      /X-HA-Notice:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
-    )?.[1];
-    if (noticeId) {
-      const { recordNoticeBounce } = await import('../ingest/notices/notices');
-      await recordNoticeBounce(noticeId, dsnStatus);
+    const { readBounceReport } = await import('../ingest/notices/bounce-report');
+    const report = readBounceReport(email.raw);
+    if (report) {
+      const { recordBounceReport } = await import('../ingest/notices/notices');
+      await recordBounceReport(report);
     }
     return;
   }
@@ -568,11 +564,14 @@ function matchKeyword(hay: string, kw: string, type: string): boolean {
   }
 }
 
-/** Minimal server-side scrub of hostile inbound HTML before storage. */
+/**
+ * Minimal server-side scrub of hostile inbound HTML before storage. Style blocks
+ * stay: much of an email's design is in them, and it is only ever shown in a
+ * sandboxed frame (components/super-admin/email/EmailHtmlFrame.tsx).
+ */
 function sanitizeInboundHtml(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
     .replace(/ on[a-z]+\s*=\s*"[^"]*"/gi, '')
     .replace(/ on[a-z]+\s*=\s*'[^']*'/gi, '')

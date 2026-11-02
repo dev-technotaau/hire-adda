@@ -28,6 +28,7 @@ import { sourcePolicyPatchSchema } from '../policy/source-policy';
 import { fieldPolicyPatchSchema } from '../policy/field-policy';
 import { getGlobalSettings } from '../policy/global-settings';
 import { decryptCredentials, loadSource, policiesFor } from '../runner/context';
+import { FEW_RUNS } from '../queues';
 import { createRun, ensureOperations } from '../scheduler/operations';
 import {
   activateSource,
@@ -527,6 +528,8 @@ export async function runSource(
     dryRun?: boolean;
     itemLimit?: number | null;
     backfill?: boolean;
+    /** Part of a bulk action, so nobody is waiting for these runs. */
+    background?: boolean;
   },
   actorId: string
 ) {
@@ -552,8 +555,10 @@ export async function runSource(
         'NO_BOARDS'
       );
     }
+    const targets = boards.slice(0, 500);
+    const background = args.background || targets.length > FEW_RUNS;
     const runIds: string[] = [];
-    for (const b of boards.slice(0, 500)) {
+    for (const b of targets) {
       const { runId } = await createRun({
         sourceId: id,
         boardId: b.id,
@@ -562,6 +567,7 @@ export async function runSource(
         dryRun: args.dryRun,
         itemLimit: args.itemLimit ?? null,
         triggeredBy: actorId,
+        background,
       });
       runIds.push(runId);
     }
@@ -575,6 +581,7 @@ export async function runSource(
     dryRun: args.dryRun,
     itemLimit: args.itemLimit ?? null,
     triggeredBy: actorId,
+    background: args.background,
   });
   return { runIds: [runId], duplicate };
 }
@@ -637,7 +644,7 @@ export async function activateReadySources(actorId: string) {
         activated.push(ref);
       } else {
         await markForActivation(source.id, actorId);
-        await runSource(source.id, { dryRun: true }, actorId);
+        await runSource(source.id, { dryRun: true, background: true }, actorId);
         dryRunsStarted.push(ref);
       }
     } catch (err) {

@@ -1774,14 +1774,16 @@ Five distinct paths create an account, and they differ in what is proven at crea
 | :------------------------------- | :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------- |
 | Self-registration                | Job seekers and employers | Nothing at first; the email address is proven by the six-digit code, which also performs the first sign-in                                |
 | Google sign-in                   | Job seekers and employers | The email address, proven by Google; the account is created on first sign-in and marked verified                                          |
-| LinkedIn sign-in                 | Job seekers and employers | The same, proven by LinkedIn                                                                                                              |
-| Firebase sign-in                 | Job seekers and employers | The email address, proven by Firebase; the account is created on first use and reports back whether it was newly created                  |
+| LinkedIn sign-in                 | Job seekers and employers | The email address, which LinkedIn must have verified; the account is created on first sign-in and marked verified                         |
+| Firebase sign-in                 | Job seekers and employers | The email address, which Firebase must have verified; the account is created on first use and reports back if new                         |
 | Provisioned by staff             | Job seekers and employers | Created by an administrator holding the account-creation permission; the request is refused outright if it tries to create staff          |
 | Created by a super-administrator | Administrators            | The only route to a staff account; the password meets the same policy as self-registration and the address must still be verified by code |
 
 Social sign-in accepts a role hint on the way out to the provider and echoes it back, but that hint is checked against a strict list of two values on return. Anything unexpected produces a job-seeker account. It is impossible to obtain a staff account through a social login by manipulating that value.
 
 The tokens produced by a social sign-in are handed back in the part of a web address that browsers never transmit to any server and that never appears in a referrer header, then immediately exchanged for secure browser cookies and erased.
+
+A social sign-in does not get round two-factor authentication. On an account that has it on, nothing is signed in or changed until the code is entered on the return page, and wrong codes count towards the account lock as they do with a password.
 
 ### 2.9 How the audiences are kept apart
 
@@ -1832,7 +1834,7 @@ Some capabilities are not audience-specific. Every account on the platform, from
 | Authenticator app                         | Six-digit codes from any standard authenticator, with a ±30-second tolerance. The secret is encrypted at rest                                                                                                                                                    |
 | Backup codes                              | Ten single-use codes issued at set-up, regenerable at any time. Each is consumed the moment it is used, and the remaining count is shown so people can regenerate before running out                                                                             |
 | Trusted devices                           | Optionally skip the second factor on a device for thirty days. Turning two-factor off deletes every trusted device on the account, so no bypass is left behind                                                                                                   |
-| Recovery                                  | Job seekers and employers who lose both their authenticator and their backup codes can recover by a code sent to email and WhatsApp, which signs them in with two-factor switched off and an explicit security email saying so. Not available to staff           |
+| Recovery                                  | Those who lose both their authenticator and their backup codes can recover with their password and a code sent to email and WhatsApp, which signs them in with two-factor off and an explicit security email saying so. Not for administrators                   |
 | Active sessions                           | See every device signed into the account with its browser, network address and last-seen time, with the current one marked. Revoke any one, or all of the others in a single action                                                                              |
 | Sign out everywhere                       | Revoke every session and every stored credential in one action, with a confirmation sent by email and by WhatsApp                                                                                                                                                |
 | New device alerts                         | An email naming the browser, operating system and approximate location the first time an account is used from an unfamiliar device                                                                                                                               |
@@ -16927,7 +16929,7 @@ A user who cannot sign in enters either their email address or their mobile numb
 
 The response to a forgotten-password request is always the same: "If an account exists, we have sent a password reset OTP." It says the same thing whether the address is registered or not. This is deliberate. A page that answered "no such account" would be a free tool for confirming which email addresses hold Hire Adda accounts, which is the first step of a targeted attack.
 
-Entering the code with a new password completes the reset. The new password is put through the same strength and breach checks as a new registration, and — critically — every existing sign-in on the account is revoked at that moment. If an attacker was already inside the account when the real owner reset the password, they are ejected immediately rather than at the natural expiry of their session.
+Entering the code with a new password completes the reset. The new password is put through the same strength and breach checks as a new registration, and — critically — every existing sign-in on the account is revoked at that moment. If an attacker was already inside the account when the real owner reset the password, they are ejected immediately rather than at the natural expiry of their session. The owner is told on every channel they have, as with any password change, and two-factor recovery waits twenty-four hours.
 
 #### Changing a password while signed in
 
@@ -17076,11 +17078,13 @@ Both enabling and disabling send notifications on two channels: a security email
 
 #### Recovery when the phone is lost
 
-A user who has lost their authenticator app and their backup codes is not stranded. On the two-factor step of the sign-in form there is a "Lost your device?" link, which requests a recovery code delivered to their email address, and to WhatsApp as well when that number is verified. Entering the recovery code signs them in with two-factor switched off, and sends an explicit security email stating that two-factor has been disabled on their account.
+A user who has lost their authenticator app and their backup codes is not stranded. On the two-factor step of the sign-in form there is a "Can't access authenticator?" link, which asks for the account password and then sends a recovery code to their email address, and to WhatsApp as well when that number is verified. Entering the recovery code signs them in with two-factor switched off, and sends an explicit security email stating that two-factor has been disabled on their account.
 
-Three protections keep that from becoming a back door:
+Five protections keep that from becoming a back door:
 
-- The request returns silently for accounts that do not exist or do not have two-factor enabled — no enumeration.
+- No code is sent without the account password, checked exactly as at sign-in: the same bot check, and wrong passwords count towards the same lockout. An inbox alone cannot start a recovery.
+- A password reset holds recovery for twenty-four hours and cancels any code already sent. Someone holding only the inbox could otherwise set a new password and pass the check above; the hold gives the real owner time to see the alert that a reset sends.
+- An unknown address and a wrong password get the same answer, and an account without two-factor is simply sent nothing — no enumeration.
 - A wrong recovery code counts against the same five-attempt lockout as a wrong password, so recovery codes cannot be guessed.
 - Recovery is **refused outright for administrators**. An administrator who has lost their device must go to a super-administrator. Self-service recovery would let anyone holding a hijacked administrator inbox strip the second factor from a staff account.
 
@@ -17122,17 +17126,19 @@ Suspended and deactivated accounts are refused at the passkey path exactly as th
 
 Hire Adda supports federated sign-in for candidates and employers. The user picks their role before being sent to the provider, and that role choice travels through the round trip and is validated against a fixed list when it comes back — so a tampered redirect cannot mint an administrator account.
 
-| Provider | What it gives the user                                              | Notes                                                                                  |
-| -------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Google   | One-click sign-up and sign-in with a Google account                 | Email address and profile picture imported; the address is treated as already verified |
-| LinkedIn | One-click sign-up and sign-in with a LinkedIn account               | Email address and basic profile imported; address treated as verified                  |
-| Firebase | Google sign-in through Firebase for the mobile and web app surfaces | Creates the account on first use; existing accounts are matched by email address       |
+| Provider | What it gives the user                                              | Notes                                                                               |
+| -------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Google   | One-click sign-up and sign-in with a Google account                 | Email address and profile picture imported; Google must say the address is verified |
+| LinkedIn | One-click sign-up and sign-in with a LinkedIn account               | Email address and basic profile imported; LinkedIn must say the address is verified |
+| Firebase | Google sign-in through Firebase for the mobile and web app surfaces | Firebase must have verified the address; creates the account, or finds it by email  |
 
 Both Google and LinkedIn are configured only when their credentials are present. An installation without them simply has no such button, rather than a button that leads to an error.
 
-Two details are worth naming because they are the parts that usually go wrong elsewhere. First, the LinkedIn round trip carries a random value alongside the role, preserving the cross-site request forgery protection that a bare role string would have thrown away. Second, when the provider returns the user to Hire Adda, the freshly minted credentials are passed in the part of the web address that browsers never transmit to a server and never place in a referrer header — so the credentials cannot leak into a third party's server logs. The receiving page immediately hands them to the site's own server, which converts them to browser-only cookies, and clears the address bar.
+Two details are worth naming because they are the parts that usually go wrong elsewhere. First, every round trip carries a random value alongside the role, which is also held in a cookie only that browser has, and the return is refused unless the two match. So nobody can send a visitor a link that signs them in to someone else's account. Second, when the provider returns the user to Hire Adda, the freshly minted credentials are passed in the part of the web address that browsers never transmit to a server and never place in a referrer header — so the credentials cannot leak into a third party's server logs. The receiving page immediately hands them to the site's own server, which converts them to browser-only cookies, and clears the address bar.
 
-A returning social sign-in updates the linked account rather than creating a duplicate: accounts are matched on the email address, lower-cased, so the same person signing in with Google today and a password tomorrow is one account, not two.
+A returning social sign-in updates the linked account rather than creating a duplicate: accounts are matched on the email address, lower-cased, so the same person signing in with Google today and a password tomorrow is one account, not two. That match only counts when the provider says it has verified the address; otherwise the sign-in is refused.
+
+None of the three gets round two-factor authentication: on an account that has it on, nothing is signed in or changed until the code is entered, and wrong codes count towards the account lock as they do with a password. A suspended or deactivated account is refused.
 
 ---
 
@@ -17334,7 +17340,7 @@ This chapter describes the defences that answer those threats. They are layered 
 | Entitlement and quota gates      | Consumption of paid capability without paying                                  | On every metered action                             |
 | Idempotency and signature checks | Double charges and forged payment callbacks                                    | On money-creating requests and provider webhooks    |
 
-Every layer is designed to be independently useful. If Cloudflare is bypassed, the application firewall still runs. If Redis — which backs the burst blocker and the rate limits — has a problem, the request is allowed through rather than the platform going dark, because a caching outage must not become an availability outage. The controls that protect money, by contrast, are built the other way round: if the bot-verification service cannot be reached in production, the request is refused.
+Every layer is designed to be independently useful. If Cloudflare is bypassed, the application firewall still runs. If Redis — which backs the burst blocker and the rate limits — has a problem, the burst blocker lets the request through and the rate limits carry on counting in each server's own memory, rather than the platform going dark, because a caching outage must not become an availability outage. The controls that protect money, by contrast, are built the other way round: if the bot-verification service cannot be reached in production, the request is refused.
 
 ---
 
@@ -18018,7 +18024,7 @@ Nothing here is decorative. Every badge on the platform is backed by a record �
 | Email verification         | Every self-registered candidate and employer | The person controls the inbox they signed up with       | Six-digit code emailed at registration; typing it back completes signup and signs the user in |
 | Mobile verification        | Candidates and employers                     | The person controls the phone number on file            | Six-digit code by SMS, entered back into the platform                                         |
 | WhatsApp verification      | Candidates and employers                     | The person controls a WhatsApp-reachable number         | Six-digit code by WhatsApp, on the mobile number or a separate one                            |
-| Social sign-in             | Candidates and employers                     | The email is already proven by Google or LinkedIn       | Accounts created through Google, LinkedIn or Firebase are marked email-verified on creation   |
+| Social sign-in             | Candidates and employers                     | The provider must have verified the email               | Accounts created through Google, LinkedIn or Firebase are marked email-verified on creation   |
 | Business verification      | Employers                                    | The company is a registered legal entity                | Uploaded GST certificate or identity document, reviewed by a Hire Adda administrator          |
 | Employment verification    | Candidates                                   | A claimed past job is real                              | A named referee at the previous employer confirms or denies it by email link                  |
 | Verified badge (candidate) | Candidates on Premium                        | The candidate has paid for and holds a verified profile | Granted by the Candidate Premium plan                                                         |
@@ -18803,7 +18809,7 @@ The platform is built to degrade rather than to stop.
 - **Starting up.** Over a hundred subsystems are probed at boot and each is recorded as connected, ready, disabled, not configured or failed. A missing optional service does not prevent the platform from starting. The database connection is retried three times with two-second gaps to absorb a managed database waking up.
 - **Optional services.** Every Google and Firebase integration checks that it is configured before it is called and returns nothing if it is not. Analytics, presence and matching failures are swallowed deliberately, because none of them should be able to fail a user's action.
 - **Transient faults.** Dropped database connections are retried automatically. Failed background jobs are retried three times by default, five for payments and invoices, with widening gaps. Failed webhook deliveries to integrators are re-queued every five minutes.
-- **Unprocessable events.** Anything the event consumer cannot handle is recorded in a dead-letter store, visible in the super-admin console and replayable once fixed.
+- **Unprocessable events.** Anything the event consumer cannot handle is recorded in a dead-letter store, visible in the super-admin console and replayable once fixed. Super-admins are alerted at most once an hour for each kind of failure, so a burst of failures can never become a burst of notifications.
 - **Expired sessions.** An expired access token is refreshed silently. A user is only sent back to the login page when the refresh itself is genuinely rejected, and even then only from a protected page.
 - **Planned downtime.** Maintenance mode is a switch, not a deployment. It returns a clear maintenance response, the website raises a banner explaining it with an estimated return time, and admins plus anyone holding the bypass key can still use the platform to verify the fix.
 - **Network loss on the visitor's side.** The service worker serves the last known page, or a proper offline page, instead of a browser error.
@@ -20890,8 +20896,8 @@ The consumer subscribes to all six channels and — importantly — **advances i
 4. Checks whether this exact message has already been processed and short-circuits a redelivery. **Every event is acted on once, even when the broker delivers it twice** — nobody gets two welcome emails.
 5. Records it in the admin live event viewer.
 6. Re-enters the distributed trace and runs the routing.
-7. Acknowledges and reports itself alive.
-8. On any failure at all, sends the message to the dead-letter channel and acknowledges anyway — because a single poison message must never block every subsequent event behind it. It is now recorded for replay instead of stalling the queue.
+7. On any failure in the steps above, sends the message to the dead-letter channel — because a single poison message must never block every subsequent event behind it. It is now recorded for replay instead of stalling the queue.
+8. Acknowledges and reports itself alive. If the broker refuses the acknowledgement, the message didn't fail: this server has lost its place among the stream's readers. Nothing goes to the dead-letter channel; the server rejoins, the message arrives again and step 4 skips it.
 
 Three fan-out concerns run in parallel on every event: webhook delivery to subscribing customers, warehouse streaming, and live counter increments. Then the specific handler runs.
 
