@@ -235,8 +235,8 @@ export default function ClusterPage() {
               {
                 id: 'copy',
                 header: 'Copy',
-                value: (m) => m.title,
-                searchText: (m) => [m.companyName, m.city].filter(Boolean).join(' '),
+                value: (m) => m.displayTitle ?? m.title,
+                searchText: (m) => [m.title, m.companyName, m.city].filter(Boolean).join(' '),
                 headerClassName: T.th,
                 cellClassName: `${T.td} max-w-sm`,
                 cell: (m) => (
@@ -245,8 +245,16 @@ export default function ClusterPage() {
                       {m.canonical && (
                         <Crown className="h-4 w-4 shrink-0 text-amber-500" aria-label="Canonical" />
                       )}
-                      <Link href={R.XJ_RECORD(m.id)} className={T.link}>
-                        {m.title}
+                      <Link
+                        href={R.XJ_RECORD(m.id)}
+                        className={T.link}
+                        title={
+                          m.displayTitle && m.displayTitle !== m.title
+                            ? `Source title: ${m.title}`
+                            : undefined
+                        }
+                      >
+                        {m.displayTitle ?? m.title}
                       </Link>
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">

@@ -17,8 +17,8 @@ import {
   jobPostingListSchema,
   webPageSchema,
   jobPostingSchema,
-  employmentTypeFor,
 } from '@/lib/json-ld';
+import { jobPostingInputFor } from '@/lib/job-posting-markup';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 
 const LISTING_PAGE_SIZE = 20;
@@ -32,9 +32,9 @@ import {
 } from '@/lib/job-slug-resolver';
 import { curatedHref } from '@/lib/curated-href';
 import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchJobLandings, relatedLandings } from '@/lib/job-landings';
 import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
-import { jobPostedAt } from '@/lib/utils';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import type { ExternalJobInfo } from '@/types/job';
 
@@ -262,19 +262,9 @@ export default async function JobsCatchAllPage({
   if (match.kind === 'detail') {
     const data = await fetchJobBySlug(match.fullSlug);
     if (!data?.job) notFound();
-    const external = data.job.external ?? null;
-    const employer = data.job.company?.companyName;
-    // JobPosting markup: every native job; a job from another source only
-    // when its SEO mode is INDEX_MARKUP and it isn't soft-hidden. Never with
-    // Hire Adda standing in for an employer we can't name.
-    const withJobPosting =
-      Boolean(employer) &&
-      (!external || (external.seoMode === 'INDEX_MARKUP' && !external.softHidden));
-    const remote = data.job.workMode === 'REMOTE' || Boolean(data.job.isRemote);
-    const employmentType =
-      external && external.jobTypeKnown === false
-        ? undefined
-        : (employmentTypeFor(data.job.type) ?? 'FULL_TIME');
+    // JobPosting markup (lib/job-posting-markup.ts): every native job; a job
+    // from another source only when its page shows the whole posting.
+    const posting = jobPostingInputFor(data.job, `/jobs/${match.fullSlug}`);
     const jsonLd = graph(
       // Speakable on the detail page → voice answer query is "tell me about
       // <job title> at <company>". Read H1 + intro + the job-summary card.
@@ -287,66 +277,7 @@ export default async function JobsCatchAllPage({
             : undefined) ?? `Apply for ${data.job.title} on Hire Adda`,
         speakableCssSelectors: ['h1', '[data-speakable]'],
       }),
-      ...(withJobPosting
-        ? [
-            jobPostingSchema({
-              url: `/jobs/${match.fullSlug}`,
-              title: data.job.title,
-              description: data.job.description ?? '',
-              // When it was posted (at its source for an external job) —
-              // Google for Jobs ranks and labels by this.
-              datePosted: jobPostedAt(data.job),
-              // The real deadline; for a job from another source, else the
-              // longest its source lets it stay listed (always set).
-              validThrough:
-                data.job.applicationDeadline ??
-                data.job.expiresAt ??
-                external?.validThrough ??
-                undefined,
-              employmentType,
-              hiringOrganization: {
-                name: employer!,
-                url: data.job.company?.slug ? `/companies/${data.job.company.slug}` : undefined,
-                logo: data.job.company?.logo ?? undefined,
-                sameAs: data.job.company?.website ? [data.job.company.website] : undefined,
-              },
-              jobLocation: {
-                addressLocality: data.job.location,
-                addressRegion: data.job.region ?? undefined,
-                addressCountry: 'IN',
-              },
-              ...(remote
-                ? {
-                    jobLocationType: 'TELECOMMUTE' as const,
-                    applicantLocationRequirements: [{ name: 'India' }],
-                  }
-                : {}),
-              baseSalary:
-                data.job.salaryMin && data.job.salaryMax
-                  ? {
-                      currency: data.job.currency ?? 'INR',
-                      min: Number(data.job.salaryMin),
-                      max: Number(data.job.salaryMax),
-                      unitText:
-                        data.job.salaryType === 'MONTHLY'
-                          ? 'MONTH'
-                          : data.job.salaryType === 'HOURLY'
-                            ? 'HOUR'
-                            : 'YEAR',
-                    }
-                  : undefined,
-              // Applied to on the employer's site, not here.
-              ...(external
-                ? {
-                    directApply: false,
-                    ...(external.identifier
-                      ? { identifier: { name: employer!, value: external.identifier } }
-                      : {}),
-                  }
-                : {}),
-            }),
-          ]
-        : []),
+      ...(posting ? [jobPostingSchema(posting)] : []),
       // Standalone Organization payload for the hiring company —
       // §8.2 of the master plan calls for both JobPosting (with inline
       // hiringOrganization) AND a top-level Organization so Google
@@ -385,11 +316,14 @@ export default async function JobsCatchAllPage({
 
   // Concurrent fetch — top 10 results for ItemList JSON-LD + total
   // count for pagination prev/next link tags.
-  const [topJobs, faqs, total] = await Promise.all([
+  const [topJobs, faqs, total, landings] = await Promise.all([
     fetchTopJobsForPreset(preset, 10),
     Promise.resolve(getPublicJobsFaqs('en', 6)),
     fetchTotalForPreset(preset),
+    fetchJobLandings(),
   ]);
+  // The same role in other cities, other roles here: only pages worth indexing.
+  const related = relatedLandings(match, landings, canonical);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prevHref =
     pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
@@ -485,6 +419,34 @@ export default async function JobsCatchAllPage({
                   </li>
                 ))}
             </ul>
+          </div>
+        </nav>
+      )}
+
+      {/* ── Related searches ──
+          Links to the landing pages next to this one (lib/job-landings.ts), so
+          every page in the sitemap is also reached from the site. Server-rendered
+          and outside <Suspense> for the same reason as the list above. */}
+      {related.length > 0 && (
+        <nav aria-label="Related job searches" className="border-t border-[var(--border)] bg-white">
+          <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+            {related.map((group) => (
+              <div key={group.heading}>
+                <h2 className="text-lg font-semibold text-[var(--text)]">{group.heading}</h2>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {group.links.map((link) => (
+                    <li key={link.href}>
+                      <Link
+                        href={link.href}
+                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </nav>
       )}

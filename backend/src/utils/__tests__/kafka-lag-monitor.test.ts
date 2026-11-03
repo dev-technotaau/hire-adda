@@ -17,11 +17,15 @@ import { getConsumerGroupMembers, getConsumerLag } from '../kafka-lag-monitor';
 const CACHE_TTL_MS = 10_000;
 
 describe('kafka lag monitor', () => {
+  // Fake timers restart from the real clock in each test, which would put a test back inside
+  // the cache the last one filled (it lives in the module). So time only moves on.
+  let clock = Date.now();
+
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    // Past the cache of whichever test ran before.
-    jest.setSystemTime(Date.now() + CACHE_TTL_MS * 100);
+    clock += CACHE_TTL_MS * 2;
+    jest.setSystemTime(clock);
   });
 
   afterEach(() => jest.useRealTimers());

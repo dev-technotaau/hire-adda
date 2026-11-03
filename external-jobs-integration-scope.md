@@ -1477,7 +1477,7 @@ Each source has an attribution template, with a live preview of both the card an
 
 **Quality gate.** Each job's effective `seoMode` is computed from the source's mode and three checks:
 
-- the description must be at least `minDescriptionCharsForIndex` long (default 600 characters);
+- the description must be at least `minDescriptionCharsForIndex` long (default 600 characters; 0 since free-routes D34, 3 Nov 2026);
 - the job must not be `SNIPPET_ONLY` or `FEE_MENTIONED`, and must have a resolved company;
 - the job's quality score must meet a minimum.
 
@@ -1672,6 +1672,11 @@ This applies before anything is stored, indexed, logged or excerpted (L14).
 | Salary       | Optional. Never a predicted salary (Adzuna `salary_is_predicted`, C)                                   | Optional                                               |
 | Scam score   | Below 60                                                                                               | Below 30                                               |
 | HTML         | Sanitised to an allow-list. Scripts, iframes and inline handlers stripped. Truncated at 50k characters | Same                                                   |
+
+**Changed by the owner on 3 Nov 2026** (free-routes D33, D34):
+
+- **Location:** a job in India with no city or state is admitted as "India" (office codes, the title and the description's "Location:" line are read first).
+- **Description:** an employer's own job is admitted and made indexable whatever its description's length. Aggregators and staffing feeds keep the 200-character minimum. A job with no description is indexed without JobPosting markup.
 
 ---
 

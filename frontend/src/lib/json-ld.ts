@@ -603,18 +603,46 @@ export function employmentTypeFor(jobType: string | null | undefined): Employmen
 
 interface MoneyRange {
   currency: string; // ISO 4217 — 'INR'
-  min: number;
-  max: number;
+  /** A range when both are given; one figure is a single value. */
+  min?: number;
+  max?: number;
   /** 'YEAR' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR' */
   unitText?: 'YEAR' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR';
 }
 
-interface JobLocation {
-  addressLocality: string;
+export interface JobLocation {
+  /** Left out when only the state is known. */
+  addressLocality?: string;
   addressRegion?: string;
   postalCode?: string;
   streetAddress?: string;
   addressCountry: string;
+}
+
+/** Google's words for a level of education (JobPosting `credentialCategory`). */
+export type CredentialCategory =
+  | 'high school'
+  | 'associate degree'
+  | 'bachelor degree'
+  | 'professional certificate'
+  | 'postgraduate degree';
+
+/** Our education levels in Google's words: 10th and 12th are school, a diploma an associate degree. */
+const CREDENTIAL_OF: Record<string, CredentialCategory> = {
+  TENTH: 'high school',
+  TWELFTH: 'high school',
+  DIPLOMA: 'associate degree',
+  BACHELORS: 'bachelor degree',
+  MASTERS: 'postgraduate degree',
+  PHD: 'postgraduate degree',
+  POST_DOCTORAL: 'postgraduate degree',
+};
+
+/** A job's education level as Google's `credentialCategory`, or undefined when it has none. */
+export function credentialCategoryFor(
+  level: string | null | undefined,
+): CredentialCategory | undefined {
+  return level ? CREDENTIAL_OF[level] : undefined;
 }
 
 export interface JobPostingInput {
@@ -636,14 +664,18 @@ export interface JobPostingInput {
   qualifications?: string;
   responsibilities?: string;
   skills?: string[];
-  experienceRequirements?: string;
-  educationRequirements?: string;
+  /** Months of experience asked for (0: none), the form Google reads; text is passed as is. */
+  experienceRequirements?: string | { monthsOfExperience: number };
+  /** The education asked for, the form Google reads; text is passed as is. */
+  educationRequirements?: string | { credentialCategory: CredentialCategory };
   /** Google wants `directApply: true` for "Apply on publisher" button. */
   directApply?: boolean;
   identifier?: { name: string; value: string };
   industry?: string;
   occupationalCategory?: string; // ONET-SOC code if known
   workHours?: string;
+  /** How many people the employer is hiring. */
+  totalJobOpenings?: number;
   datePostedToGoogleJobs?: string;
 }
 
@@ -666,6 +698,7 @@ export function jobPostingSchema(input: JobPostingInput): JsonLd {
     : input.jobLocation
       ? [input.jobLocation]
       : [];
+  const salary = salaryValue(input.baseSalary);
 
   return {
     '@context': 'https://schema.org',
@@ -708,27 +741,32 @@ export function jobPostingSchema(input: JobPostingInput): JsonLd {
         }
       : {}),
     ...(input.jobLocationType ? { jobLocationType: input.jobLocationType } : {}),
-    ...(input.baseSalary
-      ? {
-          baseSalary: {
-            '@type': 'MonetaryAmount',
-            currency: input.baseSalary.currency,
-            value: {
-              '@type': 'QuantitativeValue',
-              minValue: input.baseSalary.min,
-              maxValue: input.baseSalary.max,
-              unitText: input.baseSalary.unitText || 'YEAR',
-            },
-          },
-        }
-      : {}),
+    ...(salary ? { baseSalary: salary } : {}),
     ...(input.qualifications ? { qualifications: input.qualifications } : {}),
     ...(input.responsibilities ? { responsibilities: input.responsibilities } : {}),
-    ...(input.skills ? { skills: input.skills.join(', ') } : {}),
-    ...(input.experienceRequirements
-      ? { experienceRequirements: input.experienceRequirements }
+    ...(input.skills && input.skills.length > 0 ? { skills: input.skills.join(', ') } : {}),
+    ...(input.experienceRequirements !== undefined
+      ? {
+          experienceRequirements:
+            typeof input.experienceRequirements === 'string'
+              ? input.experienceRequirements
+              : {
+                  '@type': 'OccupationalExperienceRequirements',
+                  monthsOfExperience: input.experienceRequirements.monthsOfExperience,
+                },
+        }
       : {}),
-    ...(input.educationRequirements ? { educationRequirements: input.educationRequirements } : {}),
+    ...(input.educationRequirements
+      ? {
+          educationRequirements:
+            typeof input.educationRequirements === 'string'
+              ? input.educationRequirements
+              : {
+                  '@type': 'EducationalOccupationalCredential',
+                  credentialCategory: input.educationRequirements.credentialCategory,
+                },
+        }
+      : {}),
     ...(input.directApply !== undefined ? { directApply: input.directApply } : {}),
     ...(input.identifier
       ? {
@@ -742,6 +780,26 @@ export function jobPostingSchema(input: JobPostingInput): JsonLd {
     ...(input.industry ? { industry: input.industry } : {}),
     ...(input.occupationalCategory ? { occupationalCategory: input.occupationalCategory } : {}),
     ...(input.workHours ? { workHours: input.workHours } : {}),
+    ...(input.totalJobOpenings && input.totalJobOpenings > 0
+      ? { totalJobOpenings: input.totalJobOpenings }
+      : {}),
+  };
+}
+
+/** A salary as Google reads it: a range, or one figure as a single value. */
+function salaryValue(salary: MoneyRange | undefined): JsonLd | undefined {
+  if (!salary) return undefined;
+  const { min, max } = salary;
+  const unitText = salary.unitText || 'YEAR';
+  const range = min !== undefined && max !== undefined && max > min;
+  const single = min ?? max;
+  if (!range && single === undefined) return undefined;
+  return {
+    '@type': 'MonetaryAmount',
+    currency: salary.currency,
+    value: range
+      ? { '@type': 'QuantitativeValue', minValue: min, maxValue: max, unitText }
+      : { '@type': 'QuantitativeValue', value: single, unitText },
   };
 }
 
@@ -1142,6 +1200,41 @@ export function aggregateRatingSchema(input: {
     itemReviewed: { '@type': input.itemType, name: input.itemName },
     ratingValue: input.ratingValue,
     reviewCount: input.reviewCount,
+    bestRating: input.bestRating ?? 5,
+    worstRating: input.worstRating ?? 1,
+  };
+}
+
+/**
+ * An employer's rating from its employees' reviews: the type Google reads for
+ * the employer rating it shows beside that employer's jobs. Linked to the
+ * company page's Organization by its `@id`. Only with real reviews.
+ *
+ * @see https://developers.google.com/search/docs/appearance/structured-data/employer-rating
+ */
+export function employerAggregateRatingSchema(input: {
+  employerName: string;
+  /** The company's page here, whose Organization this rates. */
+  companyUrl: string;
+  /** The employer's own website. */
+  website?: string;
+  ratingValue: number;
+  ratingCount: number;
+  bestRating?: number;
+  worstRating?: number;
+}): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'EmployerAggregateRating',
+    itemReviewed: {
+      '@type': 'Organization',
+      '@id': `${abs(input.companyUrl)}#organization`,
+      name: input.employerName,
+      ...(input.website ? { sameAs: input.website } : {}),
+    },
+    ratingValue: Math.round(input.ratingValue * 10) / 10,
+    ratingCount: input.ratingCount,
+    reviewCount: input.ratingCount,
     bestRating: input.bestRating ?? 5,
     worstRating: input.worstRating ?? 1,
   };

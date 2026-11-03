@@ -56,8 +56,8 @@ export interface ShardMap {
 export const STANDALONE_SITEMAP_PATHS: ReadonlyArray<string> = ['/sitemap-news.xml'];
 
 /**
- * Pull a public-API total count via the public listing endpoint. Used
- * to derive jobsShardCount / companiesShardCount.
+ * The total a sitemap feed will list. Used to derive jobsShardCount /
+ * companiesShardCount.
  */
 export async function fetchPublicCount(path: string): Promise<number> {
   const apiBase =
@@ -65,8 +65,7 @@ export async function fetchPublicCount(path: string): Promise<number> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
-    // The real total: a guest's is capped at 30, which would plan one shard
-    // however many jobs there are (lib/server-api.ts).
+    // Server renders only (lib/server-api.ts).
     const res = await fetch(`${apiBase}${path}?limit=1&page=1`, {
       headers: serverRenderHeaders(),
       next: { revalidate: 600 },
@@ -107,8 +106,8 @@ export async function getShardMap(): Promise<ShardMap> {
     return shardMapCache.map;
   }
   const [jobsTotal, companiesTotal] = await Promise.all([
-    fetchPublicCount('/public/jobs'),
-    fetchPublicCount('/public/companies'),
+    fetchPublicCount('/public/sitemap/jobs'),
+    fetchPublicCount('/public/sitemap/companies'),
   ]);
   const jobsShardCount = Math.max(1, Math.ceil(jobsTotal / SHARD_PAGE_SIZE));
   const companiesShardBase = JOBS_SHARD_BASE + jobsShardCount;

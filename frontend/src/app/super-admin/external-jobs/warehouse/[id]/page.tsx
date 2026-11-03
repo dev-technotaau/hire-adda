@@ -143,7 +143,7 @@ export default function RecordPage() {
     <XjPage
       title={
         <span className="flex flex-wrap items-center gap-3">
-          {r.title} <StatusBadge value={r.state} />
+          {r.displayTitle ?? r.title} <StatusBadge value={r.state} />
         </span>
       }
       description={
@@ -155,6 +155,12 @@ export default function RecordPage() {
           </Link>
           {r.board ? ` / ${r.board.displayName ?? r.board.boardKey}` : ''} ·{' '}
           <span className="font-mono">{r.externalId}</span> · version {r.version}
+          {/* What the source sent, when the title is shown differently. */}
+          {r.displayTitle && r.displayTitle !== r.title && (
+            <span className="mt-1 block text-xs">
+              Source title: <span className="font-mono">{r.title}</span>
+            </span>
+          )}
         </span>
       }
       permission={PERM.EXTERNAL_JOBS_WAREHOUSE_VIEW}
@@ -475,8 +481,9 @@ export default function RecordPage() {
                     <Link
                       href={R.XJ_RECORD(m.id)}
                       className={m.id === r.id ? 'font-semibold' : 'hover:underline'}
+                      title={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
                     >
-                      {m.title}
+                      {m.displayTitle ?? m.title}
                     </Link>
                     <span className="text-xs text-[var(--text-muted)]">{m.source.key}</span>
                   </li>

@@ -193,7 +193,22 @@ const HUBS: Record<string, string> = {
   rohtak: 'Rohtak',
   manesar: 'Manesar',
   'navi-mumbai': 'Navi Mumbai',
+  // Localities and a misspelling employers' careers systems use
+  sarjapur: 'Bengaluru',
+  juinagar: 'Navi Mumbai',
+  guhwathi: 'Guwahati',
 };
+
+/**
+ * Towns the gazetteer (data/indian-cities, shared with sign-up forms) lacks
+ * that employers' careers systems name, as "Town, State": industrial towns and
+ * another spelling of one it has ("Kancheepuram").
+ */
+export const EXTRA_INDIA_TOWNS = [
+  'Kanchipuram, Tamil Nadu',
+  'Padappai, Tamil Nadu',
+  'Ranjangaon, Maharashtra',
+];
 
 /**
  * Other countries (and cities that share a name or a state with Indian ones:
@@ -234,7 +249,16 @@ const LEADING_COUNTRY_CODES = new Set(
 const US_ONLY_STATE_CODES = new Set([...US_STATE_CODES].filter((c) => !INDIAN_STATE_CODES.has(c)));
 
 /** Whole-segment town names that are also common elsewhere or common words. */
-const AMBIGUOUS_TOWNS = new Set(['salem', 'kota', 'una', 'ara', 'mau', 'dhar', 'pali', 'sur']);
+export const AMBIGUOUS_TOWNS = new Set([
+  'salem',
+  'kota',
+  'una',
+  'ara',
+  'mau',
+  'dhar',
+  'pali',
+  'sur',
+]);
 
 const STATE_RE = new RegExp(`\\b(${STATES.map(escapeRe).join('|')})\\b`);
 const HUB_RE = new RegExp(
@@ -246,9 +270,9 @@ const HUB_RE = new RegExp(
 // "City, State" entries only: the list also holds work arrangements ("Remote",
 // "Hybrid", "Overseas") for the profile forms, which say nothing about India.
 const TOWNS = new Set(
-  INDIAN_CITIES.filter((entry) => entry.includes(',')).map((entry) =>
-    normalise(entry.split(',')[0] ?? '')
-  )
+  [...INDIAN_CITIES, ...EXTRA_INDIA_TOWNS]
+    .filter((entry) => entry.includes(','))
+    .map((entry) => normalise(entry.split(',')[0] ?? ''))
 );
 
 function escapeRe(s: string): string {

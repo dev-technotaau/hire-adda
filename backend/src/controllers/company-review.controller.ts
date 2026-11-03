@@ -317,30 +317,14 @@ export const companiesWithReviewsSitemap = async (
   next: NextFunction
 ) => {
   try {
-    const { prisma } = await import('../config/prisma');
+    // Every company whose reviews page search engines may index, reviews or
+    // not (owner decision, 3 Nov 2026); the address keeps its old name.
+    const { listCompanyReviewPagesForSitemap } =
+      await import('../services/public-companies.service');
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
     const limit = Math.min(intOr(req.query.limit, 50_000), 50_000);
-    const rows = await prisma.companyReviewAggregate.findMany({
-      where: { totalReviews: { gt: 0 } },
-      orderBy: { companyId: 'asc' },
-      take: limit,
-      ...(cursor ? { cursor: { companyId: cursor }, skip: 1 } : {}),
-      select: {
-        companyId: true,
-        totalReviews: true,
-        refreshedAt: true,
-        company: { select: { slug: true, publicSearchable: true } },
-      },
-    });
-    const items = rows
-      .filter((r) => r.company?.publicSearchable && r.company.slug)
-      .map((r) => ({
-        slug: r.company!.slug as string,
-        totalReviews: r.totalReviews,
-        refreshedAt: r.refreshedAt,
-      }));
-    const nextCursor = rows.length === limit ? rows[rows.length - 1].companyId : null;
-    res.status(200).json({ status: 'success', data: { items, cursor: nextCursor } });
+    const data = await listCompanyReviewPagesForSitemap({ cursor, limit });
+    res.status(200).json({ status: 'success', data });
   } catch (err) {
     next(err);
   }

@@ -104,6 +104,9 @@ describe('headings', () => {
     ['hotel-jobs', 'Hotel Jobs'],
     ['it-jobs-for-5-years-experience', 'IT Jobs for 5+ Years Experience'],
     ['it-jobs-for-0-years-experience', 'IT Jobs for Freshers'],
+    // A department's role: never "Dept Finance", never the finance category's title.
+    ['dept-finance-jobs-in-pune', 'Finance Department Jobs in Pune'],
+    ['dept-finance-jobs-for-0-years-experience', 'Finance Department Jobs for Freshers'],
   ])('/jobs/%s reads "%s"', (path, heading) => {
     expect(headingOf(path)).toBe(heading);
   });

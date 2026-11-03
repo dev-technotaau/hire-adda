@@ -207,8 +207,12 @@ export default function CompanyPage() {
               {c.recentJobs.map((j) => (
                 <li key={j.id} className="flex items-center gap-2">
                   <StatusBadge value={j.state} />
-                  <Link href={R.XJ_RECORD(j.id)} className="hover:underline">
-                    {j.title}
+                  <Link
+                    href={R.XJ_RECORD(j.id)}
+                    className="hover:underline"
+                    title={j.displayTitle && j.displayTitle !== j.title ? j.title : undefined}
+                  >
+                    {j.displayTitle ?? j.title}
                   </Link>
                   <span className="text-xs text-[var(--text-muted)]">
                     {j.city ?? ''} · {j.source.key}

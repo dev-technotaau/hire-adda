@@ -13,6 +13,14 @@ import {
 import type { NormalisedJob } from '../types';
 import { SNIPPET_CHARS, type FieldPolicy } from '../policy/field-policy';
 import { escapeHtml, truncateWords } from '../pipeline/text';
+import { levelForYears } from '../pipeline/experience';
+import {
+  readTitle,
+  type TitleContext,
+  type TitlePlace,
+  type TitleReading,
+} from '../pipeline/title';
+import { hubCoordinates, placeLabel, resolveIndiaPlace } from '../geo/india-places';
 
 /**
  * What an external job's JobPost holds, from its normalised record
@@ -116,10 +124,46 @@ export interface JobContent {
   externalApplyUrl: string;
 }
 
+/**
+ * Bump when how a job's description is judged or shown changes (the policy's
+ * minimums, the note for a job without one): the engine's rejections for it
+ * are decided again and live jobs without one shown again (pipeline/reconsider).
+ */
+export const DESCRIPTION_RULES_VERSION = 1;
+
+/** "Kotak Mahindra Bank's", "Varun Beverages'", as HTML. */
+function possessiveHtml(name: string): string {
+  return `${escapeHtml(name)}${/s$/i.test(name.trim()) ? "'" : "'s"}`;
+}
+
 /** A snippet: the first lines of the text and a pointer to the full posting. */
 export function snippetHtml(job: NormalisedJob): string {
   const text = truncateWords(job.descriptionText.replace(/\s+/g, ' ').trim(), SNIPPET_CHARS);
-  return `<p>${escapeHtml(text)}</p><p>Read the full description on ${escapeHtml(job.companyName)}'s site.</p>`;
+  return `<p>${escapeHtml(text)}</p><p>Read the full description on ${possessiveHtml(job.companyName)} site.</p>`;
+}
+
+/**
+ * What a job's page says when its employer published no description (some
+ * post none at all, Nov 2026). Nothing is written in its place: the page has
+ * the job's title, place and other details, and the apply link.
+ */
+export function noDescriptionHtml(companyName: string): string {
+  return `<p>${escapeHtml(companyName)} hasn't published a description for this job. Apply on ${possessiveHtml(companyName)} site to find out more.</p>`;
+}
+
+/** Whether a job came with no description at all. */
+export function lacksDescription(job: Pick<NormalisedJob, 'descriptionText'>): boolean {
+  return !job.descriptionText.trim();
+}
+
+/**
+ * A warehouse record's flags: its job's, and DESCRIPTION_MISSING for a job
+ * with no description, so the warehouse can find them. Kept off the job
+ * itself, whose content hash a new flag would change for every live job
+ * without a description.
+ */
+export function recordFlags(job: NormalisedJob): string[] {
+  return lacksDescription(job) ? [...job.flags, 'DESCRIPTION_MISSING'] : job.flags;
 }
 
 function dateOrNull(iso: string | null): Date | null {
@@ -128,12 +172,147 @@ function dateOrNull(iso: string | null): Date | null {
   return Number.isFinite(d.getTime()) ? d : null;
 }
 
+/** The JobPost columns a title's reading can fill. */
+export type TitleFillable = Pick<
+  JobContent,
+  | 'location'
+  | 'additionalLocations'
+  | 'latitude'
+  | 'longitude'
+  | 'workMode'
+  | 'isRemote'
+  | 'type'
+  | 'jobTypeKnown'
+  | 'experienceMin'
+  | 'experienceMax'
+  | 'experienceKnown'
+  | 'experienceLevel'
+  | 'department'
+>;
+
+/** A city's name for comparing places ("Pune, Maharashtra" and "Pune" are one). */
+function cityKey(label: string): string {
+  return label.split(',')[0].trim().toLowerCase();
+}
+
+function placeText(p: TitlePlace): string {
+  return placeLabel({ city: p.city, state: p.state, latitude: null, longitude: null }) ?? p.city;
+}
+
+/**
+ * The title's city that can stand for the job's place: the first one, where
+ * the source said only "India"; one in that state, where it said only a state
+ * ("Tamil Nadu" → "Chennai, Tamil Nadu"). Never a place the source named.
+ */
+function sharperPlace(location: string, places: TitlePlace[]): TitlePlace | null {
+  if (places.length === 0) return null;
+  const text = location.trim();
+  if (!text || /^india$/i.test(text)) return places[0];
+  const place = resolveIndiaPlace(text);
+  if (!place || place.city || !place.state) return null;
+  return places.find((p) => p.state === place.state) ?? null;
+}
+
+/**
+ * What a title says that the job doesn't (pipeline/title.ts): each field filled
+ * only while the source left it empty (a place of just "India" or of just the
+ * state the title's city is in, no work mode, an unknown job type or
+ * experience, no department), never instead of the source's value or a
+ * person's edit (`locked`); experience only where the field policy shows it.
+ * Other cities the title names join the job's other locations.
+ */
+export function titleFills(
+  reading: TitleReading,
+  current: TitleFillable,
+  opts: { experience: boolean; locked?: ReadonlySet<string> }
+): Partial<TitleFillable> {
+  const free = (field: string) => !opts.locked?.has(field);
+  const out: Partial<TitleFillable> = {};
+
+  const places = [...reading.places];
+  const sharper = free('location') ? sharperPlace(current.location, places) : null;
+  if (sharper) {
+    places.splice(places.indexOf(sharper), 1);
+    out.location = placeText(sharper);
+    const coords = hubCoordinates(sharper.city);
+    if (coords && current.latitude === null) {
+      out.latitude = coords[0];
+      out.longitude = coords[1];
+    }
+  }
+  // A person's place for the job stands alone: a lock on it keeps out the title's.
+  if (places.length > 0 && free('location') && free('additionalLocations')) {
+    const have = new Set(
+      [out.location ?? current.location, ...current.additionalLocations].map(cityKey)
+    );
+    const more = places.map(placeText).filter((label) => !have.has(cityKey(label)));
+    if (more.length > 0) {
+      out.additionalLocations = [...current.additionalLocations, ...more].slice(0, 20);
+    }
+  }
+
+  if (reading.workMode && current.workMode === null && free('workMode')) {
+    out.workMode = reading.workMode;
+    if (reading.workMode === 'REMOTE' && !current.isRemote && free('isRemote')) out.isRemote = true;
+  }
+
+  if (reading.jobType && !current.jobTypeKnown && free('type')) {
+    out.type = reading.jobType;
+    out.jobTypeKnown = true;
+  }
+
+  if (
+    reading.experience &&
+    opts.experience &&
+    !current.experienceKnown &&
+    free('experienceMin') &&
+    free('experienceMax')
+  ) {
+    out.experienceMin = reading.experience.min;
+    out.experienceMax = reading.experience.max;
+    out.experienceKnown = true;
+    if (current.experienceLevel === null && free('experienceLevel')) {
+      out.experienceLevel = levelForYears(reading.experience.min);
+    }
+  }
+
+  if (reading.department && !current.department && free('department')) {
+    out.department = reading.department;
+  }
+  return out;
+}
+
+/**
+ * The title as shown: the role and what qualifies it, without the codes,
+ * places and separators an employer's system adds (pipeline/title.ts), and
+ * what else the title says, filled in where the source said nothing. Read
+ * from the source's title every time, so `job.title`, the content hash and
+ * the derived ids never change with these rules.
+ */
+export function withTitleReading(
+  content: JobContent,
+  job: NormalisedJob,
+  fields: FieldPolicy
+): JobContent {
+  const reading = readTitle(job.title, { companyName: job.companyName });
+  const shown = { ...content, title: reading.title || content.title };
+  return { ...shown, ...titleFills(reading, shown, { experience: fields.experience }) };
+}
+
 /** The job's content under the field policy (before locked fields and edits). */
 export function contentFor(job: NormalisedJob, fields: FieldPolicy): JobContent {
+  return withTitleReading(contentFromSource(job, fields), job, fields);
+}
+
+/** The job's content as the source sent it, under the field policy. */
+function contentFromSource(job: NormalisedJob, fields: FieldPolicy): JobContent {
   return {
     title: job.title,
-    description:
-      fields.description === 'FULL' && !job.snippetOnly ? job.descriptionHtml : snippetHtml(job),
+    description: lacksDescription(job)
+      ? noDescriptionHtml(job.companyName)
+      : fields.description === 'FULL' && !job.snippetOnly
+        ? job.descriptionHtml
+        : snippetHtml(job),
     requirements: fields.requirements && fields.description === 'FULL' ? job.requirements : null,
     benefits: fields.benefits && fields.description === 'FULL' ? job.benefits : null,
     location: job.location,
@@ -336,11 +515,15 @@ function comparable(value: unknown): unknown {
 
 export type FieldDiff = Record<string, { before: unknown; after: unknown }>;
 
-/** What changes between the live job and the new content, skipping locked fields. */
+/**
+ * What changes between the live job and the new content, skipping locked
+ * fields. `title`: how the job's title is read (the employer).
+ */
 export function diffContent(
   current: Record<string, unknown>,
   next: JobContent,
-  lockedFields: string[]
+  lockedFields: string[],
+  title: TitleContext = {}
 ): { data: Record<string, unknown>; diff: FieldDiff } {
   const locked = new Set(lockedFields);
   const data: Record<string, unknown> = {};
@@ -352,6 +535,15 @@ export function diffContent(
     const before = comparable(current[column]);
     const after = comparable(next[column]);
     if (before === after) continue;
+    // A live title that differs only by being shown clean is written by the
+    // retitle walk (pipeline/retitle.ts), not reported as a change of title.
+    if (
+      column === 'title' &&
+      typeof current.title === 'string' &&
+      readTitle(current.title, title).title === after
+    ) {
+      continue;
+    }
     data[column] = next[column];
     if (column !== 'latitude' && column !== 'longitude') {
       diff[column] = {
@@ -379,9 +571,9 @@ export function changeKinds(diff: FieldDiff): string[] {
     else if (field.startsWith('salary') || field === 'currency') kinds.add('SALARY');
     else if (['location', 'additionalLocations', 'isRemote', 'workMode'].includes(field)) {
       kinds.add('LOCATION');
-    } else if (['description', 'requirements', 'benefits'].includes(field))
+    } else if (['description', 'requirements', 'benefits'].includes(field)) {
       kinds.add('DESCRIPTION');
-    else if (field === 'expiresAt') kinds.add('EXPIRY');
+    } else if (field === 'expiresAt') kinds.add('EXPIRY');
     else if (field === 'companyId') kinds.add('COMPANY');
     else kinds.add('OTHER');
   }

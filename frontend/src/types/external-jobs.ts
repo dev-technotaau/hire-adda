@@ -1086,7 +1086,10 @@ export interface RecordRow {
   state: RecordState;
   changeType: ChangeType;
   version: number;
+  /** The source's own title */
   title: string;
+  /** The title as shown: the role and its qualifiers (ingest/pipeline/title.ts) */
+  displayTitle?: string;
   companyName: string;
   locationText: string | null;
   city: string | null;
@@ -1269,6 +1272,7 @@ export interface RecordDetail {
     id: string;
     state: RecordState;
     title: string;
+    displayTitle?: string;
     companyName: string;
     source: { key: string };
     jobPostId: string | null;
@@ -1361,10 +1365,18 @@ export interface BulkRequest {
   };
 }
 
+/** A record a bulk action couldn't apply to, and why. */
+export interface BulkFailure {
+  id: string;
+  /** The record's title as shown */
+  title: string;
+  reason: string;
+}
+
 export interface BulkStart {
   jobId?: string;
   total: number;
-  done?: { succeeded: number; failed: number };
+  done?: { succeeded: number; failed: number; failures?: BulkFailure[] };
   resultKey?: string;
 }
 
@@ -1380,6 +1392,8 @@ export interface BulkJob {
   failed: number;
   resultKey: string | null;
   error: string | null;
+  /** The records it couldn't apply to, with the reason (the first 50; older jobs have none) */
+  failures?: BulkFailure[] | null;
   createdBy: string;
   createdAt: string;
   startedAt: string | null;
@@ -1393,6 +1407,7 @@ export type ReviewQueueKey = 'quarantine' | 'company' | 'low-quality';
 export interface ReviewItem {
   id: string;
   title: string;
+  displayTitle?: string;
   companyName: string;
   locationText: string | null;
   applyUrl: string;
@@ -1443,6 +1458,7 @@ export interface ClusterListItem extends ClusterBase {
     id: string;
     state: RecordState;
     title: string;
+    displayTitle?: string;
     companyName: string;
     city: string | null;
     jobPostId: string | null;
@@ -1457,6 +1473,7 @@ export interface ClusterDetail extends ClusterBase {
     id: string;
     state: RecordState;
     title: string;
+    displayTitle?: string;
     companyName: string;
     city: string | null;
     applyUrl: string;
@@ -1705,6 +1722,7 @@ export interface CompanyDetail {
   recentJobs: Array<{
     id: string;
     title: string;
+    displayTitle?: string;
     state: RecordState;
     city: string | null;
     jobPostId: string | null;

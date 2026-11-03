@@ -7,6 +7,8 @@ const company = (over: Partial<CompanyFacts> = {}): CompanyFacts => ({
   id: 'c1',
   companyName: 'Acme',
   industry: null,
+  city: null,
+  locations: [],
   companyType: null,
   isVerified: false,
   openJobs: 10,

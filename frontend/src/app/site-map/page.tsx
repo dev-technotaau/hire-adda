@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { fetchJobLandings, landingLabel } from '@/lib/job-landings';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Site Map',
@@ -697,8 +698,23 @@ function totalLinkCount(): number {
   return SECTIONS.reduce((n, s) => n + s.links.length, 0);
 }
 
-export default function SitemapPage() {
+export default async function SitemapPage() {
   const totalLinks = totalLinkCount();
+  // Every job search page worth indexing (lib/job-landings.ts), so each is
+  // reached from the site and not only from the XML sitemap.
+  const landings = await fetchJobLandings();
+  const jobSearchGroups = [
+    { title: 'Jobs by city', items: landings.filter((l) => l.kind === 'city') },
+    { title: 'Jobs by role', items: landings.filter((l) => l.kind === 'role') },
+    {
+      title: 'Popular job searches',
+      items: landings.filter((l) => l.kind === 'role-city').slice(0, 150),
+    },
+    {
+      title: 'Jobs by experience',
+      items: landings.filter((l) => l.kind === 'role-experience').slice(0, 60),
+    },
+  ].filter((group) => group.items.length > 0);
 
   // Build the JSON-LD graph: WebPage + Breadcrumb + SiteNavigationElement
   // for every link + a top-level ItemList that mirrors the visible sections.
@@ -840,6 +856,43 @@ export default function SitemapPage() {
             );
           })}
         </div>
+
+        {/* Job searches: the landing pages worth indexing, by city, role and experience */}
+        {jobSearchGroups.length > 0 && (
+          <div className="mt-12 rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
+            <div className="mb-2 flex items-start gap-4">
+              <div className="text-primary bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
+                <Briefcase className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-xl font-semibold text-[var(--text)] sm:text-2xl">
+                  Job searches
+                </h2>
+                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                  Every job search page with enough openings, by city, role and experience. Updated
+                  every few hours.
+                </p>
+              </div>
+            </div>
+            {jobSearchGroups.map((group) => (
+              <div key={group.title} className="mt-6">
+                <h3 className="text-base font-semibold text-[var(--text)]">{group.title}</h3>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {group.items.map((landing) => (
+                    <li key={landing.path}>
+                      <Link
+                        href={landing.path}
+                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
+                      >
+                        {landingLabel(landing.path)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Footer note */}
         <div className="mt-12 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center text-sm text-[var(--text-muted)] sm:p-8">

@@ -16,6 +16,7 @@ import { addCompanyAlias, ownsAsRegisteredEmployer } from '../companies/resolve'
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
 import { countsBy, csvList, pageArgs, paged, tableSort } from './util';
 import { listOrderBy } from '../../utils/list-sort';
+import { readTitle } from '../pipeline/title';
 
 /**
  * The Companies page (free-routes §3.18, task 1.16): company profiles the
@@ -172,7 +173,14 @@ export async function companyDetail(id: string) {
       },
     }),
   ]);
-  return { ...company, records: countsBy(records, 'state'), recentJobs };
+  return {
+    ...company,
+    records: countsBy(records, 'state'),
+    recentJobs: recentJobs.map((r) => ({
+      ...r,
+      displayTitle: readTitle(r.title, { companyName: company.companyName }).title,
+    })),
+  };
 }
 
 export const aliasCreateSchema = z.object({

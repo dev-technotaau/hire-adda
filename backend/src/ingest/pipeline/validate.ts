@@ -10,8 +10,9 @@ import { normaliseForMatch } from './text';
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Required: a title of 5–150 characters with no phone number or price in it;
- * a company that isn't a job board or blocklisted; a resolvable place or
- * remote-India; an HTTPS apply URL whose host isn't deny-listed (rule L2);
+ * a company that isn't a job board or blocklisted; a place in India (a city,
+ * a state, remote, or the country alone); an HTTPS apply URL whose host isn't
+ * deny-listed (rule L2);
  * for aggregator items, a declared original source that isn't a job board.
  * Then the source's own filters. Each failure has a code, counted on the run.
  * The age limit is checked where the record's history is known (a job
@@ -79,8 +80,13 @@ export function validateJob(
   }
 
   // ── Place ──────────────────────────────────────────────────────────
-  if (!job.city && !job.region && !job.isRemote) {
-    return { code: 'LOCATION_UNRESOLVED', message: `No Indian city or state in "${job.location}"` };
+  // In India by now: the normaliser turns away a job it can't place there
+  // (COUNTRY_NOT_IN). One with no city or state anywhere stays "India", shown
+  // on India-wide lists and on no city's page (pipeline/infer-place).
+  if (!job.location.trim() && !job.isRemote) {
+    // Quote what the source sent, not the label made from it.
+    const sent = job.unmapped.location?.trim() || job.location;
+    return { code: 'LOCATION_UNRESOLVED', message: `No Indian city or state in "${sent}"` };
   }
 
   // ── Apply URL ──────────────────────────────────────────────────────

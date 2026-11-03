@@ -13,6 +13,7 @@ import { normalisedOf, promoteDuplicate, publishExisting } from '../warehouse/ac
 import { startBulk } from '../warehouse/bulk';
 import { csvList, pageArgs, paged, tableSort } from './util';
 import { listOrderBy } from '../../utils/list-sort';
+import { withShownTitle } from '../pipeline/title';
 
 /**
  * The Duplicates page (free-routes §3.16, task 1.30): clusters with their
@@ -91,6 +92,7 @@ export async function listClusters(f: z.infer<typeof clusterFilterSchema>) {
     ...paged(
       clusters.map((c) => ({
         ...c,
+        members: c.members.map(withShownTitle),
         nativeCanonical: c.canonicalJobPostId
           ? (nativeById.get(c.canonicalJobPostId) ?? null)
           : null,
@@ -131,6 +133,7 @@ export async function clusterDetail(id: string) {
       id: m.id,
       state: m.state,
       title: m.title,
+      displayTitle: withShownTitle(m).displayTitle,
       companyName: m.companyName,
       city: m.city,
       applyUrl: m.applyUrl,

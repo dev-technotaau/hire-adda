@@ -208,6 +208,17 @@ export function displayName(slug: string): string {
 const roleBase = (role: string) => role.replace(/-jobs$/, '');
 
 /**
+ * A role as its pages name it. A department's reads "dept-finance" in the
+ * address, as its curated page's slug does, and "Finance Department" on the
+ * page: never "Dept Finance", and never the same title as the finance category.
+ */
+export function roleLabel(role: string): string {
+  const base = roleBase(role);
+  const department = /^dept-(.+)$/.exec(base);
+  return department ? `${displayName(department[1])} Department` : displayName(base);
+}
+
+/**
  * The curated listing whose saved filter a page shows, by its slug in the
  * database. Null for pages that don't have one of their own.
  */
@@ -284,7 +295,7 @@ export function defaultHeroFromSlug(match: JobSearchSlugMatch): {
   switch (match.kind) {
     case 'role':
       return {
-        h1: `${displayName(roleBase(match.role))} Jobs`,
+        h1: `${roleLabel(match.role)} Jobs`,
         subtitle: 'Latest openings on Hire Adda',
       };
     case 'city':
@@ -294,15 +305,15 @@ export function defaultHeroFromSlug(match: JobSearchSlugMatch): {
       };
     case 'role-city':
       return {
-        h1: `${match.modifier ? displayName(match.modifier) + ' ' : ''}${displayName(roleBase(match.role))} Jobs in ${displayName(match.city)}`,
+        h1: `${match.modifier ? displayName(match.modifier) + ' ' : ''}${roleLabel(match.role)} Jobs in ${displayName(match.city)}`,
         subtitle: 'Latest openings, updated daily',
       };
     case 'role-experience':
       return {
         h1:
           match.experienceYears === 0
-            ? `${displayName(roleBase(match.role))} Jobs for Freshers`
-            : `${displayName(roleBase(match.role))} Jobs for ${match.experienceYears}+ Years Experience`,
+            ? `${roleLabel(match.role)} Jobs for Freshers`
+            : `${roleLabel(match.role)} Jobs for ${match.experienceYears}+ Years Experience`,
         subtitle: 'Senior, mid, junior — find your next role',
       };
     case 'category':

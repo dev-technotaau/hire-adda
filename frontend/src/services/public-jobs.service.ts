@@ -44,6 +44,12 @@ export interface PublicJobDetailResult {
     status?: string;
     /** The state the job's city is in (for the JobPosting address) */
     region?: string | null;
+    /** Every city the job names, a JobPosting address apiece (absent from older APIs) */
+    places?: Array<{ city: string | null; state: string | null }>;
+    industry?: string | null;
+    numberOfOpenings?: number | null;
+    educationRequired?: string | null;
+    experienceLevel?: string | null;
     isRemote?: boolean;
     expiresAt?: string | null;
     applicationDeadline?: string | null;

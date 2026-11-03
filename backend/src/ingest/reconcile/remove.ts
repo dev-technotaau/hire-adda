@@ -67,17 +67,19 @@ export async function removeSweep(
     }
   }
 
-  // Live records now caught by a blocklist entry.
+  // Live records now caught by a blocklist entry. Paged after the last record
+  // by id: one this closes leaves the filter, so Prisma's cursor + `skip: 1`
+  // would pass over the next.
   let cursor: string | undefined;
   for (;;) {
     const live = await prisma.externalJobLink.findMany({
       where: {
         sourceId: source.id,
         state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] },
+        ...(cursor ? { id: { gt: cursor } } : {}),
       },
       orderBy: { id: 'asc' },
       take: 500,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     });
     if (live.length === 0) break;
     cursor = live[live.length - 1].id;

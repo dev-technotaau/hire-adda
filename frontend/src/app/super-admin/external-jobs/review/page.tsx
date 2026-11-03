@@ -180,15 +180,26 @@ export default function ReviewPage() {
       id: 'job',
       header: 'Job',
       sortKey: 'job',
-      value: (item) => item.title,
-      searchText: (item) => `${item.companyName} ${item.locationText ?? ''} ${item.applyHost}`,
-      exportValue: (item) => `${item.title} (${item.companyName}, ${item.locationText ?? '—'})`,
+      value: (item) => item.displayTitle ?? item.title,
+      // The source's own title stays searchable (requisition numbers, codes).
+      searchText: (item) =>
+        `${item.title} ${item.companyName} ${item.locationText ?? ''} ${item.applyHost}`,
+      exportValue: (item) =>
+        `${item.displayTitle ?? item.title} (${item.companyName}, ${item.locationText ?? '—'})`,
       headerClassName: T.th,
       cellClassName: `${T.td} max-w-md`,
       cell: (item) => (
         <>
-          <Link href={R.XJ_RECORD(item.id)} className={T.link}>
-            {item.title}
+          <Link
+            href={R.XJ_RECORD(item.id)}
+            className={T.link}
+            title={
+              item.displayTitle && item.displayTitle !== item.title
+                ? `Source title: ${item.title}`
+                : undefined
+            }
+          >
+            {item.displayTitle ?? item.title}
           </Link>
           <div className="text-xs text-[var(--text-secondary)]">
             {item.companyName} · {item.locationText ?? '—'}

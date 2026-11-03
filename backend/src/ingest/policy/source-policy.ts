@@ -226,7 +226,9 @@ const BASE: SourcePolicy = {
   caps: { maxActive: 20_000, maxNewPerDay: 5_000, perBoardMaxActive: 300 },
   filters: {
     countries: ['IN'],
-    minDescriptionChars: 200,
+    // An employer's own job is published whatever its description: some post
+    // none at all (Kotak on Oracle, Nov 2026). Resellers keep a minimum.
+    minDescriptionChars: 0,
     requireSalary: false,
     remote: 'include',
   },
@@ -256,7 +258,9 @@ const BASE: SourcePolicy = {
   seo: {
     mode: JobSeoMode.INDEX_MARKUP,
     maxNewIndexablePerDay: 500,
-    minDescriptionCharsForIndex: 600,
+    // Indexed whatever the description's length (owner decision, 3 Nov 2026);
+    // a job with none carries no JobPosting markup (moderate.indexableSeoMode).
+    minDescriptionCharsForIndex: 0,
   },
   fanout: {
     alerts: 'digest',
@@ -354,6 +358,8 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
     },
     boards: { autoApproveDiscovered: false, minIndiaJobs: 0, noticePeriodDays: 0 },
     quality: { minQualityScore: 30, scamWeight: 1 },
+    // A reseller's listing with next to no description is usually a copy or spam.
+    filters: { ...BASE.filters, minDescriptionChars: 200 },
   },
   // Aggregators: tracking click URLs (never fetched), snippets, low weight,
   // and kept out of search engines and feeds unless the publisher agreement
@@ -387,6 +393,8 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
     },
     boards: { autoApproveDiscovered: false, minIndiaJobs: 0, noticePeriodDays: 0 },
     quality: { minQualityScore: 40, scamWeight: 1 },
+    // A reseller's listing with next to no description is usually a copy or spam.
+    filters: { ...BASE.filters, minDescriptionChars: 200 },
   },
   // Government notices: facts only, the official last date, indexable.
   [JobSourceCategory.GOVERNMENT]: {

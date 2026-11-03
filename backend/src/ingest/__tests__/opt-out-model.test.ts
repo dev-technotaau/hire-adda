@@ -45,11 +45,22 @@ describe('admissionSeoMode', () => {
     ).toBe(JobSeoMode.INDEX_MARKUP);
   });
 
-  it('keeps thin, snippet-only, low-quality and doubtful jobs out', () => {
-    const policy = publicApi();
-    expect(admissionSeoMode(policy, { ...good, descriptionText: 'short' })).toBe(
-      JobSeoMode.NOINDEX
+  it('indexes a job whatever its description length (owner decision, 3 Nov 2026)', () => {
+    const consented = publicApi({ boardLegalBasis: JobSourceLegalBasis.EMPLOYER_CONSENT });
+    expect(admissionSeoMode(publicApi(), { ...good, descriptionText: 'short' })).toBe(
+      JobSeoMode.INDEX_NO_MARKUP
     );
+    expect(admissionSeoMode(consented, { ...good, descriptionText: 'short' })).toBe(
+      JobSeoMode.INDEX_MARKUP
+    );
+    // JobPosting markup needs a description: a job with none is indexed without it.
+    expect(admissionSeoMode(consented, { ...good, descriptionText: '' })).toBe(
+      JobSeoMode.INDEX_NO_MARKUP
+    );
+  });
+
+  it('keeps snippet-only, low-quality and doubtful jobs out', () => {
+    const policy = publicApi();
     expect(admissionSeoMode(policy, { ...good, flags: ['SNIPPET_ONLY'] })).toBe(JobSeoMode.NOINDEX);
     expect(admissionSeoMode(policy, { ...good, qualityScore: 10 })).toBe(JobSeoMode.NOINDEX);
     expect(admissionSeoMode(policy, { ...good, scamScore: 30 })).toBe(JobSeoMode.NOINDEX);

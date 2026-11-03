@@ -668,7 +668,7 @@ export function useWatchBulkJob(): (jobId: string) => void {
     queryFn: async () => {
       const job = await xjService.bulkJob(jobId!);
       if (job.status !== 'QUEUED' && job.status !== 'RUNNING') {
-        const counts = `${fmtNum(job.succeeded)} done${job.failed ? `, ${fmtNum(job.failed)} failed` : ''}`;
+        const counts = `${fmtNum(job.succeeded)} done${job.failed ? `, ${fmtNum(job.failed)} failed (the reasons are in Bulk jobs, below the warehouse list)` : ''}`;
         if (job.status === 'DONE') showToast.success(`Bulk ${job.action} finished: ${counts}`);
         else
           showToast.error(job.error ?? `Bulk ${job.action} ${job.status.toLowerCase()}: ${counts}`);

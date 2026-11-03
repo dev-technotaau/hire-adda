@@ -424,3 +424,70 @@ export function buildCompanySearchUrl(input: {
   if (input.city) return `/companies/in/${kebabize(input.city)}`;
   return '/companies';
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// How a landing address reads as words. Mirror of `displayName` in
+// frontend/src/lib/job-slug-resolver.ts: a landing page searches by the
+// name this gives (its city), so the two must agree word for word.
+// ─────────────────────────────────────────────────────────────────────
+
+/** Words a plain capital would get wrong: "IT", not "It". */
+const WORD_FORMS: Record<string, string> = {
+  ai: 'AI',
+  aws: 'AWS',
+  bba: 'BBA',
+  bca: 'BCA',
+  bcom: 'B.Com',
+  bpo: 'BPO',
+  bsc: 'B.Sc',
+  btech: 'B.Tech',
+  ca: 'CA',
+  crm: 'CRM',
+  cs: 'CS',
+  erp: 'ERP',
+  hr: 'HR',
+  it: 'IT',
+  iti: 'ITI',
+  mba: 'MBA',
+  mca: 'MCA',
+  mcom: 'M.Com',
+  ml: 'ML',
+  mnc: 'MNC',
+  msc: 'M.Sc',
+  mtech: 'M.Tech',
+  ncr: 'NCR',
+  ngo: 'NGO',
+  qa: 'QA',
+  sap: 'SAP',
+  seo: 'SEO',
+  sql: 'SQL',
+  ui: 'UI',
+  ux: 'UX',
+};
+const SMALL_WORDS = new Set(['and', 'for', 'in', 'of', 'the']);
+
+/** A slug as people write it: "it" is IT, "delhi-ncr" is Delhi NCR, "sales-and-marketing" keeps its "and". */
+export function slugDisplayName(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((word, i) => {
+      const lower = word.toLowerCase();
+      if (WORD_FORMS[lower]) return WORD_FORMS[lower];
+      if (i > 0 && SMALL_WORDS.has(lower)) return lower;
+      return lower[0].toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+/**
+ * A place's name as a landing page's address, or null when the page couldn't
+ * read it back as the same name ("Venture Capital & Private Equity").
+ */
+export function landingSlugFor(name: string): string | null {
+  const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
+  return /^[a-z0-9-]+$/.test(slug) &&
+    slugDisplayName(slug).toLowerCase() === name.trim().toLowerCase()
+    ? slug
+    : null;
+}

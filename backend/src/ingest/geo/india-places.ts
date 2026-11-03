@@ -1,5 +1,10 @@
 import { INDIAN_CITIES } from '../../data/indian-cities';
-import { indiaHubOf, isIndiaLocationText } from './india-location';
+import {
+  AMBIGUOUS_TOWNS,
+  EXTRA_INDIA_TOWNS,
+  indiaHubOf,
+  isIndiaLocationText,
+} from './india-location';
 
 /**
  * Where in India a job is: city, state and coordinates (master §6.3, §8 row 14)
@@ -222,7 +227,7 @@ function norm(text: string): string {
 /** Gazetteer towns ("City, State") by normalised name; null when the name is in two states. */
 const TOWNS = (() => {
   const map = new Map<string, { city: string; state: string } | null>();
-  for (const entry of INDIAN_CITIES) {
+  for (const entry of [...INDIAN_CITIES, ...EXTRA_INDIA_TOWNS]) {
     const comma = entry.indexOf(',');
     if (comma < 0) continue;
     const city = entry.slice(0, comma).trim();
@@ -291,6 +296,101 @@ export function resolveIndiaPlace(text: string | null | undefined): IndiaPlace |
   }
   if (state) return { city: null, state, latitude: null, longitude: null };
   return { city: null, state: null, latitude: null, longitude: null };
+}
+
+/**
+ * Employers' office codes for Indian cities and states, as their careers
+ * systems write them ("IND BNGL FL2-3 TWR 3", "IND-BLR-Divyasree Technopolis").
+ */
+const OFFICE_CODES: Record<string, string> = {
+  blr: 'Bengaluru',
+  bngl: 'Bengaluru',
+  bglr: 'Bengaluru',
+  chnn: 'Chennai',
+  hydb: 'Hyderabad',
+  hyd: 'Hyderabad',
+  noid: 'Noida',
+  mumb: 'Mumbai',
+  bom: 'Mumbai',
+  pnq: 'Pune',
+  ggn: 'Gurugram',
+  gurg: 'Gurugram',
+  hryn: 'Haryana',
+  kar: 'Karnataka',
+};
+
+/** Words of an office's address that never name the place, whatever a town is called. */
+const NOT_PLACE_WORDS = new Set(
+  (
+    'india ind in office offices field home lab labs park tower twr floor flr fl sector sec plot ' +
+    'unit building bldg campus site plant technology tech technopolis centre center road street ' +
+    'suite ste phase virtual remote hub zone area city block level wing gate north south east west ' +
+    'engineering operations global regional branch headquarters hq corporate'
+  ).split(' ')
+);
+
+/**
+ * The place inside an employer's coded office location ("Sanand - 303A -
+ * AT/SSD/MOD" → Sanand, "IND BNGL FL2-3 TWR 3" → Bengaluru,
+ * "IN-KAKINADA-VAKALAPUDI" → Kakinada): an office code, else the longest run
+ * of up to three words that is a town, a city or a state. Only for a text
+ * already known to be in India: a word alone could name a town anywhere, so
+ * this never decides that a job is in India.
+ */
+export function placeInCodedText(text: string): IndiaPlace | null {
+  const words = text
+    .replace(/&amp;/gi, '&')
+    .split(/[^A-Za-z]+/)
+    .filter(Boolean);
+  for (const word of words) {
+    const code = OFFICE_CODES[word.toLowerCase()];
+    if (code) return resolveIndiaPlace(`${code}, India`);
+  }
+  for (let size = Math.min(3, words.length); size >= 1; size--) {
+    for (let i = 0; i + size <= words.length; i++) {
+      const run = words.slice(i, i + size);
+      const first = run[0].toLowerCase();
+      const last = run[run.length - 1].toLowerCase();
+      if (NOT_PLACE_WORDS.has(first) || NOT_PLACE_WORDS.has(last)) continue;
+      // One short or shared name alone is too weak ("SUR", "Una", "Salem").
+      if (size === 1 && (first.length < 4 || AMBIGUOUS_TOWNS.has(first))) continue;
+      const place = resolveIndiaPlace(`${run.join(' ')}, India`);
+      if (place && (place.city || place.state)) return place;
+    }
+  }
+  return null;
+}
+
+/** Most places a job's JobPosting markup lists (the ingest keeps 20 other locations). */
+const MAX_JOB_PLACES = 21;
+
+/**
+ * Every Indian city a job names, each once, for its JobPosting addresses: its
+ * location and its other locations, a text naming several ("Mumbai / Pune")
+ * read part by part. Each part is read whole, so "Aurangabad, Maharashtra"
+ * stays the Maharashtra one. Only a state when no city is named; empty when
+ * neither is ("Remote (India)", "India").
+ */
+export function jobPlacesOf(
+  location: string | null | undefined,
+  others: readonly string[] = []
+): Array<{ city: string | null; state: string | null }> {
+  const cities = new Map<string, { city: string; state: string | null }>();
+  let state: string | null = null;
+  for (const text of [location ?? '', ...others]) {
+    for (const part of text.split(/[/;|]/)) {
+      const place = resolveIndiaPlace(part.trim());
+      if (place?.city) {
+        if (!cities.has(place.city)) {
+          cities.set(place.city, { city: place.city, state: place.state });
+        }
+      } else if (place?.state) {
+        state ??= place.state;
+      }
+    }
+  }
+  if (cities.size > 0) return [...cities.values()].slice(0, MAX_JOB_PLACES);
+  return state ? [{ city: null, state }] : [];
 }
 
 /** "Bengaluru, Karnataka", "Karnataka", or null. */

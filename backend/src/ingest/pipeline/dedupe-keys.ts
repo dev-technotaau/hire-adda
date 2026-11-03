@@ -127,6 +127,14 @@ export function jobFingerprint(companyKey: string, title: string, city: string |
     .digest('hex');
 }
 
+/**
+ * A description's exact words (spacing aside), for telling a posting repeated
+ * word for word from an employer's template filled in for another vacancy.
+ */
+export function descriptionKey(text: string): string {
+  return crypto.createHash('sha1').update(text.replace(/\s+/g, ' ').trim()).digest('hex');
+}
+
 /** A company key for fingerprints before (or without) a resolved company id. */
 export function companyNameKey(name: string): string {
   return `name:${normaliseCompanyName(name)}`;

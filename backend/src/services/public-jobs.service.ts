@@ -22,7 +22,7 @@ import { decodeSearchCursor } from '../utils/search-cursor';
 import { type SearchSurface } from '../ingest/search-profile';
 import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
-import { resolveIndiaPlace } from '../ingest/geo/india-places';
+import { jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
 import { getBySlug } from './curated.service';
 import {
   isCompanyListing,
@@ -563,6 +563,8 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
       external,
       // The state for the JobPosting address (the job keeps only its city).
       region: resolveIndiaPlace(job.location)?.state ?? null,
+      // Every city it names, a JobPosting address apiece.
+      places: jobPlacesOf(job.location, job.additionalLocations),
     },
     { authenticated }
   );
@@ -605,24 +607,38 @@ const SITEMAP_JOB_WHERE = {
 };
 
 /**
- * Cursor-paginated job list for sitemap shards. Returns 50k IDs at most
- * per call. `lastModified` reflects `updatedAt` so the sitemap honours
- * per-job freshness.
+ * A page of the jobs sitemap's feed. `updatedAt` lets the sitemap honour each
+ * job's freshness, and `logo` is its image entry.
  */
-export async function listPublicJobsForSitemap(opts: { cursor?: string; pageSize?: number } = {}) {
-  const pageSize = Math.min(opts.pageSize ?? 50_000, 50_000);
+export async function listPublicJobsForSitemap({
+  offset,
+  limit,
+}: {
+  offset: number;
+  limit: number;
+}) {
   const rows = await prisma.jobPost.findMany({
     // Only jobs search engines may index: an external job that failed the
     // quality gate, or waits for a place in the day's quota, stays out (task
     // 1.20). A soft-hidden one keeps its entry: its page stays up and it is
     // usually back within hours.
     where: { ...SITEMAP_JOB_WHERE, ...INDEXABLE_JOB_WHERE },
-    select: { id: true, slug: true, updatedAt: true },
+    select: {
+      slug: true,
+      updatedAt: true,
+      isConfidential: true,
+      company: { select: { logo: true } },
+    },
     orderBy: { id: 'asc' },
-    take: pageSize,
-    ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    skip: offset,
+    take: limit,
   });
-  return rows;
+  // A confidential posting's logo would name the employer it hides.
+  return rows.map(({ slug, updatedAt, isConfidential, company }) => ({
+    slug,
+    updatedAt,
+    logo: isConfidential ? null : (company?.logo ?? null),
+  }));
 }
 
 /**

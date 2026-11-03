@@ -6,6 +6,8 @@ import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName } from '@/lib/job-slug-resolver';
+import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchCompanyTotal } from '@/lib/public-counts';
 
 export const revalidate = 300;
 
@@ -16,10 +18,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { city } = await params;
   const label = displayName(city);
+  const total = await fetchCompanyTotal({ location: label });
   return buildMetadata({
     title: `Companies in ${label}`,
-    description: `Browse verified companies hiring in ${label}. Filter by industry and size, view open roles, culture, and benefits — all on Hire Adda.`,
+    description: `Browse companies hiring in ${label}. Filter by industry and size, and view open roles and company profiles on Hire Adda.`,
     url: `/companies/in/${city}`,
+    // Thin: out of the index and the sitemap, by the same rule.
+    noindex: !landingWorthIndexing(total, null),
   });
 }
 
@@ -31,7 +36,7 @@ export default async function CompanyByCityPage({ params }: { params: Promise<{ 
     collectionPageSchema({
       url: `/companies/in/${city}`,
       name: `Companies in ${label} — Hire Adda`,
-      description: `Discover verified companies hiring in ${label}.`,
+      description: `Companies hiring in ${label}.`,
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     breadcrumbSchema([
@@ -47,8 +52,8 @@ export default async function CompanyByCityPage({ params }: { params: Promise<{ 
       <PublicCompanyListingShell
         initialFilters={{ location: label }}
         heroH1={`Companies in ${label}`}
-        heroSubtitle={`Verified employers hiring in ${label}`}
-        seoIntro={`Hire Adda lists verified employers hiring in ${label} across IT, sales, marketing, finance, healthcare, manufacturing and more. View company culture, benefits, and open jobs on each company profile. Apply with one click — all free.`}
+        heroSubtitle={`Companies hiring in ${label}`}
+        seoIntro={`Hire Adda lists companies hiring in ${label} across IT, sales, marketing, finance, healthcare, manufacturing and more. See each company's open jobs and profile, and apply for free.`}
       />
 
       {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}

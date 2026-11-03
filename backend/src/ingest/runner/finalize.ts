@@ -22,6 +22,7 @@ import {
   restoreSoftHidden,
 } from '../persist/lifecycle';
 import { normalisedOf, promoteDuplicate } from '../warehouse/actions';
+import { publishedOverCheck } from '../warehouse/published-over';
 import { createUnclaimedCompany } from '../companies/resolve';
 import type { PendingPatch } from './process';
 
@@ -157,11 +158,13 @@ export async function applyPending(
   const out = { applied: 0, closed: 0, reopened: 0, quarantined: 0 };
   let cursor: string | undefined;
   for (;;) {
+    // After the last record done by id, not Prisma's cursor + skip: applying a
+    // change clears the record's pendingRunId, so the last one done has left
+    // this filter, and `skip: 1` would pass over the next change waiting.
     const batch: ExternalJobLink[] = await prisma.externalJobLink.findMany({
-      where: { pendingRunId: runId },
+      where: { pendingRunId: runId, ...(cursor ? { id: { gt: cursor } } : {}) },
       orderBy: { id: 'asc' },
       take: 200,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     });
     if (batch.length === 0) break;
     cursor = batch[batch.length - 1].id;
@@ -199,6 +202,42 @@ async function clearPending(linkId: string): Promise<void> {
   });
 }
 
+/** A held content change made live on the record's job. */
+async function applyContent(
+  link: ExternalJobLink,
+  runId: string,
+  ctx: { fields: FieldPolicy; sourceKey: string },
+  patchCompanyId: string | null
+): Promise<'applied' | null> {
+  const job = normalisedOf(link);
+  if (!job || !link.jobPostId) {
+    await clearPending(link.id);
+    return null;
+  }
+  let companyId = patchCompanyId;
+  if (!companyId && link.companyId === null) {
+    // The company changed to one with no profile yet.
+    companyId = await createUnclaimedCompany({
+      name: job.companyName,
+      domain: job.companyDomain,
+      website: job.companyWebsite,
+      sourceKey: ctx.sourceKey,
+    });
+  }
+  await applyToLiveJob({ link, job, fields: ctx.fields, companyId, runId });
+  await prisma.externalJobLink.update({
+    where: { id: link.id },
+    data: {
+      pendingPatch: Prisma.DbNull,
+      pendingRunId: null,
+      lastChangedAt: new Date(),
+      ...(companyId ? { companyId } : {}),
+    },
+  });
+  await markVersions(link.id, runId, ExternalJobAction.APPLIED);
+  return 'applied';
+}
+
 async function applyOne(
   link: ExternalJobLink,
   runId: string,
@@ -210,37 +249,16 @@ async function applyOne(
     return null;
   }
   switch (patch.action) {
-    case 'apply': {
-      const job = normalisedOf(link);
-      if (!job || !link.jobPostId) {
-        await clearPending(link.id);
-        return null;
-      }
-      let companyId = patch.companyId ?? null;
-      if (!companyId && link.companyId === null) {
-        // The company changed to one with no profile yet.
-        companyId = await createUnclaimedCompany({
-          name: job.companyName,
-          domain: job.companyDomain,
-          website: job.companyWebsite,
-          sourceKey: ctx.sourceKey,
-        });
-      }
-      await applyToLiveJob({ link, job, fields: ctx.fields, companyId, runId });
-      await prisma.externalJobLink.update({
-        where: { id: link.id },
-        data: {
-          pendingPatch: Prisma.DbNull,
-          pendingRunId: null,
-          lastChangedAt: new Date(),
-          ...(companyId ? { companyId } : {}),
-        },
-      });
-      await markVersions(link.id, runId, ExternalJobAction.APPLIED);
-      return 'applied';
-    }
+    case 'apply':
+      return applyContent(link, runId, ctx, patch.companyId ?? null);
     case 'close':
     case 'suppress': {
+      // A suppression for the check a person published the job over (one held
+      // before runs respected that, 3 Nov 2026): the new content goes live
+      // instead, as the person decided.
+      if (patch.action === 'suppress' && (await publishedOverCheck(link.id)) === patch.reason) {
+        return applyContent(link, runId, ctx, null);
+      }
       const closed = await closeRecord({
         link,
         reason:

@@ -164,12 +164,16 @@ export async function publishRecord(args: {
   const fields = { ...args.fields, ...(overrides.fields ?? {}) } as FieldPolicy;
   const content = applyEdits(contentFor(args.job, fields), overrides);
   const stable = stableShortId(args.sourceKey, args.job.externalId);
+  // The city the job shows when it isn't the source's: one its title named
+  // where the source said only "India" or a state, or a person's edit.
+  const shownCity =
+    content.location !== args.job.location ? content.location.split(',')[0].trim() || null : null;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const slug = buildJobSlug({
       title: content.title,
       companyName: args.job.companyName,
-      city: args.job.city ?? args.job.region ?? args.job.location,
+      city: args.job.city ?? shownCity ?? args.job.region ?? args.job.location,
       // A collision on the stable suffix falls back to a random one.
       shortIdOverride: attempt === 0 ? stable : shortId(),
     });
@@ -265,7 +269,8 @@ export async function applyToLiveJob(args: {
   const { data, diff } = diffContent(
     current as unknown as Record<string, unknown>,
     content,
-    args.link.lockedFields
+    args.link.lockedFields,
+    { companyName: args.job.companyName }
   );
   if (
     args.companyId &&

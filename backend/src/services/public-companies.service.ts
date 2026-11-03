@@ -17,7 +17,12 @@ import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { getBySlug } from './curated.service';
 import { isCompanyListing } from './curated-filters';
-import { companyIdsForPreset, companyIdsWithOpenJobs, openJobCounts } from './curated-companies';
+import {
+  LISTED_COMPANY_WHERE,
+  companyIdsForPreset,
+  companyIdsWithOpenJobs,
+  openJobCounts,
+} from './curated-companies';
 import { enumCondition, picksOf, textPicksOf } from '../lib/filter-picks';
 
 /**
@@ -666,33 +671,68 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
 }
 
 /**
- * Sitemap-shard data source for companies.
+ * A page of the companies sitemap's feed. Unclaimed profiles are in until the
+ * employer opts out (tasks 1.20, 2.9).
  */
-export async function listPublicCompaniesForSitemap(
-  opts: { cursor?: string; pageSize?: number } = {}
-) {
-  const pageSize = Math.min(opts.pageSize ?? 50_000, 50_000);
-  const rows = await prisma.companyProfile.findMany({
-    // Unclaimed profiles are in until the employer opts out (tasks 1.20, 2.9).
-    where: {
-      publicSearchable: true,
-      slug: { not: null },
-      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
-    },
-    select: { id: true, slug: true, updatedAt: true },
+export async function listPublicCompaniesForSitemap({
+  offset,
+  limit,
+}: {
+  offset: number;
+  limit: number;
+}) {
+  return prisma.companyProfile.findMany({
+    where: LISTED_COMPANY_WHERE,
+    select: { slug: true, updatedAt: true, logo: true, coverImage: true },
     orderBy: { id: 'asc' },
-    take: pageSize,
-    ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    skip: offset,
+    take: limit,
   });
-  return rows;
 }
 
 export async function countPublicCompanies(): Promise<number> {
-  return prisma.companyProfile.count({
+  return prisma.companyProfile.count({ where: LISTED_COMPANY_WHERE });
+}
+
+/**
+ * A page of the company review pages search engines may index, with or
+ * without reviews (owner decision, 3 Nov 2026): every company the directory
+ * lists, while reviews are open to it (an unclaimed profile's follow a global
+ * setting). The cursor is the last company's id.
+ */
+export async function listCompanyReviewPagesForSitemap({
+  cursor,
+  limit,
+}: {
+  cursor?: string;
+  limit: number;
+}): Promise<{
+  items: Array<{ slug: string; totalReviews: number; refreshedAt: Date }>;
+  cursor: string | null;
+}> {
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  const unclaimedOpen = (await getGlobalSettings()).unclaimedReviews !== 'off';
+  const rows = await prisma.companyProfile.findMany({
     where: {
-      publicSearchable: true,
-      slug: { not: null },
-      OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
+      ...LISTED_COMPANY_WHERE,
+      ...(unclaimedOpen ? {} : { claimStatus: { not: 'UNCLAIMED' as const } }),
     },
+    select: {
+      id: true,
+      slug: true,
+      updatedAt: true,
+      reviewAggregate: { select: { totalReviews: true, refreshedAt: true } },
+    },
+    orderBy: { id: 'asc' },
+    take: limit,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
+  return {
+    items: rows.map((r) => ({
+      slug: r.slug as string,
+      totalReviews: r.reviewAggregate?.totalReviews ?? 0,
+      refreshedAt: r.reviewAggregate?.refreshedAt ?? r.updatedAt,
+    })),
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
 }

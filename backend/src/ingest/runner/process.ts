@@ -13,11 +13,12 @@ import logger from '../../config/logger';
 import type { NormalisedJob, RawJob } from '../types';
 import { normaliseJob, type NormaliseContext } from '../pipeline/normalise';
 import { validateJob, withinMaxAge } from '../pipeline/validate';
-import { moderateJob, type ModerationOutcome } from '../pipeline/moderate';
+import { moderateJob, officialNotice, type ModerationOutcome } from '../pipeline/moderate';
 import {
   atsJobIdentity,
   canonicalApplyUrl,
   companyNameKey,
+  descriptionKey,
   jobFingerprint,
   simhash,
   simhashBands,
@@ -25,7 +26,7 @@ import {
 import { resolveCompany, type CompanyResolution } from '../companies/resolve';
 import { findDuplicates, precedenceOf, upsertCluster, type DedupeVerdict } from '../dedupe/resolve';
 import { CapTracker, type GateReason } from '../persist/caps';
-import { contentHash } from '../persist/job-data';
+import { contentHash, recordFlags } from '../persist/job-data';
 import {
   ExternalCloseReason,
   addVersion,
@@ -35,6 +36,7 @@ import {
   publishRecord,
 } from '../persist/lifecycle';
 import { companyForPublish } from '../warehouse/actions';
+import { publishedOverCheck } from '../warehouse/published-over';
 import { admitSeoMode } from '../seo/ramp';
 import { ingestItemsTotal } from '../metrics';
 import type { IssueCollector } from './issues';
@@ -350,11 +352,7 @@ export class ItemProcessor {
    * domains (free-routes §8). null: not a government source.
    */
   private officialHost(job: NormalisedJob): boolean | null {
-    if (this.ctx.source.category !== JobSourceCategory.GOVERNMENT) return null;
-    const domains = ((this.ctx.source.config as { officialDomains?: unknown }).officialDomains ??
-      []) as string[];
-    const host = job.applyHost.toLowerCase();
-    return domains.some((d) => host === d.toLowerCase() || host.endsWith('.' + d.toLowerCase()));
+    return officialNotice(this.ctx.source, job.applyHost);
   }
 
   private consentedCompanyId(): string | null {
@@ -438,7 +436,9 @@ export class ItemProcessor {
     const verdict = await findDuplicates({
       linkId: link?.id ?? null,
       sourceId: this.ctx.source.id,
+      boardId: this.ctx.board?.id ?? null,
       externalId: job.externalId,
+      descriptionKey: descriptionKey(job.descriptionText),
       precedence: precedenceOf({
         category: this.ctx.source.category,
         legalBasis: this.ctx.source.legalBasis,
@@ -521,7 +521,7 @@ export class ItemProcessor {
       applyUrl: job.applyUrl.slice(0, 2000),
       applyHost: job.applyHost,
       contentHash: hash,
-      flags: job.flags,
+      flags: recordFlags(job),
       // The item as fetched and the fields the connector read from it, so a
       // record can be processed again when the rules change.
       rawPayload: { item: raw.raw, fields: raw.fields } as unknown as Prisma.InputJsonValue,
@@ -870,12 +870,17 @@ export class ItemProcessor {
     }
 
     if (LIVE.includes(link.state)) {
-      const failure = validateJob(job, {
+      let failure = validateJob(job, {
         policy: this.ctx.policy,
         category: this.ctx.source.category,
         blocklist: this.ctx.blocklist,
         boardKey: this.ctx.board?.boardKey,
       });
+      // A person published this record over the same check (a job with no
+      // description, put up by hand): it stays up, as they decided.
+      const kept =
+        failure && (await publishedOverCheck(link.id)) === failure.code ? failure.code : null;
+      if (kept) failure = null;
       const moderation = failure
         ? null
         : moderateJob(job, this.ctx.policy, { official: this.officialHost(job) === true });
@@ -900,12 +905,20 @@ export class ItemProcessor {
           companyId: company.kind === 'existing' && !company.owned ? company.companyId : null,
         };
       }
-      await this.storeContent(link, raw, job, hash, ExternalJobAction.PENDING, {
-        pendingPatch: patch as unknown as Prisma.InputJsonValue,
-        pendingRunId: this.ctx.run.id,
-        qualityScore: moderation?.qualityScore ?? link.qualityScore,
-        scamScore: moderation?.scamScore ?? link.scamScore,
-      });
+      await this.storeContent(
+        link,
+        raw,
+        job,
+        hash,
+        ExternalJobAction.PENDING,
+        {
+          pendingPatch: patch as unknown as Prisma.InputJsonValue,
+          pendingRunId: this.ctx.run.id,
+          qualityScore: moderation?.qualityScore ?? link.qualityScore,
+          scamScore: moderation?.scamScore ?? link.scamScore,
+        },
+        kept ? `Kept: published by hand over ${kept}` : undefined
+      );
       this.counters.liveChanges++;
       this.count('updated');
       return;
@@ -943,10 +956,17 @@ export class ItemProcessor {
         message: decision.message,
         externalId: job.externalId,
       });
-      await this.storeContent(link, raw, job, hash, ExternalJobAction.REJECTED, {
-        state: ExternalJobState.REJECTED,
-        rejectCode: decision.rejected,
-      });
+      // The code as the note, as at creation: a person who publishes it by
+      // hand overrides this check (publishedOverCheck).
+      await this.storeContent(
+        link,
+        raw,
+        job,
+        hash,
+        ExternalJobAction.REJECTED,
+        { state: ExternalJobState.REJECTED, rejectCode: decision.rejected },
+        decision.rejected
+      );
       this.tally(ExternalJobState.REJECTED);
       return;
     }

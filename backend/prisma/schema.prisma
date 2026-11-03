@@ -7277,6 +7277,10 @@ model IngestBulkJob {
   /// The export file's storage key, for exports
   resultKey  String?
   error      String?
+  /// The last record done: a job whose worker stopped part way carries on after it
+  cursor     String?
+  /// Records it couldn't apply to, with the reason (the first 50): [{ id, title, reason }]
+  failures   Json?
   createdBy  String
   createdAt  DateTime            @default(now())
   startedAt  DateTime?

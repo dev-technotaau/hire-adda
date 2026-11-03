@@ -26,6 +26,8 @@ export interface CompanyFacts {
   id: string;
   companyName: string;
   industry: string | null;
+  city: string | null;
+  locations: string[];
   companyType: string | null;
   isVerified: boolean;
   openJobs: number;
@@ -79,7 +81,15 @@ async function readCompanyFacts(): Promise<CompanyFacts[]> {
   const [companies, jobs] = await Promise.all([
     prisma.companyProfile.findMany({
       where: LISTED_COMPANY_WHERE,
-      select: { id: true, companyName: true, industry: true, companyType: true, isVerified: true },
+      select: {
+        id: true,
+        companyName: true,
+        industry: true,
+        city: true,
+        locations: true,
+        companyType: true,
+        isVerified: true,
+      },
     }),
     prisma.jobPost.groupBy({
       by: ['companyId', 'functionalArea'],

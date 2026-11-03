@@ -268,6 +268,14 @@ router.get(
   searchHistoryCtrl.aggregates
 );
 
+// What the sitemaps list: every job and company search engines may index, the
+// company landing pages and the job landing pages worth indexing (server
+// renders only; the controller checks).
+router.get('/sitemap/jobs', publicLimiter, publicCtrl.sitemapJobs);
+router.get('/sitemap/companies', publicLimiter, publicCtrl.sitemapCompanies);
+router.get('/sitemap/company-landings', publicLimiter, publicCtrl.sitemapCompanyLandings);
+router.get('/sitemap/job-landings', publicLimiter, publicCtrl.sitemapJobLandings);
+
 // Per-dataset newest-updatedAt, consumed by the sitemap index to stamp each
 // child sitemap with a real <lastmod>. Cheap (indexed MAX per dataset) and
 // cached for 10 minutes to match the sitemap index's own revalidate window.

@@ -70,6 +70,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'weekly-report', pattern: '0 9 * * 1' },
   { name: 'indexnow-flush', pattern: '*/10 * * * *' },
   { name: 'google-indexing', pattern: '7 * * * *' },
+  // Jobs posted here whose JobPosting appeared, changed or went, for the line above
+  { name: 'google-native-jobs', pattern: '*/10 * * * *' },
   { name: 'seo-promote', pattern: '30 5 * * *' },
   { name: 'staged-pool', pattern: '45 3 * * *' },
   { name: 'gov-watch', pattern: '15 */3 * * *' },
@@ -79,6 +81,12 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'company-branding', pattern: '50 * * * *' },
   // Only does anything after a functional-area rule changes, then a batch at a time
   { name: 'reclassify-areas', pattern: '*/5 * * * *' },
+  // Likewise after a scam rule changes (SCAM_RULES_VERSION)
+  { name: 'rescore-scam', pattern: '*/5 * * * *' },
+  // Only does anything after the title rules change, then a batch at a time
+  { name: 'retitle', pattern: '*/5 * * * *' },
+  // Once after a rule set changes (PLACE_RULES_VERSION, DESCRIPTION_RULES_VERSION): its rejections decided again
+  { name: 'reconsider', pattern: '*/5 * * * *' },
 ];
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
@@ -162,6 +170,18 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       const { reclassifyAreas } = await import('./pipeline/reclassify');
       return reclassifyAreas();
     }
+    case 'rescore-scam': {
+      const { rescoreScam } = await import('./pipeline/rescore');
+      return rescoreScam();
+    }
+    case 'reconsider': {
+      const { reconsiderRules } = await import('./pipeline/reconsider');
+      return reconsiderRules();
+    }
+    case 'retitle': {
+      const { retitleJobs } = await import('./pipeline/retitle');
+      return retitleJobs();
+    }
     case 'dead-link-sample':
       return sampleDeadLinks();
     case 'licence-check':
@@ -181,6 +201,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'google-indexing': {
       const { flushGoogleIndexing } = await import('./seo/ramp');
       return flushGoogleIndexing();
+    }
+    case 'google-native-jobs': {
+      const { queueNativeJobChanges } = await import('./seo/google-native');
+      return queueNativeJobChanges();
     }
     case 'seo-promote': {
       const { promoteIndexable } = await import('./seo/ramp');

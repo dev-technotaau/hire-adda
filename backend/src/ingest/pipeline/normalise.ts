@@ -12,6 +12,7 @@ import {
 import { placeLabel, resolveIndiaPlace, stateOf, type IndiaPlace } from '../geo/india-places';
 import { detectAtsReference } from '../discovery/ats-fingerprints';
 import { classify } from './classify';
+import { inferIndiaPlace } from './infer-place';
 import { levelForYears, parseExperience } from './experience';
 import { sanitiseDescription } from './html';
 import type { MappingEngine } from './mapping';
@@ -25,7 +26,9 @@ import { collapseWhitespace, decodeEntities, htmlToText, normaliseForMatch, toDa
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Cleans the title, maps the location to an Indian city and state (or
- * remote-India) through the mapping rules and the gazetteer, sanitises the
+ * remote-India) through the mapping rules and the gazetteer, else through an
+ * office code, the title or the description's "Location:" line, else keeps
+ * the country alone ("India"; pipeline/infer-place), sanitises the
  * description to the allow-list and scrubs PII from it, reads salary and
  * experience without guessing, maps enum values through the rules and finds
  * skills. Items outside India are filtered here and only counted (the parse
@@ -214,6 +217,27 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
   // An official notice's fee is a fact: indexable, but never with JobPosting markup (§8).
   if (f.applicationFeeCharged) flags.add('FEE_MENTIONED');
 
+  // ── A place the location fields didn't name (pipeline/infer-place) ──
+  // An office code, the title or the description's "Location:" line; else
+  // the job stays "India" (LOCATION_UNMAPPED, still shown). The derived id
+  // below keeps the place as the fields gave it, so a job's id never moves.
+  let place: IndiaPlace | null = primary?.place ?? null;
+  let shownLocation = location;
+  if (!place?.city && !place?.state && !isRemote) {
+    const inferred = inferIndiaPlace({
+      texts: places.map((p) => p.text),
+      title,
+      companyName,
+      descriptionText,
+    });
+    if (inferred) {
+      place = inferred.place;
+      shownLocation = placeLabel(inferred.place) ?? location;
+      flags.delete('LOCATION_UNMAPPED');
+      flags.add(`LOCATION_FROM_${inferred.from.toUpperCase()}`);
+    }
+  }
+
   // ── Classification, experience, salary, skills ─────────────────────
   const cls = classify(ctx.mapping, {
     title,
@@ -282,7 +306,7 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
       postedAt ? postedAt.toISOString().slice(0, 10) : ''
     );
 
-  const coords = primary?.place;
+  const coords = place;
   const job: NormalisedJob = {
     externalId,
     title,
@@ -297,9 +321,9 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
     snippetOnly,
     requirements,
     benefits,
-    location,
-    city: primary?.place?.city ?? null,
-    region: primary?.place?.state ?? null,
+    location: shownLocation,
+    city: place?.city ?? null,
+    region: place?.state ?? null,
     country: 'IN',
     additionalLocations,
     isRemote,

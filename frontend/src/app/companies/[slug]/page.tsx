@@ -14,9 +14,8 @@ import {
   graph,
   webPageSchema,
   organizationSchema,
-  aggregateRatingSchema,
+  employerAggregateRatingSchema,
   companySchema,
-  localBusinessSchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import {
@@ -138,34 +137,26 @@ export default async function CompanyDetailPage({
     (company as { socialLinks?: Record<string, unknown> | null }).socialLinks,
   );
 
-  // Per-company Organization (or LocalBusiness when address is present)
-  // schema. The address fields are populated on `CompanyProfile` and
-  // sanitised through the public response, so a city + state combo is
-  // enough to upgrade Organization → LocalBusiness for richer SERP cards
-  // (e.g. Google Maps integration).
-  const hasAddress = !!(company.city && company.state);
-  const companyEntity = hasAddress
-    ? localBusinessSchema({
-        url: `/companies/${slug}`,
-        name: company.companyName,
-        description: company.tagline ?? company.description ?? undefined,
-        logo: company.logo ?? undefined,
-        industry: company.industry ?? undefined,
-        website: company.website ?? undefined,
-        address: {
-          addressLocality: company.city as string,
-          addressRegion: company.state as string,
-          addressCountry: (company as { country?: string | null }).country ?? 'IN',
-        },
-      })
-    : companySchema({
-        url: `/companies/${slug}`,
-        name: company.companyName,
-        description: company.tagline ?? company.description ?? undefined,
-        logo: company.logo ?? undefined,
-        industry: company.industry ?? undefined,
-        website: company.website ?? undefined,
-      });
+  // The employer's Organization, with its city and state when it has them.
+  // Never LocalBusiness: that's a shop or office customers walk into, and an
+  // employer isn't one (lib/json-ld.ts companySchema).
+  const companyEntity = companySchema({
+    url: `/companies/${slug}`,
+    name: company.companyName,
+    description: company.tagline ?? company.description ?? undefined,
+    logo: company.logo ?? undefined,
+    industry: company.industry ?? undefined,
+    website: company.website ?? undefined,
+    ...(company.city && company.state
+      ? {
+          address: {
+            addressLocality: company.city as string,
+            addressRegion: company.state as string,
+            addressCountry: (company as { country?: string | null }).country ?? 'IN',
+          },
+        }
+      : {}),
+  });
 
   const jsonLd = graph(
     organizationSchema(),
@@ -182,15 +173,16 @@ export default async function CompanyDetailPage({
       { name: 'Companies', url: '/companies' },
       { name: company.companyName, url: `/companies/${slug}` },
     ]),
-    // AggregateRating attached to the company entity — only emitted
-    // when there are real reviews (never fake the schema).
+    // The employer's rating from its employees' reviews, the type Google
+    // shows beside its jobs: only with real reviews (never fake the schema).
     ...(totalReviews > 0
       ? [
-          aggregateRatingSchema({
-            itemName: company.companyName,
-            itemType: hasAddress ? 'LocalBusiness' : 'Organization',
+          employerAggregateRatingSchema({
+            employerName: company.companyName,
+            companyUrl: `/companies/${slug}`,
+            website: company.website ?? undefined,
             ratingValue: averageRating,
-            reviewCount: totalReviews,
+            ratingCount: totalReviews,
           }),
         ]
       : []),

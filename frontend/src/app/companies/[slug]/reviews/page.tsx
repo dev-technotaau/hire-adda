@@ -17,7 +17,7 @@ import {
   graph,
   webPageSchema,
   reviewSchema,
-  aggregateRatingSchema,
+  employerAggregateRatingSchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { companySlugTag } from '@/lib/cache-tags';
@@ -32,6 +32,8 @@ interface CompanyDetailLite {
     companyName: string;
     logo: string | null;
     industry: string | null;
+    /** The employer's own website */
+    website?: string | null;
   };
   averageRating?: number;
   totalReviews?: number;
@@ -197,13 +199,16 @@ export default async function CompanyReviewsPage({
           ? `${totalReviews} reviews · overall rating ${averageRating.toFixed(1)}/5`
           : `Be the first to review ${company.companyName}`,
     }),
+    // The employer's rating from its employees' reviews, the type Google
+    // shows beside its jobs: only with real reviews.
     ...(totalReviews > 0
       ? [
-          aggregateRatingSchema({
-            itemName: company.companyName,
-            itemType: 'Organization',
+          employerAggregateRatingSchema({
+            employerName: company.companyName,
+            companyUrl: `/companies/${slug}`,
+            website: company.website ?? undefined,
             ratingValue: averageRating,
-            reviewCount: totalReviews,
+            ratingCount: totalReviews,
           }),
         ]
       : []),

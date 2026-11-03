@@ -419,6 +419,29 @@ export async function listCompanyIndustries(): Promise<IndustryOption[]> {
 }
 
 /**
+ * The company landing pages by city and by industry, and how many companies
+ * each lists, for the sitemap to choose from. A city is any place a company
+ * names, which is what its page searches.
+ */
+export async function listCompanyLandings(): Promise<{
+  cities: Array<{ name: string; count: number }>;
+  industries: Array<{ name: string; count: number }>;
+}> {
+  const rows = await companyFacts();
+  const cities = new Map<string, number>();
+  for (const { city, locations } of rows) {
+    for (const place of new Set([...(city ? [city] : []), ...locations])) {
+      cities.set(place, (cities.get(place) ?? 0) + 1);
+    }
+  }
+  const industries = await listCompanyIndustries();
+  return {
+    cities: [...cities].map(([name, count]) => ({ name, count })),
+    industries: industries.map(({ label, count }) => ({ name: label, count })),
+  };
+}
+
+/**
  * Newest `updatedAt` per sitemap-relevant dataset.
  *
  * Feeds the `<lastmod>` values in `/sitemap-index.xml`. Before this, the index
@@ -465,11 +488,16 @@ export async function getSitemapLastmods(): Promise<Record<string, string | null
 
   const iso = (d: Date | null | undefined): string | null => d?.toISOString() ?? null;
 
+  // The reviews sitemap lists every listed company's reviews page, reviews or not,
+  // so a profile edit moves it as much as a new review does.
+  const latest = (...dates: Array<Date | null | undefined>) =>
+    dates.reduce<Date | null>((a, d) => (d && (!a || d > a) ? d : a), null);
+
   return {
     jobs: iso(jobs._max.updatedAt),
     companies: iso(companies._max.updatedAt),
     curated: iso(curated._max.updatedAt),
-    reviews: iso(reviews._max.updatedAt),
+    reviews: iso(latest(reviews._max.updatedAt, companies._max.updatedAt)),
     vendors: iso(vendors._max.updatedAt),
     searchAggregates: iso(aggregates._max.updatedAt),
   };

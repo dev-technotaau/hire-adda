@@ -9,6 +9,7 @@ import { formatCsv } from '../../utils/email-csv';
 import { ingestItemsQueue } from '../queues';
 import { EDITABLE_FIELDS } from '../persist/job-data';
 import { ExternalCloseReason, closeRecord, purgeRecords } from '../persist/lifecycle';
+import { readTitle } from '../pipeline/title';
 import { queueLivenessCheck } from '../reconcile/liveness';
 import { holdRecord, publishExisting, rejectRecord, restoreRecord } from './actions';
 import { editRecord, moveCompany, pinRecord, reprocessRecords, unpinRecord } from './edit';
@@ -19,7 +20,9 @@ import { warehouseFilterSchema, warehouseWhere } from './filters';
  * §3.14; master §9.12): on a selection, or on everything matching a filter
  * (the email module's select-all-across-filter model). Up to 200 records run
  * in the request; more run as a background IngestBulkJob with progress, and so
- * does every export and publish, whatever its size.
+ * does every export and publish, whatever its size. A background job keeps the
+ * records it couldn't apply to, with the reason, and carries on after a worker
+ * restart.
  */
 
 export const BULK_ACTIONS = [
@@ -66,6 +69,57 @@ export type BulkRequest = z.infer<typeof bulkRequestSchema>;
 
 const SYNC_LIMIT = 200;
 const CHUNK = 100;
+/** The failed records a job keeps, with their reasons, for the Bulk jobs list. */
+const MAX_FAILURES = 50;
+
+/** A record a bulk action couldn't apply to, and why. */
+export interface BulkFailure {
+  id: string;
+  /** The record's title as shown */
+  title: string;
+  reason: string;
+}
+
+/** The failures with each record's title, for a person reading the list. */
+async function withTitles(failures: Array<{ id: string; reason: string }>): Promise<BulkFailure[]> {
+  if (failures.length === 0) return [];
+  const rows = await prisma.externalJobLink.findMany({
+    where: { id: { in: failures.map((f) => f.id) } },
+    select: { id: true, title: true, companyName: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return failures.map((f) => {
+    const row = byId.get(f.id);
+    const title = row ? readTitle(row.title, { companyName: row.companyName }).title : '';
+    return { id: f.id, title, reason: f.reason };
+  });
+}
+
+/** A job's saved failures (an older job has none). */
+function savedFailures(value: unknown): BulkFailure[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (f): f is BulkFailure =>
+      typeof f === 'object' &&
+      f !== null &&
+      typeof (f as BulkFailure).id === 'string' &&
+      typeof (f as BulkFailure).reason === 'string'
+  );
+}
+
+/**
+ * The next records of a selection after the last one done (`after`), in id
+ * order. Not Prisma's `cursor` with `skip: 1`: that skips the first record
+ * still selected whenever the last one done has left the selection, as each
+ * published record leaves "everything staged" (one record lost in every 100,
+ * Oct 2026).
+ */
+function nextWhere(
+  where: Prisma.ExternalJobLinkWhereInput,
+  after: string | null
+): Prisma.ExternalJobLinkWhereInput {
+  return after ? { AND: [where, { id: { gt: after } }] } : where;
+}
 /**
  * Always in the background. Publishing does too much per record for a request:
  * 200 of them ran past its 30 seconds (a 408 while the work went on), and the
@@ -88,7 +142,7 @@ export async function startBulk(
 ): Promise<{
   jobId?: string;
   total: number;
-  done?: { succeeded: number; failed: number };
+  done?: { succeeded: number; failed: number; failures?: BulkFailure[] };
   resultKey?: string;
 }> {
   const where = whereFor(request.selection);
@@ -104,8 +158,16 @@ export async function startBulk(
     const ids = (await prisma.externalJobLink.findMany({ where, select: { id: true } })).map(
       (r) => r.id
     );
-    const done = await applyBulk(request, ids, actorId);
-    return { total, done };
+    const r = await applyBulk(request, ids, actorId);
+    const failures = await withTitles(r.failures.slice(0, MAX_FAILURES));
+    return {
+      total,
+      done: {
+        succeeded: r.succeeded,
+        failed: r.failed,
+        ...(failures.length > 0 ? { failures } : {}),
+      },
+    };
   }
   const job = await prisma.ingestBulkJob.create({
     data: {
@@ -120,18 +182,23 @@ export async function startBulk(
   return { jobId: job.id, total };
 }
 
-/** Apply an action to some record ids. */
+/** Apply an action to some record ids; each record it couldn't apply to comes back with why. */
 async function applyBulk(
   request: Pick<BulkRequest, 'action' | 'params'>,
   ids: string[],
   actorId: string
-): Promise<{ succeeded: number; failed: number }> {
+): Promise<{
+  succeeded: number;
+  failed: number;
+  failures: Array<{ id: string; reason: string }>;
+}> {
   let succeeded = 0;
   let failed = 0;
+  const failures: Array<{ id: string; reason: string }> = [];
   const p = request.params;
   if (request.action === 'remoderate') {
     await reprocessRecords(ids, actorId);
-    return { succeeded: ids.length, failed: 0 };
+    return { succeeded: ids.length, failed: 0, failures };
   }
   for (const id of ids) {
     try {
@@ -190,13 +257,12 @@ async function applyBulk(
       succeeded++;
     } catch (err) {
       failed++;
-      logger.debug('Bulk action failed for a record', {
-        id,
-        err: err instanceof Error ? err.message : err,
-      });
+      const reason = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+      failures.push({ id, reason: reason || 'Failed' });
+      logger.debug('Bulk action failed for a record', { id, err: reason });
     }
   }
-  return { succeeded, failed };
+  return { succeeded, failed, failures };
 }
 
 const EXPORT_COLUMNS = [
@@ -220,21 +286,39 @@ const EXPORT_COLUMNS = [
   'jobPostId',
 ];
 
-/** Run a background bulk job (the ingest-items worker). */
+/**
+ * Run a background bulk job (the ingest-items worker), 100 records at a time
+ * in id order, saving its progress after each chunk. A job whose worker
+ * stopped part way (a restart, a crash) stays RUNNING; the queue hands it on
+ * once that worker's lock has lapsed, and it carries on after the last record
+ * done. An export starts its file again.
+ */
 export async function processBulkJob(bulkJobId: string): Promise<void> {
   const job = await prisma.ingestBulkJob.findUnique({ where: { id: bulkJobId } });
-  if (!job || job.status !== IngestBulkJobStatus.QUEUED) return;
-  await prisma.ingestBulkJob.update({
-    where: { id: job.id },
-    data: { status: IngestBulkJobStatus.RUNNING, startedAt: new Date() },
-  });
-  const request = bulkRequestSchema.parse({
-    action: job.action,
-    selection: job.selection,
-    params: job.params ?? {},
-  });
-  const where = whereFor(request.selection);
+  if (!job) return;
+  const resuming = job.status === IngestBulkJobStatus.RUNNING;
+  if (job.status !== IngestBulkJobStatus.QUEUED && !resuming) return;
+  if (resuming) {
+    logger.info('Bulk job resumed', {
+      id: job.id,
+      action: job.action,
+      processed: job.processed,
+      total: job.total,
+    });
+  } else {
+    await prisma.ingestBulkJob.update({
+      where: { id: job.id },
+      data: { status: IngestBulkJobStatus.RUNNING, startedAt: new Date() },
+    });
+  }
   try {
+    // Inside the try: a request that no longer reads ends the job as failed.
+    const request = bulkRequestSchema.parse({
+      action: job.action,
+      selection: job.selection,
+      params: job.params ?? {},
+    });
+    const where = whereFor(request.selection);
     if (request.action === 'export') {
       const key = await exportRecords(
         where,
@@ -253,10 +337,13 @@ export async function processBulkJob(bulkJobId: string): Promise<void> {
       });
       return;
     }
-    let cursor: string | undefined;
-    let processed = 0;
-    let succeeded = 0;
-    let failed = 0;
+    // Resuming: after the last record done, its counts kept. A job stopped
+    // before it saved one (or by code older than this) starts its count again.
+    let cursor = resuming ? job.cursor : null;
+    let processed = cursor ? job.processed : 0;
+    let succeeded = cursor ? job.succeeded : 0;
+    let failed = cursor ? job.failed : 0;
+    const failures = cursor ? savedFailures(job.failures) : [];
     for (;;) {
       const fresh = await prisma.ingestBulkJob.findUnique({
         where: { id: job.id },
@@ -265,28 +352,46 @@ export async function processBulkJob(bulkJobId: string): Promise<void> {
       if (fresh?.status === IngestBulkJobStatus.CANCELLED) return;
       const ids = (
         await prisma.externalJobLink.findMany({
-          where,
+          where: nextWhere(where, cursor),
           select: { id: true },
           orderBy: { id: 'asc' },
           take: CHUNK,
-          ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
         })
       ).map((r) => r.id);
       if (ids.length === 0) break;
-      cursor = ids[ids.length - 1];
       const r = await applyBulk(request, ids, job.createdBy);
+      cursor = ids[ids.length - 1];
       processed += ids.length;
       succeeded += r.succeeded;
       failed += r.failed;
+      if (failures.length < MAX_FAILURES && r.failures.length > 0) {
+        failures.push(...(await withTitles(r.failures.slice(0, MAX_FAILURES - failures.length))));
+      }
       await prisma.ingestBulkJob.update({
         where: { id: job.id },
-        data: { processed, succeeded, failed },
+        data: {
+          processed,
+          succeeded,
+          failed,
+          cursor,
+          ...(failures.length > 0
+            ? { failures: failures as unknown as Prisma.InputJsonValue }
+            : {}),
+        },
       });
       if (ids.length < CHUNK) break;
     }
     await prisma.ingestBulkJob.update({
       where: { id: job.id },
       data: { status: IngestBulkJobStatus.DONE, finishedAt: new Date() },
+    });
+    logger.info('Bulk job finished', {
+      id: job.id,
+      action: job.action,
+      total: job.total,
+      processed,
+      succeeded,
+      failed,
     });
   } catch (err) {
     await prisma.ingestBulkJob.update({
@@ -300,6 +405,12 @@ export async function processBulkJob(bulkJobId: string): Promise<void> {
   }
 }
 
+const EXPORT_INCLUDE = {
+  source: { select: { key: true } },
+  board: { select: { boardKey: true } },
+} satisfies Prisma.ExternalJobLinkInclude;
+type ExportRecord = Prisma.ExternalJobLinkGetPayload<{ include: typeof EXPORT_INCLUDE }>;
+
 async function exportRecords(
   where: Prisma.ExternalJobLinkWhereInput,
   format: 'csv' | 'xlsx',
@@ -307,14 +418,14 @@ async function exportRecords(
   onProgress: (processed: number) => Promise<void>
 ): Promise<string> {
   const rows: Array<Record<string, unknown>> = [];
-  let cursor: string | undefined;
+  let cursor: string | null = null;
   for (;;) {
-    const batch = await prisma.externalJobLink.findMany({
-      where,
+    // A record a run changes while the file is built leaves no gap either.
+    const batch: ExportRecord[] = await prisma.externalJobLink.findMany({
+      where: nextWhere(where, cursor),
       orderBy: { id: 'asc' },
       take: 1000,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-      include: { source: { select: { key: true } }, board: { select: { boardKey: true } } },
+      include: EXPORT_INCLUDE,
     });
     if (batch.length === 0) break;
     cursor = batch[batch.length - 1].id;

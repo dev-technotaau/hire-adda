@@ -23,6 +23,7 @@ import { useBulkSelect } from '@/hooks/use-bulk-select';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type {
   BulkAction,
+  BulkFailure,
   BulkRequest,
   ChangeType,
   EditableField,
@@ -246,7 +247,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
       cellClassName: 'px-3 py-2.5 align-top',
       cell: (r) => (
         <Check
-          label={`Select ${r.title}`}
+          label={`Select ${r.displayTitle ?? r.title}`}
           checked={sel.isSelected(r.id)}
           onChange={() => sel.toggle(r.id)}
         />
@@ -256,15 +257,22 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
       id: 'job',
       header: 'Job',
       sortKey: 'title',
-      value: (r) => r.title,
+      value: (r) => r.displayTitle ?? r.title,
       exportValue: (r) =>
-        `${r.title} (${r.company?.companyName ?? r.companyName}, ${r.isRemote ? 'Remote' : (r.city ?? r.locationText ?? '—')})`,
+        `${r.displayTitle ?? r.title} (${r.company?.companyName ?? r.companyName}, ${r.isRemote ? 'Remote' : (r.city ?? r.locationText ?? '—')})`,
       headerClassName: T.th,
       cellClassName: `${T.td} max-w-md`,
       cell: (r) => (
         <>
-          <Link href={R.XJ_RECORD(r.id)} className={T.link}>
-            {r.title}
+          {/* The title as shown; the source's own on hover. */}
+          <Link
+            href={R.XJ_RECORD(r.id)}
+            className={T.link}
+            title={
+              r.displayTitle && r.displayTitle !== r.title ? `Source title: ${r.title}` : undefined
+            }
+          >
+            {r.displayTitle ?? r.title}
           </Link>
           <div className="text-xs text-[var(--text-secondary)]">
             {r.company ? (
@@ -511,10 +519,15 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
               variant: action === 'purge' || action === 'close' ? 'danger' : undefined,
             }
           : undefined,
-        success: (r) =>
-          r.jobId
-            ? `Running in the background on ${fmtNum(r.total)} record(s); progress is under Bulk jobs`
-            : `${fmtNum(r.done?.succeeded ?? 0)} done${r.done?.failed ? `, ${fmtNum(r.done.failed)} failed` : ''}`,
+        success: (r) => {
+          if (r.jobId) {
+            return `Running in the background on ${fmtNum(r.total)} record(s); progress is under Bulk jobs`;
+          }
+          const failed = r.done?.failed ?? 0;
+          // The first reason, so a failure says why ("1 failed: The board is opted out").
+          const why = r.done?.failures?.[0]?.reason;
+          return `${fmtNum(r.done?.succeeded ?? 0)} done${failed ? `, ${fmtNum(failed)} failed${why ? `: ${why}` : ''}` : ''}`;
+        },
       },
     );
     if (res) {
@@ -539,7 +552,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
     let note: string | undefined;
     if (action === 'close') {
       const n = await promptDialog({
-        title: `Hide “${r.title}”`,
+        title: `Hide “${r.displayTitle ?? r.title}”`,
         message:
           'The job leaves the site and stays hidden (a person decided, so syncs do not bring it back).',
         label: 'Why',
@@ -1373,7 +1386,7 @@ function BlocklistModal({ record, onClose }: { record: RecordRow; onClose: () =>
     <Modal
       isOpen
       onClose={onClose}
-      title={`Blocklist “${record.title}”`}
+      title={`Blocklist “${record.displayTitle ?? record.title}”`}
       footer={
         <ModalFooter
           onClose={onClose}
@@ -1401,6 +1414,49 @@ function BlocklistModal({ record, onClose }: { record: RecordRow; onClose: () =>
 }
 
 // ── Bulk jobs ────────────────────────────────────────────────────────────
+
+/** Why a bulk job's records failed: each reason once, with the records it stopped. */
+function BulkFailures({ failures, failed }: { failures: BulkFailure[]; failed: number }) {
+  const byReason = new Map<string, BulkFailure[]>();
+  for (const f of failures) byReason.set(f.reason, [...(byReason.get(f.reason) ?? []), f]);
+  return (
+    <details className="mt-1 max-w-sm text-xs">
+      <summary className="cursor-pointer text-red-600 hover:underline">
+        Why {failed === 1 ? 'it' : 'they'} failed
+      </summary>
+      <ul className="mt-1.5 space-y-2">
+        {[...byReason].map(([reason, items]) => (
+          <li key={reason}>
+            <div className="break-words text-[var(--text)]">
+              {reason}
+              {items.length > 1 && (
+                <span className="text-[var(--text-muted)]"> · {fmtNum(items.length)}</span>
+              )}
+            </div>
+            {items.slice(0, 5).map((f) => (
+              <Link
+                key={f.id}
+                href={R.XJ_RECORD(f.id)}
+                title={f.title || undefined}
+                className={`${T.link} block max-w-xs truncate font-normal`}
+              >
+                {f.title || 'Open the record'}
+              </Link>
+            ))}
+            {items.length > 5 && (
+              <div className="text-[var(--text-muted)]">and {fmtNum(items.length - 5)} more</div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failed > failures.length && (
+        <p className="mt-1.5 text-[var(--text-muted)]">
+          The first {fmtNum(failures.length)} of {fmtNum(failed)} are listed.
+        </p>
+      )}
+    </details>
+  );
+}
 
 /** Background bulk jobs (progress, cancel, download). */
 export function BulkJobsPanel() {
@@ -1443,17 +1499,16 @@ export function BulkJobsPanel() {
         </span>
       </button>
       {open && (
-        <div className="overflow-x-auto border-t border-[var(--border)]">
+        // The toolbar renders outside the table's own box, so the padding is
+        // here, around both; the table scrolls sideways in its own box.
+        <div className="border-t border-[var(--border)] p-3">
           <DataTable
             id="xj-bulk-jobs"
             data={jobs}
             rowKey={(j) => j.id}
             exportCsv="bulk-jobs"
             search={false}
-            className="px-3 pt-3"
-            tableClassName={T.table}
-            headClassName={T.head}
-            rowClassName={T.row}
+            {...T_DATA_TABLE}
             columns={[
               {
                 id: 'started',
@@ -1485,7 +1540,11 @@ export function BulkJobsPanel() {
                 cell: (j) => (
                   <>
                     <StatusBadge value={j.status} />
-                    {j.error && <div className="text-xs text-red-600">{j.error}</div>}
+                    {j.error && (
+                      <div className="mt-1 max-w-xs text-xs break-words text-red-600">
+                        {j.error}
+                      </div>
+                    )}
                   </>
                 ),
               },
@@ -1512,6 +1571,9 @@ export function BulkJobsPanel() {
                       {fmtNum(j.processed)} / {fmtNum(j.total)} · {fmtNum(j.succeeded)} done
                       {j.failed ? ` · ${fmtNum(j.failed)} failed` : ''}
                     </div>
+                    {j.failed > 0 && j.failures && j.failures.length > 0 && (
+                      <BulkFailures failures={j.failures} failed={j.failed} />
+                    )}
                   </>
                 ),
               },

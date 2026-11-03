@@ -162,46 +162,9 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   },
   { path: '/bot', source: 'src/app/bot/page.tsx', changeFrequency: 'monthly', priority: 0.4 },
 
-  // Auth entry points — kept in sitemap so link-preview crawlers can render
-  // previews, but priority is intentionally lowered: these pages are thin
-  // (no SEO-valuable content), and over-prioritising them wastes crawl budget.
-  // /auth/forgot-password stays out: robots.txt disallows it.
-  {
-    path: '/auth/login',
-    source: 'src/app/auth/login/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/login/candidate',
-    source: 'src/app/auth/login/candidate/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/login/employer',
-    source: 'src/app/auth/login/employer/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/register',
-    source: 'src/app/auth/register/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/register/candidate',
-    source: 'src/app/auth/register/candidate/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
-  {
-    path: '/auth/register/employer',
-    source: 'src/app/auth/register/employer/page.tsx',
-    changeFrequency: 'monthly',
-    priority: 0.5,
-  },
+  // No sign-in or register pages: they tell search engines not to index them,
+  // and a sitemap shouldn't list a page it asks to have skipped.
+
   // Human-readable site map page. URL is `/site-map` (dashed) — undashed
   // would collide with the `sitemap.xml` metadata file.
   {
@@ -320,12 +283,15 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  *
  *   0       = static (marketing/legal/auth/pricing/site-map)
  *   1       = curated landings (cities, categories, departments,
- *             qualifications, collections — both job-side and company-side)
+ *             qualifications, collections — both job-side and company-side),
+ *             the job city pages for every city open jobs are in, and the
+ *             company city and industry pages
  *   2..K    = jobs (50k URLs/shard, paginated by id ASC)
  *   K+1..N  = companies (50k URLs/shard)
- *   N+1     = cartesian (CuratedListing × top cities × exp buckets)
+ *   N+1     = cartesian: the landing catalogue's roles, roles × cities and
+ *             roles × experience (lib/job-landings.ts)
  *   N+2     = popular role×city aggregates (from SearchHistory hits)
- *   N+3     = company-reviews (one URL per company with ≥1 approved review)
+ *   N+3     = company-reviews (each listed company's reviews and write-a-review pages)
  *   N+4     = vendors (per-vendor public profile pages)
  *   N+5     = help-articles (per-article URLs under /help/{slug})
  *   N+6     = news-articles (Google News sitemap candidate)
@@ -336,8 +302,9 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  * to both consumers without code-level drift.
  */
 import { JOBS_SHARD_BASE, SHARD_PAGE_SIZE, getShardIds, getShardMap } from '@/lib/sitemap-shards';
-import { parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
+import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchJobLandings, type JobLanding } from '@/lib/job-landings';
 import { serverRenderHeaders } from '@/lib/server-api';
 import { fetchCuratedCounts } from '@/services/curated.service';
 
@@ -345,6 +312,8 @@ import { fetchCuratedCounts } from '@/services/curated.service';
 const LANDING_COUNT_BATCH = 40;
 /** Curated company pages per counts request: the API's limit. */
 const COMPANY_COUNT_BATCH = 30;
+/** Rows per request to a sitemap feed: the API's limit. */
+const SITEMAP_FEED_PAGE = 2_000;
 
 /**
  * The curated listing behind a company landing URL, or null for any other URL.
@@ -438,32 +407,53 @@ interface ShardItem {
   images?: string[];
 }
 
-async function fetchCuratedSitemapItems(): Promise<ShardItem[]> {
+/** One entry per address: the first one read wins (curated pages come first). */
+function uniqueByUrl(items: ShardItem[]): ShardItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => !seen.has(item.url) && Boolean(seen.add(item.url)));
+}
+
+/**
+ * The curated landing pages, and the addresses of the curated pages that show
+ * another page's jobs (`elsewhere`), which no other list may add back.
+ */
+async function fetchCuratedSitemapItems(): Promise<{ items: ShardItem[]; elsewhere: Set<string> }> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
+  const elsewhere = new Set<string>();
   try {
     const res = await fetch(`${apiBase}/public/curated/menu`, {
       next: { revalidate: 600 },
     });
-    if (!res.ok) return items;
+    if (!res.ok) return { items, elsewhere };
     const body = await res.json();
-    const grouped: Record<
-      string,
-      Array<{
-        slug: string;
-        type: string;
-        updatedAt: string;
-        filterPreset?: { canonical?: unknown };
-      }>
-    > = body?.data ?? {};
-    const all = Object.values(grouped).flat();
+    type CuratedRow = {
+      slug: string;
+      type: string;
+      updatedAt: string;
+      filterPreset?: { canonical?: unknown };
+    };
+    const grouped: Record<string, CuratedRow[]> = body?.data ?? {};
+    // The menu leaves these two types out, and they have pages of their own.
+    const others = await Promise.all(
+      ['JOB_COLLECTION', 'JOB_DEPARTMENT'].map(async (type): Promise<CuratedRow[]> => {
+        const list = await fetch(`${apiBase}/public/curated/${type}?limit=100`, {
+          next: { revalidate: 600 },
+        });
+        return list.ok ? ((await list.json())?.data?.items ?? []) : [];
+      }),
+    );
+    const all = [...Object.values(grouped), ...others].flat();
     for (const item of all) {
-      // It shows another page's jobs, and tells search engines to credit that page.
-      if (item.filterPreset?.canonical) continue;
       const path = curatedSlugToPath(item.slug, item.type);
+      // It shows another page's jobs, and tells search engines to credit that page.
+      if (item.filterPreset?.canonical) {
+        if (path) elsewhere.add(`${BASE_URL}${path}`);
+        continue;
+      }
       if (path) {
         items.push({
           url: `${BASE_URL}${path}`,
@@ -476,7 +466,73 @@ async function fetchCuratedSitemapItems(): Promise<ShardItem[]> {
   } catch {
     /* ignore — curated section will be empty for this build */
   }
-  return items;
+  return { items, elsewhere };
+}
+
+/** Sitemap priority by kind of landing page, as the old role-by-city list had it. */
+const LANDING_PRIORITY: Record<JobLanding['kind'], number> = {
+  city: 0.6,
+  role: 0.6,
+  'role-city': 0.55,
+  'role-experience': 0.5,
+};
+
+/**
+ * Job landing pages from the backend's catalogue (lib/job-landings.ts): a city
+ * page for every city open jobs are in, a role page for every role job titles
+ * name, every role in every city and by experience. Each was counted by the
+ * search its page shows, so they skip `withoutThinLandings`.
+ */
+async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promise<ShardItem[]> {
+  const landings = await fetchJobLandings();
+  return landings
+    .filter((landing) => kinds.includes(landing.kind))
+    .slice(0, SHARD_PAGE_SIZE)
+    .map((landing) => ({
+      url: `${BASE_URL}${landing.path}`,
+      changeFrequency: 'weekly' as ChangeFreq,
+      priority: LANDING_PRIORITY[landing.kind],
+    }));
+}
+
+/**
+ * A name as a company landing page's address, or null when the page couldn't
+ * read it back: no address finds "Venture Capital & Private Equity".
+ */
+function landingSlug(name: string): string | null {
+  const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
+  return /^[a-z0-9-]+$/.test(slug) && displayName(slug).toLowerCase() === name.trim().toLowerCase()
+    ? slug
+    : null;
+}
+
+/** The company pages by city and by industry that are worth a search engine's time. */
+async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  try {
+    const res = await fetch(`${apiBase}/public/sitemap/company-landings`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
+    if (!res.ok) return [];
+    const data: Record<'cities' | 'industries', Array<{ name: string; count: number }>> = (
+      await res.json()
+    )?.data ?? { cities: [], industries: [] };
+    const pages = [
+      ...data.cities.map((page) => ({ ...page, base: '/companies/in' })),
+      ...data.industries.map((page) => ({ ...page, base: '/companies/industry' })),
+    ];
+    return pages.flatMap(({ name, count, base }): ShardItem[] => {
+      const slug = landingSlug(name);
+      if (!slug || !landingWorthIndexing(count, null)) return [];
+      return [{ url: `${BASE_URL}${base}/${slug}`, changeFrequency: 'weekly', priority: 0.55 }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 function curatedSlugToPath(slug: string, type: string): string | null {
@@ -514,54 +570,64 @@ function curatedSlugToPath(slug: string, type: string): string | null {
   }
 }
 
-async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
+/**
+ * One shard's rows from a sitemap feed, a page at a time. Not the listing
+ * search: that treats a caller without the server-render headers as a guest,
+ * which stopped these sitemaps at 30 of thousands. Wrapped in try/catch so a
+ * backend outage during build (CI/Docker) emits what was read instead of
+ * crashing the entire Next.js export.
+ */
+async function sitemapFeedRows<T>(feed: 'jobs' | 'companies', shardIndex: number): Promise<T[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  const items: ShardItem[] = [];
-  let page = 1;
-  const targetCount = SHARD_PAGE_SIZE;
-  const startOffset = shardIndex * SHARD_PAGE_SIZE;
-  // Pull pages until we've collected `targetCount` items for this shard.
-  // Wrapped in try/catch so a backend outage during build (CI/Docker)
-  // emits an empty shard instead of crashing the entire Next.js export.
+  const rows: T[] = [];
+  const start = shardIndex * SHARD_PAGE_SIZE;
   try {
-    while (items.length < targetCount) {
+    while (rows.length < SHARD_PAGE_SIZE) {
+      const limit = Math.min(SITEMAP_FEED_PAGE, SHARD_PAGE_SIZE - rows.length);
       const res = await fetch(
-        `${apiBase}/public/jobs?limit=100&page=${page + Math.floor(startOffset / 100)}`,
-        { next: { revalidate: 600 } },
+        `${apiBase}/public/sitemap/${feed}?offset=${start + rows.length}&limit=${limit}`,
+        { headers: serverRenderHeaders(), next: { revalidate: 600 } },
       );
       if (!res.ok) break;
-      const body = await res.json();
-      const rows: Array<{
-        slug?: string;
-        updatedAt?: string;
-        company?: { logo?: string | null };
-      }> = body?.data?.items ?? [];
-      if (rows.length === 0) break;
-      for (const r of rows) {
-        if (!r.slug) continue;
-        const logo = r.company?.logo;
-        items.push({
-          url: `${BASE_URL}/jobs/${r.slug}`,
-          lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.7,
-          // Surface the company logo as a sitemap image so Google
-          // Images / Bing visual-search index the brand-mark on every
-          // job page. Skipped when the company has no logo.
-          ...(logo ? { images: [logo] } : {}),
-        });
-        if (items.length >= targetCount) break;
-      }
-      if (rows.length < 100) break;
-      page += 1;
+      const page: T[] = (await res.json())?.data?.items ?? [];
+      rows.push(...page);
+      if (page.length < limit) break;
     }
   } catch {
-    /* ignore — empty shard if backend unavailable at build time */
+    /* ignore — what was read so far if the backend is unavailable */
   }
-  return items;
+  return rows;
+}
+
+async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
+  const rows = await sitemapFeedRows<{ slug: string; updatedAt?: string; logo?: string | null }>(
+    'jobs',
+    shardIndex,
+  );
+  return rows.map((r) => ({
+    url: `${BASE_URL}/jobs/${r.slug}`,
+    lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+    changeFrequency: 'weekly',
+    priority: 0.7,
+    // Surface the company logo as a sitemap image so Google
+    // Images / Bing visual-search index the brand-mark on every
+    // job page. Skipped when the company has no logo.
+    ...(r.logo ? { images: [r.logo] } : {}),
+  }));
+}
+
+/**
+ * The combinations shard: role pages from job titles, every role in every city
+ * and every role by experience, from the backend's catalogue. Should the
+ * catalogue be unreadable, the curated combinations below, counted here as
+ * they always were, so the shard never empties.
+ */
+async function fetchCartesianComboItems(): Promise<ShardItem[]> {
+  const fromCatalogue = await jobLandingItems(['role', 'role-city', 'role-experience']);
+  return fromCatalogue.length > 0 ? fromCatalogue : withoutThinLandings(await curatedComboItems());
 }
 
 /**
@@ -572,11 +638,10 @@ async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
  *   - Top cities (JOB_LOCATION curated entries)
  *   - 5 experience buckets (0, 2, 5, 8, 12 years +)
  *
- * Hard-capped at 50k URLs per shard (sitemap spec limit). Skips combos
- * that would duplicate canonical curated landings already emitted by
- * shard 1 (curated).
+ * Hard-capped at 50k URLs per shard (sitemap spec limit). Now only the
+ * fallback for `fetchCartesianComboItems`: the catalogue holds all of these.
  */
-async function fetchCartesianComboItems(): Promise<ShardItem[]> {
+async function curatedComboItems(): Promise<ShardItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
@@ -663,60 +728,33 @@ async function fetchPopularAggregateItems(): Promise<ShardItem[]> {
 }
 
 async function fetchCompaniesShard(shardIndex: number): Promise<ShardItem[]> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
-  const items: ShardItem[] = [];
-  let page = 1;
-  const targetCount = SHARD_PAGE_SIZE;
-  const startOffset = shardIndex * SHARD_PAGE_SIZE;
-  // Wrapped in try/catch so a backend outage during build (CI/Docker)
-  // emits an empty shard instead of crashing the entire Next.js export.
-  try {
-    while (items.length < targetCount) {
-      const res = await fetch(
-        `${apiBase}/public/companies?limit=100&page=${page + Math.floor(startOffset / 100)}`,
-        { next: { revalidate: 600 } },
-      );
-      if (!res.ok) break;
-      const body = await res.json();
-      const rows: Array<{
-        slug?: string;
-        updatedAt?: string;
-        logo?: string | null;
-        coverImage?: string | null;
-      }> = body?.data?.items ?? [];
-      if (rows.length === 0) break;
-      for (const r of rows) {
-        if (!r.slug) continue;
-        // Surface the brand logo + cover image as sitemap-image entries.
-        // Google Images extracts these for visual-search and the
-        // knowledge-panel hero. Both are optional — skipped when missing.
-        const images = [r.logo, r.coverImage].filter(
-          (i): i is string => typeof i === 'string' && i.length > 0,
-        );
-        items.push({
-          url: `${BASE_URL}/companies/${r.slug}`,
-          lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.6,
-          ...(images.length > 0 ? { images } : {}),
-        });
-        if (items.length >= targetCount) break;
-      }
-      if (rows.length < 100) break;
-      page += 1;
-    }
-  } catch {
-    /* ignore — empty shard if backend unavailable at build time */
-  }
-  return items;
+  const rows = await sitemapFeedRows<{
+    slug: string;
+    updatedAt?: string;
+    logo?: string | null;
+    coverImage?: string | null;
+  }>('companies', shardIndex);
+  return rows.map((r) => {
+    // Surface the brand logo + cover image as sitemap-image entries.
+    // Google Images extracts these for visual-search and the
+    // knowledge-panel hero. Both are optional — skipped when missing.
+    const images = [r.logo, r.coverImage].filter(
+      (i): i is string => typeof i === 'string' && i.length > 0,
+    );
+    return {
+      url: `${BASE_URL}/companies/${r.slug}`,
+      lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+      changeFrequency: 'weekly',
+      priority: 0.6,
+      ...(images.length > 0 ? { images } : {}),
+    };
+  });
 }
 
 /**
- * Companies-with-reviews shard — emits `/companies/{slug}/reviews`
- * for every company that has ≥1 approved review. Backend cursor-paged
+ * Company reviews shard — `/companies/{slug}/reviews` and its write-a-review
+ * page for every company the directory lists, reviews or not (owner decision,
+ * 3 Nov 2026): both are indexed when the company page is. Backend cursor-paged
  * so the shard cleanly fits the 50k spec limit.
  */
 async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
@@ -735,12 +773,19 @@ async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
       const rows: Array<{ slug: string; refreshedAt: string }> = body?.data?.items ?? [];
       for (const r of rows) {
         if (!r.slug) continue;
-        items.push({
-          url: `${BASE_URL}/companies/${r.slug}/reviews`,
-          lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        });
+        items.push(
+          {
+            url: `${BASE_URL}/companies/${r.slug}/reviews`,
+            lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
+            changeFrequency: 'weekly',
+            priority: 0.6,
+          },
+          {
+            url: `${BASE_URL}/companies/${r.slug}/reviews/write`,
+            changeFrequency: 'monthly',
+            priority: 0.4,
+          },
+        );
         if (items.length >= 50_000) break;
       }
       const next = body?.data?.cursor as string | null | undefined;
@@ -861,8 +906,19 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   });
 
   if (resolvedId === map.curatedId) {
-    const items = await withoutThinLandings(await fetchCuratedSitemapItems());
-    return items.map(toEntry);
+    const [curated, jobCities, companyLandings] = await Promise.all([
+      fetchCuratedSitemapItems(),
+      jobLandingItems(['city']),
+      fetchCompanyLandingItems(),
+    ]);
+    const landings = await withoutThinLandings(curated.items);
+    // A city with a curated page is listed once, as that page; one whose
+    // curated page credits another page isn't listed at all.
+    return uniqueByUrl([
+      ...landings,
+      ...jobCities.filter((city) => !curated.elsewhere.has(city.url)),
+      ...companyLandings,
+    ]).map(toEntry);
   }
 
   // Jobs shards.
@@ -882,9 +938,9 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     return items.map(toEntry);
   }
 
-  // Cartesian curated × cities × exp shard.
+  // Combinations shard: roles, roles in cities, roles by experience.
   if (resolvedId === map.cartesianShardId) {
-    const items = await withoutThinLandings(await fetchCartesianComboItems());
+    const items = uniqueByUrl(await fetchCartesianComboItems());
     return items.map(toEntry);
   }
 

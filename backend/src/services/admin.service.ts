@@ -1208,6 +1208,10 @@ export class AdminService {
     ]);
     // Search follows the database by itself; Cloud Talent has to be told (master 0.5).
     removeFromTalent(jobId);
+    // So does Google, if it was told the job's page is there (ingest/seo/google-native.ts).
+    void import('../ingest/seo/google-native')
+      .then(({ nativeJobDeleted }) => nativeJobDeleted(job.slug))
+      .catch(() => {});
   }
 
   /**

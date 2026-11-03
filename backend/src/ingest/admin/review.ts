@@ -13,6 +13,7 @@ import { reprocessRecords } from '../warehouse/edit';
 import { topUnmapped } from './rules';
 import { countsBy, pageArgs, paged, tableSort } from './util';
 import { listOrderBy } from '../../utils/list-sort';
+import { withShownTitle } from '../pipeline/title';
 
 /**
  * The Review page (master §9.13): the quarantine (scam rules, template
@@ -89,7 +90,10 @@ export async function reviewQueue(f: z.infer<typeof reviewFilterSchema>) {
       )
     ),
   ]);
-  return { ...paged(items, total, p), queueCounts: Object.fromEntries(counts) };
+  return {
+    ...paged(items.map(withShownTitle), total, p),
+    queueCounts: Object.fromEntries(counts),
+  };
 }
 
 export const quarantineDecisionSchema = z.object({

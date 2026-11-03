@@ -1,4 +1,4 @@
-import { JobSeoMode } from '@prisma/client';
+import { JobSeoMode, JobSourceCategory } from '@prisma/client';
 import type { NormalisedJob } from '../types';
 import type { SourcePolicy } from '../policy/source-policy';
 import { moderationService } from '../../services/moderation.service';
@@ -14,6 +14,10 @@ import { moderationService } from '../../services/moderation.service';
  *   - other signals add to a scam score, weighted per source (ATS boards are
  *     low-risk): 60 or more quarantines; 30–59 is admitted but never indexed
  *     and ranked low.
+ * The rules read a posting without the employer's own warnings to applicants
+ * (a recruitment-fraud notice names fees, scams and bank details to refuse
+ * them), and a fee counts only when it's asked of the applicant, not one the
+ * employer's business charges its customers.
  * Rules are code for the hard set and data for the rest (blocklists, mapping
  * rules), so a super-admin can extend them.
  */
@@ -37,9 +41,113 @@ export interface ModerationOutcome {
   rejectCode?: string;
 }
 
+/**
+ * Bump when a scam rule changes. The re-score walk (pipeline/rescore.ts) then
+ * reads the stored records again: a record is otherwise scored only when its
+ * source changes it.
+ */
+export const SCAM_RULES_VERSION = 2;
+
+// Whole words, so "interview feedback" isn't an interview fee.
 const FEE =
-  /\b(registration\s+(fee|charges?|amount)|security\s+(deposit|amount|fee)|refundable\s+(deposit|amount|fee)|training\s+(fee|charges?)|kit\s+(charges?|fee)|processing\s+(fee|charges?)|joining\s+(fee|amount|charges?)|interview\s+(fee|charges?)|(pay|deposit)\s+(rs\.?|₹|inr)\s*\d+\s*(to|for)\s+(apply|registration|joining|confirm))/i;
+  /\b(registration\s+(fees?|charges?|amounts?)|security\s+(deposits?|amounts?|fees?)|refundable\s+(deposits?|amounts?|fees?)|training\s+(fees?|charges?)|kit\s+(charges?|fees?)|processing\s+(fees?|charges?)|joining\s+(fees?|amounts?|charges?)|interview\s+(fees?|charges?)|(pay|deposit)\s+(rs\.?|₹|inr)\s*\d+\s*(to|for)\s+(apply|registration|joining|confirm))\b/i;
+const FEE_ALL = new RegExp(FEE.source, 'gi');
 const UPI = /\b[a-z0-9._-]{2,}@(upi|ybl|okaxis|oksbi|okhdfcbank|okicici|paytm|ibl|axl|apl)\b/i;
+
+// ── An employer's warnings to applicants ───────────────────────────────
+// Large employers end their postings with a recruitment-fraud notice ("we
+// never ask for money", "beware of fake offers"). It names fees, scams and
+// bank details to refuse them, so the rules read the text without it: from
+// where the warning starts to the end of its sentence, or to an "only" or a
+// "but" that goes on to ask for something. What comes before it still
+// counts, and a sentence that states a sum of money is never a warning.
+const AMOUNT = /(₹|\brs\.?|\binr)\s*\d|\b\d[\d,]*\s*(\/-|rupees\b|rs\b|inr\b)/i;
+const PROTECTS =
+  /(\bnever|\bnot|n['’]t)\s+(ever\s+)?(ask|request|charge|require|seek|demand|solicit|collect|accept|send|pay|share|transfer)\w*\s+((you|your|candidates?|applicants?|anyone|any|for|to|a|an|the|of)\s+){0,3}(money|payments?|pay(ing)?|fees?|charges?|deposits?|funds?|bank|aadhaa?r|pan|otp|personal|details|information|anything|amounts?|costs?|cash)\b/i;
+const FRAUD_WORD =
+  /\b(fraud\w*|scam\w*|phishing|fake|bogus|impersonat\w*|beware|be\s+(aware|wary|careful|cautious|vigilant|suspicious))\b/gi;
+const RECRUITING =
+  /\b(recruit\w*|hiring|job\s*(seekers?|offers?|postings?|ads?|adverts?|listings?|opportunit\w*)|candidates?|applicants?|employment|interviews?|offer\s+letters?|on\s+behalf\s+of|posing|claiming)\b/i;
+const RESUMES =
+  /\b(only|but|however|just|except|apart\s+from|other\s+than|instead|though|although|yet)\b/i;
+// What comes just before a word that denies it: "no registration fee", "without
+// any deposit"; and "not a scam", "no fake recruitment", which are a promise
+// about the posting itself, not a warning.
+const NEGATED_BEFORE = /(\b(no|not|non|zero|never|without|free\s+of)|n['’]t)\s+(\w+\s+)?$/i;
+// And just after it: "a registration fee is not required".
+const NEGATED_AFTER =
+  /^\s*(\w+\s+){0,3}(is|are|will\s+be|shall\s+be)\s+(not|never)\s+(required|needed|necessary|charged|collected|applicable|asked|payable)\b/i;
+
+/**
+ * Sentences and list items. A full stop before a digit ("Rs. 500") doesn't
+ * end one, and zero-width characters count as spaces.
+ */
+export function sentencesOf(text: string): string[] {
+  return text
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, ' ')
+    .split(/(?<=[.!?])\s+(?=[A-Z"'“‘(])|\n+|\s*[•·▪●◦]\s*|;\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Where a sentence warns applicants against fraud, as [start, end), or null. */
+export function warningSpan(sentence: string): [number, number] | null {
+  if (AMOUNT.test(sentence)) return null;
+  let start = sentence.search(PROTECTS);
+  if (RECRUITING.test(sentence)) {
+    for (const m of sentence.matchAll(FRAUD_WORD)) {
+      const at = m.index ?? 0;
+      if (NEGATED_BEFORE.test(sentence.slice(0, at))) continue;
+      if (start < 0 || at < start) start = at;
+      break;
+    }
+  }
+  if (start < 0) return null;
+  const resumes = sentence.slice(start).search(RESUMES);
+  return [start, resumes > 0 ? start + resumes : sentence.length];
+}
+
+/** The text without the employer's warnings to applicants. */
+export function withoutWarnings(text: string): string {
+  return sentencesOf(text)
+    .map((s) => {
+      const span = warningSpan(s);
+      return span ? `${s.slice(0, span[0])} ${s.slice(span[1])}`.trim() : s;
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+// A fee the employer's business earns from its customers ("fee income through
+// higher processing fees", "recovery of processing fees and penal interest"),
+// in a sentence that asks nothing of the applicant.
+const BUSINESS =
+  /\b(income|revenue|cross[-\s]?sell\w*|disburs\w*|loans?|borrowers?|customers?|clients?|portfolio|asset\s+book|recover(y|ies)|penal|interest|collect(s|ed|ion|ions)?|billing|invoic\w*|waivers?|product\s+offerings?|non[-\s]interest|tenants?|students?|patients?)\b/i;
+const APPLICANT =
+  /\b(you|your|candidates?|applicants?|job\s*seekers?|freshers?|selected|shortlisted|to\s+(apply|register|join|confirm|book)|offer\s+letters?)\b/i;
+
+/**
+ * A fee or deposit asked of the applicant (master §10.2), as its evidence:
+ * not one a warning names, one written as "no registration fee" or "is not
+ * required", or one the employer's business charges its customers.
+ */
+export function applicantFee(text: string): string | null {
+  for (const sentence of sentencesOf(text)) {
+    const span = warningSpan(sentence);
+    const inWarning = (at: number) => span !== null && at >= span[0] && at < span[1];
+    const business = BUSINESS.test(sentence) && !APPLICANT.test(sentence) && !AMOUNT.test(sentence);
+    for (const m of sentence.matchAll(FEE_ALL)) {
+      const at = m.index ?? 0;
+      if (inWarning(at) || business) continue;
+      if (NEGATED_BEFORE.test(sentence.slice(0, at))) continue;
+      if (NEGATED_AFTER.test(sentence.slice(at + m[0].length))) continue;
+      return m[0];
+    }
+    const upi = UPI.exec(sentence);
+    if (upi && !inWarning(upi.index)) return upi[0];
+  }
+  return null;
+}
 const IDENTITY_UPFRONT =
   /\b(send|share|submit|provide)\b[^.]{0,60}\b(aadhaa?r|pan\s+card|bank\s+(account|details|passbook)|otp|atm\s+card|cancelled\s+cheque)\b[^.]{0,60}\b(before|to\s+(apply|register|confirm|book))/i;
 // "Earn ₹800 a day" alone is ordinary gig-work copy; from home or online it's the task scam.
@@ -48,9 +156,20 @@ const TASK_SCAM =
 const CLERICAL =
   /\b(data\s+entry|typing\s+(job|work)|form\s+filling|sms\s+sending|copy[-\s]paste|captcha\s+(entry|typing))\b/i;
 const MLM =
-  /\b(network\s+marketing|chain\s+system|joining\s+amount|direct\s+selling|mlm|multi[-\s]level\s+marketing|binary\s+plan)\b/i;
-const OVERSEAS =
-  /\b(gulf|dubai|saudi|qatar|kuwait|oman|bahrain|uae|europe|canada|poland|malaysia|singapore|abroad|overseas)\b[^.]{0,80}\b(placement|recruitment|visa|vacanc|job)/i;
+  /\b(network\s+marketing|chain\s+system|joining\s+amount|mlm|multi[-\s]level\s+marketing|binary\s+plan)\b/i;
+// Banks sell through direct selling agents and teams, so "direct selling"
+// counts only with a fee (master §10.2: "combined with a fee").
+const DIRECT_SELLING = /\bdirect\s+selling\b/i;
+const ABROAD =
+  '(gulf|dubai|saudi|qatar|kuwait|oman|bahrain|uae|europe|canada|poland|malaysia|singapore|abroad|overseas)';
+// Placement abroad: recruiting words near the place, or "Gulf jobs", "overseas vacancies".
+const OVERSEAS = new RegExp(
+  `\\b${ABROAD}\\b[^.]{0,80}\\b(placement|recruitment|visa|vacanc)|\\b${ABROAD}\\s+(based\\s+)?(jobs?|vacanc\\w*|openings?|placements?)\\b`,
+  'i'
+);
+// Where a role based in India works ("across India and overseas"), not a placement abroad.
+const ABROAD_SCOPE =
+  /\b(india|domestic|national|pan[-\s]india|local)\s+(and|&|or|as\s+well\s+as|\/)\s+(overseas|abroad|international)\b/gi;
 const EMIGRATE_RA =
   /\b(RA\s*[-:]?\s*\w{1,6}\s*\/\s*\d{2,6}|emigrate|B-\d{4}\/[A-Z]{2,4}\/[A-Z]{3}\/\d{3,6})\b/i;
 const NO_INTERVIEW =
@@ -88,6 +207,21 @@ const BRANDS: Array<[RegExp, RegExp]> = [
 const KNOWN_ATS_HOSTS =
   /(workable|lever\.co|ashbyhq|greenhouse|smartrecruiters|myworkday|personio|breezy|bamboohr|teamtailor|icims|successfactors|taleo|oraclecloud|zohorecruit|darwinbox|keka|jobvite|recruitee|applytojob|freshteam)/i;
 
+/**
+ * A government notice whose link is on its source's allow-list of official
+ * domains (free-routes §8); null: not a government source.
+ */
+export function officialNotice(
+  source: { category: JobSourceCategory; config: unknown },
+  applyHost: string
+): boolean | null {
+  if (source.category !== JobSourceCategory.GOVERNMENT) return null;
+  const domains = ((source.config as { officialDomains?: unknown } | null)?.officialDomains ??
+    []) as string[];
+  const host = applyHost.toLowerCase();
+  return domains.some((d) => host === d.toLowerCase() || host.endsWith('.' + d.toLowerCase()));
+}
+
 function textOf(job: NormalisedJob): string {
   return `${job.title}\n${job.descriptionText}\n${job.requirements ?? ''}`;
 }
@@ -106,41 +240,45 @@ function monthlyInr(job: NormalisedJob): number | null {
 /** The scam rules (master §10.2). */
 export function scamRules(job: NormalisedJob, opts: { official?: boolean } = {}): ScamRuleHit[] {
   const text = textOf(job);
+  // The rules read the posting without the employer's warnings to applicants.
+  const plain = withoutWarnings(text);
   const hits: ScamRuleHit[] = [];
-  const fee = text.match(FEE) ?? text.match(UPI);
+  const fee = applicantFee(text);
   // An official notice's application fee is a fact, not a scam (§8): flagged, never rejected.
   if (fee) {
     hits.push({
       rule: 'APPLICANT_PAYS',
       score: opts.official ? 0 : 100,
       hard: !opts.official,
-      evidence: fee[0],
+      evidence: fee,
     });
   }
-  const identity = text.match(IDENTITY_UPFRONT);
+  const identity = plain.match(IDENTITY_UPFRONT);
   if (identity) {
     hits.push({ rule: 'IDENTITY_UPFRONT', score: 100, hard: true, evidence: identity[0] });
   }
-  const govt = text.match(GOVT_WORDS);
+  const govt = plain.match(GOVT_WORDS);
   if (govt && !opts.official && !GOVT_HOST.test(job.applyHost)) {
     hits.push({ rule: 'FAKE_SARKARI', score: 100, hard: true, evidence: govt[0] });
   }
-  const task = text.match(TASK_SCAM);
+  const task = plain.match(TASK_SCAM);
   if (task) hits.push({ rule: 'TASK_SCAM', score: 70, evidence: task[0] });
   const monthly = monthlyInr(job);
-  const clerical = text.match(CLERICAL);
-  if (clerical && ((monthly !== null && monthly >= 40_000) || !job.companyDomain)) {
+  const clerical = plain.match(CLERICAL);
+  // Clerical work with high pay from a company with no website (master §10.2):
+  // "data entry" alone is an ordinary skill.
+  if (clerical && monthly !== null && monthly >= 40_000 && !job.companyDomain) {
     hits.push({ rule: 'WFH_CLERICAL', score: 50, evidence: clerical[0] });
   }
-  const mlm = text.match(MLM);
+  const mlm = plain.match(MLM) ?? (fee ? plain.match(DIRECT_SELLING) : null);
   if (mlm) hits.push({ rule: 'MLM', score: fee ? 100 : 60, hard: Boolean(fee), evidence: mlm[0] });
-  const overseas = text.match(OVERSEAS);
+  const overseas = plain.replace(ABROAD_SCOPE, ' ').match(OVERSEAS);
   if (overseas && !EMIGRATE_RA.test(text)) {
     hits.push({ rule: 'OVERSEAS_WITHOUT_RA', score: 60, evidence: overseas[0] });
   }
   if (
     job.flags.includes('PII_SCRUBBED') &&
-    (MESSAGING_ONLY.test(text) || PERSONAL_EMAIL.test(text))
+    (MESSAGING_ONLY.test(plain) || PERSONAL_EMAIL.test(text))
   ) {
     hits.push({ rule: 'OFF_PLATFORM_CONTACT', score: 40 });
   } else if (job.flags.includes('PII_SCRUBBED')) {
@@ -168,7 +306,7 @@ export function scamRules(job: NormalisedJob, opts: { official?: boolean } = {})
   if (job.flags.includes('SALARY_WEEK_RATE') || job.flags.includes('SALARY_DAY_RATE')) {
     hits.push({ rule: 'DAILY_OR_WEEKLY_PAY', score: 20 });
   }
-  const noInterview = text.match(NO_INTERVIEW);
+  const noInterview = plain.match(NO_INTERVIEW);
   if (noInterview) {
     hits.push({
       rule: 'NO_INTERVIEW',
@@ -222,7 +360,10 @@ export function moderateJob(
 
   let keywordTerms: string[] = [];
   try {
-    const screened = moderationService.screenContent(`${job.title}\n${job.descriptionText}`);
+    // Without the employer's warnings: a fraud notice is full of "fraud" and "send money".
+    const screened = moderationService.screenContent(
+      withoutWarnings(`${job.title}\n${job.descriptionText}`)
+    );
     keywordTerms = screened.flaggedTerms;
     if (screened.severity === 'medium' || screened.severity === 'high') {
       hits.push({
@@ -309,5 +450,8 @@ export function indexableSeoMode(
   ) {
     return JobSeoMode.NOINDEX;
   }
-  return fee ? JobSeoMode.INDEX_NO_MARKUP : mode;
+  // JobPosting markup must carry the job's description: a job whose employer
+  // published none is indexed without it.
+  const bare = !job.descriptionText.trim();
+  return fee || bare ? JobSeoMode.INDEX_NO_MARKUP : mode;
 }

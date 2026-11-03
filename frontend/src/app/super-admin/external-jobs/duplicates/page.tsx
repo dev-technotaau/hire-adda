@@ -72,8 +72,9 @@ export default function DuplicatesPage() {
 
   type ClusterRow = (typeof rows)[number];
   const canonicalOf = (c: ClusterRow) => c.members.find((m) => m.id === c.canonicalLinkId);
+  const shown = (m?: { title: string; displayTitle?: string }) => m?.displayTitle ?? m?.title;
   const titleOf = (c: ClusterRow) =>
-    c.nativeCanonical?.title ?? canonicalOf(c)?.title ?? c.members[0]?.title ?? 'Cluster';
+    c.nativeCanonical?.title ?? shown(canonicalOf(c)) ?? shown(c.members[0]) ?? 'Cluster';
   const columns: DataTableColumn<ClusterRow>[] = [
     {
       id: 'cluster',
@@ -142,14 +143,18 @@ export default function DuplicatesPage() {
       type: 'number',
       sortKey: 'memberCount',
       value: (c) => c.memberCount,
-      exportValue: (c) => c.members.map((m) => `${m.source.key}: ${m.title}`).join('; '),
+      exportValue: (c) => c.members.map((m) => `${m.source.key}: ${shown(m)}`).join('; '),
       headerClassName: T.th,
       cellClassName: `${T.td} text-xs`,
       cell: (c) => (
         <>
           {c.members.map((m) => (
-            <div key={m.id} className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}>
-              {m.source.key}: {m.title}
+            <div
+              key={m.id}
+              className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}
+              title={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
+            >
+              {m.source.key}: {shown(m)}
               {m.city ? ` (${m.city})` : ''}
             </div>
           ))}

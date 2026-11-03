@@ -9,7 +9,13 @@ import {
   JobStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { hammingDistance, normaliseCompanyName, normaliseTitle } from '../pipeline/dedupe-keys';
+import {
+  descriptionKey,
+  hammingDistance,
+  normaliseCompanyName,
+  normaliseTitle,
+} from '../pipeline/dedupe-keys';
+import { normaliseForMatch } from '../pipeline/text';
 
 /**
  * Only one copy of a job is ever public (free-routes §3.16, master §10.1)
@@ -18,7 +24,12 @@ import { hammingDistance, normaliseCompanyName, normaliseTitle } from '../pipeli
  * A record is compared with every other copy the engine holds, and with
  * native jobs: the same ATS job, the same canonical apply URL (exact), the
  * same company + title + city posted within 14 days, or the same company
- * with a description within simhash distance 3 (medium). The copy that wins:
+ * with a description within simhash distance 3 and the same title, and city
+ * where both say (medium). An employer's own board lists each vacancy once,
+ * so another requisition on the same board is another job unless it is the
+ * same posting word for word (title, city and description): employers fill
+ * one template description in for many vacancies (Kotak, 155 of them across
+ * 51 cities, Nov 2026). A word-for-word repeat settles itself. The copy that wins:
  *   1 native · 2 employer-consented feed or push · 3 ATS partner feed ·
  *   4 ATS public endpoint · 5 careers-site connector · 6 aggregator
  * then the longer description, then the earlier first sighting. Copies are
@@ -62,10 +73,20 @@ export function precedenceOf(args: {
   return 6;
 }
 
+/**
+ * Bump when the matching rules change: duplicate groups no one confirmed are
+ * dissolved and their hidden copies decided again (pipeline/reconsider).
+ */
+export const DEDUPE_RULES_VERSION = 1;
+
 export interface DedupeSubject {
   linkId: string | null;
   sourceId: string;
+  /** The employer's board the record came from, for sources with boards */
+  boardId: string | null;
   externalId: string;
+  /** descriptionKey of its description (pipeline/dedupe-keys) */
+  descriptionKey: string;
   precedence: number;
   descriptionLength: number;
   firstSeenAt: Date;
@@ -92,6 +113,8 @@ export interface DedupeMatch {
   firstSeenAt: Date;
   matchType: DuplicateMatchType;
   confidence: number;
+  /** The same posting word for word: title, city and description */
+  identical: boolean;
   key: string;
 }
 
@@ -134,7 +157,10 @@ function beats(
 type LinkRow = {
   id: string;
   sourceId: string;
+  boardId: string | null;
   externalId: string;
+  title: string;
+  city: string | null;
   jobPostId: string | null;
   clusterId: string | null;
   state: ExternalJobState;
@@ -150,7 +176,10 @@ type LinkRow = {
 const LINK_SELECT = {
   id: true,
   sourceId: true,
+  boardId: true,
   externalId: true,
+  title: true,
+  city: true,
   jobPostId: true,
   clusterId: true,
   state: true,
@@ -163,14 +192,31 @@ const LINK_SELECT = {
   board: { select: { legalBasis: true } },
 } satisfies Prisma.ExternalJobLinkSelect;
 
-function descLength(normalised: Prisma.JsonValue): number {
+function descriptionOf(normalised: Prisma.JsonValue): string {
   const text = (normalised as { descriptionText?: unknown } | null)?.descriptionText;
-  return typeof text === 'string' ? text.length : 0;
+  return typeof text === 'string' ? text : '';
+}
+
+function descLength(normalised: Prisma.JsonValue): number {
+  return descriptionOf(normalised).length;
 }
 
 /** Find the subject's copies and decide which one is public. */
 export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerdict> {
   const matches = new Map<string, DedupeMatch>();
+  const subjectTitle = normaliseTitle(subject.title);
+  const subjectCity = normaliseForMatch(subject.city ?? '');
+  const cityOf = (row: LinkRow) => normaliseForMatch(row.city ?? '');
+  const sameTitle = (row: LinkRow) => normaliseTitle(row.title) === subjectTitle;
+  /** The employer's own board: another requisition there is another vacancy. */
+  const sameBoard = (row: LinkRow) =>
+    row.sourceId === subject.sourceId && row.boardId !== null && row.boardId === subject.boardId;
+  /** The same posting word for word: title, city and description. */
+  const identical = (row: LinkRow) =>
+    sameTitle(row) &&
+    cityOf(row) === subjectCity &&
+    descriptionKey(descriptionOf(row.normalised)) === subject.descriptionKey;
+
   const add = (row: LinkRow, matchType: DuplicateMatchType) => {
     if (row.sourceId === subject.sourceId && row.externalId === subject.externalId) return;
     const key = recordKey(row.sourceId, row.externalId);
@@ -191,6 +237,7 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       firstSeenAt: row.firstSeenAt,
       matchType,
       confidence: STRENGTH[matchType],
+      identical: identical(row),
       key,
     });
   };
@@ -225,6 +272,9 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       const a = subject.postedAt?.getTime();
       const b = r.sourcePostedAt?.getTime();
       if (a && b && Math.abs(a - b) > 14 * 86_400_000) continue;
+      // Another requisition with this title and city on the employer's own
+      // board is another opening (another team, another branch).
+      if (sameBoard(r) && !identical(r)) continue;
       add(r, DuplicateMatchType.FINGERPRINT);
     }
   }
@@ -239,9 +289,13 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
     for (const r of rows) {
       if (r.simhash === null || hammingDistance(subject.simhash, r.simhash) > 3) continue;
       if (r.companyId) companies.add(r.companyId);
-      if (subject.companyId && r.companyId === subject.companyId) {
-        add(r, DuplicateMatchType.SIMHASH);
-      }
+      if (!subject.companyId || r.companyId !== subject.companyId) continue;
+      // A shared description alone is the employer's template, not one job: the
+      // same title too, and the same city where both say; on the employer's
+      // own board, the same posting word for word.
+      const sameCity = !subjectCity || !cityOf(r) || cityOf(r) === subjectCity;
+      if (sameBoard(r) ? !identical(r) : !(sameTitle(r) && sameCity)) continue;
+      add(r, DuplicateMatchType.SIMHASH);
     }
     if (subject.companyId) companies.add(subject.companyId);
     templateSpam = companies.size > 5;
@@ -292,6 +346,7 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       firstSeenAt: n.createdAt,
       matchType: DuplicateMatchType.NATIVE,
       confidence: STRENGTH.NATIVE,
+      identical: false,
       key,
     });
   }
@@ -345,9 +400,11 @@ export async function upsertCluster(args: {
   const strongest = verdict.matches.reduce((a, b) =>
     STRENGTH[a.matchType] >= STRENGTH[b.matchType] ? a : b
   );
+  // Exact matches, and a posting repeated word for word, need no one to look.
   const exact =
     strongest.matchType === DuplicateMatchType.ATS_IDENTITY ||
-    strongest.matchType === DuplicateMatchType.APPLY_URL;
+    strongest.matchType === DuplicateMatchType.APPLY_URL ||
+    strongest.identical;
   const existingClusterId = verdict.matches.find((m) => m.clusterId)?.clusterId ?? null;
   const linkIds = [
     args.subjectLinkId,

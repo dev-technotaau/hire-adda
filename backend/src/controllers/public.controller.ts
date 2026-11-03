@@ -11,14 +11,20 @@ import {
   searchPublicJobs,
   getPublicJobBySlug,
   getEndedJobSummary,
+  countPublicJobs,
   countPublicJobsMatching,
+  listPublicJobsForSitemap,
   type PublicJobSearchInput,
 } from '../services/public-jobs.service';
+import { getJobLandingCatalogue } from '../services/landing-catalogue.service';
 import {
   searchPublicCompanies,
   getPublicCompanyBySlug,
   getCompanyJobs,
+  countPublicCompanies,
+  listPublicCompaniesForSitemap,
 } from '../services/public-companies.service';
+import { listCompanyLandings } from '../services/public-stats.service';
 import { BadRequestError } from '../exceptions';
 import { isServerRender } from '../utils/server-render';
 import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
@@ -165,6 +171,76 @@ export const landingCounts = async (req: Request, res: Response, next: NextFunct
       Array.from({ length: Math.min(LANDING_COUNTS_PARALLEL, presets.length) }, worker)
     );
     res.status(200).json({ status: 'success', data: { counts } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Rows per page of a sitemap feed. A full sitemap file of 50,000 takes 25 requests. */
+const SITEMAP_FEED_PAGE = 2_000;
+
+/**
+ * A sitemap feed: every job or company search engines may index, in a fixed
+ * order, whatever a visitor's search would rank or cap (a guest's stops at 30).
+ * Server renders only: it isn't a way to page through the whole site.
+ */
+const sitemapFeed =
+  (
+    list: (page: { offset: number; limit: number }) => Promise<unknown[]>,
+    count: () => Promise<number>
+  ) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!isServerRender(req)) {
+        res.status(403).json({ status: 'error', message: 'Server renders only' });
+        return;
+      }
+      const offset = Math.max(Math.floor(toInt(req.query.offset) ?? 0), 0);
+      const limit = Math.min(
+        Math.max(Math.floor(toInt(req.query.limit) ?? SITEMAP_FEED_PAGE), 1),
+        SITEMAP_FEED_PAGE
+      );
+      const [items, total] = await Promise.all([list({ offset, limit }), count()]);
+      res
+        .status(200)
+        .json({ status: 'success', data: { items, pagination: { total, offset, limit } } });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+/** GET /public/sitemap/jobs: only jobs search engines may index. */
+export const sitemapJobs = sitemapFeed(listPublicJobsForSitemap, countPublicJobs);
+
+/** GET /public/sitemap/companies: every company the directory lists. */
+export const sitemapCompanies = sitemapFeed(listPublicCompaniesForSitemap, countPublicCompanies);
+
+/** GET /public/sitemap/company-landings: the city and industry pages, and what each lists. */
+export const sitemapCompanyLandings = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    res.status(200).json({ status: 'success', data: await listCompanyLandings() });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /public/sitemap/job-landings: the job landing pages worth indexing (city,
+ * role, role in a city, role by experience) with their counts, from the
+ * catalogue landing-catalogue.service.ts keeps.
+ */
+export const sitemapJobLandings = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    const { landings, builtAt } = await getJobLandingCatalogue();
+    res.status(200).json({ status: 'success', data: { landings, builtAt } });
   } catch (err) {
     next(err);
   }

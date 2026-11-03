@@ -27,6 +27,7 @@ import {
 } from '../warehouse/edit';
 import { warehouseFilterSchema, warehouseWhere } from '../warehouse/filters';
 import { countsBy, pageArgs, paged, serialiseLink } from './util';
+import { withShownTitle } from '../pipeline/title';
 
 /**
  * The Warehouse page (free-routes §3.14): every fetched record with its
@@ -116,7 +117,8 @@ export async function listRecords(f: z.infer<typeof warehouseListSchema>) {
     }),
     prisma.externalJobLink.count({ where }),
   ]);
-  return paged(items, total, p);
+  // Each record's title as shown beside the source's, whatever its state.
+  return paged(items.map(withShownTitle), total, p);
 }
 
 /** Counts by state and by change type for the filter (the tabs). */
@@ -213,7 +215,7 @@ export async function recordDetail(id: string) {
       : Promise.resolve(null),
   ]);
   return {
-    record: serialiseLink(link),
+    record: withShownTitle(serialiseLink(link)),
     effectivePolicy: {
       surfaces: policy.surfaces,
       seo: policy.seo,
@@ -223,7 +225,7 @@ export async function recordDetail(id: string) {
     effectiveFields,
     overrides,
     preview,
-    clusterMembers,
+    clusterMembers: clusterMembers.map(withShownTitle),
     duplicateOf,
     editableFields: EDITABLE_FIELDS,
   };

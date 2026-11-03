@@ -6,6 +6,8 @@ import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName } from '@/lib/job-slug-resolver';
+import { landingWorthIndexing } from '@/lib/landing-index';
+import { fetchCompanyTotal } from '@/lib/public-counts';
 
 export const revalidate = 300;
 
@@ -16,10 +18,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { ind } = await params;
   const label = displayName(ind);
+  const total = await fetchCompanyTotal({ industry: label });
   return buildMetadata({
     title: `${label} Industry Companies`,
-    description: `Discover ${label} companies hiring in India. View open roles, culture, benefits, and apply with one click on Hire Adda.`,
+    description: `Discover ${label} companies hiring in India. View their open roles and company profiles on Hire Adda.`,
     url: `/companies/industry/${ind}`,
+    // Thin: out of the index and the sitemap, by the same rule.
+    noindex: !landingWorthIndexing(total, null),
   });
 }
 
@@ -35,7 +40,7 @@ export default async function CompanyByIndustryPage({
     collectionPageSchema({
       url: `/companies/industry/${ind}`,
       name: `${label} Industry Companies — Hire Adda`,
-      description: `Verified ${label} companies hiring across India.`,
+      description: `${label} companies hiring across India.`,
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     breadcrumbSchema([
@@ -51,8 +56,8 @@ export default async function CompanyByIndustryPage({
       <PublicCompanyListingShell
         initialFilters={{ industry: label }}
         heroH1={`${label} Industry Companies`}
-        heroSubtitle={`Verified ${label} employers hiring across India`}
-        seoIntro={`Browse verified ${label} companies on Hire Adda — view open jobs, company culture, benefits, and tech stack. Filter by location and size to find the right fit. Apply with one click using your saved profile.`}
+        heroSubtitle={`${label} companies hiring across India`}
+        seoIntro={`Browse ${label} companies on Hire Adda. See each company's open jobs and profile, and apply for free. Filter by location and size to find the right fit.`}
       />
 
       {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}

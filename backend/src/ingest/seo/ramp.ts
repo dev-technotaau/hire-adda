@@ -35,8 +35,9 @@ import { loadSource, policiesFor } from '../runner/context';
  * samples, is under 3%. Once a day the ramp promotes the jobs that waited
  * for a place. New and removed URLs go to IndexNow in batches; job pages
  * with JobPosting markup also go to Google's Indexing API, within its daily
- * quota. Unclaimed company pages are indexed from the start and leave search
- * engines when the employer opts out.
+ * quota (jobs posted here too: seo/google-native.ts). Unclaimed company pages
+ * are indexed from the start and leave search engines when the employer opts
+ * out.
  */
 
 const INDEXNOW_QUEUE = 'ingest:seo:indexnow';
@@ -59,12 +60,31 @@ export async function queueIndexNow(urls: Array<string | null | undefined>): Pro
   if (list.length) await redis.sadd(INDEXNOW_QUEUE, ...list).catch(() => 0);
 }
 
+/**
+ * The service account the Indexing API is called as: its own when one is set,
+ * else the Firebase one (the same Google project; BigQuery and Document AI use
+ * it too). Either must be an owner of the site in Search Console, and the
+ * Indexing API on in its project.
+ */
+export function indexingAccount(): string | undefined {
+  return env.INGEST_INDEXING_SERVICE_ACCOUNT || env.FIREBASE_SERVICE_ACCOUNT || undefined;
+}
+
+/** The account's address, for a log line that says whom to make an owner. */
+function indexingAccountEmail(): string {
+  try {
+    return (JSON.parse(indexingAccount() ?? '{}') as { client_email?: string }).client_email ?? '?';
+  } catch {
+    return '?';
+  }
+}
+
 /** Queue a Google Indexing API notification for a job page. */
 export async function queueGoogleIndexing(
   url: string | null,
   type: 'URL_UPDATED' | 'URL_DELETED'
 ): Promise<void> {
-  if (!url || !env.INGEST_INDEXING_SERVICE_ACCOUNT) return;
+  if (!url || !indexingAccount()) return;
   await redis.sadd(GOOGLE_QUEUE, `${type}|${url}`).catch(() => 0);
 }
 
@@ -95,8 +115,9 @@ let token: { value: string; expiresAt: number } | null = null;
 
 async function accessToken(): Promise<string | null> {
   if (token && token.expiresAt > Date.now() + 60_000) return token.value;
-  if (!env.INGEST_INDEXING_SERVICE_ACCOUNT) return null;
-  const sa = JSON.parse(env.INGEST_INDEXING_SERVICE_ACCOUNT) as {
+  const account = indexingAccount();
+  if (!account) return null;
+  const sa = JSON.parse(account) as {
     client_email: string;
     private_key: string;
   };
@@ -130,7 +151,7 @@ async function accessToken(): Promise<string | null> {
 
 /** Send queued Indexing API notifications within today's quota (hourly). */
 export async function flushGoogleIndexing(): Promise<{ sent: number; left: number }> {
-  if (!env.INGEST_INDEXING_SERVICE_ACCOUNT || env.NODE_ENV !== 'production') {
+  if (!indexingAccount() || env.NODE_ENV !== 'production') {
     return { sent: 0, left: 0 };
   }
   const quotaKey = `ingest:seo:google-quota:${istDay()}`;
@@ -138,12 +159,19 @@ export async function flushGoogleIndexing(): Promise<{ sent: number; left: numbe
   const room = Math.max(0, env.INGEST_INDEXING_DAILY_QUOTA - used);
   if (room === 0) return { sent: 0, left: await redis.scard(GOOGLE_QUEUE).catch(() => 0) };
   const items = ((await redis.spop(GOOGLE_QUEUE, room).catch(() => [])) ?? []) as string[];
+  // Whatever was taken off the queue and not sent goes back on it: nothing is lost.
+  const keep = async (rest: string[]) => {
+    if (rest.length) await redis.sadd(GOOGLE_QUEUE, ...rest).catch(() => 0);
+  };
   let sent = 0;
   try {
     const bearer = await accessToken();
-    if (!bearer) return { sent: 0, left: items.length };
-    for (const item of items) {
-      const [type, url] = item.split('|');
+    if (!bearer) {
+      await keep(items);
+      return { sent: 0, left: await redis.scard(GOOGLE_QUEUE).catch(() => 0) };
+    }
+    for (let i = 0; i < items.length; i++) {
+      const [type, url] = items[i].split('|');
       const res = await fetch('https://indexing.googleapis.com/v3/urlNotifications:publish', {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
@@ -151,7 +179,16 @@ export async function flushGoogleIndexing(): Promise<{ sent: number; left: numbe
         signal: AbortSignal.timeout(10_000),
       });
       if (res.status === 429) {
-        await redis.sadd(GOOGLE_QUEUE, item).catch(() => 0);
+        // Google's own limit for now: the rest wait for the next hour.
+        await keep(items.slice(i));
+        break;
+      }
+      if (res.status === 401 || res.status === 403) {
+        // Not allowed yet: the rest wait until it is.
+        await keep(items.slice(i));
+        logger.error(
+          `Google Indexing API refused (${res.status}): make ${indexingAccountEmail()} an owner of the site in Search Console, and turn the Indexing API on in its Google Cloud project`
+        );
         break;
       }
       if (!res.ok) logger.warn(`Google Indexing API ${res.status} for ${url}`);
@@ -161,7 +198,7 @@ export async function flushGoogleIndexing(): Promise<{ sent: number; left: numbe
     logger.warn('Google Indexing API batch failed', {
       err: err instanceof Error ? err.message : err,
     });
-    if (items.length > sent) await redis.sadd(GOOGLE_QUEUE, ...items.slice(sent)).catch(() => 0);
+    await keep(items.slice(sent));
   }
   if (sent) {
     await redis.incrby(quotaKey, sent).catch(() => 0);
