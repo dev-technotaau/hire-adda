@@ -121,6 +121,12 @@ export const seoSchema = z.object({
   mode: z.nativeEnum(JobSeoMode),
   maxNewIndexablePerDay: z.number().int().min(0).max(100_000),
   minDescriptionCharsForIndex: z.number().int().min(0).max(20_000),
+  /**
+   * 0–100; a job scoring lower is published but kept out of search engines.
+   * Publishing has its own minimum (quality.minQualityScore): a record under
+   * it waits for review.
+   */
+  minQualityScoreForIndex: z.number().int().min(0).max(100),
 });
 
 export const fanoutSchema = z.object({
@@ -257,10 +263,13 @@ const BASE: SourcePolicy = {
   },
   seo: {
     mode: JobSeoMode.INDEX_MARKUP,
-    maxNewIndexablePerDay: 500,
+    // Up to 50,000 new indexable job pages a day per source (owner decision, 4 Nov 2026).
+    maxNewIndexablePerDay: 50_000,
     // Indexed whatever the description's length (owner decision, 3 Nov 2026);
     // a job with none carries no JobPosting markup (moderate.indexableSeoMode).
     minDescriptionCharsForIndex: 0,
+    // Indexed whatever its quality score once published (owner decision, 4 Nov 2026).
+    minQualityScoreForIndex: 0,
   },
   fanout: {
     alerts: 'digest',

@@ -30,6 +30,18 @@ export const SHARD_PAGE_SIZE = 50_000;
 export const JOBS_SHARD_BASE = 2;
 
 /**
+ * The landing pages the combination files list: every kind in the landing
+ * catalogue but places, which the curated file lists. Biggest first.
+ */
+export const COMBINATION_KINDS = [
+  'role',
+  'role-city',
+  'role-experience',
+  'experience',
+  'company',
+] as const;
+
+/**
  * The complete per-shard map. Every consumer that needs to know "which
  * id belongs to which shard family" reads this single record.
  */
@@ -39,7 +51,9 @@ export interface ShardMap {
   jobsShardCount: number;
   companiesShardBase: number;
   companiesShardCount: number;
+  /** The first combination file; the landing catalogue's size sets how many follow */
   cartesianShardId: number;
+  cartesianShardCount: number;
   popularAggregatesShardId: number;
   companyReviewsShardId: number;
   vendorsShardId: number;
@@ -78,6 +92,26 @@ export async function fetchPublicCount(path: string): Promise<number> {
   }
 }
 
+/** How many combination pages the landing catalogue lists (0 when it can't be read). */
+async function fetchCombinationTotal(): Promise<number> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  const qs = new URLSearchParams({ kinds: COMBINATION_KINDS.join(','), offset: '0', limit: '1' });
+  try {
+    const res = await fetch(`${apiBase}/public/sitemap/job-landings?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
+    if (!res.ok) return 0;
+    const body = await res.json();
+    return Number(body?.data?.pagination?.total ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Module-level cache so two parallel imports (sitemap.ts + sitemap.xml
  * route handler) share the same shard map within a single Next.js
@@ -105,15 +139,17 @@ export async function getShardMap(): Promise<ShardMap> {
   if (shardMapCache && shardMapCache.expires > Date.now()) {
     return shardMapCache.map;
   }
-  const [jobsTotal, companiesTotal] = await Promise.all([
+  const [jobsTotal, companiesTotal, combinationTotal] = await Promise.all([
     fetchPublicCount('/public/sitemap/jobs'),
     fetchPublicCount('/public/sitemap/companies'),
+    fetchCombinationTotal(),
   ]);
   const jobsShardCount = Math.max(1, Math.ceil(jobsTotal / SHARD_PAGE_SIZE));
   const companiesShardBase = JOBS_SHARD_BASE + jobsShardCount;
   const companiesShardCount = Math.max(1, Math.ceil(companiesTotal / SHARD_PAGE_SIZE));
   const cartesianShardId = companiesShardBase + companiesShardCount;
-  const popularAggregatesShardId = cartesianShardId + 1;
+  const cartesianShardCount = Math.max(1, Math.ceil(combinationTotal / SHARD_PAGE_SIZE));
+  const popularAggregatesShardId = cartesianShardId + cartesianShardCount;
   const companyReviewsShardId = popularAggregatesShardId + 1;
   const vendorsShardId = companyReviewsShardId + 1;
   const helpArticlesShardId = vendorsShardId + 1;
@@ -125,6 +161,7 @@ export async function getShardMap(): Promise<ShardMap> {
     companiesShardBase,
     companiesShardCount,
     cartesianShardId,
+    cartesianShardCount,
     popularAggregatesShardId,
     companyReviewsShardId,
     vendorsShardId,
@@ -148,7 +185,7 @@ export async function getShardIds(): Promise<number[]> {
   ids.push(m.curatedId);
   for (let i = 0; i < m.jobsShardCount; i++) ids.push(JOBS_SHARD_BASE + i);
   for (let i = 0; i < m.companiesShardCount; i++) ids.push(m.companiesShardBase + i);
-  ids.push(m.cartesianShardId);
+  for (let i = 0; i < m.cartesianShardCount; i++) ids.push(m.cartesianShardId + i);
   ids.push(m.popularAggregatesShardId);
   ids.push(m.companyReviewsShardId);
   ids.push(m.vendorsShardId);
@@ -185,6 +222,8 @@ interface SitemapLastmods {
   reviews: string | null;
   vendors: string | null;
   searchAggregates: string | null;
+  /** When the landing catalogue was built */
+  jobLandings: string | null;
 }
 
 let lastmodCache: { data: SitemapLastmods; expires: number } | null = null;
@@ -204,6 +243,7 @@ async function fetchSitemapLastmods(): Promise<SitemapLastmods> {
     reviews: null,
     vendors: null,
     searchAggregates: null,
+    jobLandings: null,
   };
   if (lastmodCache && lastmodCache.expires > Date.now()) return lastmodCache.data;
 
@@ -239,10 +279,12 @@ export async function getShardLastmods(): Promise<Record<number, string>> {
   // Static marketing/legal/auth pages — hardcoded in sitemap.ts, so deploy-time.
   for (const id of m.staticIds) out[id] = PROCESS_START_ISO;
 
-  // Curated landings and the cartesian expansion are both generated from
-  // CuratedListing rows, so they share its freshness.
-  out[m.curatedId] = at(lm.curated);
-  out[m.cartesianShardId] = at(lm.curated);
+  // The curated file lists the curated pages and the catalogue's places; the
+  // combination files list the catalogue, rebuilt hourly.
+  out[m.curatedId] = at(lm.jobLandings ?? lm.curated);
+  for (let i = 0; i < m.cartesianShardCount; i++) {
+    out[m.cartesianShardId + i] = at(lm.jobLandings ?? lm.curated);
+  }
 
   for (let i = 0; i < m.jobsShardCount; i++) out[JOBS_SHARD_BASE + i] = at(lm.jobs);
   for (let i = 0; i < m.companiesShardCount; i++) {

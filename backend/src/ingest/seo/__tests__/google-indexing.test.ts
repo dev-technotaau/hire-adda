@@ -11,6 +11,7 @@ const redisSadd = jest.fn();
 const redisScard = jest.fn();
 const redisIncrby = jest.fn();
 const redisExpire = jest.fn();
+const loggerInfo = jest.fn();
 const loggerWarn = jest.fn();
 const loggerError = jest.fn();
 const fetchMock = jest.fn();
@@ -34,7 +35,7 @@ jest.mock('../../../config/prisma', () => ({ prisma: {} }));
 jest.mock('../../../config/logger', () => ({
   __esModule: true,
   default: {
-    info: jest.fn(),
+    info: (...args: unknown[]) => loggerInfo(...args),
     warn: (...args: unknown[]) => loggerWarn(...args),
     error: (...args: unknown[]) => loggerError(...args),
   },
@@ -67,6 +68,7 @@ const answer = (status: number, body: unknown = {}) => ({
   ok: status >= 200 && status < 300,
   status,
   json: async () => body,
+  text: async () => JSON.stringify(body),
 });
 const token = answer(200, { access_token: 'token', expires_in: 3600 });
 const QUEUE = 'ingest:seo:google';
@@ -136,7 +138,44 @@ describe('sending the queued notices', () => {
 
   it('sends nothing outside production', async () => {
     mockEnv.NODE_ENV = 'development';
-    expect(await (await load()).flushGoogleIndexing()).toEqual({ sent: 0, left: 0 });
+    expect(await (await load()).flushGoogleIndexing()).toEqual({
+      sent: 0,
+      rejected: 0,
+      left: 0,
+    });
     expect(redisSpop).not.toHaveBeenCalled();
+  });
+
+  it('drops a notice Google refuses for good, says why, and counts it against the day', async () => {
+    fetchMock
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce(answer(400, { error: { code: 400, message: 'Invalid URL' } }))
+      .mockResolvedValueOnce(answer(200));
+    expect(await (await load()).flushGoogleIndexing()).toEqual({ sent: 1, rejected: 1, left: 0 });
+    expect(redisSadd).not.toHaveBeenCalled();
+    expect(redisIncrby).toHaveBeenCalledWith(expect.stringMatching(/^ingest:seo:google-quota:/), 2);
+    const [line, details] = loggerWarn.mock.calls[0];
+    expect(line).toBe('Google Indexing API: 1 sent, 1 rejected, 0 waiting');
+    expect(details.rejected).toEqual(['URL_UPDATED https://hireadda.in/jobs/a (400: Invalid URL)']);
+    expect(details.accepted).toEqual(['URL_UPDATED https://hireadda.in/jobs/b']);
+  });
+
+  it('keeps the notice and the rest when Google fails, and counts none of them', async () => {
+    fetchMock.mockResolvedValueOnce(token).mockResolvedValueOnce(answer(503));
+    expect((await (await load()).flushGoogleIndexing()).sent).toBe(0);
+    expect(redisSadd).toHaveBeenCalledWith(QUEUE, a, b);
+    expect(redisIncrby).not.toHaveBeenCalled();
+    expect(loggerWarn.mock.calls[0][1].stopped).toContain('503');
+  });
+
+  it('logs a quiet hour too, without asking Google for a token', async () => {
+    redisSpop.mockResolvedValue([]);
+    expect((await (await load()).flushGoogleIndexing()).sent).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loggerInfo).toHaveBeenCalledWith('Google Indexing API: 0 sent, 0 rejected, 0 waiting', {
+      sent: 0,
+      rejected: 0,
+      left: 0,
+    });
   });
 });

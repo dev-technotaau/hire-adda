@@ -2057,6 +2057,52 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'A super-admin’s reply to someone who reported a job',
   },
+  'externalJobs.atsConnectApproved': {
+    module: '../templates/email/external-jobs',
+    export: 'atsConnectApprovedEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        companyName: 'Acme Technologies',
+        atsLabel: 'Lever',
+        board: 'acme',
+        connectionsUrl: 'https://hireadda.in/employer/ats-connections',
+      },
+    ],
+    description:
+      'Connect your ATS: the board was connected (by a reviewer, or found on the company’s own website)',
+  },
+  'externalJobs.atsConnectDeclined': {
+    module: '../templates/email/external-jobs',
+    export: 'atsConnectDeclinedEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        companyName: 'Acme Technologies',
+        atsLabel: 'Lever',
+        board: 'acme',
+        note: 'This board belongs to Acme Corporation (acme.com). Your team’s verified emails are on acme-tech.in.',
+        connectionsUrl: 'https://hireadda.in/employer/ats-connections',
+      },
+    ],
+    description: 'Connect your ATS: a reviewer declined the connection, with the reason',
+  },
+  'externalJobs.atsDisconnectedByStaff': {
+    module: '../templates/email/external-jobs',
+    export: 'atsDisconnectedByStaffEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        companyName: 'Acme Technologies',
+        atsLabel: 'Lever',
+        board: 'acme',
+        reason: 'The board belongs to another company with the same name.',
+        closed: 12,
+        connectionsUrl: 'https://hireadda.in/employer/ats-connections',
+      },
+    ],
+    description: 'Connect your ATS: Hire Adda’s team disconnected the connection, with the reason',
+  },
   'externalJobs.changeDigest': {
     module: '../templates/email/external-jobs',
     export: 'externalJobsChangeDigestEmail',
@@ -2211,6 +2257,34 @@ export const TEMPLATE_REGISTRY: Record<
       },
     ],
     description: 'A recruitment partner viewed the employer’s contact details',
+  },
+  'vendor.hireFollowUp': {
+    module: '../templates/email/vendor',
+    export: 'vendorHireFollowUpEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        vendorName: 'TalentBridge Staffing',
+        jobTitle: 'Senior React Developer',
+        requestsUrl: 'https://hireadda.in/employer/vendor/requests?tab=ACCEPTED',
+      },
+    ],
+    description:
+      'A month after a recruitment partner accepted the employer’s request: did they hire through them?',
+  },
+  'vendor.placement': {
+    module: '../templates/email/vendor',
+    export: 'vendorPlacementEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Priya',
+        employerName: 'Acme Corp',
+        jobTitle: 'Senior React Developer',
+        leadsUrl: 'https://hireadda.in/employer/vendor/leads',
+        profileUrl: 'https://hireadda.in/vendors/talentbridge-staffing',
+      },
+    ],
+    description: 'To a recruitment partner: an employer recorded a hire through them',
   },
 
   // ── Operations ──

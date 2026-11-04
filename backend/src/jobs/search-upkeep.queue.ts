@@ -13,3 +13,12 @@ import { scheduleRecurring } from './scheduler.queue';
  */
 scheduleRecurring('search-integrity-check', '17 * * * *');
 scheduleRecurring('search-suggestions-rebuild', '30 21 * * *');
+
+/**
+ * `job-landings-rebuild`  hourly at :07 — the job landing catalogue
+ * (services/landing-catalogue.service.ts): the landing pages worth indexing,
+ * which the sitemap lists and IndexNow hears about. A read of a catalogue
+ * older than an hour also starts a build; this keeps it hourly when nothing
+ * reads it.
+ */
+scheduleRecurring('job-landings-rebuild', '7 * * * *');

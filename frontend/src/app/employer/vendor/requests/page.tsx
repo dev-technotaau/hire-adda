@@ -1,17 +1,34 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { Building2, CheckCircle2, Send, ExternalLink, MessageSquareReply } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import {
+  Building2,
+  CheckCircle2,
+  Send,
+  ExternalLink,
+  MessageSquareReply,
+  Handshake,
+  Star,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
-import { vendorService, type VendorLeadStatus } from '@/services/vendor.service';
+import { showToast } from '@/components/ui/Toast';
+import VendorReviewModal from '@/components/vendor/VendorReviewModal';
+import {
+  vendorService,
+  type SentVendorLead,
+  type VendorHireAnswer,
+  type VendorLeadStatus,
+} from '@/services/vendor.service';
 import { ROUTES } from '@/constants/routes';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
+import type { ApiError } from '@/types/api';
 
 /**
  * Employer-side "requests sent to recruitment partners" view — the
@@ -78,6 +95,32 @@ export default function VendorRequestsPage() {
 
   const counts = data?.counts ?? {};
   const totalCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
+
+  // "Did you hire through them?": the answer, then a review after a hire
+  const queryClient = useQueryClient();
+  const [reviewing, setReviewing] = useState<{ slug: string; businessName: string } | null>(null);
+  const [changing, setChanging] = useState<string | null>(null);
+  const answer = useMutation({
+    mutationFn: (vars: { lead: SentVendorLead; answer: VendorHireAnswer }) =>
+      vendorService.recordHireOutcome(vars.lead.id, vars.answer),
+    onSuccess: (result, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'sent-leads'] });
+      setChanging(null);
+      const name = vars.lead.vendorProfile?.businessName ?? 'the partner';
+      if (vars.answer === 'HIRED') {
+        showToast.success('Hire recorded', `It now counts on ${name}'s profile.`);
+        if (result.review && !result.review.reviewed) {
+          setReviewing({ slug: result.review.slug, businessName: result.review.businessName });
+        }
+      } else if (vars.answer === 'NOT_YET') {
+        showToast.success('Noted', 'We’ll ask again in a month.');
+      } else {
+        showToast.success('Thanks for letting us know');
+      }
+    },
+    onError: (err) =>
+      showToast.error((err as unknown as ApiError).message || 'Couldn’t save your answer'),
+  });
 
   function selectTab(value: VendorLeadStatus | 'ALL') {
     setActiveTab(value);
@@ -226,6 +269,24 @@ export default function VendorRequestsPage() {
                       )}
                     </div>
                   )}
+
+                  {/* Accepted: did it end in a hire? A yes counts on the partner's profile */}
+                  {lead.status === 'ACCEPTED' && (
+                    <HireOutcome
+                      lead={lead}
+                      busy={answer.isPending && answer.variables?.lead.id === lead.id}
+                      changing={changing === lead.id}
+                      onAnswer={(a) => answer.mutate({ lead, answer: a })}
+                      onChange={() => setChanging(lead.id)}
+                      onReview={() =>
+                        lead.vendorProfile &&
+                        setReviewing({
+                          slug: lead.vendorProfile.slug,
+                          businessName: lead.vendorProfile.businessName,
+                        })
+                      }
+                    />
+                  )}
                 </Card>
               );
             })}
@@ -244,7 +305,106 @@ export default function VendorRequestsPage() {
           </div>
         )}
       </div>
+      {reviewing && (
+        <VendorReviewModal
+          slug={reviewing.slug}
+          businessName={reviewing.businessName}
+          intro={`Thanks for telling us you hired through ${reviewing.businessName}. How was working with them? Your review helps other employers choose.`}
+          onClose={() => setReviewing(null)}
+        />
+      )}
     </DashboardLayout>
+  );
+}
+
+/**
+ * "Did you hire through them?" on an accepted request: asked by email a month
+ * after the partner accepts, and answerable here at any time. A yes records a
+ * hire for the partner (shown on its profile) and asks for a review.
+ */
+function HireOutcome({
+  lead,
+  busy,
+  changing,
+  onAnswer,
+  onChange,
+  onReview,
+}: {
+  lead: SentVendorLead;
+  busy: boolean;
+  changing: boolean;
+  onAnswer: (answer: VendorHireAnswer) => void;
+  onChange: () => void;
+  onReview: () => void;
+}) {
+  const name = lead.vendorProfile?.businessName ?? 'this partner';
+  // Hire Adda removed the hire recorded here: the answer is locked
+  if (lead.hireVoidedAt) {
+    return (
+      <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+        <p className="text-sm text-[var(--text-secondary)]">
+          Hire Adda reviewed the hire recorded for this request and removed it
+          {lead.hireVoidReason ? `: ${lead.hireVoidReason}` : ''}. Contact support if that&apos;s
+          wrong.
+        </p>
+      </div>
+    );
+  }
+  if (lead.hireOutcome && !changing) {
+    const hired = lead.hireOutcome === 'HIRED';
+    return (
+      <div
+        className={
+          hired
+            ? 'mt-4 flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/40 dark:bg-emerald-900/10'
+            : 'mt-4 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4 sm:flex-row sm:items-center sm:justify-between'
+        }
+      >
+        <p
+          className={`flex items-center gap-1.5 text-sm ${hired ? 'font-medium text-emerald-800 dark:text-emerald-200' : 'text-[var(--text-secondary)]'}`}
+        >
+          {hired && <Handshake className="h-4 w-4" />}
+          {hired ? `You hired through ${name}.` : `You told us you didn't hire through ${name}.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {hired && !lead.reviewed && lead.vendorProfile && (
+            <Button size="sm" variant="primary" onClick={onReview}>
+              <Star className="mr-1 h-3.5 w-3.5" /> Review {name}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onChange}>
+            Change answer
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  // The server keeps `followUpAt` only while the next ask is still to come
+  // (it clears it when it asks), so a date here is always ahead.
+  const nextAsk = lead.followUpAt
+    ? ` We'll ${lead.followUpSentAt ? 'ask again' : 'ask by email'} on ${formatDate(lead.followUpAt)}.`
+    : '';
+  return (
+    <div className="mt-4 rounded-xl border border-[var(--border)] p-4">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--text)]">
+        <Handshake className="text-primary h-4 w-4" /> Did you hire through {name}?
+      </p>
+      <p className="mt-1 text-xs text-[var(--text-muted)]">
+        A hire counts on the partner&apos;s profile, so other employers can see who delivers.
+        {nextAsk}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => onAnswer('HIRED')}>
+          Yes, we hired
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer('NOT_YET')}>
+          Not yet
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAnswer('NOT_HIRED')}>
+          No
+        </Button>
+      </div>
+    </div>
   );
 }
 

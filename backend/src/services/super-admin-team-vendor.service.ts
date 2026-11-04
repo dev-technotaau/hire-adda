@@ -15,8 +15,9 @@
  */
 import { prisma } from '../config/prisma';
 import type { VendorLeadStatus } from '@prisma/client';
-import { TeamMemberStatus, type Prisma } from '@prisma/client';
-import { NotFoundError } from '../exceptions';
+import { TeamMemberStatus, VendorHireOutcome, type Prisma } from '@prisma/client';
+import { BadRequestError, NotFoundError } from '../exceptions';
+import { COUNTED_HIRE } from './vendor.service';
 import logger from '../config/logger';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 
@@ -54,7 +55,10 @@ async function writeAudit(args: {
 export interface ListVendorsArgs {
   query?: string;
   isVerified?: boolean;
+  /** The vendor's own visibility switch */
   isPublic?: boolean;
+  /** Hidden by staff */
+  hiddenByAdmin?: boolean;
   hasActiveSub?: boolean;
   /** A column picked in the table header */
   sort?: ListSort;
@@ -76,6 +80,9 @@ export async function listVendors(args: ListVendorsArgs = {}) {
   }
   if (typeof args.isVerified === 'boolean') where.isVerified = args.isVerified;
   if (typeof args.isPublic === 'boolean') where.isPublic = args.isPublic;
+  if (typeof args.hiddenByAdmin === 'boolean') {
+    where.hiddenByAdminAt = args.hiddenByAdmin ? { not: null } : null;
+  }
 
   // Active-sub filter — pre-resolve userIds with feature.vendor_listing.
   let userIdFilter: string[] | null = null;
@@ -125,6 +132,8 @@ export async function listVendors(args: ListVendorsArgs = {}) {
         logo: true,
         isVerified: true,
         isPublic: true,
+        hiddenByAdminAt: true,
+        hiddenByAdminReason: true,
         createdAt: true,
         services: true,
         locations: true,
@@ -134,9 +143,9 @@ export async function listVendors(args: ListVendorsArgs = {}) {
     prisma.vendorProfile.count({ where }),
   ]);
 
-  // Per-vendor stats — leads + reviews — single batched aggregate query.
+  // Per-vendor stats — leads, reviews, recorded hires — one batched query each.
   const ids = items.map((v) => v.id);
-  const [leadAgg, reviewAgg] = await Promise.all([
+  const [leadAgg, reviewAgg, placementAgg] = await Promise.all([
     prisma.vendorLead.groupBy({
       by: ['vendorProfileId'],
       where: { vendorProfileId: { in: ids } },
@@ -148,9 +157,15 @@ export async function listVendors(args: ListVendorsArgs = {}) {
       _avg: { rating: true },
       _count: { _all: true },
     }),
+    prisma.vendorLead.groupBy({
+      by: ['vendorProfileId'],
+      where: { vendorProfileId: { in: ids }, ...COUNTED_HIRE },
+      _count: { _all: true },
+    }),
   ]);
 
   const leadMap = new Map(leadAgg.map((r) => [r.vendorProfileId, r._count._all]));
+  const placementMap = new Map(placementAgg.map((r) => [r.vendorProfileId, r._count._all]));
   const reviewMap = new Map(
     reviewAgg.map((r) => [r.vendorProfileId, { avg: r._avg.rating ?? null, count: r._count._all }])
   );
@@ -177,6 +192,7 @@ export async function listVendors(args: ListVendorsArgs = {}) {
   const enriched = items.map((v) => ({
     ...v,
     leadCount: leadMap.get(v.id) ?? 0,
+    placements: placementMap.get(v.id) ?? 0,
     avgRating: reviewMap.get(v.id)?.avg ?? null,
     reviewCount: reviewMap.get(v.id)?.count ?? 0,
     hasActiveSub: activeSet.has(v.userId),
@@ -199,7 +215,7 @@ export async function getVendorDetail(vendorProfileId: string) {
   });
   if (!v) throw new NotFoundError('Vendor not found');
 
-  const [leads, reviews, sub] = await Promise.all([
+  const [leads, reviews, sub, statusGroups, hires] = await Promise.all([
     prisma.vendorLead.findMany({
       where: { vendorProfileId },
       orderBy: { createdAt: 'desc' },
@@ -226,15 +242,42 @@ export async function getVendorDetail(vendorProfileId: string) {
       },
       select: { id: true, validUntil: true, plan: { select: { name: true, code: true } } },
     }),
+    // Every lead's status, not only the 50 listed
+    prisma.vendorLead.groupBy({
+      by: ['status'],
+      where: { vendorProfileId },
+      _count: { _all: true },
+    }),
+    // Every hire an employer recorded through this vendor, removed ones included
+    prisma.vendorLead.findMany({
+      where: { vendorProfileId, hireOutcome: VendorHireOutcome.HIRED },
+      orderBy: { hireOutcomeAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        respondedAt: true,
+        hireOutcomeAt: true,
+        followUpCount: true,
+        hireVoidedAt: true,
+        hireVoidedBy: true,
+        hireVoidReason: true,
+        jobPost: { select: { id: true, title: true, slug: true } },
+        employer: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            companyProfile: { select: { id: true, companyName: true } },
+          },
+        },
+      },
+    }),
   ]);
 
-  const leadCounts = leads.reduce<Record<VendorLeadStatus, number>>(
-    (acc, l) => {
-      acc[l.status] = (acc[l.status] ?? 0) + 1;
-      return acc;
-    },
-    {} as Record<VendorLeadStatus, number>
-  );
+  const leadCounts = Object.fromEntries(
+    statusGroups.map((g) => [g.status, g._count._all])
+  ) as Record<VendorLeadStatus, number>;
   const ratingStats = reviews.length
     ? {
         avg: reviews.reduce((s, r) => s + r.rating, 0) / reviews.length,
@@ -245,7 +288,7 @@ export async function getVendorDetail(vendorProfileId: string) {
   // Job-board activity by this vendor: contact reveals (VENDOR_LEAD spends,
   // each audited) + saved postings. Surfaces the new capability for
   // super-admin oversight alongside received leads + reviews.
-  const [revealRows, revealCount, savedCount] = await Promise.all([
+  const [revealRows, revealCount, savedCount, placements] = await Promise.all([
     prisma.resourceLedger.findMany({
       where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
       orderBy: { createdAt: 'desc' },
@@ -256,6 +299,8 @@ export async function getVendorDetail(vendorProfileId: string) {
       where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
     }),
     prisma.savedVendorJob.count({ where: { vendorUserId: v.userId } }),
+    // Hires employers recorded through this vendor (the follow-up's "yes"), not removed
+    prisma.vendorLead.count({ where: { vendorProfileId, ...COUNTED_HIRE } }),
   ]);
   const revealJobIds = revealRows.map((r) => r.refId).filter((id): id is string => Boolean(id));
   const revealJobs = revealJobIds.length
@@ -286,7 +331,108 @@ export async function getVendorDetail(vendorProfileId: string) {
     contactReveals,
     revealCount,
     savedCount,
+    placements,
+    hires: await withStaffNames(hires),
   };
+}
+
+/** Name the staff member who removed each hire. */
+async function withStaffNames<T extends { hireVoidedBy: string | null }>(
+  rows: T[]
+): Promise<Array<T & { hireVoidedByName: string | null }>> {
+  const ids = [...new Set(rows.map((r) => r.hireVoidedBy).filter((id): id is string => !!id))];
+  const staff = ids.length
+    ? await prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, email: true, firstName: true, lastName: true },
+      })
+    : [];
+  const nameOf = new Map(
+    staff.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email])
+  );
+  return rows.map((r) => ({
+    ...r,
+    hireVoidedByName: r.hireVoidedBy ? (nameOf.get(r.hireVoidedBy) ?? null) : null,
+  }));
+}
+
+/**
+ * Staff remove a hire an employer recorded through a vendor: a fake one (an
+ * employer account answering for its own vendor) or a mistaken one. It no
+ * longer counts on the vendor's profile or in matching, and the employer can't
+ * change the answer. The vendor is told.
+ */
+export async function voidPlacement(args: {
+  superAdminUserId: string;
+  leadId: string;
+  reason: string;
+}) {
+  const lead = await prisma.vendorLead.findUnique({
+    where: { id: args.leadId },
+    select: {
+      id: true,
+      vendorProfileId: true,
+      hireOutcome: true,
+      hireVoidedAt: true,
+      vendorProfile: { select: { userId: true, businessName: true } },
+    },
+  });
+  if (!lead) throw new NotFoundError('Request not found');
+  if (lead.hireOutcome !== VendorHireOutcome.HIRED) {
+    throw new BadRequestError('No hire is recorded for this request');
+  }
+  if (lead.hireVoidedAt) throw new BadRequestError('This hire was already removed');
+  const reason = args.reason.trim();
+  await prisma.vendorLead.update({
+    where: { id: lead.id },
+    data: { hireVoidedAt: new Date(), hireVoidedBy: args.superAdminUserId, hireVoidReason: reason },
+  });
+  void writeAudit({
+    action: 'SUPER_ADMIN_VENDOR_HIRE_REMOVED',
+    entity: 'VendorLead',
+    entityId: lead.id,
+    performedBy: args.superAdminUserId,
+    details: { vendorProfileId: lead.vendorProfileId, reason },
+  });
+  void (async () => {
+    const { notificationService } = await import('./notification.service');
+    await notificationService.send({
+      userId: lead.vendorProfile.userId,
+      title: 'A recorded hire was removed',
+      message: `Hire Adda removed a hire recorded through ${lead.vendorProfile.businessName}: ${reason}. It no longer counts on your profile.`,
+      category: 'vendor_placement',
+      link: '/employer/vendor/leads',
+      channels: ['in_app', 'fcm', 'web_push'],
+    });
+  })().catch((err) =>
+    logger.warn('Vendor hire removal notice failed', {
+      leadId: lead.id,
+      err: err instanceof Error ? err.message : err,
+    })
+  );
+  return { removed: true };
+}
+
+/** Staff put back a hire they removed by mistake. */
+export async function restorePlacement(args: { superAdminUserId: string; leadId: string }) {
+  const lead = await prisma.vendorLead.findUnique({
+    where: { id: args.leadId },
+    select: { id: true, vendorProfileId: true, hireVoidedAt: true, hireVoidReason: true },
+  });
+  if (!lead) throw new NotFoundError('Request not found');
+  if (!lead.hireVoidedAt) throw new BadRequestError('This hire was not removed');
+  await prisma.vendorLead.update({
+    where: { id: lead.id },
+    data: { hireVoidedAt: null, hireVoidedBy: null, hireVoidReason: null },
+  });
+  void writeAudit({
+    action: 'SUPER_ADMIN_VENDOR_HIRE_RESTORED',
+    entity: 'VendorLead',
+    entityId: lead.id,
+    performedBy: args.superAdminUserId,
+    details: { vendorProfileId: lead.vendorProfileId, removedFor: lead.hireVoidReason },
+  });
+  return { restored: true };
 }
 
 export async function setVendorVerified(args: {
@@ -308,15 +454,36 @@ export async function setVendorVerified(args: {
   return updated;
 }
 
+/**
+ * Staff hide (or list again) a vendor. The hide is its own column
+ * (`hiddenByAdminAt`), so the vendor's own visibility switch (`isPublic`)
+ * can't undo it; listing again clears only the hide, and the vendor's own
+ * choice stands. Before 4 Nov 2026 this flipped `isPublic`, which the vendor
+ * could turn back on the next minute.
+ */
 export async function setVendorVisibility(args: {
   superAdminUserId: string;
   vendorProfileId: string;
+  /** false: hide it; true: lift the staff hide */
   isPublic: boolean;
   reason?: string;
 }) {
-  const updated = await prisma.vendorProfile.update({
+  const existing = await prisma.vendorProfile.findUnique({
     where: { id: args.vendorProfileId },
-    data: { isPublic: args.isPublic },
+    select: { id: true, hiddenByAdminAt: true },
+  });
+  if (!existing) throw new NotFoundError('Vendor not found');
+  const reason = args.reason?.trim() || null;
+  const updated = await prisma.vendorProfile.update({
+    where: { id: existing.id },
+    data: args.isPublic
+      ? { hiddenByAdminAt: null, hiddenByAdminBy: null, hiddenByAdminReason: null }
+      : {
+          // Hiding again keeps the first time, and takes a new reason if given.
+          hiddenByAdminAt: existing.hiddenByAdminAt ?? new Date(),
+          hiddenByAdminBy: args.superAdminUserId,
+          ...(reason || !existing.hiddenByAdminAt ? { hiddenByAdminReason: reason } : {}),
+        },
   });
   void writeAudit({
     action: args.isPublic ? 'SUPER_ADMIN_VENDOR_UNHIDE' : 'SUPER_ADMIN_VENDOR_FORCE_HIDE',
@@ -326,7 +493,8 @@ export async function setVendorVisibility(args: {
     details: {
       slug: updated.slug,
       businessName: updated.businessName,
-      reason: args.reason ?? null,
+      reason,
+      vendorOwnSetting: updated.isPublic ? 'public' : 'hidden',
     },
   });
   return updated;
@@ -376,6 +544,9 @@ export async function getAnalytics() {
     topTeams,
     topVendors,
     totalLeadReveals,
+    hiddenByAdmin,
+    totalPlacements,
+    topHires,
   ] = await Promise.all([
     prisma.companyProfile.count(),
     prisma.companyProfile.count({
@@ -387,7 +558,8 @@ export async function getAnalytics() {
     }),
     prisma.vendorProfile.count(),
     prisma.vendorProfile.count({ where: { isVerified: true } }),
-    prisma.vendorProfile.count({ where: { isPublic: true } }),
+    // Public = the vendor's switch on and no staff hide
+    prisma.vendorProfile.count({ where: { isPublic: true, hiddenByAdminAt: null } }),
     prisma.vendorLead.groupBy({
       by: ['status'],
       _count: { _all: true },
@@ -426,6 +598,17 @@ export async function getAnalytics() {
     }),
     // Total job-board contact reveals (VENDOR_LEAD spends) platform-wide.
     prisma.resourceLedger.count({ where: { refType: 'VENDOR_LEAD', reason: 'CONSUME' } }),
+    prisma.vendorProfile.count({ where: { hiddenByAdminAt: { not: null } } }),
+    // Hires employers recorded through vendors (the follow-up's "yes"), not removed
+    prisma.vendorLead.count({ where: COUNTED_HIRE }),
+    // Top-10 vendors by recorded hires
+    prisma.vendorLead.groupBy({
+      by: ['vendorProfileId'],
+      where: COUNTED_HIRE,
+      _count: { _all: true },
+      orderBy: { _count: { vendorProfileId: 'desc' } },
+      take: 10,
+    }),
   ]);
 
   // Hydrate the top-10 lists with names/emails for nice display.
@@ -438,7 +621,7 @@ export async function getAnalytics() {
     : [];
   const teamUserMap = new Map(teamUsers.map((u) => [u.id, u]));
 
-  const topVendorIds = topVendors.map((r) => r.vendorProfileId);
+  const topVendorIds = [...new Set([...topVendors, ...topHires].map((r) => r.vendorProfileId))];
   const vendorMeta = topVendorIds.length
     ? await prisma.vendorProfile.findMany({
         where: { id: { in: topVendorIds } },
@@ -473,6 +656,8 @@ export async function getAnalytics() {
       avgRating: reviewsAgg._avg.rating ?? null,
       reviewCount: reviewsAgg._count._all,
       totalLeadReveals,
+      hiddenByAdmin,
+      totalPlacements,
       leadsByStatus: Object.fromEntries(
         leadsByStatus.map((r) => [r.status, r._count._all])
       ) as Record<string, number>,
@@ -484,6 +669,16 @@ export async function getAnalytics() {
           businessName: v?.businessName ?? 'unknown',
           isVerified: v?.isVerified ?? false,
           leadCount: r._count._all,
+        };
+      }),
+      topByHires: topHires.map((r) => {
+        const v = vendorMetaMap.get(r.vendorProfileId);
+        return {
+          vendorProfileId: r.vendorProfileId,
+          slug: v?.slug ?? '',
+          businessName: v?.businessName ?? 'unknown',
+          isVerified: v?.isVerified ?? false,
+          hires: r._count._all,
         };
       }),
     },

@@ -199,6 +199,11 @@ const HUBS: Record<string, string> = {
   guhwathi: 'Guwahati',
 };
 
+/** Every spelling of a hub city feeds use, with the hub it names ("bangalore" → Bengaluru). */
+export function hubSpellings(): ReadonlyArray<[spelling: string, hub: string]> {
+  return Object.entries(HUBS);
+}
+
 /**
  * Towns the gazetteer (data/indian-cities, shared with sign-up forms) lacks
  * that employers' careers systems name, as "Town, State": industrial towns and

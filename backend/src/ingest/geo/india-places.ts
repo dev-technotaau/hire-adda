@@ -256,6 +256,36 @@ export function stateOf(text: string): string | null {
   return code ? (STATE_CODES[code] ?? null) : null;
 }
 
+/** The state or territory a text is the name of ("Tamil Nadu", "Orissa"), or null. */
+export function stateNamed(text: string): string | null {
+  return STATE_NAMES[norm(text)] ?? null;
+}
+
+/** Every state and territory, by its display name. */
+export const INDIA_STATES: readonly string[] = [...new Set(Object.values(STATE_NAMES))];
+
+/** The hub cities, with their states. */
+export function hubCities(): ReadonlyArray<[city: string, state: string]> {
+  return Object.entries(HUB_DATA).map(([city, [state]]) => [city, state]);
+}
+
+/** Gazetteer towns by state, as the resolver names them. */
+const TOWNS_BY_STATE = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const town of TOWNS.values()) {
+    if (!town) continue;
+    let set = map.get(town.state);
+    if (!set) map.set(town.state, (set = new Set()));
+    set.add(town.city);
+  }
+  return map;
+})();
+
+/** Every gazetteer town of a state, as the resolver names it. */
+export function gazetteerTownsOf(state: string): readonly string[] {
+  return [...(TOWNS_BY_STATE.get(state) ?? [])];
+}
+
 /** Coordinates of a hub (or of a state's capital hub is not attempted: null). */
 export function hubCoordinates(city: string | null): [number, number] | null {
   if (!city) return null;

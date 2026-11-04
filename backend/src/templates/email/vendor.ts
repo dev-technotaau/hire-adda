@@ -124,3 +124,66 @@ export const vendorContactRevealedEmail = (args: {
     text: `${args.vendorName}, a recruitment partner, accessed your contact details${jobRef} and may reach out to help you hire.\n\nView their profile: ${args.vendorUrl}`,
   };
 };
+
+/**
+ * Employer-side follow-up — a month after a recruitment partner accepted the
+ * employer's request: did they hire through them? The answer is given on the
+ * requests page (a hire is recorded for the partner, then a review is asked).
+ */
+export const vendorHireFollowUpEmail = (args: {
+  recipientName?: string;
+  vendorName: string;
+  jobTitle?: string | null;
+  requestsUrl: string;
+}): EmailTemplate => {
+  const roleRef = args.jobTitle ? ` for ${args.jobTitle}` : '';
+  return {
+    subject: `Did you hire through ${args.vendorName}?`,
+    html: emailLayout(
+      `
+      ${iconCircle('&#129309;', '#ecfdf5')}
+      ${heading(`Did you hire through ${esc(args.vendorName)}?`)}
+      ${subtitle(args.jobTitle ? esc(args.jobTitle) : 'Your hiring request')}
+      ${greeting(esc(args.recipientName ?? 'there'))}
+      ${paragraph(`About a month ago <strong>${esc(args.vendorName)}</strong> accepted your hiring request${esc(roleRef)}. Did it end in a hire?`)}
+      ${paragraph('Tell us with one click on your requests page. A hire counts on the partner&rsquo;s profile, so other employers can see who delivers, and you can leave them a review.')}
+      ${button('Tell us how it went', args.requestsUrl)}
+      ${smallText('Still working with them? Choose &ldquo;Not yet&rdquo; and we&rsquo;ll ask again in a month.')}
+      ${signature()}
+    `,
+      `Did you hire through ${esc(args.vendorName)}?`
+    ),
+    text: `About a month ago ${args.vendorName} accepted your hiring request${roleRef}. Did you hire through them? Tell us on your requests page: ${args.requestsUrl}\n\nStill working with them? Choose "Not yet" and we'll ask again in a month.`,
+  };
+};
+
+/**
+ * Vendor-side notice — an employer recorded a hire through the vendor. It
+ * counts on the vendor's public profile.
+ */
+export const vendorPlacementEmail = (args: {
+  recipientName?: string;
+  employerName: string;
+  jobTitle?: string | null;
+  leadsUrl: string;
+  profileUrl: string;
+}): EmailTemplate => {
+  const roleRef = args.jobTitle ? ` for ${args.jobTitle}` : '';
+  return {
+    subject: `${args.employerName} hired through you on Hire Adda`,
+    html: emailLayout(
+      `
+      ${iconCircle('&#127881;', '#ecfdf5')}
+      ${heading('A hire through you was recorded')}
+      ${subtitle(args.jobTitle ? esc(args.jobTitle) : 'Recruitment partner')}
+      ${greeting(esc(args.recipientName ?? 'there'))}
+      ${paragraph(`<strong>${esc(args.employerName)}</strong> says they hired through you${esc(roleRef)}. Well done.`)}
+      ${paragraph(`It now counts on <a href="${args.profileUrl}" style="color:${BRAND.textSecondary};text-decoration:underline;">your public profile</a>, where employers choosing a partner see it.`)}
+      ${button('Open your lead inbox', args.leadsUrl)}
+      ${signature()}
+    `,
+      `${esc(args.employerName)} hired through you.`
+    ),
+    text: `${args.employerName} says they hired through you${roleRef}. It now counts on your public profile: ${args.profileUrl}\n\nYour lead inbox: ${args.leadsUrl}`,
+  };
+};

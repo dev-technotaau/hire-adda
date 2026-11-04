@@ -158,7 +158,13 @@ export default function VendorProfileWizardPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor', 'me'] });
     },
+    // e.g. VENDOR_HIDDEN_BY_ADMIN: Hire Adda hid the profile, only staff list it again
+    onError: (err) => {
+      const apiErr = err as unknown as ApiError;
+      showToast.error(apiErr.message || 'Couldn’t change your visibility');
+    },
   });
+  const hiddenByAdmin = Boolean(profile?.hiddenByAdminAt);
 
   function set<K extends keyof UpsertVendorInput>(key: K, value: UpsertVendorInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -247,6 +253,15 @@ export default function VendorProfileWizardPage() {
   async function handleFinish() {
     try {
       await upsert.mutateAsync(form);
+      // Hidden by Hire Adda: the details are saved, but only staff list it again.
+      if (hiddenByAdmin) {
+        showToast.success(
+          'Vendor profile saved',
+          'Hire Adda has hidden it from the directory. Contact support to have it listed again.',
+        );
+        router.push('/employer/vendor');
+        return;
+      }
       // If still hidden, prompt to publish — otherwise just go to dashboard.
       if (profile && !profile.isPublic) {
         await visibility.mutateAsync(true);
@@ -312,6 +327,8 @@ export default function VendorProfileWizardPage() {
         <PublishStep
           form={form}
           isPublic={profile?.isPublic ?? false}
+          hiddenByAdmin={hiddenByAdmin}
+          hiddenReason={profile?.hiddenByAdminReason ?? null}
           onTogglePublic={(v) => visibility.mutate(v)}
         />
       )}
@@ -463,10 +480,15 @@ function CoverageStep({
 function PublishStep({
   form,
   isPublic,
+  hiddenByAdmin,
+  hiddenReason,
   onTogglePublic,
 }: {
   form: UpsertVendorInput;
   isPublic: boolean;
+  /** Hire Adda hid the profile: the vendor's switch can't list it again */
+  hiddenByAdmin: boolean;
+  hiddenReason: string | null;
   onTogglePublic: (v: boolean) => void;
 }) {
   return (
@@ -517,13 +539,25 @@ function PublishStep({
               Requires an active VENDOR_CONNECT subscription.
             </p>
           </div>
-          <Switch checked={isPublic} onChange={(e) => onTogglePublic(e.target.checked)} />
+          <Switch
+            checked={isPublic && !hiddenByAdmin}
+            disabled={hiddenByAdmin}
+            onChange={(e) => onTogglePublic(e.target.checked)}
+          />
         </div>
-        {!isPublic && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-stone-900">
-            Your profile is currently <strong>hidden</strong>. Toggle the switch above (or click
-            &quot;Publish &amp; finish&quot;) to go live.
+        {hiddenByAdmin ? (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-stone-900">
+            Hire Adda has <strong>hidden</strong> your profile from the directory
+            {hiddenReason ? `: ${hiddenReason}` : ''}. Your details are still saved; contact support
+            to have it listed again.
           </div>
+        ) : (
+          !isPublic && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-stone-900">
+              Your profile is currently <strong>hidden</strong>. Toggle the switch above (or click
+              &quot;Publish &amp; finish&quot;) to go live.
+            </div>
+          )
         )}
       </Card>
     </div>

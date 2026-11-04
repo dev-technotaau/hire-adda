@@ -833,31 +833,31 @@ model CompanyProfile {
   hiringType  HiringType? // DIRECT (own company) or CONSULTANCY (staffing agency)
 
   // Company Details
-  companyName     String
-  companyType     CompanyType? // PRIVATE, PUBLIC, STARTUP, MNC, GOVERNMENT, etc.
-  tagline         String?
-  logo            String? // Cloudinary URL
-  logoVariants    Json? // { thumbnail, small, medium, original } URLs
-  coverImage      String? // Banner image (Cloudinary URL)
-  coverVariants   Json? // { thumbnail, small, medium, original } URLs
+  companyName      String
+  companyType      CompanyType? // PRIVATE, PUBLIC, STARTUP, MNC, GOVERNMENT, etc.
+  tagline          String?
+  logo             String? // Cloudinary URL
+  logoVariants     Json? // { thumbnail, small, medium, original } URLs
+  coverImage       String? // Banner image (Cloudinary URL)
+  coverVariants    Json? // { thumbnail, small, medium, original } URLs
   /// External jobs engine: where an unclaimed profile's logo came from and how
   /// its cover was made (ingest/companies/branding.ts). Null until branded
   externalBranding Json?
-  companyVideoUrl String? // Company intro/culture video URL
-  industry        String?
-  subIndustry     String? // e.g., "SaaS", "Payments", "Cloud Infrastructure"
-  specialties     String[]     @default([])
-  companySize     String? // e.g., "1-10", "11-50"
-  employeeCount   Int? // Approximate exact count
-  numberOfOffices Int? // Total number of office locations
-  description     String?
-  whyWorkForUs    String? // Employer pitch / "Why Work For Us" section
-  website         String?
-  careersPageUrl  String? // Company careers page
-  blogUrl         String? // Company blog
-  foundedYear     Int?
-  parentCompany   String? // Parent/holding company
-  stockTicker     String? // Stock exchange ticker symbol
+  companyVideoUrl  String? // Company intro/culture video URL
+  industry         String?
+  subIndustry      String? // e.g., "SaaS", "Payments", "Cloud Infrastructure"
+  specialties      String[]     @default([])
+  companySize      String? // e.g., "1-10", "11-50"
+  employeeCount    Int? // Approximate exact count
+  numberOfOffices  Int? // Total number of office locations
+  description      String?
+  whyWorkForUs     String? // Employer pitch / "Why Work For Us" section
+  website          String?
+  careersPageUrl   String? // Company careers page
+  blogUrl          String? // Company blog
+  foundedYear      Int?
+  parentCompany    String? // Parent/holding company
+  stockTicker      String? // Stock exchange ticker symbol
 
   // Registration & Verification
   gstNumber   String? @unique
@@ -972,6 +972,8 @@ model CompanyProfile {
   mergedFrom          CompanyProfile[]           @relation("CompanyMerge")
   aliases             CompanyAlias[]
   sourceBoards        JobSourceBoard[]
+  /// "Connect your ATS" requests waiting for (or decided by) a reviewer
+  atsConnectRequests  AtsConnectRequest[]
   externalJobLinks    ExternalJobLink[]          @relation("ExternalJobLinkCompany")
   employerNotices     EmployerNotice[]
   registrationMatches CompanyRegistrationMatch[] @relation("RegistrationMatchUnclaimed")
@@ -1815,24 +1817,32 @@ enum VendorLeadStatus {
 }
 
 model VendorProfile {
-  id              String   @id @default(uuid())
-  userId          String   @unique
-  businessName    String
-  slug            String   @unique
-  description     String?
-  logo            String?
-  website         String?
-  contactEmail    String
-  contactPhone    String
-  services        String[] @default([]) // e.g. ["IT staffing","Permanent","Contract"]
-  industries      String[] @default([])
-  locations       String[] @default([])
-  yearsInBusiness Int?
-  teamSize        Int?
-  isPublic        Boolean  @default(true)
-  isVerified      Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                  String    @id @default(uuid())
+  userId              String    @unique
+  businessName        String
+  slug                String    @unique
+  description         String?
+  logo                String?
+  website             String?
+  contactEmail        String
+  contactPhone        String
+  services            String[]  @default([]) // e.g. ["IT staffing","Permanent","Contract"]
+  industries          String[]  @default([])
+  locations           String[]  @default([])
+  yearsInBusiness     Int?
+  teamSize            Int?
+  /// The vendor's own choice to be listed
+  isPublic            Boolean   @default(true)
+  isVerified          Boolean   @default(false)
+  /// Hidden from the directory and matching by Hire Adda staff. Separate from
+  /// isPublic, so the vendor's own switch can't undo it; only staff clear it.
+  hiddenByAdminAt     DateTime?
+  /// The staff member who hid it
+  hiddenByAdminBy     String?
+  /// What the vendor is told
+  hiddenByAdminReason String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   user    User           @relation("VendorOwner", fields: [userId], references: [id], onDelete: Cascade)
   leads   VendorLead[]
@@ -1841,6 +1851,12 @@ model VendorProfile {
   @@index([userId])
   @@index([slug])
   @@index([isPublic])
+}
+
+/// The employer's answer to "Did you hire through them?" (VendorLead follow-up)
+enum VendorHireOutcome {
+  HIRED
+  NOT_HIRED
 }
 
 model VendorReview {
@@ -1865,18 +1881,32 @@ model VendorReview {
 }
 
 model VendorLead {
-  id              String           @id @default(uuid())
+  id              String             @id @default(uuid())
   vendorProfileId String
   jobPostId       String? // populated when lead routed from a JobPost
   employerId      String // who is asking
   requirementText String // free-text describing the role / hiring need
   contactEmail    String
   contactPhone    String?
-  status          VendorLeadStatus @default(PENDING)
+  status          VendorLeadStatus   @default(PENDING)
   responseText    String?
   respondedAt     DateTime?
   expiresAt       DateTime?
-  createdAt       DateTime         @default(now())
+  createdAt       DateTime           @default(now())
+  /// When to ask the employer "Did you hire through them?": 30 days after the
+  /// vendor accepts, again 30 days after a "not yet"; null once answered
+  followUpAt      DateTime?
+  /// When the employer was last asked, and how many times
+  followUpSentAt  DateTime?
+  followUpCount   Int                @default(0)
+  /// The employer's answer; HIRED is a placement for the vendor
+  hireOutcome     VendorHireOutcome?
+  hireOutcomeAt   DateTime?
+  /// Hire Adda staff removed the recorded hire (fake or mistaken): it no
+  /// longer counts for the vendor, and the employer can't change the answer
+  hireVoidedAt    DateTime?
+  hireVoidedBy    String?
+  hireVoidReason  String?
 
   vendorProfile VendorProfile @relation(fields: [vendorProfileId], references: [id], onDelete: Cascade)
   jobPost       JobPost?      @relation(fields: [jobPostId], references: [id], onDelete: SetNull)
@@ -1885,6 +1915,8 @@ model VendorLead {
   @@index([vendorProfileId, status])
   @@index([employerId])
   @@index([jobPostId])
+  @@index([followUpAt])
+  @@index([vendorProfileId, hireOutcome])
 }
 
 // --- Candidate Lists/Folders (Employer organization) ---
@@ -6522,18 +6554,19 @@ model JobSource {
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
-  route         JobRoute             @relation(fields: [routeId], references: [id], onDelete: Restrict)
-  jobs          JobPost[]
-  links         ExternalJobLink[]
-  boards        JobSourceBoard[]
-  runs          JobIngestRun[]
-  operations    JobSourceOperation[]
-  scheduledRuns JobScheduledRun[]
-  mappingRules  JobMappingRule[]
-  govWatches    GovNoticeWatch[]
-  fieldPolicy   JobFieldPolicy?
-  notices       EmployerNotice[]
-  dailyStats    JobSourceDailyStat[]
+  route           JobRoute             @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  jobs            JobPost[]
+  links           ExternalJobLink[]
+  boards          JobSourceBoard[]
+  runs            JobIngestRun[]
+  operations      JobSourceOperation[]
+  scheduledRuns   JobScheduledRun[]
+  mappingRules    JobMappingRule[]
+  govWatches      GovNoticeWatch[]
+  fieldPolicy     JobFieldPolicy?
+  notices         EmployerNotice[]
+  dailyStats      JobSourceDailyStat[]
+  connectRequests AtsConnectRequest[]
 
   @@index([routeId, status])
   @@index([status])
@@ -6608,6 +6641,58 @@ model JobSourceBoard {
   @@index([status, noticePeriodEndsAt])
   @@index([companyId])
   @@index([primaryDomain])
+}
+
+enum AtsConnectRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  WITHDRAWN
+  /// Approved, then Hire Adda staff disconnected the board: no longer counts as approved
+  REVOKED
+}
+
+/// "Connect your ATS" a registered employer asked for that isn't applied at
+/// once (ingest/connect-ownership.ts): the board isn't shown to be on the
+/// company's verified domain, or it is listed under another company. The
+/// board itself is left as it is until a reviewer approves (or the website
+/// check finds the board on the company's own site).
+model AtsConnectRequest {
+  id             String                  @id @default(uuid())
+  sourceId       String
+  /// The board asked for; the board row may not exist yet
+  boardKey       String
+  companyId      String
+  /// The employer who asked (the company's owner or a team member)
+  requestedBy    String
+  /// The option picked in Connect your ATS (LEVER, WORKDAY, JSONLD…)
+  ats            String
+  /// What the employer typed, shown to the reviewer
+  value          String
+  status         AtsConnectRequestStatus @default(PENDING)
+  /// Why it waits: CHECKING | NOT_PROVEN | LINKED_ELSEWHERE
+  reason         String
+  /// How the board was shown to be the company's, when it was: DOMAIN | WEBSITE
+  proof          String?
+  /// What the checks found (verified domains, the board's, the pages read)
+  checks         Json?
+  checkedAt      DateTime?
+  /// The employer's own key for the board: AES-256-GCM, moved to the board on approval
+  credentialsEnc String?
+  /// A careers site's sitemap and job-page pattern, applied on approval
+  config         Json?
+  decidedBy      String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  source  JobSource      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([companyId, status])
+  @@index([sourceId, boardKey])
 }
 
 /// One of a source's five operations, with its schedule and limits.

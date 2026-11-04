@@ -194,3 +194,97 @@ export const externalJobsWeeklyReportEmail = (args: {
       .join('\n')}\n\n${args.facts.join('\n')}\n\n${args.link}`,
   };
 };
+
+/**
+ * To the employer who asked to connect its ATS (Connect your ATS), once the
+ * connection is applied: by a reviewer, or by the check that found the board
+ * on the company's own website.
+ */
+export const atsConnectApprovedEmail = (args: {
+  recipientName: string | null;
+  companyName: string;
+  atsLabel: string;
+  board: string;
+  connectionsUrl: string;
+}): EmailTemplate => ({
+  subject: `Your ${args.atsLabel} jobs are syncing to Hire Adda`,
+  html: emailLayout(
+    `
+    ${iconCircle('&#9989;', '#ecfdf5')}
+    ${heading(`${esc(args.atsLabel)} connected`)}
+    ${subtitle(`<strong>${esc(args.board)}</strong> for ${esc(args.companyName)}`)}
+    ${args.recipientName ? greeting(esc(args.recipientName)) : paragraph('Hello,')}
+    ${paragraph(`We've connected your ${esc(args.atsLabel)} job board. Your open jobs sync to your company page and to search over the next hour, and candidates apply on your own site.`)}
+    ${button('See your connections', args.connectionsUrl)}
+    ${smallText('You edit the jobs in your ATS: on Hire Adda they are read-only. Disconnecting stops the sync and closes the jobs it brought.')}
+    ${signature()}
+  `,
+    `Your ${esc(args.atsLabel)} jobs are syncing to Hire Adda.`
+  ),
+  text: `We've connected your ${args.atsLabel} job board (${args.board}) for ${args.companyName}. Your open jobs sync to your company page and to search over the next hour.\n\nYour connections: ${args.connectionsUrl}`,
+});
+
+/** To the employer who asked to connect its ATS: a reviewer declined it, with the reason. */
+export const atsConnectDeclinedEmail = (args: {
+  recipientName: string | null;
+  companyName: string;
+  atsLabel: string;
+  board: string;
+  note: string;
+  connectionsUrl: string;
+}): EmailTemplate => ({
+  subject: `We couldn't connect your ${args.atsLabel} board`,
+  html: emailLayout(
+    `
+    ${iconCircle('&#128172;', '#fef3c7')}
+    ${heading(`We couldn't connect your ${esc(args.atsLabel)} board`)}
+    ${subtitle(`<strong>${esc(args.board)}</strong> for ${esc(args.companyName)}`)}
+    ${args.recipientName ? greeting(esc(args.recipientName)) : paragraph('Hello,')}
+    ${paragraph("Our team looked at your request and couldn't connect the board. Their note:")}
+    ${warningBox(multiline(args.note))}
+    ${paragraph('A board connects at once when its jobs or careers page are on your company&rsquo;s own domain and someone on your team has a verified work email there. Reply to this email if you think we got it wrong.')}
+    ${button('See your connections', args.connectionsUrl)}
+    ${signature()}
+  `,
+    `We couldn't connect your ${esc(args.atsLabel)} board.`
+  ),
+  text: `Our team couldn't connect your ${args.atsLabel} job board (${args.board}) for ${args.companyName}.\n\nTheir note: ${args.note}\n\nA board connects at once when its jobs or careers page are on your company's own domain and someone on your team has a verified work email there. Reply to this email if you think we got it wrong.\n\nYour connections: ${args.connectionsUrl}`,
+});
+
+/**
+ * To the employer whose ATS connection Hire Adda's team disconnected (External
+ * Jobs → Boards → Employer connections), with the reason.
+ */
+export const atsDisconnectedByStaffEmail = (args: {
+  recipientName: string | null;
+  companyName: string;
+  atsLabel: string;
+  board: string;
+  reason: string;
+  /** Jobs the connection had brought that were closed */
+  closed: number;
+  connectionsUrl: string;
+}): EmailTemplate => {
+  const closedLine =
+    args.closed > 0
+      ? `The ${args.closed} ${args.closed === 1 ? 'job' : 'jobs'} it brought ${args.closed === 1 ? 'is' : 'are'} no longer listed.`
+      : 'No job it brought was live.';
+  return {
+    subject: `We disconnected your ${args.atsLabel} job board`,
+    html: emailLayout(
+      `
+      ${iconCircle('&#128268;', '#fef3c7')}
+      ${heading(`We disconnected your ${esc(args.atsLabel)} job board`)}
+      ${subtitle(`<strong>${esc(args.board)}</strong> for ${esc(args.companyName)}`)}
+      ${args.recipientName ? greeting(esc(args.recipientName)) : paragraph('Hello,')}
+      ${paragraph(`Our team stopped syncing this connection. ${esc(closedLine)} Their note:`)}
+      ${warningBox(multiline(args.reason))}
+      ${paragraph('Reply to this email if you think we got it wrong.')}
+      ${button('See your connections', args.connectionsUrl)}
+      ${signature()}
+    `,
+      `We disconnected your ${esc(args.atsLabel)} job board.`
+    ),
+    text: `Our team disconnected your ${args.atsLabel} job board (${args.board}) for ${args.companyName}. ${closedLine}\n\nTheir note: ${args.reason}\n\nReply to this email if you think we got it wrong.\n\nYour connections: ${args.connectionsUrl}`,
+  };
+};

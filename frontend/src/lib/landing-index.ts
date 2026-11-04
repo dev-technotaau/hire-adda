@@ -3,8 +3,8 @@
  * robots tag and the sitemap, so a page is never listed and refused at once.
  */
 
-/** Fewer results than this is a thin page. */
-const MIN_RESULTS = 5;
+/** Fewer results than this is a thin page: one job is enough (owner decision, 4 Nov 2026). */
+const MIN_RESULTS = 1;
 /** A page holding this share of everything is the main list again, under another name. */
 const NEARLY_EVERYTHING = 0.9;
 /** Below this many in all, a small site's filtered page could look like "nearly everything". */

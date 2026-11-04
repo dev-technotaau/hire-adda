@@ -1304,6 +1304,12 @@ export const PERMISSION_TREE: PermissionNode[] = [
         sensitive: true,
       },
       {
+        segment: 'placements',
+        label: 'Recorded hires',
+        description:
+          'Remove a hire an employer recorded through a vendor (a fake or mistaken one), or put it back. Hires show on the vendor’s public profile and rank it in matching.',
+      },
+      {
         segment: 'analytics',
         label: 'Vendor analytics',
         description: 'Directory and lead-flow metrics.',

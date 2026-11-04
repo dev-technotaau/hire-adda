@@ -55,9 +55,13 @@ import {
 } from './payment-retry.worker';
 import { handleWebhookRetrySweep } from './webhook-retry-sweep.worker';
 import { handlePbacSweepGrants, handlePbacSweepLocks } from './admin-pbac-cron.worker';
-import { handleVendorLeadExpiry } from './vendor-lead-expiry.worker';
+import { handleVendorLeadExpiry, handleVendorHireFollowUp } from './vendor-lead-expiry.worker';
 import { handleSearchHistorySweep } from './search-history.worker';
-import { handleSearchIntegrityCheck, handleSearchSuggestionsRebuild } from './search-upkeep.worker';
+import {
+  handleJobLandingsRebuild,
+  handleSearchIntegrityCheck,
+  handleSearchSuggestionsRebuild,
+} from './search-upkeep.worker';
 import { handleReviewIndustryAverages, handleReviewAggregateSweep } from './review-cron.worker';
 import {
   handleWaSyncTemplates,
@@ -189,12 +193,16 @@ export function createSchedulerWorker(): Worker {
               return handleWebhookRetrySweep(job);
             case 'vendor-lead-expiry-sweep':
               return handleVendorLeadExpiry(job);
+            case 'vendor-hire-followup':
+              return handleVendorHireFollowUp(job);
             case 'search-history-sweep':
               return handleSearchHistorySweep(job);
             case 'search-integrity-check':
               return handleSearchIntegrityCheck();
             case 'search-suggestions-rebuild':
               return handleSearchSuggestionsRebuild();
+            case 'job-landings-rebuild':
+              return handleJobLandingsRebuild();
             case 'refresh-industry-averages':
               return handleReviewIndustryAverages(job);
             case 'sweep-review-aggregates':

@@ -1,5 +1,6 @@
 import {
   AssistedHiringStatus,
+  AtsConnectRequestStatus,
   CompanyClaimRequestStatus,
   CompanyIdentityCaseStatus,
   CompanyMatchStatus,
@@ -56,6 +57,7 @@ const KINDS = [
   'job-report',
   'optout-request',
   'suspect-run',
+  'ats-connect',
 ] as const;
 
 export type WorkKind = (typeof KINDS)[number];
@@ -489,6 +491,23 @@ const JUDGES: Record<WorkKind, Judge> = {
             }
           : null
     ),
+  // Connect your ATS requests: settled once approved (by a reviewer, or by the
+  // website check as 'system'), declined, or withdrawn by the employer.
+  'ats-connect': closedUnless(
+    (ids) =>
+      prisma.atsConnectRequest.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, status: true, decidedBy: true },
+      }),
+    [AtsConnectRequestStatus.PENDING],
+    {
+      [AtsConnectRequestStatus.APPROVED]: 'Connected',
+      [AtsConnectRequestStatus.DECLINED]: 'Declined',
+      [AtsConnectRequestStatus.WITHDRAWN]: 'Withdrawn by the employer',
+      [AtsConnectRequestStatus.REVOKED]: 'Disconnected by Hire Adda',
+    },
+    (r) => (r.decidedBy && r.decidedBy !== 'system' ? r.decidedBy : null)
+  ),
 };
 
 // ── Finding the notices ─────────────────────────────────────────────────

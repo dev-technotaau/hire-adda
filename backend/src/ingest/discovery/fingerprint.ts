@@ -116,11 +116,17 @@ function statusOf(outcome: string): FingerprintResult['status'] {
   return 'http_error';
 }
 
-/** Fingerprint one employer's website. */
+/**
+ * Fingerprint one employer's website. It stops at the first page with an ATS
+ * link, unless `done` says what it is looking for (Connect your ATS checks
+ * for one board: connect-ownership.ts).
+ */
 export async function fingerprintWebsite(
   http: IngestHttpClient,
-  website: string
+  website: string,
+  opts: { done?: (refs: AtsReference[]) => boolean } = {}
 ): Promise<FingerprintResult> {
+  const done = opts.done ?? ((found: AtsReference[]) => found.length > 0);
   const result: FingerprintResult = { status: 'ok', ats: [], jobBoards: [] };
   const refs = new Map<string, AtsReference>();
   const boards = new Set<string>();
@@ -160,11 +166,11 @@ export async function fingerprintWebsite(
     candidates = [`${origin}/careers`, `${origin}/jobs`];
   }
   for (const url of [...new Set(candidates)].slice(0, 2)) {
-    if (refs.size > 0) break;
+    if (done([...refs.values()])) break;
     const page = await read(url);
     if (!page) continue;
     result.careersUrl ??= url;
-    if (refs.size === 0) {
+    if (!done([...refs.values()])) {
       const onward =
         page.scan.openingsLinks.find((u) => !visited.has(u)) ??
         page.scan.careersLinks.find((c) => !visited.has(c.url))?.url;

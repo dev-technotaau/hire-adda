@@ -3,7 +3,6 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { isOptimisableImageHost } from '@/lib/image-host';
-import { companySlugTag } from '@/lib/cache-tags';
 import { htmlToText } from '@/lib/html-text';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
@@ -50,31 +49,10 @@ import WriteReviewBox from '@/components/reviews/WriteReviewBox';
 import ClaimCompanyCta from '@/components/company-claim/ClaimCompanyCta';
 import CompanyPageIntegrityActions from '@/components/company-integrity/CompanyPageIntegrityActions';
 import RatingBadge from '@/components/reviews/RatingBadge';
-import type { PublicCompanyDetailResult } from '@/services/public-companies.service';
+import { fetchCompanyBySlug } from '@/lib/company-fetch';
 import type { TopJobProfile } from '@/types/review';
 
 export const revalidate = 300;
-
-/**
- * The company, or null when the API says it doesn't exist (the page's 404).
- * Any other failure throws: an error page, which visitors and crawlers take
- * as temporary, rather than "not found" for a company that exists. The tag
- * shares the result between pods and drops it when the company or one of its
- * jobs changes (cache-handler.cjs).
- */
-async function fetchCompanyBySlug(slug: string): Promise<PublicCompanyDetailResult | null> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
-  const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
-    next: { revalidate: 300, tags: [companySlugTag(slug)] },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Company "${slug}": the API answered ${res.status}`);
-  const body = await res.json();
-  return body?.data ?? null;
-}
 
 export async function generateMetadata({
   params,
@@ -498,8 +476,10 @@ export default async function CompanyDetailPage({
                     <Card padding="lg">
                       <div className="mb-3 flex items-center justify-between">
                         <h2 className="text-lg font-bold text-[var(--text)]">Open jobs</h2>
+                        {/* The company's own jobs page (/companies/{slug}/jobs),
+                            which search engines can index; the tab shows the same jobs. */}
                         <Link
-                          href={`/companies/${slug}?tab=jobs`}
+                          href={`/companies/${slug}/jobs`}
                           className="text-primary text-xs font-semibold hover:underline"
                         >
                           View all {openJobsCount} jobs →

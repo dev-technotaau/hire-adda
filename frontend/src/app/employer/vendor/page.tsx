@@ -170,7 +170,11 @@ export default function VendorHubPage() {
             <Card padding="lg">
               <h3 className="text-sm font-semibold text-[var(--text-muted)]">Profile status</h3>
               <p className="mt-2 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                {profile.isPublic ? (
+                {profile.hiddenByAdminAt ? (
+                  <>
+                    <AlertTriangle className="h-5 w-5 text-red-600" /> Hidden by Hire Adda
+                  </>
+                ) : profile.isPublic ? (
                   <>
                     <CheckCircle className="h-5 w-5 text-emerald-600" /> Live in directory
                   </>
@@ -180,6 +184,12 @@ export default function VendorHubPage() {
                   </>
                 )}
               </p>
+              {profile.hiddenByAdminAt && (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {profile.hiddenByAdminReason ? `Reason: ${profile.hiddenByAdminReason}. ` : ''}
+                  Contact support to have it listed again.
+                </p>
+              )}
               <Link
                 href={ROUTES.VENDORS_PUBLIC.DETAIL(profile.slug)}
                 className="text-primary mt-2 inline-flex items-center gap-1 text-sm hover:underline"
@@ -208,6 +218,12 @@ export default function VendorHubPage() {
               <p className="mt-2 text-lg font-semibold text-[var(--text)]">
                 {leads?.pagination.total ?? 0}
               </p>
+              {(leads?.placements ?? 0) > 0 && (
+                <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  {leads!.placements} {leads!.placements === 1 ? 'hire' : 'hires'} recorded through
+                  you
+                </p>
+              )}
               <Link
                 href={ROUTES.EMPLOYER.VENDOR_LEADS}
                 className="text-primary mt-2 inline-flex items-center gap-1 text-sm hover:underline"

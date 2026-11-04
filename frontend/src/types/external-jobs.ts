@@ -460,7 +460,12 @@ export interface SourcePolicy {
     recommendations: boolean;
     alerts: boolean;
   };
-  seo: { mode: SeoMode; maxNewIndexablePerDay: number; minDescriptionCharsForIndex: number };
+  seo: {
+    mode: SeoMode;
+    maxNewIndexablePerDay: number;
+    minDescriptionCharsForIndex: number;
+    minQualityScoreForIndex: number;
+  };
   fanout: {
     alerts: 'off' | 'digest';
     matchDigest: 'off' | 'daily' | 'weekly';
@@ -860,6 +865,120 @@ export interface BoardListItem extends Board {
   live: number;
   boardUrl: string | null;
   effectiveLegalBasis: LegalBasis;
+}
+
+/** A Connect your ATS request that waits for a reviewer (backend ingest/connect-ownership.ts). */
+export type ConnectRequestStatus = 'PENDING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'REVOKED';
+
+/** Where an employer's connection stands (backend ingest/admin/connections.ts). */
+export type EmployerConnectionState =
+  | 'syncing'
+  | 'paused'
+  | 'disconnected'
+  | 'awaiting activation'
+  | 'board not found'
+  | 'opted out'
+  | 'rejected'
+  | 'pending'
+  | 'removed'
+  | 'failing';
+
+/** A board or feed a registered employer connected with Connect your ATS. */
+export interface EmployerConnection {
+  kind: 'board' | 'feed';
+  /** The board's id, or the feed's source id */
+  id: string;
+  /** The ATS's name ("Lever", "SAP SuccessFactors"…) */
+  ats: string;
+  /** The board key, or the feed's address */
+  value: string;
+  state: EmployerConnectionState;
+  /** The board's or source's own status */
+  status: string;
+  /** The board syncs with the employer's consent */
+  consented: boolean;
+  company: {
+    id: string;
+    companyName: string;
+    slug: string | null;
+    primaryDomain: string | null;
+    isVerified: boolean;
+  } | null;
+  source: { id: string; key: string; displayName: string; kind: SourceKind; status: string };
+  connectedBy: { id: string; email: string; name: string } | null;
+  connectedAt: string;
+  /** How it was shown to be theirs: at once on a verified domain, the website check, a reviewer */
+  how: string;
+  liveJobs: number;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  nextRunAt: string | null;
+  /** The board on the ATS, or the feed's address */
+  url: string | null;
+  pauseReason?: string | null;
+}
+
+/** Why it waits: the website check is running, nothing shows it's theirs, or another company has the board. */
+export type ConnectRequestReason = 'CHECKING' | 'NOT_PROVEN' | 'LINKED_ELSEWHERE';
+
+export interface ConnectRequestItem {
+  id: string;
+  sourceId: string;
+  boardKey: string;
+  companyId: string;
+  requestedBy: string;
+  /** The option picked (LEVER, WORKDAY, JSONLD…) and what was typed */
+  ats: string;
+  value: string;
+  status: ConnectRequestStatus;
+  reason: ConnectRequestReason;
+  /** How the board was shown to be the company's, when it was */
+  proof: 'DOMAIN' | 'WEBSITE' | null;
+  checks: {
+    verifiedDomains?: string[];
+    boardDomains?: string[];
+    proofDomain?: string | null;
+    listedUnder?: { id: string; companyName: string; unclaimed: boolean } | null;
+    boardStatus?: BoardStatus | null;
+    website?: {
+      pagesRead: Array<{ start: string; status: string; error?: string }>;
+      found: { page: string; link: string } | null;
+    };
+  } | null;
+  checkedAt: string | null;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  company: {
+    id: string;
+    companyName: string;
+    slug: string | null;
+    primaryDomain: string | null;
+    website: string | null;
+    isVerified: boolean;
+  };
+  source: { id: string; key: string; displayName: string; kind: SourceKind };
+  requester: { id: string; email: string; name: string | null; isEmailVerified: boolean } | null;
+  boardUrl: string | null;
+  /** The board as it is now, when it exists */
+  board: {
+    id: string;
+    status: BoardStatus;
+    careersUrl: string | null;
+    discoveredVia: string | null;
+    lastIndiaCount: number | null;
+    liveJobs: number;
+    company: {
+      id: string;
+      companyName: string;
+      slug: string | null;
+      claimStatus: ClaimStatus;
+      unclaimed: boolean;
+    } | null;
+  } | null;
 }
 
 export interface BoardUpdate {

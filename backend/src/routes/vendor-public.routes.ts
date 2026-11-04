@@ -17,6 +17,15 @@ router.get(
   requireTeamPermission('vendors.manage'),
   vendorController.listSentLeads
 );
+// "Did you hire through them?" — the answer for an accepted request (a hire
+// is a placement for the vendor; the page then asks for a review).
+router.post(
+  '/me/sent-leads/:id/outcome',
+  protect,
+  restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
+  requireTeamPermission('vendors.manage'),
+  vendorController.recordHireOutcome
+);
 
 // Public read endpoints — anyone can browse the directory.
 router.get('/', optionalAuth, vendorController.listPublic);

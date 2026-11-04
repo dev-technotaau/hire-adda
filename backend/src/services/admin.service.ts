@@ -164,6 +164,16 @@ const VALID_AUDIT_ACTIONS = new Set([
   'ASSISTED_HIRING_JOB_LINKED',
   'ASSISTED_HIRING_JOB_UNLINKED',
   'ASSISTED_HIRING_SETTINGS_UPDATED',
+  // Vendor Connect: an employer said whether it hired through a vendor, and
+  // staff removing or restoring a recorded hire (4 Nov 2026)
+  'VENDOR_HIRE_OUTCOME',
+  'VENDOR_HIRE_VOID',
+  'VENDOR_HIRE_RESTORE',
+  // Connect your ATS: a reviewer decided a connection request, or Hire Adda
+  // disconnected an employer's connection (4 Nov 2026)
+  'ATS_CONNECT_REQUEST_APPROVE',
+  'ATS_CONNECT_REQUEST_DECLINE',
+  'ATS_CONNECTION_DISCONNECT',
 ]);
 
 /**
@@ -211,6 +221,10 @@ const VALID_AUDIT_ENTITIES = new Set([
   'CompanyJoinRequest',
   'EmployerTeamMember',
   'AssistedHiringRequest',
+  'VendorLead',
+  'AtsConnectRequest',
+  'JobSourceBoard',
+  'JobSource',
 ]);
 
 export class AdminService {

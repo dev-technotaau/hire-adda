@@ -3,7 +3,9 @@ import {
   curatedSlugFromMatch,
   defaultHeroFromSlug,
   displayName,
+  indiaRedirect,
   parseJobSearchSlug,
+  placeLevel,
   presetFromSlug,
 } from '../job-slug-resolver';
 
@@ -123,5 +125,106 @@ describe('displayName', () => {
     expect(displayName('sales-and-marketing')).toBe('Sales and Marketing');
     expect(displayName('work-from-home')).toBe('Work From Home');
     expect(displayName('IT-services')).toBe('IT Services');
+  });
+});
+
+describe('places at every level', () => {
+  it('reads a state, a district and a city from the place in the address', () => {
+    expect(parse('in/maharashtra')).toEqual({ kind: 'state', city: 'maharashtra' });
+    expect(parse('in/pune-district')).toEqual({ kind: 'district', city: 'pune-district' });
+    expect(parse('in/pune')).toEqual({ kind: 'city', city: 'pune' });
+    // Delhi is a city as much as a territory: its page is the city's.
+    expect(parse('in/delhi')).toEqual({ kind: 'city', city: 'delhi' });
+  });
+
+  it('searches a district or a state by its name, which the API reads', () => {
+    expect(presetOf('in/tamil-nadu')).toEqual({ location: 'Tamil Nadu' });
+    expect(presetOf('in/bengaluru-rural-district')).toEqual({
+      location: 'Bengaluru Rural District',
+    });
+    expect(presetOf('it-jobs-in-maharashtra')).toEqual({ role: 'it', location: 'Maharashtra' });
+  });
+
+  it('never reads a district page as a job', () => {
+    expect(parse('sales-jobs-in-thane-district')).toEqual({
+      kind: 'role-city',
+      role: 'sales',
+      city: 'thane-district',
+    });
+  });
+
+  it.each([
+    ['in/maharashtra', 'Jobs in Maharashtra'],
+    ['in/pune-district', 'Jobs in Pune District'],
+    ['in/ntr-district', 'Jobs in NTR District'],
+    ['it-jobs-in-karnataka', 'IT Jobs in Karnataka'],
+  ])('/jobs/%s reads "%s"', (path, heading) => {
+    expect(headingOf(path)).toBe(heading);
+  });
+});
+
+describe('experience pages', () => {
+  it('reads experience alone, with a place, and with a role and a place', () => {
+    expect(parse('jobs-for-5-years-experience')).toEqual({
+      kind: 'experience',
+      experienceYears: 5,
+    });
+    expect(parse('jobs-for-5-years-experience-in-pune')).toEqual({
+      kind: 'experience',
+      experienceYears: 5,
+      city: 'pune',
+    });
+    expect(parse('it-jobs-for-2-years-experience-in-gurugram')).toEqual({
+      kind: 'role-experience',
+      role: 'it',
+      experienceYears: 2,
+      city: 'gurugram',
+    });
+    // A role with "recruitment" in it is still a role by experience.
+    expect(parse('hr-recruitment-executive-jobs-for-2-years-experience')).toMatchObject({
+      kind: 'role-experience',
+      role: 'hr-recruitment-executive',
+    });
+  });
+
+  it('asks the API for the level and the place', () => {
+    expect(presetOf('jobs-for-8-years-experience-in-maharashtra')).toEqual({
+      experienceMin: '8',
+      location: 'Maharashtra',
+    });
+    expect(presetOf('it-jobs-for-0-years-experience-in-pune')).toEqual({
+      role: 'it',
+      experienceMin: '0',
+      experienceMax: '1',
+      location: 'Pune',
+    });
+  });
+
+  it.each([
+    ['jobs-for-5-years-experience', 'Jobs for 5+ Years Experience'],
+    ['jobs-for-5-years-experience-in-pune', 'Jobs for 5+ Years Experience in Pune'],
+    ['it-jobs-for-0-years-experience-in-pune', 'IT Jobs for Freshers in Pune'],
+  ])('/jobs/%s reads "%s"', (path, heading) => {
+    expect(headingOf(path)).toBe(heading);
+  });
+});
+
+describe('India', () => {
+  it('is the page without a place', () => {
+    expect(indiaRedirect(parse('in/india'))).toBe('/jobs');
+    expect(indiaRedirect(parse('it-jobs-in-india'))).toBe('/jobs/it-jobs');
+    expect(indiaRedirect(parse('jobs-for-5-years-experience-in-india'))).toBe(
+      '/jobs/jobs-for-5-years-experience',
+    );
+    expect(indiaRedirect(parse('it-jobs-for-2-years-experience-in-india'))).toBe(
+      '/jobs/it-jobs-for-2-years-experience',
+    );
+    expect(indiaRedirect(parse('it-jobs-in-pune'))).toBeNull();
+  });
+
+  it('knows a place by its level', () => {
+    expect(placeLevel('karnataka')).toBe('state');
+    expect(placeLevel('mysuru-district')).toBe('district');
+    expect(placeLevel('mysuru')).toBe('city');
   });
 });

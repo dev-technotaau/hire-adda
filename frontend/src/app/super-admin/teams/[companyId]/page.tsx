@@ -363,6 +363,15 @@ export default function SuperAdminTeamDetailPage() {
                   >
                     Owner&apos;s account <ExternalLink className="h-3 w-3" />
                   </Link>
+                  {/* Its "Connect your ATS" connections and requests, external jobs and aliases */}
+                  {can(PERM.EXTERNAL_JOBS_COMPANIES_VIEW) && (
+                    <Link
+                      href={`/super-admin/external-jobs/companies/${companyId}`}
+                      className="text-primary inline-flex items-center gap-1 hover:underline"
+                    >
+                      ATS connections &amp; external jobs <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  )}
                 </p>
               </div>
             </div>

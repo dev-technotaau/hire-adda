@@ -18,6 +18,7 @@ export const list = async (req: Request, res: Response, next: NextFunction): Pro
       query: typeof req.query.query === 'string' ? req.query.query : undefined,
       isVerified: parseBool(req.query.isVerified),
       isPublic: parseBool(req.query.isPublic),
+      hiddenByAdmin: parseBool(req.query.hiddenByAdmin),
       hasActiveSub: parseBool(req.query.hasActiveSub),
       sort: readListSort(req.query),
       page: req.query.page ? Number(req.query.page) : 1,
@@ -53,9 +54,11 @@ export const detail = async (req: Request, res: Response, next: NextFunction): P
       data: {
         ...result,
         leads: canLeads ? result.leads : [],
+        // Recorded hires name the employer too: the same permission as leads
+        hires: canLeads ? result.hires : [],
         contactReveals: canLeads ? result.contactReveals : [],
         revealCount: canLeads ? result.revealCount : 0,
-        leadsRedacted: !canLeads && result.leads.length > 0,
+        leadsRedacted: !canLeads && (result.leads.length > 0 || result.hires.length > 0),
         reviews: canReviews ? result.reviews : [],
         reviewsRedacted: !canReviews && result.reviews.length > 0,
       },
@@ -97,6 +100,41 @@ export const setVisibility = async (
       reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined,
     });
     res.status(200).json({ status: 'success', data: v });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Remove a fake or mistaken recorded hire (it stops counting for the vendor). */
+export const voidHire = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 3) throw new BadRequestError('Say why (the vendor is told)');
+    const result = await svc.voidPlacement({
+      superAdminUserId: req.user.id,
+      leadId: String(req.params.leadId),
+      reason: reason.slice(0, 1000),
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Put back a recorded hire removed by mistake. */
+export const restoreHire = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await svc.restorePlacement({
+      superAdminUserId: req.user.id,
+      leadId: String(req.params.leadId),
+    });
+    res.status(200).json({ status: 'success', data: result });
   } catch (err) {
     next(err);
   }

@@ -13,6 +13,7 @@ import {
   Star,
   Zap,
   Send,
+  Handshake,
 } from 'lucide-react';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -31,6 +32,12 @@ import { useAuth } from '@/hooks/use-auth';
 import { useUrlNumber, useUrlPageSize, useUrlSearch } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
+import type { VendorMatchPreview } from '@/services/vendor.service';
+
+/** What a matched vendor covers of the requirement: "Permanent staffing · Bengaluru". */
+function matchedLine(m: VendorMatchPreview): string {
+  return [...m.matched.services, ...m.matched.locations, ...m.matched.industries].join(' · ');
+}
 
 export default function VendorsDirectoryPage() {
   const { user } = useAuth();
@@ -85,7 +92,7 @@ export default function VendorsDirectoryPage() {
     onSuccess: (result) => {
       if (result.matches.length === 0) {
         showToast.error(
-          'No matches found — try different services/locations, or send a direct lead from a vendor card.',
+          'No vendor covers those services or locations yet. Try other words (e.g. "Permanent staffing", a nearby city), or send a direct lead from a vendor card.',
         );
         return;
       }
@@ -252,6 +259,13 @@ export default function VendorsDirectoryPage() {
                               <span className="text-[var(--text-muted)]">({v.reviewCount})</span>
                             </p>
                           )}
+                          {v.placements > 0 && (
+                            <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
+                              <Handshake className="h-3 w-3" />
+                              {v.placements} {v.placements === 1 ? 'hire' : 'hires'} through Hire
+                              Adda
+                            </p>
+                          )}
                         </div>
                       </div>
                       {v.description && (
@@ -318,8 +332,9 @@ export default function VendorsDirectoryPage() {
           {autoStep === 'form' && (
             <div className="space-y-4">
               <p className="text-sm text-[var(--text-secondary)]">
-                Describe your hiring need — we&apos;ll show you the top 3 matching vendors before
-                sending. You confirm before any vendor is contacted.
+                Describe your hiring need — we&apos;ll show you up to 3 vendors that cover at least
+                one of the services or locations you name, best fit first. You confirm before any
+                vendor is contacted.
               </p>
               <Textarea
                 label="What are you hiring for?"
@@ -378,8 +393,9 @@ export default function VendorsDirectoryPage() {
           {autoStep === 'preview' && (
             <div className="space-y-4">
               <p className="text-sm text-[var(--text-secondary)]">
-                These vendors scored highest against your requirement. Confirm to send your lead to
-                all of them at once — each receives a private email and responds in their own inbox.
+                These vendors fit your requirement best (what they matched is under each name).
+                Confirm to send your lead to all of them at once — each receives a private email and
+                responds in their own inbox.
               </p>
               <ul className="space-y-2">
                 {matchPreviewItems.map((m) => (
@@ -427,7 +443,18 @@ export default function VendorsDirectoryPage() {
                             <MapPin className="h-3 w-3" /> {m.locations.slice(0, 2).join(', ')}
                           </span>
                         )}
+                        {m.placements > 0 && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                            <Handshake className="h-3 w-3" /> {m.placements}{' '}
+                            {m.placements === 1 ? 'hire' : 'hires'}
+                          </span>
+                        )}
                       </div>
+                      {matchedLine(m) && (
+                        <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                          <span className="font-semibold">Matches:</span> {matchedLine(m)}
+                        </p>
+                      )}
                     </div>
                     <Tooltip content="Match score" className="flex-none">
                       <span className="flex flex-none flex-col items-center justify-center rounded-lg bg-amber-50 px-2 py-1 text-amber-700">

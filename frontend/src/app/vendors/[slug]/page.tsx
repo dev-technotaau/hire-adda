@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   Building2,
   ArrowLeft,
@@ -17,7 +17,9 @@ import {
   Send,
   Star,
   CheckCircle,
+  Handshake,
 } from 'lucide-react';
+import VendorReviewModal from '@/components/vendor/VendorReviewModal';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Card from '@/components/ui/Card';
@@ -39,17 +41,13 @@ export default function VendorDetailPage() {
   const params = useParams();
   const slug = String(params?.slug ?? '');
   const { user } = useAuth();
-  const queryClient = useQueryClient();
 
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [leadText, setLeadText] = useState('');
   const [leadEmail, setLeadEmail] = useState(user?.email ?? '');
   const [leadPhone, setLeadPhone] = useState('');
 
-  // Review form state
   const [showReviewModal, setShowReviewModal] = useState(false);
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewText, setReviewText] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['vendors', 'public', slug],
@@ -80,26 +78,6 @@ export default function VendorDetailPage() {
     queryKey: ['vendors', 'reviews', slug],
     queryFn: () => vendorService.listReviews(slug, 1, 10),
     enabled: Boolean(slug),
-  });
-
-  const submitReview = useMutation({
-    mutationFn: () =>
-      vendorService.upsertReview({
-        slug,
-        rating: reviewRating,
-        text: reviewText.trim() || undefined,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendors', 'reviews', slug] });
-      queryClient.invalidateQueries({ queryKey: ['vendors', 'public', slug] });
-      showToast.success('Thanks — your review has been posted');
-      setShowReviewModal(false);
-      setReviewText('');
-    },
-    onError: (err) => {
-      const apiErr = err as unknown as ApiError;
-      showToast.error(apiErr.message || 'Failed to submit review');
-    },
   });
 
   if (isLoading) {
@@ -187,6 +165,12 @@ export default function VendorDetailPage() {
                       <span className="text-[var(--text-muted)]">
                         ({reviews.reviewCount} review{reviews.reviewCount === 1 ? '' : 's'})
                       </span>
+                    </span>
+                  )}
+                  {data.placements > 0 && (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                      <Handshake className="h-4 w-4" /> {data.placements}{' '}
+                      {data.placements === 1 ? 'hire' : 'hires'} through Hire Adda
                     </span>
                   )}
                   {data.yearsInBusiness != null && (
@@ -290,6 +274,11 @@ export default function VendorDetailPage() {
                               <CheckCircle className="h-3 w-3" /> Verified
                             </span>
                           )}
+                          {r.hired && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-200">
+                              <Handshake className="h-3 w-3" /> Hired through Hire Adda
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-0.5 text-amber-500">
                           {[1, 2, 3, 4, 5].map((n) => (
@@ -367,58 +356,11 @@ export default function VendorDetailPage() {
       )}
 
       {showReviewModal && (
-        <Modal
-          isOpen
+        <VendorReviewModal
+          slug={slug}
+          businessName={data.businessName}
           onClose={() => setShowReviewModal(false)}
-          title={`Review ${data.businessName}`}
-          size="md"
-        >
-          <div className="space-y-4">
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[var(--text)]">
-                Your rating
-              </label>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setReviewRating(n)}
-                    className={
-                      n <= reviewRating ? 'text-amber-500' : 'text-gray-300 hover:text-amber-300'
-                    }
-                    aria-label={`${n} stars`}
-                  >
-                    <Star className="h-7 w-7 fill-current" />
-                  </button>
-                ))}
-              </div>
-            </div>
-            <Textarea
-              label="What did you think? (optional)"
-              rows={4}
-              value={reviewText}
-              onChange={(e) => setReviewText(e.target.value)}
-              placeholder="Share details about your experience working with this vendor."
-            />
-            <p className="text-xs text-[var(--text-muted)]">
-              Reviewers who&apos;ve interacted with this vendor through Hire Adda show a
-              &quot;Verified&quot; badge automatically.
-            </p>
-            <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-3">
-              <Button variant="outline" onClick={() => setShowReviewModal(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => submitReview.mutate()}
-                isLoading={submitReview.isPending}
-              >
-                <Star className="mr-1.5 h-4 w-4" /> Submit review
-              </Button>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
 
       {/* Breadcrumbs — public marketing shell only. No page-level

@@ -17,11 +17,21 @@ export interface VendorProfile {
   locations: string[];
   yearsInBusiness: number | null;
   teamSize: number | null;
+  /** The vendor's own choice to be listed */
   isPublic: boolean;
   isVerified: boolean;
+  /** Hidden from the directory by Hire Adda staff (the vendor's switch can't undo it) */
+  hiddenByAdminAt?: string | null;
+  hiddenByAdminReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** The employer's answer to "Did you hire through them?"; HIRED is a placement. */
+export type VendorHireOutcome = 'HIRED' | 'NOT_HIRED';
+
+/** What the employer can answer; "not yet" asks again a month later. */
+export type VendorHireAnswer = VendorHireOutcome | 'NOT_YET';
 
 export interface VendorPublicCard extends Pick<
   VendorProfile,
@@ -40,6 +50,8 @@ export interface VendorPublicCard extends Pick<
 > {
   avgRating: number | null;
   reviewCount: number;
+  /** Hires employers recorded through this vendor */
+  placements: number;
 }
 
 export interface VendorReview {
@@ -49,6 +61,8 @@ export interface VendorReview {
   rating: number;
   text: string | null;
   verified: boolean;
+  /** The reviewer recorded a hire through this vendor */
+  hired?: boolean;
   createdAt: string;
   updatedAt: string;
   reviewer?: {
@@ -71,6 +85,11 @@ export interface VendorLead {
   respondedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** The employer said whether it hired through the vendor (HIRED: a placement) */
+  hireOutcome?: VendorHireOutcome | null;
+  hireOutcomeAt?: string | null;
+  /** Hire Adda removed the recorded hire: it doesn't count */
+  hireVoidedAt?: string | null;
   jobPost?: { id: string; title: string; location: string | null } | null;
   employer?: {
     id: string;
@@ -96,6 +115,17 @@ export interface SentVendorLead {
   respondedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** Answer to "Did you hire through them?" (asked a month after they accept) */
+  hireOutcome: VendorHireOutcome | null;
+  hireOutcomeAt: string | null;
+  /** When we asked, and when we will ask again after a "not yet" */
+  followUpSentAt: string | null;
+  followUpAt: string | null;
+  /** Hire Adda removed the recorded hire (fake or mistaken), and why; the answer is locked */
+  hireVoidedAt: string | null;
+  hireVoidReason: string | null;
+  /** The employer has reviewed this vendor */
+  reviewed: boolean;
   jobPost?: { id: string; title: string; slug: string } | null;
   vendorProfile?: {
     id: string;
@@ -104,6 +134,12 @@ export interface SentVendorLead {
     logo: string | null;
     isVerified: boolean;
   } | null;
+}
+
+/** After an answer: the request, and (after a hire) the vendor to review. */
+export interface HireOutcomeResult {
+  lead: { id: string; hireOutcome: VendorHireOutcome | null; followUpAt: string | null };
+  review: { slug: string; businessName: string; reviewed: boolean } | null;
 }
 
 /** The poster's contact panel — only present on REVEALED job-board rows. */
@@ -241,11 +277,14 @@ export const vendorService = {
     } = {},
   ): Promise<{
     items: VendorLead[];
+    /** Hires employers recorded through this vendor, all time */
+    placements: number;
     pagination: { total: number; page: number; limit: number; pages: number };
   }> {
     const { data } = await api.get<
       BackendEnvelope<{
         items: VendorLead[];
+        placements: number;
         pagination: { total: number; page: number; limit: number; pages: number };
       }>
     >('/vendor/me/leads', { params: args });
@@ -278,6 +317,15 @@ export const vendorService = {
         pagination: { total: number; page: number; limit: number; pages: number };
       }>
     >('/vendors/me/sent-leads', { params: args });
+    return data.data;
+  },
+
+  /** "Did you hire through them?" for an accepted request. */
+  async recordHireOutcome(leadId: string, answer: VendorHireAnswer): Promise<HireOutcomeResult> {
+    const { data } = await api.post<BackendEnvelope<HireOutcomeResult>>(
+      `/vendors/me/sent-leads/${encodeURIComponent(leadId)}/outcome`,
+      { answer },
+    );
     return data.data;
   },
 
@@ -445,7 +493,12 @@ export interface VendorMatchPreview {
   isVerified: boolean;
   yearsInBusiness: number | null;
   teamSize: number | null;
+  /** How well it fits: services × 3, places × 2 (all-India × 1), industries × 1 */
   score: number;
+  /** The requested services, places and industries it covers */
+  matched: { services: string[]; locations: string[]; industries: string[] };
+  /** Hires employers recorded through it */
+  placements: number;
 }
 
 export default vendorService;

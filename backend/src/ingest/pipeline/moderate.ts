@@ -445,7 +445,7 @@ export function indexableSeoMode(
     job.flags.includes('SNIPPET_ONLY') ||
     (fee && !opts.official) ||
     !job.companyResolved ||
-    job.qualityScore < policy.quality.minQualityScore ||
+    job.qualityScore < policy.seo.minQualityScoreForIndex ||
     job.scamScore >= 30
   ) {
     return JobSeoMode.NOINDEX;

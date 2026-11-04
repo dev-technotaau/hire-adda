@@ -2,7 +2,16 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Users, Building2, ArrowRight, Star, Crown, CheckCircle, MailOpen } from 'lucide-react';
+import {
+  Users,
+  Building2,
+  ArrowRight,
+  Star,
+  Crown,
+  CheckCircle,
+  MailOpen,
+  Handshake,
+} from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
@@ -49,7 +58,7 @@ export default function TeamsVendorsWidget() {
             </Link>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
           <StatCard
             icon={Users}
             label="Companies w/ multi-seat"
@@ -68,13 +77,19 @@ export default function TeamsVendorsWidget() {
             icon={Building2}
             label="Vendors with active sub"
             value={v.activeSubscriptions}
-            sub={`${v.totalVendors} total · ${v.verifiedVendors} verified`}
+            sub={`${v.totalVendors} total · ${v.verifiedVendors} verified${v.hiddenByAdmin ? ` · ${v.hiddenByAdmin} hidden by staff` : ''}`}
           />
           <StatCard
             icon={Star}
             label="Vendor rating"
             value={v.avgRating != null ? v.avgRating.toFixed(1) : '—'}
             sub={`${v.reviewCount} review${v.reviewCount === 1 ? '' : 's'} · ${totalLeads} leads`}
+          />
+          <StatCard
+            icon={Handshake}
+            label="Recorded hires"
+            value={v.totalPlacements}
+            sub="Employers' yes to the 30-day follow-up"
           />
           <StatCard
             icon={MailOpen}
@@ -86,7 +101,7 @@ export default function TeamsVendorsWidget() {
       </div>
 
       {/* Top tables */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
         {/* Top consuming teams */}
         <Card padding="md">
           <h4 className="text-sm font-semibold text-[var(--text)]">Top quota consumers (30d)</h4>
@@ -135,6 +150,39 @@ export default function TeamsVendorsWidget() {
                   </div>
                   <span className="text-xs font-semibold text-[var(--text)] tabular-nums">
                     {row.leadCount}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {/* Top vendors by recorded hires (the follow-up's "yes, we hired") */}
+        <Card padding="md">
+          <h4 className="text-sm font-semibold text-[var(--text)]">Top vendors by hires</h4>
+          {v.topByHires.length === 0 ? (
+            <p className="mt-2 text-xs text-[var(--text-muted)]">No hires recorded yet.</p>
+          ) : (
+            <ul className="mt-2 space-y-1.5">
+              {v.topByHires.slice(0, 5).map((row, i) => (
+                <li
+                  key={row.vendorProfileId}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums">{i + 1}.</span>
+                    <Link
+                      href={`/super-admin/vendors/${row.vendorProfileId}`}
+                      className="hover:text-primary truncate text-[var(--text)] hover:underline"
+                    >
+                      {row.businessName}
+                    </Link>
+                    {row.isVerified && (
+                      <CheckCircle className="h-3 w-3 text-blue-600" aria-label="Verified" />
+                    )}
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text)] tabular-nums">
+                    {row.hires}
                   </span>
                 </li>
               ))}

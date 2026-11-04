@@ -12,6 +12,12 @@ import { companyOwnerIdOf } from '../services/employer-context.service';
 const actingId = (req: Request): string =>
   companyOwnerIdOf(req.employerContext ?? null, req.user!.id);
 
+/** A body list of strings, or undefined (anything else in it is dropped). */
+const strings = (value: unknown): string[] | undefined =>
+  Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string').slice(0, 50)
+    : undefined;
+
 // ── Vendor's own profile ──
 
 export const getMyProfile = async (
@@ -108,6 +114,30 @@ export const listSentLeads = async (
       status,
       page: req.query.page ? Number(req.query.page) : 1,
       limit: req.query.limit ? Number(req.query.limit) : 20,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** "Did you hire through them?" — the employer's answer for an accepted request. */
+export const recordHireOutcome = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const answer = String(req.body?.answer ?? '').toUpperCase();
+    if (!['HIRED', 'NOT_HIRED', 'NOT_YET'].includes(answer)) {
+      throw new BadRequestError('answer must be HIRED, NOT_HIRED or NOT_YET');
+    }
+    const result = await vendorService.recordHireOutcome({
+      employerUserId: actingId(req),
+      actorUserId: req.user.id,
+      leadId: String(req.params.id ?? ''),
+      answer: answer as vendorService.HireAnswer,
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {
@@ -316,10 +346,10 @@ export const matchAndSend = async (
       contactEmail: req.body?.contactEmail ?? req.user.email ?? '',
       contactPhone: req.body?.contactPhone,
       jobPostId: req.body?.jobPostId,
-      services: Array.isArray(req.body?.services) ? req.body.services : undefined,
-      industries: Array.isArray(req.body?.industries) ? req.body.industries : undefined,
-      locations: Array.isArray(req.body?.locations) ? req.body.locations : undefined,
-      vendorIds: Array.isArray(req.body?.vendorIds) ? req.body.vendorIds : undefined,
+      services: strings(req.body?.services),
+      industries: strings(req.body?.industries),
+      locations: strings(req.body?.locations),
+      vendorIds: strings(req.body?.vendorIds),
       limit: req.body?.limit ? Number(req.body.limit) : undefined,
     });
     res.status(201).json({ status: 'success', data: result });
@@ -336,10 +366,12 @@ export const matchPreview = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const result = await vendorService.previewMatches({
-      services: Array.isArray(req.body?.services) ? req.body.services : undefined,
-      industries: Array.isArray(req.body?.industries) ? req.body.industries : undefined,
-      locations: Array.isArray(req.body?.locations) ? req.body.locations : undefined,
+      services: strings(req.body?.services),
+      industries: strings(req.body?.industries),
+      locations: strings(req.body?.locations),
       limit: req.body?.limit ? Number(req.body.limit) : undefined,
+      // The send step skips the employer's own vendor profile, so the preview must too
+      excludeUserId: actingId(req),
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {

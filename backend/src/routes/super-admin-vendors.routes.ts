@@ -29,6 +29,20 @@ router.delete(
   audit('VENDOR_REVIEW_DELETE', 'VendorReview'),
   vendorsController.deleteReview
 );
+// Recorded hires (the "did you hire through them?" yes): remove a fake or
+// mistaken one, or put it back. Three segments, so `/:id` never claims them.
+router.post(
+  '/leads/:leadId/void-hire',
+  requirePermission('vendors.placements'),
+  audit('VENDOR_HIRE_VOID', 'VendorLead'),
+  vendorsController.voidHire
+);
+router.post(
+  '/leads/:leadId/restore-hire',
+  requirePermission('vendors.placements'),
+  audit('VENDOR_HIRE_RESTORE', 'VendorLead'),
+  vendorsController.restoreHire
+);
 router.get('/:id', requirePermission('vendors.view'), vendorsController.detail);
 router.patch(
   '/:id/verify',

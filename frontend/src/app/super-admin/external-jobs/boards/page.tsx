@@ -35,16 +35,32 @@ import {
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
 import { BoardsPanel } from '@/components/super-admin/external-jobs/BoardsPanel';
+import { ConnectRequestsPanel } from '@/components/super-admin/external-jobs/ConnectRequestsPanel';
+import { EmployerConnectionsPanel } from '@/components/super-admin/external-jobs/EmployerConnectionsPanel';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+
+type BoardsTab = 'boards' | 'employer' | 'connections' | 'seeds';
 
 /**
  * Boards across every multi-board source (free-routes §4.7): the candidate
- * review queue, and the employers board discovery fingerprints (seeds).
+ * review queue, employers' own connections (Connect your ATS) and the asks
+ * that wait for a reviewer, and the employers board discovery fingerprints
+ * (seeds).
  */
 export default function BoardsPage() {
   const params = useSearchParams();
-  const [tab, setTab] = useUrlParam<'boards' | 'seeds'>('tab', 'boards', ['boards', 'seeds']);
+  const [tab, setTab] = useUrlParam<BoardsTab>('tab', 'boards', [
+    'boards',
+    'employer',
+    'connections',
+    'seeds',
+  ]);
   const sourceId = params.get('sourceId') ?? undefined;
+  // How many Connect your ATS requests wait, for the tab's count
+  const { data: waiting } = useQuery({
+    queryKey: [XJ, 'connect-requests', 'waiting-count'],
+    queryFn: () => xjService.connectRequests({ status: 'PENDING', limit: 1 }),
+  });
   return (
     <XjPage
       title="Boards"
@@ -54,6 +70,8 @@ export default function BoardsPage() {
       <CountTabs
         tabs={[
           { key: 'boards', label: 'Boards' },
+          { key: 'employer', label: 'Employer connections' },
+          { key: 'connections', label: 'Connection requests', count: waiting?.total },
           { key: 'seeds', label: 'Discovery seeds' },
         ]}
         value={tab}
@@ -66,6 +84,10 @@ export default function BoardsPage() {
           // ?status= deep links are read by the panel itself
           <BoardsPanel initialStatus="CANDIDATE" />
         )
+      ) : tab === 'employer' ? (
+        <EmployerConnectionsPanel />
+      ) : tab === 'connections' ? (
+        <ConnectRequestsPanel />
       ) : (
         <SeedsPanel />
       )}

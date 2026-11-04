@@ -280,6 +280,13 @@ export const POLICY_SECTIONS: Array<{
         type: 'int',
         min: 0,
       },
+      {
+        key: 'minQualityScoreForIndex',
+        label: 'Minimum quality score to index',
+        type: 'int',
+        min: 0,
+        max: 100,
+      },
     ],
   },
   {
@@ -397,9 +404,16 @@ export const POLICY_SECTIONS: Array<{
   {
     key: 'quality',
     label: 'Quality',
-    description: 'Scores below the minimum are staged for review instead of published.',
+    description:
+      'Scores below the minimum are staged for review instead of published. Indexing has its own minimum, under SEO.',
     fields: [
-      { key: 'minQualityScore', label: 'Minimum quality score', type: 'int', min: 0, max: 100 },
+      {
+        key: 'minQualityScore',
+        label: 'Minimum quality score to publish',
+        type: 'int',
+        min: 0,
+        max: 100,
+      },
       {
         key: 'scamWeight',
         label: 'Scam-rule weight (0–1)',

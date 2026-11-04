@@ -27,6 +27,13 @@ import { searchProfileFor } from '../ingest/search-profile';
 import { getGlobalSettings } from '../ingest/policy/global-settings';
 import { sourceLogos, sourceShareCaps } from '../ingest/surface-scope';
 import { anyOfClauses, textAnyOfClause } from '../lib/filter-picks';
+import { jobPlacesOf } from '../ingest/geo/india-places';
+import {
+  districtKey,
+  districtOf,
+  placeLevelOf,
+  placeNamesWithin,
+} from '../ingest/geo/india-districts';
 
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
@@ -498,6 +505,108 @@ const afterIdWhere = (afterId: string | undefined) => (afterId ? { id: { gt: aft
 
 const idSet = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));
 
+/**
+ * A job's places as the index files them: every Indian city its location and
+ * other locations name, their districts ("Pune, Maharashtra") and states. A
+ * job that names no place more precise than India has none.
+ */
+export function jobPlaceFields(
+  location: string | null | undefined,
+  others: readonly string[]
+): { placeCities: string[]; placeDistricts: string[]; placeStates: string[] } {
+  const cities = new Set<string>();
+  const districts = new Set<string>();
+  const states = new Set<string>();
+  for (const place of jobPlacesOf(location, others)) {
+    if (place.city) cities.add(place.city);
+    if (place.state) states.add(place.state);
+    const district = districtOf(place.city, place.state);
+    if (district) districts.add(districtKey(district));
+  }
+  return { placeCities: [...cities], placeDistricts: [...districts], placeStates: [...states] };
+}
+
+/** What the landing catalogue counts in one search (searchJobs `facets`). */
+export interface LandingFacetsSpec {
+  /** Levels of experience by key, each as the filter its pages add */
+  years: Array<{ key: string; filter: Record<string, unknown> }>;
+  /** Regions that are several cities ("Delhi NCR") by key, with their cities */
+  regions: Array<{ key: string; cities: string[] }>;
+  /** Each company's jobs too, by company id */
+  companies: boolean;
+}
+
+/** Jobs in all, and by place: "c:Pune", "d:Pune, Maharashtra", "s:Maharashtra", "r:Delhi NCR". */
+export interface FacetCounts {
+  total: number;
+  places: Record<string, number>;
+}
+
+/** One search's counts: by place, by level of experience and by company (each by place too). */
+export interface LandingFacets extends FacetCounts {
+  years: Record<string, FacetCounts>;
+  companies: Record<string, FacetCounts>;
+}
+
+/** Jobs by place, as a landing page of each place searches them (one shard: exact). */
+function placeAggs(regions: LandingFacetsSpec['regions']): Record<string, unknown> {
+  return {
+    c: { terms: { field: 'placeCities', size: 10_000 } },
+    d: { terms: { field: 'placeDistricts', size: 5_000 } },
+    s: { terms: { field: 'placeStates', size: 100 } },
+    ...(regions.length > 0
+      ? {
+          r: {
+            filters: {
+              filters: Object.fromEntries(
+                regions.map((region) => [region.key, { terms: { placeCities: region.cities } }])
+              ),
+            },
+          },
+        }
+      : {}),
+  };
+}
+
+interface PlaceBuckets {
+  c?: { buckets?: Array<{ key: string; doc_count: number }> };
+  d?: { buckets?: Array<{ key: string; doc_count: number }> };
+  s?: { buckets?: Array<{ key: string; doc_count: number }> };
+  r?: { buckets?: Record<string, { doc_count: number }> };
+}
+
+function readPlaces(aggs: PlaceBuckets | undefined): Record<string, number> {
+  const places: Record<string, number> = {};
+  for (const level of ['c', 'd', 's'] as const) {
+    for (const bucket of aggs?.[level]?.buckets ?? []) {
+      places[`${level}:${bucket.key}`] = bucket.doc_count;
+    }
+  }
+  for (const [key, bucket] of Object.entries(aggs?.r?.buckets ?? {})) {
+    if (bucket.doc_count > 0) places[`r:${key}`] = bucket.doc_count;
+  }
+  return places;
+}
+
+/**
+ * A company search's location as the names companies store: a state or a
+ * district stands for every town in it ("Maharashtra": Pune, Mumbai, Thane…),
+ * anything else for itself.
+ */
+function companyLocationNames(location: string): { names: string[]; state?: string } {
+  const place = placeLevelOf(location);
+  if (place.level === 'district') {
+    return { names: [...placeNamesWithin({ district: place.district })] };
+  }
+  if (place.level === 'state') {
+    return {
+      names: [...placeNamesWithin({ state: place.state }), place.state],
+      state: place.state,
+    };
+  }
+  return { names: [location] };
+}
+
 // ─── Search Service ─────────────────────────────────────────────────────────
 
 class SearchService {
@@ -509,6 +618,11 @@ class SearchService {
    * layout change, search answers from the old index until the rebuilt one
    * takes over.
    */
+  /** Whether the live jobs index files jobs' places yet (jobPlaceFields; a rebuild adds them). */
+  async jobPlacesIndexed(): Promise<boolean> {
+    return (await this.jobIndexFields()).has('placeStates');
+  }
+
   private async jobIndexFields(): Promise<Set<string>> {
     if (this.jobFields && Date.now() - this.jobFields.at < 60_000) return this.jobFields.fields;
     try {
@@ -639,6 +753,11 @@ class SearchService {
           isConfidential: { type: 'boolean' },
           referenceCode: { type: 'keyword' },
           additionalLocations: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+          // Every Indian place the job names, its location and its other
+          // locations read by ingest/geo (city, district and state pages).
+          placeCities: { type: 'keyword' },
+          placeDistricts: { type: 'keyword' },
+          placeStates: { type: 'keyword' },
           accommodationProvided: { type: 'boolean' },
           walkInStartDate: { type: 'date' },
           walkInEndDate: { type: 'date' },
@@ -1113,6 +1232,7 @@ class SearchService {
       isConfidential: job.isConfidential,
       referenceCode: job.referenceCode,
       additionalLocations: job.additionalLocations || [],
+      ...jobPlaceFields(job.location, job.additionalLocations || []),
       accommodationProvided: job.accommodationProvided,
       walkInStartDate: job.walkInStartDate,
       walkInEndDate: job.walkInEndDate,
@@ -2083,7 +2203,13 @@ class SearchService {
   async searchJobs(
     query: any,
     filters: any = {},
-    options: { track?: boolean; countOnly?: boolean; scope?: SearchScope } = {}
+    options: {
+      track?: boolean;
+      countOnly?: boolean;
+      /** Counts by place, experience and company only (the landing catalogue) */
+      facets?: LandingFacetsSpec;
+      scope?: SearchScope;
+    } = {}
   ) {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
@@ -2103,7 +2229,9 @@ class SearchService {
       )
       .digest('hex');
     const version = await tagVersions([SEARCH_TAGS.jobs]);
-    const cacheKey = version === null ? null : `${ES_CACHE_PREFIX}jobs:${version}:${cacheHash}`;
+    // Facets are read once an hour by one build: not worth a cache entry.
+    const cacheKey =
+      version === null || options.facets ? null : `${ES_CACHE_PREFIX}jobs:${version}:${cacheHash}`;
     if (cacheKey) {
       try {
         const cached = await redis.get(cacheKey);
@@ -2243,6 +2371,23 @@ class SearchService {
       }
     } else if (Array.isArray(filters.cities) && filters.cities.length > 0) {
       filter.push({ terms: { 'location.keyword': filters.cities } });
+    }
+    // A place's page: every job naming the place, or a place in it (jobPlaceFields).
+    if (typeof filters.placeCity === 'string') {
+      filter.push({ term: { placeCities: filters.placeCity } });
+    }
+    if (Array.isArray(filters.placeCityAny) && filters.placeCityAny.length > 0) {
+      filter.push({ terms: { placeCities: filters.placeCityAny } });
+    }
+    if (typeof filters.placeState === 'string') {
+      filter.push({ term: { placeStates: filters.placeState } });
+    }
+    if (typeof filters.placeDistrict === 'string') {
+      filter.push({ term: { placeDistricts: filters.placeDistrict } });
+    }
+    // One company's jobs. The field has no mapping of its own: its exact value is under .keyword.
+    if (typeof filters.companyId === 'string') {
+      filter.push({ term: { 'companyId.keyword': filters.companyId } });
     }
     for (const field of ONE_VALUE_JOB_FIELDS) {
       const picks = anyOfClauses(field, filters[field]);
@@ -2463,6 +2608,67 @@ class SearchService {
         redis.set(cacheKey, JSON.stringify(countResult), 'EX', ES_CACHE_TTL).catch(() => {});
       }
       return countResult;
+    }
+
+    // Facets: the same filters, no scoring or documents, counted by place,
+    // by level of experience and by company (each by place too).
+    if (options.facets) {
+      const spec = options.facets;
+      const places = placeAggs(spec.regions);
+      const found = await (elasticClient.search as any)({
+        index: ELASTIC_INDICES.JOBS,
+        query: {
+          bool: {
+            filter: [...filter, ...must.filter((m) => !m.match_all)],
+            ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+          },
+        },
+        size: 0,
+        track_total_hits: true,
+        aggs: {
+          ...places,
+          ...(spec.years.length > 0
+            ? {
+                years: {
+                  filters: {
+                    filters: Object.fromEntries(spec.years.map((y) => [y.key, y.filter])),
+                  },
+                  aggs: places,
+                },
+              }
+            : {}),
+          ...(spec.companies
+            ? {
+                companies: {
+                  terms: { field: 'companyId.keyword', size: 20_000 },
+                  aggs: places,
+                },
+              }
+            : {}),
+        },
+      });
+      const aggs = (found?.aggregations ?? {}) as PlaceBuckets & {
+        years?: { buckets?: Record<string, PlaceBuckets & { doc_count: number }> };
+        companies?: { buckets?: Array<PlaceBuckets & { key: string; doc_count: number }> };
+      };
+      const total = found?.hits?.total;
+      const landingFacets: LandingFacets = {
+        total: typeof total === 'number' ? total : Number(total?.value ?? 0),
+        places: readPlaces(aggs),
+        years: Object.fromEntries(
+          Object.entries(aggs.years?.buckets ?? {}).map(([key, bucket]) => [
+            key,
+            { total: bucket.doc_count, places: readPlaces(bucket) },
+          ])
+        ),
+        companies: Object.fromEntries(
+          (aggs.companies?.buckets ?? []).map((bucket) => [
+            String(bucket.key),
+            { total: bucket.doc_count, places: readPlaces(bucket) },
+          ])
+        ),
+      };
+      return { hits: [], total: landingFacets.total, facets: {}, landingFacets };
     }
 
     const functions: any[] = [
@@ -3510,13 +3716,17 @@ class SearchService {
     if (Array.isArray(filters.ids)) filter.push({ terms: { id: filters.ids } });
     if (filters.isVerified !== undefined) filter.push({ term: { isVerified: filters.isVerified } });
     if (filters.location) {
+      // A state or a district: any company in one of its towns.
+      const { names, state } = companyLocationNames(String(filters.location));
       filter.push({
         bool: {
           should: [
-            { term: { 'headquarters.keyword': filters.location } },
-            { term: { locations: filters.location } },
-            { term: { city: filters.location } },
+            { terms: { 'headquarters.keyword': names } },
+            { terms: { locations: names } },
+            { terms: { city: names } },
+            ...(state ? [{ term: { state } }] : []),
           ],
+          minimum_should_match: 1,
         },
       });
     }

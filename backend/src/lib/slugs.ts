@@ -215,7 +215,8 @@ export async function buildCompanySlug(
 export type JobSearchSlugMatch =
   | { kind: 'detail'; shortId: string }
   | { kind: 'role-city'; role: string; city: string; modifier?: 'top' | 'best' | 'hiring' }
-  | { kind: 'role-experience'; role: string; experienceYears: number }
+  | { kind: 'role-experience'; role: string; experienceYears: number; city?: string }
+  | { kind: 'experience'; experienceYears: number; city?: string }
   | { kind: 'role'; role: string }
   | { kind: 'category'; category: string }
   | { kind: 'department'; department: string }
@@ -247,9 +248,9 @@ const CURATED_PRESETS = new Set([
 
 const CITY_PREFIX = /^in-([a-z0-9-]+)$/;
 // An 8-letter city ("sales-jobs-in-gurugram") reads like a job's short id, but a job's
-// address has its id after the title's own words.
+// address has its id after the title's own words; so does a district's page ("-district").
 const ENDS_IN_CITY =
-  /(?:-(?:jobs|vacancies|careers|openings|recruitment)-in-|^hiring-.+-in-|-recruitment-)[a-z]{8}$/;
+  /(?:-(?:jobs|vacancies|careers|openings|recruitment|experience)-in-|^hiring-.+-in-|-recruitment-)[a-z]{8}$|-district$/;
 const ROLE_CITY_REGEX =
   /^(?:(top|best|hiring)-)?(.+?)-(?:jobs|vacancies|careers|openings|recruitment)-in-(.+)$/;
 // "hiring-{role}-in-{city}" — no "jobs" word. Matches AFTER ROLE_CITY_REGEX
@@ -258,6 +259,9 @@ const HIRING_PREFIX_REGEX = /^hiring-(.+?)-in-(.+)$/;
 // "{role}-recruitment-{city}" — no "in" separator.
 const RECRUITMENT_NOIN_REGEX = /^(.+?)-recruitment-([a-z0-9-]+?)$/;
 const ROLE_EXP_REGEX = /^(.+?)-jobs-for-(\d+)(?:-?\+)?(?:-?years?)?-?(?:experience)?$/;
+// "{role}-jobs-for-{n}-years-experience-in-{place}" and "jobs-for-{n}-years-experience[-in-{place}]".
+const ROLE_EXP_PLACE_REGEX = /^(.+?)-jobs-for-(\d+)-years?-experience-in-(.+)$/;
+const EXP_REGEX = /^jobs-for-(\d+)-years?-experience(?:-in-(.+))?$/;
 
 /**
  * Parse a `/jobs/[...slug]` segment into a typed dispatch payload.
@@ -316,6 +320,26 @@ export function parseJobSearchSlug(segments: string[]): JobSearchSlugMatch {
       };
     }
 
+    // Experience, alone or with a role and a place: before the aliases below,
+    // which a role with "recruitment" in it would otherwise read as one.
+    const ex = EXP_REGEX.exec(first);
+    if (ex) {
+      return {
+        kind: 'experience',
+        experienceYears: Number(ex[1]),
+        ...(ex[2] ? { city: ex[2] } : {}),
+      };
+    }
+    const rp = ROLE_EXP_PLACE_REGEX.exec(first);
+    if (rp) {
+      return { kind: 'role-experience', role: rp[1], experienceYears: Number(rp[2]), city: rp[3] };
+    }
+
+    const re = ROLE_EXP_REGEX.exec(first);
+    if (re) {
+      return { kind: 'role-experience', role: re[1], experienceYears: Number(re[2]) };
+    }
+
     // "hiring-{role}-in-{city}" alias.
     const hp = HIRING_PREFIX_REGEX.exec(first);
     if (hp) {
@@ -326,11 +350,6 @@ export function parseJobSearchSlug(segments: string[]): JobSearchSlugMatch {
     const rn = RECRUITMENT_NOIN_REGEX.exec(first);
     if (rn) {
       return { kind: 'role-city', role: rn[1], city: rn[2] };
-    }
-
-    const re = ROLE_EXP_REGEX.exec(first);
-    if (re) {
-      return { kind: 'role-experience', role: re[1], experienceYears: Number(re[2]) };
     }
 
     const cm = CITY_PREFIX.exec(first);
@@ -457,6 +476,7 @@ const WORD_FORMS: Record<string, string> = {
   mtech: 'M.Tech',
   ncr: 'NCR',
   ngo: 'NGO',
+  ntr: 'NTR',
   qa: 'QA',
   sap: 'SAP',
   seo: 'SEO',

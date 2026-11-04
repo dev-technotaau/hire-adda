@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { fetchJobLandings, landingLabel } from '@/lib/job-landings';
+import { fetchLandingFeed, landingLabel, type JobLanding } from '@/lib/job-landings';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Site Map',
@@ -700,20 +700,32 @@ function totalLinkCount(): number {
 
 export default async function SitemapPage() {
   const totalLinks = totalLinkCount();
-  // Every job search page worth indexing (lib/job-landings.ts), so each is
-  // reached from the site and not only from the XML sitemap.
-  const landings = await fetchJobLandings();
+  // The biggest job search pages of each kind (lib/job-landings.ts), so the
+  // hub reaches every sort from the site; each page then links to its
+  // neighbours, and the XML sitemap lists them all.
+  const feed = async (
+    kinds: ReadonlyArray<JobLanding['kind']>,
+    limit: number,
+    plain = false,
+  ): Promise<JobLanding[]> =>
+    (await fetchLandingFeed({ kinds, plain, offset: 0, limit }))?.landings ?? [];
+  const [states, cities, districts, roles, popular, experience, companies] = await Promise.all([
+    feed(['state'], 100),
+    feed(['city'], 300),
+    feed(['district'], 200),
+    feed(['role'], 300),
+    feed(['role-city'], 150),
+    feed(['experience', 'role-experience'], 60, true),
+    feed(['company'], 150, true),
+  ]);
   const jobSearchGroups = [
-    { title: 'Jobs by city', items: landings.filter((l) => l.kind === 'city') },
-    { title: 'Jobs by role', items: landings.filter((l) => l.kind === 'role') },
-    {
-      title: 'Popular job searches',
-      items: landings.filter((l) => l.kind === 'role-city').slice(0, 150),
-    },
-    {
-      title: 'Jobs by experience',
-      items: landings.filter((l) => l.kind === 'role-experience').slice(0, 60),
-    },
+    { title: 'Jobs by state', items: states },
+    { title: 'Jobs by city', items: cities },
+    { title: 'Jobs by district', items: districts },
+    { title: 'Jobs by role', items: roles },
+    { title: 'Popular job searches', items: popular },
+    { title: 'Jobs by experience', items: experience },
+    { title: 'Jobs by company', items: companies },
   ].filter((group) => group.items.length > 0);
 
   // Build the JSON-LD graph: WebPage + Breadcrumb + SiteNavigationElement
@@ -884,7 +896,7 @@ export default async function SitemapPage() {
                         href={landing.path}
                         className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
                       >
-                        {landingLabel(landing.path)}
+                        {landingLabel(landing.path, landing)}
                       </Link>
                     </li>
                   ))}

@@ -1,22 +1,31 @@
 const findJobs = jest.fn();
 const findCurated = jest.fn();
-const redisGet = jest.fn();
-const redisSet = jest.fn();
+const findCompanies = jest.fn();
+const facets = jest.fn();
+const placesIndexed = jest.fn();
+const queueIndexNow = jest.fn();
+const store = new Map<string, string>();
 const redisDel = jest.fn();
-const count = jest.fn();
-const ping = jest.fn();
 
 jest.mock('../../config/prisma', () => ({
   prisma: {
     jobPost: { findMany: (...args: unknown[]) => findJobs(...args) },
     curatedListing: { findMany: (...args: unknown[]) => findCurated(...args) },
+    companyProfile: { findMany: (...args: unknown[]) => findCompanies(...args) },
   },
 }));
 jest.mock('../../config/redis', () => ({
   redis: {
-    get: (...args: unknown[]) => redisGet(...args),
-    set: (...args: unknown[]) => redisSet(...args),
-    del: (...args: unknown[]) => redisDel(...args),
+    get: async (key: string) => store.get(key) ?? null,
+    set: async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes('NX') && store.has(key)) return null;
+      store.set(key, value);
+      return 'OK';
+    },
+    del: async (key: string) => {
+      redisDel(key);
+      return store.delete(key) ? 1 : 0;
+    },
   },
 }));
 jest.mock('../../config/logger', () => ({
@@ -25,72 +34,102 @@ jest.mock('../../config/logger', () => ({
 }));
 jest.mock('../../config/env', () => ({ env: { NEXT_PUBLIC_APP_URL: 'https://hireadda.in' } }));
 jest.mock('../public-jobs.service', () => ({
-  countPublicJobsMatching: (...args: unknown[]) => count(...args),
+  landingFacetsFor: (...args: unknown[]) => facets(...args),
+  experienceFilter: (years: number) => ({ years }),
+  LANDING_REGIONS: [
+    { slug: 'delhi-ncr', label: 'Delhi NCR', cities: ['Delhi', 'Gurugram', 'Delhi NCR'] },
+  ],
 }));
-jest.mock('../indexnow.service', () => ({
-  INDEXNOW_SHARED_ENDPOINT: 'https://api.indexnow.org/IndexNow',
-  pingIndexNow: (...args: unknown[]) => ping(...args),
+jest.mock('../curated-companies', () => ({ LISTED_COMPANY_WHERE: {} }));
+jest.mock('../search.service', () => ({
+  searchService: { jobPlacesIndexed: (...args: unknown[]) => placesIndexed(...args) },
+}));
+jest.mock('../../ingest/seo/ramp', () => ({
+  queueIndexNow: (...args: unknown[]) => queueIndexNow(...args),
 }));
 
 import { CuratedType } from '@prisma/client';
-import {
-  buildJobLandingCatalogue,
-  getJobLandingCatalogue,
-  landingWorthIndexing,
-  titleRolesOf,
-} from '../landing-catalogue.service';
+import type * as Catalogue from '../landing-catalogue.service';
 
-const jobs = (n: number, title: string, location: string) =>
-  Array.from({ length: n }, () => ({ title, location }));
+type Facet = { total: number; places: Record<string, number> };
+type Facets = Facet & { years: Record<string, Facet>; companies: Record<string, Facet> };
+const facet = (total: number, places: Record<string, number> = {}): Facet => ({ total, places });
+const facetsOf = (
+  total: number,
+  places: Record<string, number>,
+  extra: Partial<Pick<Facets, 'years' | 'companies'>> = {}
+): Facets => ({ total, places, years: extra.years ?? {}, companies: extra.companies ?? {} });
 
-/** What each page counts, by the search input its preset gives. */
-function counts(input: Record<string, unknown>): number {
-  const { role, location, experienceMin } = input;
-  if (role === undefined && location === undefined && experienceMin === undefined) return 100;
-  const key = `${String(role ?? '')}|${String(location ?? '')}|${String(experienceMin ?? '')}`;
-  return (
+/** What one search per dimension counts: every job, then each role. */
+const FACETS: Record<string, Facets> = {
+  '': facetsOf(
+    100,
     {
-      '|Thane|': 8,
-      '|Pune|': 6,
-      'relationship-manager||': 8,
-      'relationship-manager|Thane|': 8,
-      'software-engineer||': 6,
-      'software-engineer|Pune|': 6,
-      'it||': 12,
-      'it|Pune|': 3,
-      'work-from-home||': 20,
-    }[key] ?? 0
-  );
-}
+      'c:Thane': 8,
+      'c:Pune': 6,
+      'c:Nelamangala': 1,
+      'c:Delhi': 20,
+      'c:Gurugram': 10,
+      'd:Thane, Maharashtra': 8,
+      'd:Pune, Maharashtra': 6,
+      'd:Bengaluru Rural, Karnataka': 1,
+      's:Maharashtra': 16,
+      's:Karnataka': 1,
+      's:Delhi': 20,
+      'r:Delhi NCR': 30,
+    },
+    {
+      years: { '5': facet(3, { 'c:Pune': 3 }) },
+      companies: {
+        c1: facet(8, { 'c:Thane': 8 }),
+        unlisted: facet(4, { 'c:Pune': 4 }),
+      },
+    }
+  ),
+  'relationship-manager': facetsOf(
+    8,
+    { 'c:Thane': 8, 'd:Thane, Maharashtra': 8, 's:Maharashtra': 8 },
+    {
+      years: { '2': facet(8, { 'c:Thane': 8 }) },
+      companies: { c1: facet(8, { 'c:Thane': 8 }) },
+    }
+  ),
+  banker: facetsOf(1, { 's:Maharashtra': 1 }),
+  it: facetsOf(6, { 'c:Pune': 6 }, { years: { '0': facet(6, { 'c:Pune': 6 }) } }),
+  'full-time': facetsOf(95, { 'c:Pune': 6 }),
+};
+
+let catalogue: typeof Catalogue;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.resetModules();
+  store.clear();
+  catalogue = jest.requireActual<typeof Catalogue>('../landing-catalogue.service');
   findJobs.mockResolvedValue([
-    ...jobs(8, 'Relationship Manager - Home Loans', 'Thane, Maharashtra'),
-    ...jobs(6, 'Software Engineer II', 'Pune, Maharashtra'),
-    ...jobs(2, 'Banker', 'Maharashtra'),
+    ...Array.from({ length: 8 }, () => ({ title: 'Relationship Manager - Home Loans' })),
+    { title: 'Banker' },
   ]);
+  findCompanies.mockResolvedValue([{ id: 'c1', slug: 'acme', companyName: 'Acme' }]);
   findCurated.mockResolvedValue([
     { slug: 'it-jobs', type: CuratedType.JOB_CATEGORY, filterPreset: {} },
-    { slug: 'jobs-in-pune', type: CuratedType.JOB_LOCATION, filterPreset: {} },
-    {
-      slug: 'software-engineer-jobs',
-      type: CuratedType.JOB_COLLECTION,
-      filterPreset: { titles: ['software engineer'] },
-    },
-    {
-      slug: 'work-from-home',
-      type: CuratedType.JOB_DEMAND,
-      filterPreset: { canonical: '/jobs/remote-jobs' },
-    },
+    { slug: 'full-time', type: CuratedType.JOB_DEMAND, filterPreset: {} },
     { slug: 'top-companies-hiring', type: CuratedType.JOB_COLLECTION, filterPreset: {} },
   ]);
-  count.mockImplementation(async (input: Record<string, unknown>) => counts(input));
-  redisGet.mockResolvedValue(null);
-  redisSet.mockResolvedValue('OK');
-  redisDel.mockResolvedValue(1);
-  ping.mockResolvedValue(undefined);
+  facets.mockImplementation(
+    async (input: { role?: string }) => FACETS[input.role ?? ''] ?? facetsOf(0, {})
+  );
+  placesIndexed.mockResolvedValue(true);
+  queueIndexNow.mockResolvedValue(undefined);
 });
+
+async function listed(): Promise<Catalogue.JobLanding[]> {
+  return (await catalogue.landingFeed({ offset: 0, limit: 10_000 })).landings;
+}
+
+async function paths(): Promise<string[]> {
+  return (await listed()).map((l) => l.path);
+}
 
 describe('roles from job titles', () => {
   it.each([
@@ -103,7 +142,7 @@ describe('roles from job titles', () => {
     ['Intern Bachelors Software Eng', ['software-engineer']],
     ['Accountant', ['accountant']],
   ])('%s', (title, roles) => {
-    expect(titleRolesOf(title)).toEqual(roles);
+    expect(catalogue.titleRolesOf(title)).toEqual(roles);
   });
 
   it.each([
@@ -112,131 +151,145 @@ describe('roles from job titles', () => {
     'E-Commerce Manager',
     'Hiring Sales Executive Jobs in Pune',
   ])('names no page of its own: %s', (title) => {
-    expect(titleRolesOf(title)).toEqual([]);
+    expect(catalogue.titleRolesOf(title)).toEqual([]);
   });
 });
 
 describe('when a landing page is worth indexing', () => {
-  it('needs five jobs, and not nearly every job under another name', () => {
-    expect(landingWorthIndexing(4, 100)).toBe(false);
-    expect(landingWorthIndexing(5, 100)).toBe(true);
-    expect(landingWorthIndexing(90, 100)).toBe(false);
+  it('needs one job, and not nearly every job under another name', () => {
+    expect(catalogue.landingWorthIndexing(0, 100)).toBe(false);
+    expect(catalogue.landingWorthIndexing(1, 100)).toBe(true);
+    expect(catalogue.landingWorthIndexing(90, 100)).toBe(false);
     // A small site's filtered page isn't compared with the whole.
-    expect(landingWorthIndexing(40, 40)).toBe(true);
-    expect(landingWorthIndexing(null, 100)).toBe(true);
+    expect(catalogue.landingWorthIndexing(40, 40)).toBe(true);
+    expect(catalogue.landingWorthIndexing(null, 100)).toBe(true);
   });
 });
 
 describe('the job landing catalogue', () => {
-  it('lists the cities, roles and combinations whose pages index themselves', async () => {
-    const catalogue = await buildJobLandingCatalogue();
-    expect(catalogue.everyJob).toBe(100);
-    expect(catalogue.landings).toEqual([
-      { path: '/jobs/in/thane', kind: 'city', city: 'thane', count: 8 },
-      {
-        path: '/jobs/relationship-manager-jobs',
-        kind: 'role',
-        role: 'relationship-manager',
-        count: 8,
-      },
-      {
-        path: '/jobs/relationship-manager-jobs-in-thane',
-        kind: 'role-city',
-        role: 'relationship-manager',
-        city: 'thane',
-        count: 8,
-      },
-      { path: '/jobs/in/pune', kind: 'city', city: 'pune', count: 6 },
-      {
-        path: '/jobs/software-engineer-jobs-in-pune',
-        kind: 'role-city',
-        role: 'software-engineer',
-        city: 'pune',
-        count: 6,
-      },
-    ]);
-  });
-
-  it('counts each page by the search its page shows', async () => {
-    await buildJobLandingCatalogue();
-    expect(count).toHaveBeenCalledWith({ location: 'Thane', surface: 'landingCounts' });
-    expect(count).toHaveBeenCalledWith({ role: 'it', location: 'Pune', surface: 'landingCounts' });
-    // "0 years" is a fresher's page.
-    expect(count).toHaveBeenCalledWith({
-      role: 'it',
-      experienceMin: 0,
-      experienceMax: 1,
-      surface: 'landingCounts',
-    });
-  });
-
-  it('gives no role page to a role a curated page is named after, and keeps the old roles', async () => {
-    const { landings } = await buildJobLandingCatalogue();
-    // Six jobs would be enough, but the curated page is that role's page.
-    expect(landings.map((l) => l.path)).not.toContain('/jobs/software-engineer-jobs');
-    const roles = count.mock.calls.map(([input]) => input as Record<string, unknown>);
-    // A theme collection doesn't name a kind of job; work-from-home was on the old list.
-    expect(roles.some((r) => r.role === 'top-companies-hiring')).toBe(false);
-    expect(roles).toContainEqual({
-      role: 'work-from-home',
-      location: 'Pune',
-      surface: 'landingCounts',
-    });
-    // Only cities: a state names none.
-    expect(roles.some((r) => r.location === 'Maharashtra')).toBe(false);
-  });
-
-  it('crosses departments with a page of their own, and no role too small for it', async () => {
-    findCurated.mockResolvedValue([
-      { slug: 'jobs-in-pune', type: CuratedType.JOB_LOCATION, filterPreset: {} },
-      { slug: 'dept-finance-jobs', type: CuratedType.JOB_DEPARTMENT, filterPreset: {} },
-      { slug: 'dept-legal-jobs', type: CuratedType.JOB_DEPARTMENT, filterPreset: {} },
-      // Credits the sales category, whose own pages are listed already.
-      {
-        slug: 'dept-sales-jobs',
-        type: CuratedType.JOB_DEPARTMENT,
-        filterPreset: { canonical: '/jobs/category/sales' },
-      },
-    ]);
-    count.mockImplementation(async (input: Record<string, unknown>) => {
-      if (input.role === 'dept-finance') return Object.keys(input).length === 2 ? 30 : 6;
-      if (input.role === 'dept-legal') return 2;
-      return Object.keys(input).length === 1 ? 100 : 0;
-    });
-    const { landings } = await buildJobLandingCatalogue();
-    expect(landings.map((l) => l.path)).toEqual(
+  it('lists every place with a job: towns, districts, states and regions', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const landings = await listed();
+    expect(landings).toEqual(
       expect.arrayContaining([
-        '/jobs/dept-finance-jobs-in-pune',
-        '/jobs/dept-finance-jobs-for-2-years-experience',
+        { path: '/jobs/in/thane', kind: 'city', city: 'thane', place: 'city', count: 8 },
+        // One job is enough for a page.
+        {
+          path: '/jobs/in/nelamangala',
+          kind: 'city',
+          city: 'nelamangala',
+          place: 'city',
+          count: 1,
+        },
+        {
+          path: '/jobs/in/maharashtra',
+          kind: 'state',
+          city: 'maharashtra',
+          place: 'state',
+          count: 16,
+        },
+        { path: '/jobs/in/delhi-ncr', kind: 'city', city: 'delhi-ncr', place: 'city', count: 30 },
       ])
     );
-    const inputs = count.mock.calls.map(([input]) => input as Record<string, unknown>);
-    // Two jobs in all: no city or level of it could hold five, so none is counted.
-    expect(inputs.filter((input) => input.role === 'dept-legal')).toEqual([
-      { role: 'dept-legal', surface: 'landingCounts' },
-    ]);
-    expect(inputs.some((input) => input.role === 'dept-sales')).toBe(false);
+    const all = landings.map((l) => l.path);
+    // Every job in each is in the one town: the town's page under another name.
+    expect(all).not.toContain('/jobs/in/thane-district');
+    expect(all).not.toContain('/jobs/in/karnataka');
+    expect(all).not.toContain('/jobs/in/bengaluru-rural-district');
+    // Delhi is a city as much as a territory: its page is the city's.
+    expect(all).toContain('/jobs/in/delhi');
   });
 
-  it('gives a role found only inside a longer one no page of its own', async () => {
-    findJobs.mockResolvedValue([
-      ...jobs(6, 'Business Development Executive', 'Pune, Maharashtra'),
-      ...jobs(9, 'Area Sales Manager', 'Pune, Maharashtra'),
-      ...jobs(7, 'Sales Manager', 'Pune, Maharashtra'),
-    ]);
-    count.mockImplementation(async (input: Record<string, unknown>) =>
-      Object.keys(input).length === 1 ? 100 : 10
+  it('lists every role, level of experience and company, alone and in every place', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const all = await paths();
+    expect(all).toEqual(
+      expect.arrayContaining([
+        '/jobs/relationship-manager-jobs',
+        '/jobs/relationship-manager-jobs-in-thane',
+        '/jobs/relationship-manager-jobs-for-2-years-experience',
+        '/jobs/relationship-manager-jobs-for-2-years-experience-in-thane',
+        '/jobs/banker-jobs',
+        '/jobs/it-jobs-in-pune',
+        '/jobs/it-jobs-for-0-years-experience-in-pune',
+        '/jobs/jobs-for-5-years-experience',
+        '/jobs/jobs-for-5-years-experience-in-pune',
+        '/companies/acme/jobs',
+        '/companies/acme/jobs/in/thane',
+        '/companies/acme/jobs/relationship-manager-jobs',
+        '/companies/acme/jobs/relationship-manager-jobs-in-thane',
+      ])
     );
-    const { landings } = await buildJobLandingCatalogue();
-    const roles = landings.filter((l) => l.kind === 'role').map((l) => l.role);
-    expect(roles).toContain('business-development-executive');
-    expect(roles).not.toContain('development-executive');
-    // "Sales Manager" holds seven jobs more than "Area Sales Manager": its own page.
-    expect(roles).toEqual(expect.arrayContaining(['area-sales-manager', 'sales-manager']));
+    expect(all).not.toContain('/jobs/relationship-manager-jobs-in-maharashtra');
+    // A company the directory doesn't list has no pages.
+    expect(all.some((p) => p.includes('unlisted'))).toBe(false);
+    // A curated page is its role's page across India; it is crossed with places all the same.
+    expect(all).not.toContain('/jobs/it-jobs');
+    expect(all).toContain('/jobs/full-time-jobs-in-pune');
+    const acme = (await listed()).find((l) => l.path === '/companies/acme/jobs');
+    expect(acme).toMatchObject({ kind: 'company', company: 'acme', name: 'Acme', count: 8 });
   });
 
-  it('keeps the catalogue in Redis and tells IndexNow what changed', async () => {
-    redisGet.mockResolvedValueOnce(
+  it('counts with one search for every job and one per role, by place, experience and company', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const inputs = facets.mock.calls.map(([input]) => input as Record<string, unknown>);
+    expect(inputs).toEqual(
+      expect.arrayContaining([
+        { surface: 'landingCounts' },
+        { role: 'it', surface: 'landingCounts' },
+        { role: 'relationship-manager', surface: 'landingCounts' },
+        { role: 'banker', surface: 'landingCounts' },
+      ])
+    );
+    // A theme collection doesn't name a kind of job.
+    expect(inputs.some((input) => input.role === 'top-companies-hiring')).toBe(false);
+    const [, spec] = facets.mock.calls[0];
+    expect(spec).toMatchObject({
+      companies: true,
+      regions: [{ key: 'Delhi NCR', cities: ['Delhi', 'Gurugram', 'Delhi NCR'] }],
+    });
+    expect(spec.years.map((y: { key: string }) => y.key)).toEqual(['0', '2', '5', '8', '12']);
+  });
+
+  it('waits for the index to file places', async () => {
+    placesIndexed.mockResolvedValue(false);
+    await expect(catalogue.buildJobLandingCatalogue()).resolves.toBeNull();
+    expect(facets).not.toHaveBeenCalled();
+    expect(store.has('public:job-landings:v2')).toBe(false);
+  });
+
+  it('serves its pages a page at a time, and a page its neighbours', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const roles = await catalogue.landingFeed({ kinds: ['role'], offset: 0, limit: 1 });
+    expect(roles.landings.map((l) => l.path)).toEqual(['/jobs/relationship-manager-jobs']);
+    expect(roles.total).toBe(2);
+    const plain = await catalogue.landingFeed({
+      kinds: ['company'],
+      plain: true,
+      offset: 0,
+      limit: 10,
+    });
+    expect(plain.landings.map((l) => l.path)).toEqual(['/companies/acme/jobs']);
+
+    const near = await catalogue.landingNeighbours({ path: '/jobs/in/thane', city: 'thane' });
+    expect(near.listed).toBe(true);
+    expect(near.landings.map((l) => l.path)).toEqual(
+      expect.arrayContaining([
+        '/jobs/relationship-manager-jobs-in-thane',
+        '/companies/acme/jobs/in/thane',
+        '/jobs/in/pune',
+      ])
+    );
+    const unlisted = await catalogue.landingNeighbours({
+      path: '/jobs/in/thane-district',
+      city: 'thane-district',
+    });
+    expect(unlisted.listed).toBe(false);
+  });
+
+  it('tells IndexNow what changed since the last catalogue, through its queue', async () => {
+    store.set(
+      'public:job-landings:v1',
       JSON.stringify({
         version: 1,
         builtAt: '2026-11-03T00:00:00.000Z',
@@ -244,42 +297,47 @@ describe('the job landing catalogue', () => {
         landings: [{ path: '/jobs/in/patna', kind: 'city', city: 'patna', count: 5 }],
       })
     );
-    await buildJobLandingCatalogue();
-    expect(redisSet).toHaveBeenCalledWith('public:job-landings:v1', expect.any(String));
-    const [urls] = ping.mock.calls[0];
-    expect(urls).toContain('https://hireadda.in/jobs/in/thane');
+    await catalogue.buildJobLandingCatalogue();
+    const urls = queueIndexNow.mock.calls.flatMap(([batch]) => batch as string[]);
+    expect(urls).toContain('https://hireadda.in/jobs/in/maharashtra');
     expect(urls).toContain('https://hireadda.in/jobs/in/patna');
+  });
+
+  it('keeps the last catalogue when a build lists less than half of it', async () => {
+    const previous = {
+      version: 2,
+      builtAt: '2026-11-04T00:00:00.000Z',
+      everyJob: 100,
+      names: {},
+      rows: Array.from({ length: 300 }, (_, i) => ['role', `role-${i}`, null, null, null, null, 9]),
+    };
+    store.set('public:job-landings:v2', JSON.stringify(previous));
+    // The searches fail: nothing is counted.
+    facets.mockImplementation(async (input: { role?: string }) => {
+      if (input.role) throw new Error('search is down');
+      return facetsOf(0, {});
+    });
+    await catalogue.buildJobLandingCatalogue();
+    expect(JSON.parse(store.get('public:job-landings:v2') as string)).toEqual(previous);
+    expect(queueIndexNow).not.toHaveBeenCalled();
   });
 });
 
 describe('reading the catalogue', () => {
-  it('answers from Redis while it is fresh', async () => {
-    const fresh = { version: 1, builtAt: new Date().toISOString(), everyJob: 1, landings: [] };
-    redisGet.mockResolvedValue(JSON.stringify(fresh));
-    await expect(getJobLandingCatalogue()).resolves.toEqual(fresh);
-    expect(findJobs).not.toHaveBeenCalled();
-  });
-
-  it('answers at once the first time, and builds it meanwhile', async () => {
-    const first = await getJobLandingCatalogue();
-    expect(first.landings).toEqual([]);
-    expect(redisSet).toHaveBeenCalledWith(
-      'public:job-landings:v1:building',
-      '1',
-      'EX',
-      expect.any(Number),
-      'NX'
+  it('reads the old city list until the first build, and starts one', async () => {
+    store.set(
+      'public:job-landings:v1',
+      JSON.stringify({
+        version: 1,
+        builtAt: '2026-11-03T00:00:00.000Z',
+        everyJob: 100,
+        landings: [{ path: '/jobs/in/patna', kind: 'city', city: 'patna', count: 5 }],
+      })
     );
+    const first = await catalogue.legacyLandings();
+    expect(first.landings.map((l) => l.path)).toEqual(['/jobs/in/patna']);
     await untilBuilt();
-    expect(redisSet).toHaveBeenCalledWith('public:job-landings:v1', expect.any(String));
-  });
-
-  it('answers with a stale one while a new one builds', async () => {
-    const stale = { version: 1, builtAt: '2026-01-01T00:00:00.000Z', everyJob: 1, landings: [] };
-    redisGet.mockResolvedValue(JSON.stringify(stale));
-    await expect(getJobLandingCatalogue()).resolves.toEqual(stale);
-    await untilBuilt();
-    expect(findJobs).toHaveBeenCalled();
+    expect(store.has('public:job-landings:v2')).toBe(true);
   });
 });
 
@@ -288,5 +346,5 @@ async function untilBuilt(): Promise<void> {
   for (let i = 0; i < 500 && redisDel.mock.calls.length === 0; i++) {
     await new Promise((resolve) => setImmediate(resolve));
   }
-  expect(redisDel).toHaveBeenCalledWith('public:job-landings:v1:building');
+  expect(redisDel).toHaveBeenCalledWith('public:job-landings:v2:building');
 }

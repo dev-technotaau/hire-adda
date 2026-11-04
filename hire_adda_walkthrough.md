@@ -1347,6 +1347,7 @@ All periodic work is registered as a **repeatable job on the single `scheduler-q
 | `search-integrity-check`           | `17 * * * *`      | Compare each search index with the database; queue repairs           |
 | `pbac-sweep-grants`                | `25 * * * *`      | Expire timed `AdminPermissionGrant` rows                             |
 | `vendor-lead-expiry-sweep`         | `0 * * * *`       | Expire unclaimed `VendorLead` rows                                   |
+| `vendor-hire-followup`             | `30 4 * * *`      | Ask employers whether they hired through a vendor (10:00 IST)        |
 | `wa-recurring-tick`                | `0 * * * *`       | Re-run recurring WhatsApp campaigns                                  |
 | `email-recurring-tick`             | `0 * * * *`       | Re-run recurring email campaigns                                     |
 | `check-expired-jobs`               | `0 */6 * * *`     | Auto-expire `JobPost` rows past validity                             |
@@ -10021,6 +10022,16 @@ Housekeeping's `repair-board-keys` (`discovery/repair-board-keys.ts`) runs once 
 - **No board has the right key:** the board is renamed to it.
 - **Nothing usable is left:** the board is rejected.
 
+**Connect your ATS: is the board the company's?** (4 Nov 2026, `ingest/connect-ownership.ts`, rules in `connect-proof.ts`). A connection attaches every job the board syncs to the connecting company (`consentedCompanyIdFor`), and disconnecting closes them all. Until 4 Nov any employer could connect any board, so a board now connects at once only when it is shown to be the company's:
+
+- its own address is on one of the company's **verified domains**: the work domains (`officialDomainOf`, never free or throwaway mail) of verified emails on the company's account, the owner's and active team members'. That covers a careers site, or an ATS on the company's own host such as an Oracle site at `careers.acme.com`;
+- a reviewer connected this board to this company before, and it was disconnected since;
+- the company's own website, on a verified domain, links to the board. Housekeeping's `connect-checks` (every 2 minutes) reads the company's careers page, website and each verified domain's home page with `fingerprintWebsite` (robots-checked and paced, at most three start pages), and connects the board when one links to it. What discovery stored on a board isn't proof: a name probe files the seed's website as its careers page without reading it.
+
+Anything else becomes an `AtsConnectRequest` and waits under External Jobs → Boards → **Connection requests**. The board is left as it is meanwhile: a live board keeps syncing, a new one isn't created, and the employer's key waits on the request. Reviewers approve (the connection is applied) or decline with a reason the employer is emailed; admins get a `COMPANY_MATCH` notification tagged `workItem('ats-connect', id)`. A board that opted out or was rejected is never connected from the employer's side (409 `ATS_CONNECT_OPTED_OUT` / `ATS_CONNECT_REJECTED`). One listed under another company is never taken over: its request waits as `LINKED_ELSEWHERE`, approving is refused (409 `ATS_CONNECT_TAKEN`) until a reviewer merges the companies or moves the board, and a request that had shown its proof connects by itself once that's done. An earlier opt-out is lifted only for the company's verified domains (it used to be the profile's self-declared domain). Feeds are unchanged: they always wait for a super-admin, and the notification now says whether the feed is on a verified domain.
+
+**Employer connections** (Boards → Employer connections, and a registered company's page in Companies; `ingest/admin/connections.ts`, `GET /connections`). Every board someone connected (`connectedBy`) and every feed Connect your ATS created (`licenceRef` `employer-connect:…`), with the company, the state (syncing, paused, disconnected, awaiting activation, board not found…), how it was shown to be theirs (at once on a verified domain, the website check, or the reviewer who approved it), who connected it and when, the last sync and error, and its live jobs. Boards keep their usual Run now, Pause and Resume. **Disconnect** (`POST /connections/boards|feeds/:id/disconnect` `{ reason }`, `boards.approve`, audit `ATS_CONNECTION_DISCONNECT`) does what the employer's own Disconnect does (`closeConnectedBoard` / `closeConnectedFeed`: paused, consent and key cleared, its live jobs `SUPPRESSED`). It also notes it on the board, emails the employer the reason (`atsDisconnectedByStaffEmail`), and marks the company's approvals for the board `REVOKED`, so connecting it again needs fresh proof or a new review. The company page also lists that company's connection requests, whatever their status. The super-admin team page links to it.
+
 `backend/src/services/curated.service.ts` caches every public read in Redis for **300 seconds**, under `curated:slug:{slug}` for single reads and `curated:{type}:{f|a}-{limit}` for type listings, because a listing page can trigger hundreds of these.
 
 | Public endpoint                        | Cache                                                            | Returns                                                                                                                      |
@@ -10223,18 +10234,18 @@ export const STANDALONE_SITEMAP_PATHS = ['/sitemap-news.xml'];
 
 `getShardMap()` fetches the live totals via `fetchPublicCount('/public/sitemap/jobs')` and `fetchPublicCount('/public/sitemap/companies')` (each a `?limit=1&page=1` call reading `data.pagination.total`, with a 600-second Next fetch revalidate), then derives every shard id arithmetically:
 
-| Shard              | Id                           | Content                                                                                   |
-| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| Static             | `0`                          | Hand-declared marketing / legal / auth / pricing pages                                    |
-| Curated            | `1`                          | Every public `CuratedListing` landing                                                     |
-| Jobs               | `2 … 2 + jobsShardCount - 1` | `/jobs/{slug}`, 50k per shard                                                             |
-| Companies          | `companiesShardBase …`       | `/companies/{slug}`, 50k per shard                                                        |
-| Cartesian          | `cartesianShardId`           | Every role, role × city and role × experience page worth indexing (the landing catalogue) |
-| Popular aggregates | `+1`                         | Top 5,000 real search combinations                                                        |
-| Company reviews    | `+1`                         | `/companies/{slug}/reviews`                                                               |
-| Vendors            | `+1`                         | `/vendors/{slug}`                                                                         |
-| Help articles      | `+1`                         | `/help/{slug}`                                                                            |
-| News articles      | `+1`                         | `/news/{slug}`                                                                            |
+| Shard              | Id                                         | Content                                                                                                                                                                                |
+| ------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static             | `0`                                        | Hand-declared marketing / legal / auth / pricing pages                                                                                                                                 |
+| Curated            | `1`                                        | Every public `CuratedListing` landing                                                                                                                                                  |
+| Jobs               | `2 … 2 + jobsShardCount - 1`               | `/jobs/{slug}`, 50k per shard                                                                                                                                                          |
+| Companies          | `companiesShardBase …`                     | `/companies/{slug}`, 50k per shard                                                                                                                                                     |
+| Combinations       | `cartesianShardId` + `cartesianShardCount` | Every role, role × place, experience and company page in the landing catalogue (`COMBINATION_KINDS`), 50,000 to a file, as many files as the catalogue needs (`fetchCombinationTotal`) |
+| Popular aggregates | `+1`                                       | Top 5,000 real search combinations                                                                                                                                                     |
+| Company reviews    | `+1`                                       | `/companies/{slug}/reviews`                                                                                                                                                            |
+| Vendors            | `+1`                                       | `/vendors/{slug}`                                                                                                                                                                      |
+| Help articles      | `+1`                                       | `/help/{slug}`                                                                                                                                                                         |
+| News articles      | `+1`                                       | `/news/{slug}`                                                                                                                                                                         |
 
 `jobsShardCount` and `companiesShardCount` are `Math.max(1, Math.ceil(total / 50_000))` — always at least one shard, so an empty catalogue still emits a valid (empty) file. The map is memoised in-process for `SHARD_CACHE_TTL_MS = 10 minutes`, shared between the two consumers.
 
@@ -10250,24 +10261,35 @@ That distinction is deliberate. The index revalidates every ten minutes; a `last
 
 `generateSitemaps()` returns `getShardIds().map(id => ({ id }))`. The default export dispatches on the resolved id (with a defensive unwrap for Next.js 16's id-as-Promise behaviour).
 
-| Shard              | Fetcher                           | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Static             | `staticShardEntries()`            | The hand-declared `STATIC_ENTRIES` array                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Curated            | `fetchCuratedSitemapItems()`      | `/public/curated/menu`, `JOB_COLLECTION` and `JOB_DEPARTMENT`, mapped through `curatedSlugToPath`, without rows that name a `canonical`; `withoutThinLandings` then drops what `landingWorthIndexing` refuses. With them, a `/jobs/in/{city}` page for every city in the landing catalogue (`jobLandingItems(['city'])`, below), less any a curated page credits elsewhere; each address is listed once. Also the `/companies/in/*` and `/companies/industry/*` pages it accepts (`fetchCompanyLandingItems`, `GET /public/sitemap/company-landings`), which set their robots tag by the same rule |
-| Jobs               | `fetchJobsShard(index)`           | Paged `GET /public/sitemap/jobs?offset=&limit=` (server renders only, 2,000 a page): open and soft-hidden jobs whose SEO mode lets them be indexed, in id order; each carries the company logo as a sitemap image, unless the posting is confidential. Not the listing search, whose guest cap stopped this at 30 until Nov 2026                                                                                                                                                                                                                                                                   |
-| Companies          | `fetchCompaniesShard(index)`      | Paged `GET /public/sitemap/companies?offset=&limit=` (server renders only): every company the directory lists, unclaimed ones until they opt out; logo + cover image as sitemap images                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Cartesian          | `fetchCartesianComboItems()`      | The landing catalogue's role, role × city and role × experience pages (`GET /public/sitemap/job-landings`, server renders only), already counted, so no `withoutThinLandings`. While the catalogue is empty or can't be read: the old expansion, `curatedComboItems()` (`/public/curated/menu` roles × `JOB_LOCATION` cities × experience `[0, 2, 5, 8, 12]`) through `withoutThinLandings`                                                                                                                                                                                                        |
-| Popular aggregates | `fetchPopularAggregateItems()`    | `/public/search-aggregates?limit=5000`, 7-day fetch revalidate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Company reviews    | `fetchCompanyReviewsShardItems()` | Cursor-paged `/public/companies-with-reviews-sitemap?limit=1000`: every company the directory lists, reviews or not (owner decision, 3 Nov 2026), while reviews are open to it; each gives its reviews page (`lastModified` from `refreshedAt`, else the profile's `updatedAt`) and its write-a-review page                                                                                                                                                                                                                                                                                        |
-| Vendors            | `fetchVendorsShardItems()`        | Paged `/vendors?limit=100&page=…`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Help articles      | `fetchHelpArticlesShardItems()`   | `/public/help-articles?limit=500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| News articles      | `fetchNewsArticlesShardItems()`   | `/public/news?limit=500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Shard              | Fetcher                           | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static             | `staticShardEntries()`            | The hand-declared `STATIC_ENTRIES` array                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Curated            | `fetchCuratedSitemapItems()`      | `/public/curated/menu`, `JOB_COLLECTION` and `JOB_DEPARTMENT`, mapped through `curatedSlugToPath`, without rows that name a `canonical`; `withoutThinLandings` then drops what `landingWorthIndexing` refuses. With them, a `/jobs/in/{place}` page for every city, district and state in the landing catalogue (`jobLandingItems(['city', 'district', 'state'])`, below), less any a curated page credits elsewhere; each address is listed once. Also the `/companies/in/*` (cities, districts, states), `/companies/industry/*` and industry, category and collection × place pages it accepts (`fetchCompanyLandingItems`, `GET /public/sitemap/company-landings`), which set their robots tag by the same rule |
+| Jobs               | `fetchJobsShard(index)`           | Paged `GET /public/sitemap/jobs?offset=&limit=` (server renders only, 2,000 a page): open and soft-hidden jobs whose SEO mode lets them be indexed, in id order; each carries the company logo as a sitemap image, unless the posting is confidential. Not the listing search, whose guest cap stopped this at 30 until Nov 2026                                                                                                                                                                                                                                                                                                                                                                                    |
+| Companies          | `fetchCompaniesShard(index)`      | Paged `GET /public/sitemap/companies?offset=&limit=` (server renders only): every company the directory lists, unclaimed ones until they opt out; logo + cover image as sitemap images                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Cartesian          | `fetchCartesianComboItems()`      | The landing catalogue's role, role × place, role × experience (with or without a place), experience (with or without a place) and company jobs pages (`GET /public/sitemap/job-landings`, server renders only), already counted, so no `withoutThinLandings`. While the catalogue is empty or can't be read: the old expansion, `curatedComboItems()` (`/public/curated/menu` roles × `JOB_LOCATION` cities × experience `[0, 2, 5, 8, 12]`) through `withoutThinLandings`                                                                                                                                                                                                                                          |
+| Popular aggregates | `fetchPopularAggregateItems()`    | `/public/search-aggregates?limit=5000`, 7-day fetch revalidate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Company reviews    | `fetchCompanyReviewsShardItems()` | Cursor-paged `/public/companies-with-reviews-sitemap?limit=1000`: every company the directory lists, reviews or not (owner decision, 3 Nov 2026), while reviews are open to it; each gives its reviews page (`lastModified` from `refreshedAt`, else the profile's `updatedAt`) and its write-a-review page                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Vendors            | `fetchVendorsShardItems()`        | Paged `/vendors?limit=100&page=…`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Help articles      | `fetchHelpArticlesShardItems()`   | `/public/help-articles?limit=500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| News articles      | `fetchNewsArticlesShardItems()`   | `/public/news?limit=500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Every fetcher is wrapped in try/catch and returns an empty array on failure, so a backend outage during a CI or Docker build produces an empty-but-valid shard rather than crashing the export.
 
 **The job landing catalogue** (`backend/src/services/landing-catalogue.service.ts`, Nov 2026). Every clean `/jobs` address (`parseJobSearchSlug`) for a search people make, built from the live data: a city page for every curated city and every city with five or more open jobs (`resolveIndiaPlace` on each job's location, so a state or "Remote" names none); a role page for every role job titles name (`titleRolesOf`: the title before its first separator, without codes, grades, levels or "Senior", common abbreviations spelt out, ending in a role word; "Area Sales Manager" gives `area-sales-manager` and `sales-manager`), unless a curated page has that name; every curated role (categories, job types, departments, qualifications, collections named `-jobs`) and title role in every such city. A department's role is `dept-{name}`, the address its pages already answer to, read "Finance Department" on them (`roleLabel` in `job-slug-resolver.ts`); the departments that credit a category page (8 of 14 on 3 Nov) are left out, as that category's pages are listed already; every role by experience (0, 2, 5, 8 and 12 years). Each address is parsed back to check it reads as meant, then counted by the search its page shows (`countPublicJobsMatching`, the `landingCounts` surface, four at a time), and kept by the page's own rule (`landingWorthIndexing`, mirrored from `frontend/src/lib/landing-index.ts`): five jobs or more, and not nearly every job. So a listed page is never thin and never tells search engines to skip it. A curated role is counted on its own first: one with fewer than five jobs in all is crossed with nothing, since none of its cities or levels could hold five (the build log's `smallRolesSkipped`).
 
-It lives in Redis (`public:job-landings:v1`) and is rebuilt in the background once six hours old, under a lock (`public:job-landings:v1:building`) so one pod builds. No read waits for a build: until the first one is done the catalogue is empty, landing pages show no related searches, and the sitemap lists the old expansion instead. Pages that appear or drop out go to IndexNow. `GET /public/sitemap/job-landings` serves it to server renders, and `frontend/src/lib/job-landings.ts` reads it for three things: the sitemap, a **Related job searches** block on every landing page (the role in other cities and at other levels of experience, other roles in the same city), and the **Job searches** hub on `/site-map`. So no listed page is an orphan only the sitemap knows.
+It lives in Redis (`public:job-landings:v2`, compact rows; v1 held cities only) with its build time under `public:job-landings:v2:built-at`, and is rebuilt every hour: by the scheduler's `job-landings-rebuild` (`7 * * * *`, `jobs/search-upkeep.queue.ts`) and by a read of a catalogue more than an hour old (at most every 10 minutes from one pod), under a lock (`public:job-landings:v2:building`) so one pod builds. Each API pod keeps an index of it in memory, checked against the build time every 30 seconds. No read waits for a build: until the first v2 build the old city list is served. Pages that appear or drop out go to IndexNow through its batched queue (`ingest:seo:indexnow`, 10,000 every 10 minutes), so a build that adds many pages reaches it over several flushes. A build that lists less than half of the last one (with 200 or more) is taken as a failed search: the last catalogue stays and nothing is announced. Server renders read it three ways: `GET /public/sitemap/job-landings?kinds=&plain=&offset=&limit=` pages through it biggest first (2,000 a request; without any of those parameters it answers the biggest 5,000, for a frontend that still reads it whole); `GET /public/sitemap/job-landings/related?path=&role=&city=&years=&company=` gives a page its neighbours and whether the page itself is listed; `/site-map` reads the first page of each kind. `frontend/src/lib/job-landings.ts` groups the neighbours into the **Related job searches** block on every landing page. So no listed page is an orphan only the sitemap knows.
+
+**Every level of place, experience and companies (4 Nov 2026).** The owner asked for pages "from towns to India" and their combinations, then for a page wherever **one job** is (the minimum was 5) and for company × role pages:
+
+- **Places.** `/jobs/in/{place}` is a city or town (the resolver's name: "Nelamangala" is a town page), a district (`/jobs/in/pune-district`, "Jobs in Pune District") or a state (`/jobs/in/maharashtra`). Delhi and Chandigarh are cities as much as territories: their pages are the cities'. India is `/jobs` itself: any "...in India" address (`/jobs/in/india`, `it-jobs-in-india`, `/companies/{slug}/jobs/in/india`, `/companies/in/india`...) redirects (308) to the page without a place. The frontend tells the levels apart by the address word (`placeLevel` in `job-slug-resolver.ts`: a `-district` suffix, or one of the states).
+- **How a place searches.** The page sends its name as `location`; `public-jobs.service` `locationFilters` reads it through `ingest/geo/india-districts.ts` `placeLevelOf` and filters the job index's place fields: every Indian place a job names, its location and its other locations (`search.service` `jobPlaceFields`: `placeCities`, `placeDistricts`, `placeStates`, keyword fields, so the mapping change rebuilds the jobs index on deploy). A city is `placeCities` too, the same field the catalogue counts, so a page's count is the catalogue's; until the rebuild adds the fields (`searchService.jobPlacesIndexed()`), a city matches its name in the location text as before. Delhi NCR is its cities and "Delhi NCR" itself (`LANDING_REGIONS`). So a city page now holds the jobs that name it among other locations, and "Mumbai" no longer matches "Navi Mumbai" by its text. Visitors typing a city, a state or "X District" into the location box get the same.
+- **Districts** come from `backend/src/data/indian-districts.ts`: 313 districts covering 343 of the 352 towns open jobs were in on 4 Nov (6,301 of the 7,383 jobs that name a town), with current names (Chhatrapati Sambhajinagar, Ahilyanagar, Dharashiv, Andhra Pradesh's 2022 districts). Not every district of India: a town missing there still has its city and state pages; add it to its district to give it that page too. Left out on purpose: Mumbai, Delhi and Chandigarh (the resolver doesn't split them into districts) and town names two districts of one state share (Goregaon, Papanasam, Shahpura, Attur).
+- **Combinations**, each at every level of place: every role (curated and from titles) in every place; experience alone (`/jobs/jobs-for-5-years-experience`, 2, 5, 8, 12 years; the fresher pages are the curated ones) across India and in every place (`...-experience-in-pune`); every role by experience (0 too) across India and in every place (`it-jobs-for-2-years-experience-in-pune`); every company's jobs, "{Company} Jobs" at `/companies/{slug}/jobs` and "{Company} Jobs in {place}" at `/companies/{slug}/jobs/in/{place}`; and every company by role, "{Company} {Role} Jobs" at `/companies/{slug}/jobs/{role}-jobs` and in a place at `/companies/{slug}/jobs/{role}-jobs-in-{place}` (`CompanyJobsLanding`; the search's `company` parameter, a listed company's slug, never a confidential posting; the role word reads as on /jobs, a curated page's own address like `fresher-jobs` too). Each has its own title and canonical. The company page's "View all N jobs" links to its jobs page.
+- **Counted, not estimated.** One search for every job and one per role (about 2,600 on 4 Nov: some 60 curated roles and 2,542 title roles), each counted in the same request by place, by level of experience (each by place) and by company (each by place): `public-jobs.service` `landingFacetsFor`, the search's `facets` mode (aggregations on the place fields, one shard, so exact), four at a time. Every count is the one its page shows. At a minimum of one job, 4 Nov's jobs gave about 68,000 pages from the title roles alone (4,817 at five); at most 400,000 a catalogue (`MAX_LANDINGS`, the smallest left out and logged).
+- **Not the same page twice.** A district's, a state's or Delhi NCR's page (alone or with a role, a level or a company) is listed only when it shows a job more than the biggest place inside it: a company whose jobs are all in Pune has a Pune page, not a Maharashtra one; Thane District (Thane, Ambernath, Kalyan...) is listed. A shorter title role holding the same jobs as a longer one has no pages. Those pages take their robots tag from the catalogue (`listedOrUnknown`): `noindex` unless listed, while not knowing takes no page out. The build log's `sameAsAPlaceInside` counts them. Until the jobs index has the place fields, the build waits.
+- **Company pages by place:** `/companies/in/{place}` takes districts and states too; `/companies/industry/{ind}/in/{place}`, `/companies/category/{cat}/in/{place}` and `/companies/collection/{coll}/in/{place}` are new (`CompanyPlaceLanding`). A district or a state matches a company by any of its towns, hub spellings included (`placeNamesWithin`; `search.service` `companyLocationNames`, `public-companies.service` `companyPlaceConditions`). `GET /public/sitemap/company-landings` adds `regions`, `industryPlaces` and `listingPlaces` (one company or more).
+- **Vendors by place:** `/vendors/in/{place}` lists the recruitment partners naming a place in it (a server-rendered list; "Pan India" vendors are on the directory). `GET /public/sitemap/vendor-landings` feeds the vendors shard; no vendor was listed on 4 Nov, so none is in the sitemap yet.
 
 `curatedSlugToPath(slug, type)` handles the prefix/suffix stripping per type — e.g. `JOB_DEPARTMENT` strips both the `dept-` prefix (added in the seed to avoid colliding with `JOB_CATEGORY` slugs) and the `-jobs` suffix.
 
@@ -17397,11 +17419,11 @@ Literal segments are declared before `/:companyId`. Every change carries a `reas
 | PATCH  | `/:id/verify`        | `vendors.verify`                           | `VENDOR_VERIFY`        |
 | PATCH  | `/:id/visibility`    | `vendors.visibility`                       | `VENDOR_VISIBILITY`    |
 
-`listVendors` supports free-text search across business name, contact email and slug, plus `isVerified`, `isPublic` and `hasActiveSub` filters. The subscription filter pre-resolves the set of user ids holding an `ACTIVE`, unexpired entitlement whose plan includes `feature.vendor_listing`, then uses `in` or `notIn`. Lead counts and review aggregates come from two batched `groupBy` calls rather than per-row queries.
+`listVendors` supports free-text search across business name, contact email and slug, plus `isVerified`, `isPublic` (the vendor's own switch), `hiddenByAdmin` and `hasActiveSub` filters, and returns each vendor's recorded hires (`placements`). The subscription filter pre-resolves the set of user ids holding an `ACTIVE`, unexpired entitlement whose plan includes `feature.vendor_listing`, then uses `in` or `notIn`. Lead counts and review aggregates come from two batched `groupBy` calls rather than per-row queries.
 
-`getVendorDetail` returns the vendor with owner, the 50 most recent leads (with job post and employer), the 100 most recent reviews (with reviewer), lead counts by status, rating stats, the active `feature.vendor_listing` entitlement, and job-board activity: the 50 most recent `VENDOR_LEAD` contact reveals hydrated with job title/slug/company, the total reveal count, and the saved-vendor-job count.
+`getVendorDetail` returns the vendor with owner, the 50 most recent leads (with job post and employer), the 100 most recent reviews (with reviewer), lead counts by status (a `groupBy` over every lead), rating stats, the active `feature.vendor_listing` entitlement, and job-board activity: the 50 most recent `VENDOR_LEAD` contact reveals hydrated with job title/slug/company, the total reveal count, and the saved-vendor-job count. It also returns `placements`, the hires that count, and `hires`: every recorded hire, removed ones included, with the employer, job, dates and who removed it. Like `leads`, `hires` needs `vendors.leads`. The detail page shows each accepted lead's follow-up ("Asked … · next ask …", "Hired through them", "Not hired") and a **Recorded hires** card. `POST /super-admin/vendors/leads/:leadId/void-hire` `{ reason }` (`vendors.placements`, audit `VENDOR_HIRE_VOID`) removes a fake or mistaken hire. It sets `hireVoidedAt/By/Reason`, so the hire stops counting (`COUNTED_HIRE`), the employer can't change the answer, and the vendor is told in-app. `restore-hire` (`VENDOR_HIRE_RESTORE`) puts it back. Analytics adds `totalPlacements`, `hiddenByAdmin` and `topByHires`.
 
-`setVendorVerified` writes `SUPER_ADMIN_VENDOR_VERIFIED` or `SUPER_ADMIN_VENDOR_UNVERIFIED`; `setVendorVisibility` writes `SUPER_ADMIN_VENDOR_UNHIDE` or `SUPER_ADMIN_VENDOR_FORCE_HIDE` with the reason; `moderateDeleteReview` writes `SUPER_ADMIN_VENDOR_REVIEW_DELETED` recording the vendor, reviewer, rating, whether text was present, and the reason.
+`setVendorVerified` writes `SUPER_ADMIN_VENDOR_VERIFIED` or `SUPER_ADMIN_VENDOR_UNVERIFIED`; `setVendorVisibility` writes `SUPER_ADMIN_VENDOR_UNHIDE` or `SUPER_ADMIN_VENDOR_FORCE_HIDE` with the reason. Since 4 Nov 2026 a staff hide is its own columns (`hiddenByAdminAt`, `hiddenByAdminBy`, `hiddenByAdminReason`), not the vendor's `isPublic`, so the vendor's own switch can't undo it; lifting it clears only the hide; `moderateDeleteReview` writes `SUPER_ADMIN_VENDOR_REVIEW_DELETED` recording the vendor, reviewer, rating, whether text was present, and the reason.
 
 `getAnalytics()` runs thirteen queries in parallel and returns two blocks: **teams** (total companies, companies with multi-seat, active seats, pending invites, top 10 by 30-day consumption) and **vendors** (totals, verified, public, active subscriptions, average rating, review count, total lead reveals, leads by status, top 10 by lead volume). Top-10 lists are hydrated with names and emails in one follow-up query each.
 
@@ -18136,7 +18158,11 @@ exists throws `BadRequestError('Set up your business profile before uploading a 
 
 **Visibility** — `PATCH /vendor/me/visibility` with `{ isPublic }` flips `VendorProfile.isPublic`.
 The hub page renders this as a status card: "Live in directory" (green check) or "Hidden" (amber
-warning), plus a "View public page" link to `/vendors/<slug>`.
+warning), plus a "View public page" link to `/vendors/<slug>`. A profile Hire Adda staff hid
+(`hiddenByAdminAt`, 4 Nov 2026) shows "Hidden by Hire Adda" with the reason; turning the switch on
+then answers `409 VENDOR_HIDDEN_BY_ADMIN`, and the profile wizard locks the switch. Listed means
+`isPublic` and no staff hide (`LISTED` in `vendor.service.ts`): the directory, the public page,
+direct leads and auto-match all use it.
 
 #### 13.1.5 The public vendor directory
 
@@ -18178,16 +18204,19 @@ There are two ways an employer gets a requirement in front of vendors, and **nei
 vendor detail page. `sendLeadToVendor()` validates:
 
 - `requirementText` trimmed length ≥ **20** characters, else `400 requirementText must be at least 20 characters`.
-- The vendor exists and `isPublic` — else `404 Vendor not found`.
+- The vendor exists, `isPublic`, and isn't hidden by staff — else `404 Vendor not found`.
 - The sender is not the vendor's own owner — `400 You cannot send a hiring lead to your own vendor profile`.
+- A `jobPostId`, if given, is one of the sender's company's jobs (`ownJobPostId`) — else
+  `400 That job isn't one of your company's jobs`. Before 4 Nov 2026 any job id was accepted, and
+  the vendor was shown its title and place. The screens don't offer linking a job; it is API-only.
 - The receiving vendor currently holds `feature.vendor_leads` — else
   `400 This vendor isn't accepting hiring requests right now`. (A stale link could otherwise drop a
   lead into an inbox the recipient can no longer open.)
 - No existing `PENDING` lead from this employer to this vendor — else
   `409 You already have a pending request with this vendor`.
 
-The lead is created with `expiresAt = now + 14 days` (`14 * 86_400_000` ms) and an optional
-`jobPostId` linking it to a specific posting.
+The lead is created with `expiresAt = now + 14 days` and the optional `jobPostId` linking it to one of
+the company's postings.
 
 **(b) Auto-match** — the "Get matched" flow on `/vendors`, a deliberate two-step
 _preview-then-confirm_:
@@ -18202,23 +18231,31 @@ exactly what gets contacted — no re-matching surprise". The **Preview matches*
 disabled until `requirementText.trim().length >= 20`, a reply-to email is present, and at least one
 of services/locations is filled.
 
-**Matching score** (in `previewMatches`):
+**Matching** (`previewMatches`, scoring in `services/vendor-matching.ts`, rebuilt 4 Nov 2026). Only
+vendors that cover at least one requested service, place or industry are matched; the fit decides
+the order:
 
 ```
-score = (service overlap × 3)
-      + (location overlap × 2)
-      + (industry overlap × 1)
-      + (isVerified ? 1 : 0)
-      + (has feature.vendor_priority_leads ? 5 : 0)
+fit = (requested services the vendor covers × 3)
+    + (requested places it covers × 2, or × 1 for an all-India vendor or a city in a state it names)
+    + (requested industries it covers × 1)
 ```
 
-Overlap counting is case-insensitive and trimmed (`countOverlap`). Vendors scoring `0` are dropped,
-the rest sort by descending score, and the list is truncated to `limit`, clamped to
-`Math.min(10, Math.max(1, floor(limit ?? 3)))` — default **3**. The requesting employer's own vendor
-profile is excluded via `excludeUserId`.
+Values are free text on both sides, so they match when they are the same words (case and
+punctuation aside), when one names the other in whole words ("Staffing" and "Permanent staffing"),
+or, for places, the same Indian city under another name ("Bangalore", "Bengaluru", via
+`resolveIndiaPlace`). Each requested value counts once. Equal fits are ordered by
+`feature.vendor_priority_leads`, then the verified badge, then recorded hires, then name. Before
+4 Nov the priority feature was a +5 that every listed vendor got (they all hold the one plan that
+grants it), which also passed the "score above zero" check, so a requirement could go to vendors with
+nothing in common with it. The preview shows what each vendor matched ("Matches: Permanent staffing ·
+Bengaluru") and its hires; `score` is the fit alone. `limit` is clamped to 1–10 (default **3**). The
+requesting employer's own vendor profile is excluded from the preview too (`excludeUserId`; the send
+step already skipped it, so the preview used to show one more vendor than was sent).
 
-`matchAndSendLead()` re-validates the explicit `vendorIds` against the live entitlement filter
-(a stale preview cannot slip a lapsed vendor through), then filters out any vendor that already has
+`matchAndSendLead()` takes at most 10 explicit `vendorIds`, re-validates them against the live
+entitlement filter and the listing rule (a stale preview cannot slip a lapsed or hidden vendor
+through), checks a `jobPostId` the same way as a direct lead, filters out any vendor that already has
 a `PENDING` lead from this employer, then creates all remaining leads in a single
 `prisma.$transaction([...])` with a shared 14-day `expiresAt`. Notification emails are fired
 afterwards, fire-and-forget.
@@ -18249,7 +18286,8 @@ vendor picks a disposition and writes a response.
 `GET /vendor/me/leads` (`listMyLeads`) resolves the caller's `VendorProfile` first — no profile
 yields `404 Set up your vendor profile first` — then pages leads (`limit` clamped 1–50, default 20)
 newest-first, including the linked `jobPost { id, title, location }` and `employer
-{ id, firstName, lastName, email }`.
+{ id, firstName, lastName, email }`. It also returns `placements`, the hires employers recorded
+through this vendor (13.1.10); a lead an employer said it hired from shows "Hired through you".
 
 `PATCH /vendor/me/leads/:id` (`respondToLead`) accepts `status` of `RESPONDED`, `ACCEPTED` or
 `DECLINED` plus optional `responseText`. It refuses to answer a lead twice —
@@ -18268,7 +18306,10 @@ requirements _this_ employer sent, each with the vendor's profile card (`slug`, 
 `counts` object built from a `groupBy(['status'])` over **all** of the employer's sent leads,
 ignoring the current status filter — so the tab counters stay stable while filtering. The page's
 tabs are All / Pending / Responded / Accepted / Declined / Expired, with badge variants
-`warning / info / success / error / neutral` respectively.
+`warning / info / success / error / neutral` respectively. Each lead carries `reviewed` (the employer
+has reviewed that vendor). An accepted request asks "Did you hire through X?" with **Yes, we hired /
+Not yet / No** (`POST /vendors/me/sent-leads/:id/outcome` `{ answer }`, 13.1.10); a yes opens the
+review form unless the employer has reviewed the vendor already.
 
 This route sits on the _public_ vendor router with `restrictTo(EMPLOYER, ADMIN, SUPER_ADMIN)` and
 **no** plan gate, and is declared before the `/:slug` routes so `me` is never captured as a vendor
@@ -18295,6 +18336,27 @@ const result = await prisma.vendorLead.updateMany({
 
 The count is logged when non-zero. The employer-side Requests page surfaces `EXPIRED` as its own
 tab so a requester knows to follow up elsewhere.
+
+**The hire follow-up** (4 Nov 2026). When a vendor accepts, `respondToLead` sets
+`followUpAt = respondedAt + 30 days`. Daily at 10:00 IST, `vendor-hire-followup` (the same queue
+file) runs `sendHireFollowUps()`: each accepted lead without an answer whose `followUpAt` has come
+(or, for one accepted before the follow-up existed, whose answer is 30 days old) is claimed
+(`followUpAt` cleared, `followUpSentAt` set, `followUpCount + 1`) and the employer is asked "Did you
+hire through X?" (in-app, email `vendorHireFollowUpEmail`, push; category `vendor_hire_followup`).
+
+`recordHireOutcome` takes `HIRED`, `NOT_HIRED` or `NOT_YET` for the employer's own accepted request:
+
+- **HIRED** sets `hireOutcome`, a placement for the vendor. The vendor is told
+  (`vendorPlacementEmail`, category `vendor_placement`), and the answer comes back with the vendor to
+  review.
+- **NOT_YET** asks again 30 days later, at most three asks in all.
+- Answers can be changed, and each is audited as `VENDOR_HIRE_OUTCOME` (entity `VendorLead`).
+
+Hires show on the directory card and the public page ("N hires through Hire Adda"), on reviews
+("Hired through Hire Adda"), in the vendor's inbox and hub, and on the super-admin vendor list,
+detail and analytics. `getPlacementCounts` counts them, and auto-match uses them as a tie-breaker.
+A hire staff removed (super-admin "Remove", `hireVoidedAt`) doesn't count anywhere. The employer
+sees why, and the answer is locked (`409` on a new answer).
 
 #### 13.1.11 The vendor job board
 
@@ -19374,6 +19436,7 @@ All registered on the central `schedulerQueue` and dispatched by
 | `refresh-industry-averages` | `0 */6 * * *`  | `handleReviewIndustryAverages` | Recomputes weighted per-industry mean ratings into `industry-avg:{industry}`; `attempts: 3`, exponential backoff 5 s                                                                       |
 | `sweep-review-aggregates`   | `0 */12 * * *` | `handleReviewAggregateSweep`   | Finds up to 500 `CompanyReviewAggregate` rows with `refreshedAt` older than 24 h and enqueues a refresh for each, catching drift from missed mutation triggers; `attempts: 3`, backoff 5 s |
 | `vendor-lead-expiry-sweep`  | `0 * * * *`    | `handleVendorLeadExpiry`       | Bulk-flips `PENDING` leads past `expiresAt` to `EXPIRED`                                                                                                                                   |
+| `vendor-hire-followup`      | `30 4 * * *`   | `handleVendorHireFollowUp`     | 10:00 IST: asks employers whether they hired through a vendor that accepted a month ago (`sendHireFollowUps`, §13.1.10)                                                                    |
 | `send-review-reminders`     | `0 10 * * *`   | `handleReviewReminder`         | Employer application-review reminders (see below)                                                                                                                                          |
 
 **A note on `send-review-reminders`.** Despite the shared word, this cron is about _application_
@@ -22704,6 +22767,7 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 61  | `support-auto-close`               | `35 * * * *`      | `handleSupportAutoClose`                                      | Close resolved tickets after N days; remind, then close, waiting tickets                            |
 | 62  | `hiring-enquiry-followups`         | `*/15 * * * *`    | `handleHiringEnquiryFollowUps`                                | Follow-ups due and enquiries nobody contacted in time                                               |
 | 63  | `company-integrity-sweep`          | `40 3 * * *`      | `handleCompanyIntegritySweep` (`company-integrity.worker.ts`) | Cases for duplicates the checks missed (§5.2a); lapse join requests; reapply holds and restrictions |
+| 64  | `vendor-hire-followup`             | `30 4 * * *`      | `handleVendorHireFollowUp` (`vendor-lead-expiry.worker.ts`)   | 10:00 IST: "Did you hire through them?" a month after a vendor accepts (§13.1.10)                   |
 
 Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `db-backup` uses `attempts: 2` with 10 s backoff; `backup-cleanup` and `export-cleanup` use `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
@@ -22933,6 +22997,8 @@ It selects `RazorpayWebhookEvent` rows with `status = FAILED`, `retryCount < 10`
 **Serves:** employers who submitted a vendor lead, and vendors whose inbox stays clean.
 
 A single bulk `vendorLead.updateMany` flipping `PENDING → EXPIRED` where `expiresAt < now` — explicitly "no N+1". Vendors get 14 days by default to respond before a lead leaves their inbox; the employer-side UI surfaces responded/expired so they know whether to follow up elsewhere.
+
+Its sibling `vendor-hire-followup` (same queue file, daily at 04:30 UTC = 10:00 IST, `handleVendorHireFollowUp`) asks employers whether they hired through a vendor that accepted their request a month ago. Each lead is claimed before it is asked, so a retry never asks twice (§13.1.10).
 
 #### 16.8.35 `search-history-sweep`
 
@@ -31066,6 +31132,7 @@ and dispatched from `jobs/scheduler.worker.ts`:
 | `flush-view-counters`       | `*/5 * * * *`  | `ProfileView` / Redis counters                                                   |
 | `search-history-sweep`      | `*/30 * * * *` | `SearchHistory`                                                                  |
 | `vendor-lead-expiry-sweep`  | `0 * * * *`    | `VendorLead`                                                                     |
+| `vendor-hire-followup`      | `30 4 * * *`   | `VendorLead` (hire follow-up)                                                    |
 | `send-review-reminders`     | `0 10 * * *`   | `CompanyReview` prompts                                                          |
 | `refresh-industry-averages` | `0 */6 * * *`  | `CompanyReviewAggregate.industryAverage`                                         |
 | `sweep-review-aggregates`   | `0 */12 * * *` | stale `CompanyReviewAggregate` rows                                              |
@@ -34757,19 +34824,19 @@ Every entry emits hreflang alternates through `buildAlternates(path)`, which map
 
 **Dynamic shards.** Each fetcher is wrapped in `try/catch` so a backend outage during a CI/Docker build emits an empty shard instead of crashing the Next.js export.
 
-| Fetcher                         | Endpoint                                                                             | Paging                | changeFreq / priority                                                  | Images            |
-| ------------------------------- | ------------------------------------------------------------------------------------ | --------------------- | ---------------------------------------------------------------------- | ----------------- |
-| `fetchCuratedSitemapItems`      | `GET /public/curated/menu`, `/public/curated/JOB_COLLECTION` and `JOB_DEPARTMENT`    | three calls           | weekly / 0.6                                                           | —                 |
-| `jobLandingItems(kinds)`        | `GET /public/sitemap/job-landings` (server renders only)                             | one call              | weekly / 0.6 (city, role), 0.55 (role × city), 0.5 (role × experience) | —                 |
-| `fetchCompanyLandingItems`      | `GET /public/sitemap/company-landings` (server renders only)                         | one call              | weekly / 0.55                                                          | —                 |
-| `fetchJobsShard(i)`             | `GET /public/sitemap/jobs?offset=&limit=` (server renders only)                      | 2,000/page until 50 k | weekly / 0.7                                                           | company logo      |
-| `fetchCompaniesShard(i)`        | `GET /public/sitemap/companies?offset=&limit=` (server renders only)                 | 2,000/page until 50 k | weekly / 0.6                                                           | logo + coverImage |
-| `fetchCartesianComboItems`      | the catalogue; `GET /public/curated/menu` only as the fallback (`curatedComboItems`) | one call              | weekly / 0.55 (role×city), 0.5 (role×exp)                              | —                 |
-| `fetchPopularAggregateItems`    | `GET /public/search-aggregates?limit=5000` (`revalidate: 604800`)                    | one call              | weekly / 0.55                                                          | —                 |
-| `fetchCompanyReviewsShardItems` | `GET /public/companies-with-reviews-sitemap?limit=1000&cursor=…`                     | cursor-paged to 50 k  | weekly / 0.6 (reviews), monthly / 0.4 (write)                          | —                 |
-| `fetchVendorsShardItems`        | `GET /vendors?limit=100&page=…`                                                      | 100/page to 50 k      | weekly / 0.5                                                           | —                 |
-| `fetchHelpArticlesShardItems`   | `GET /public/help-articles?limit=500`                                                | one call              | monthly / 0.5                                                          | —                 |
-| `fetchNewsArticlesShardItems`   | `GET /public/news?limit=500`                                                         | one call              | daily / 0.6                                                            | —                 |
+| Fetcher                         | Endpoint                                                                             | Paging                | changeFreq / priority                                                                                              | Images            |
+| ------------------------------- | ------------------------------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `fetchCuratedSitemapItems`      | `GET /public/curated/menu`, `/public/curated/JOB_COLLECTION` and `JOB_DEPARTMENT`    | three calls           | weekly / 0.6                                                                                                       | —                 |
+| `jobLandingItems(kinds)`        | `GET /public/sitemap/job-landings` (server renders only)                             | one call              | weekly / 0.6 (city, district, state, role), 0.55 (role × place, company jobs), 0.5 (experience, role × experience) | —                 |
+| `fetchCompanyLandingItems`      | `GET /public/sitemap/company-landings` (server renders only)                         | one call              | weekly / 0.55                                                                                                      | —                 |
+| `fetchJobsShard(i)`             | `GET /public/sitemap/jobs?offset=&limit=` (server renders only)                      | 2,000/page until 50 k | weekly / 0.7                                                                                                       | company logo      |
+| `fetchCompaniesShard(i)`        | `GET /public/sitemap/companies?offset=&limit=` (server renders only)                 | 2,000/page until 50 k | weekly / 0.6                                                                                                       | logo + coverImage |
+| `fetchCartesianComboItems`      | the catalogue; `GET /public/curated/menu` only as the fallback (`curatedComboItems`) | one call              | weekly / 0.55 (role×city), 0.5 (role×exp)                                                                          | —                 |
+| `fetchPopularAggregateItems`    | `GET /public/search-aggregates?limit=5000` (`revalidate: 604800`)                    | one call              | weekly / 0.55                                                                                                      | —                 |
+| `fetchCompanyReviewsShardItems` | `GET /public/companies-with-reviews-sitemap?limit=1000&cursor=…`                     | cursor-paged to 50 k  | weekly / 0.6 (reviews), monthly / 0.4 (write)                                                                      | —                 |
+| `fetchVendorsShardItems`        | `GET /vendors?limit=100&page=…`                                                      | 100/page to 50 k      | weekly / 0.5                                                                                                       | —                 |
+| `fetchHelpArticlesShardItems`   | `GET /public/help-articles?limit=500`                                                | one call              | monthly / 0.5                                                                                                      | —                 |
+| `fetchNewsArticlesShardItems`   | `GET /public/news?limit=500`                                                         | one call              | daily / 0.6                                                                                                        | —                 |
 
 `curatedSlugToPath(slug, type)` maps each curated listing type to its URL surface:
 
@@ -42402,10 +42469,10 @@ Default page size 25.
 business name, verified check, owner email, the monospace slug, contact email, contact phone
 and a website link. On the right sit the two operator switches:
 
-| Switch   | Endpoint                                                         | Behaviour                                                                                    |
-| -------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Verified | `PATCH /super-admin/vendors/:id/verify` `{isVerified}`           | immediate                                                                                    |
-| Public   | `PATCH /super-admin/vendors/:id/visibility` `{isPublic, reason}` | turning it **off** first prompts "Reason for force-hiding this vendor (optional, audit log)" |
+| Switch              | Endpoint                                                         | Behaviour                                                                                                                                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Verified            | `PATCH /super-admin/vendors/:id/verify` `{isVerified}`           | immediate                                                                                                                                                                                                                                              |
+| Hidden by Hire Adda | `PATCH /super-admin/vendors/:id/visibility` `{isPublic, reason}` | turning it **on** prompts for the reason the vendor sees (cancel changes nothing); it sets the staff hide, which the vendor's own switch can't undo. Turning it off lifts only the hide. The vendor's own setting is shown under it (since 4 Nov 2026) |
 
 Below them a subscription banner. With no active plan it reads amber: "No active
 VENDOR*CONNECT subscription — This vendor won't appear in the public directory regardless of

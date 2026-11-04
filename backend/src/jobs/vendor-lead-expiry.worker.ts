@@ -26,3 +26,9 @@ export async function handleVendorLeadExpiry(_job: Job): Promise<{ expired: numb
   }
   return { expired: result.count };
 }
+
+/** Daily: ask employers whether they hired through a vendor that accepted a month ago. */
+export async function handleVendorHireFollowUp(_job: Job): Promise<{ asked: number }> {
+  const { sendHireFollowUps } = await import('../services/vendor.service');
+  return sendHireFollowUps();
+}

@@ -17,6 +17,7 @@ import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { getBySlug } from './curated.service';
 import { isCompanyListing } from './curated-filters';
+import { placeLevelOf, placeNamesWithin } from '../ingest/geo/india-districts';
 import {
   LISTED_COMPANY_WHERE,
   companyIdsForPreset,
@@ -276,6 +277,35 @@ const COMPANY_CARD_SELECT = {
  * first (the directory's index holds neither what they are hiring for nor how
  * much), narrowed by whatever the visitor picked.
  */
+/**
+ * Companies in a place: a city by its name; a district or a state by any of
+ * its towns (and a state by the company's own state), as the companies
+ * search reads them (search.service companyLocationNames).
+ */
+function companyPlaceConditions(place: string): Prisma.CompanyProfileWhereInput[] {
+  const level = placeLevelOf(place);
+  if (level.level === 'district' || level.level === 'state') {
+    const names = [
+      ...placeNamesWithin(
+        level.level === 'district' ? { district: level.district } : { state: level.state }
+      ),
+    ];
+    return [
+      { city: { in: names } },
+      { locations: { hasSome: names } },
+      ...(level.level === 'state'
+        ? [{ state: { equals: level.state, mode: 'insensitive' as const } }]
+        : []),
+    ];
+  }
+  return [
+    { city: { contains: place, mode: 'insensitive' as const } },
+    { state: { contains: place, mode: 'insensitive' as const } },
+    { headquarters: { contains: place, mode: 'insensitive' as const } },
+    { locations: { has: place } },
+  ];
+}
+
 async function curatedCompanySearch(
   slug: string,
   input: PublicCompanySearchInput,
@@ -300,13 +330,7 @@ async function curatedCompanySearch(
     .map((place) => place?.trim())
     .filter((place): place is string => Boolean(place));
   if (places.length > 0) {
-    narrowed.push({
-      OR: places.flatMap((place) => [
-        { city: { contains: place, mode: 'insensitive' as const } },
-        { state: { contains: place, mode: 'insensitive' as const } },
-        { headquarters: { contains: place, mode: 'insensitive' as const } },
-      ]),
-    });
+    narrowed.push({ OR: places.flatMap(companyPlaceConditions) });
   }
   if (narrowed.length > 0 && ids.length > 0) {
     const kept = await prisma.companyProfile.findMany({

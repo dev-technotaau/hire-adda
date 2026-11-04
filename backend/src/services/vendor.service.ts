@@ -21,6 +21,7 @@ import { prisma } from '../config/prisma';
 import {
   JobStatus,
   ResourceLedgerReason,
+  VendorHireOutcome,
   VendorLeadStatus,
   type VendorProfile,
   type VendorLead,
@@ -28,7 +29,30 @@ import {
 import { AppError, NotFoundError, BadRequestError, ConflictError } from '../exceptions';
 import { consumeResource, getActiveEntitlementsForUser } from './entitlement.service';
 import { AuditService } from './audit.service';
+import { relevanceOf } from './vendor-matching';
+import { resolveIndiaPlace } from '../ingest/geo/india-places';
+import { districtOf, placeLevelOf, placeNamesWithin } from '../ingest/geo/india-districts';
 import logger from '../config/logger';
+
+const DAY_MS = 86_400_000;
+
+/**
+ * In the directory and in matching: the vendor's own switch is on and Hire
+ * Adda staff haven't hidden it. A staff hide is its own column, so the
+ * vendor's switch can't undo it (before 4 Nov 2026 both used `isPublic`).
+ */
+const LISTED = { isPublic: true, hiddenByAdminAt: null } as const;
+
+/** The vendor's own view of its profile leaves out which staff member hid it. */
+const OWNER_OMIT = { hiddenByAdminBy: true } as const;
+export type OwnVendorProfile = Omit<VendorProfile, 'hiddenByAdminBy'>;
+
+/** "Did you hire through them?" is asked this long after the vendor accepts, and again after a "not yet". */
+export const HIRE_FOLLOW_UP_DAYS = 30;
+/** Asked at most this many times for one request. */
+const MAX_FOLLOW_UPS = 3;
+/** Auto-match sends to at most this many vendors (the preview's own cap). */
+const MAX_MATCHED_VENDORS = 10;
 
 function slugify(input: string): string {
   return input
@@ -72,7 +96,7 @@ export interface CreateVendorProfileInput {
 export async function createOrUpdateProfile(
   userId: string,
   input: CreateVendorProfileInput
-): Promise<VendorProfile> {
+): Promise<OwnVendorProfile> {
   if (!input.businessName?.trim()) {
     throw new BadRequestError('businessName is required');
   }
@@ -87,6 +111,7 @@ export async function createOrUpdateProfile(
   if (existing) {
     return prisma.vendorProfile.update({
       where: { id: existing.id },
+      omit: OWNER_OMIT,
       data: {
         businessName: input.businessName.trim(),
         description: input.description?.trim() ?? null,
@@ -104,6 +129,7 @@ export async function createOrUpdateProfile(
   }
   const slug = await findUniqueSlug(input.businessName);
   return prisma.vendorProfile.create({
+    omit: OWNER_OMIT,
     data: {
       userId,
       slug,
@@ -122,8 +148,8 @@ export async function createOrUpdateProfile(
   });
 }
 
-export async function getMyProfile(userId: string): Promise<VendorProfile | null> {
-  return prisma.vendorProfile.findUnique({ where: { userId } });
+export async function getMyProfile(userId: string): Promise<OwnVendorProfile | null> {
+  return prisma.vendorProfile.findUnique({ where: { userId }, omit: OWNER_OMIT });
 }
 
 /**
@@ -135,7 +161,7 @@ export async function getMyProfile(userId: string): Promise<VendorProfile | null
 export async function uploadLogo(
   userId: string,
   file: Express.Multer.File
-): Promise<VendorProfile> {
+): Promise<OwnVendorProfile> {
   const { uploadImage, uploadOptions, deleteImage, extractPublicId } =
     await import('../config/cloudinary');
   const existing = await prisma.vendorProfile.findUnique({
@@ -152,6 +178,7 @@ export async function uploadLogo(
   if (existing) {
     return prisma.vendorProfile.update({
       where: { id: existing.id },
+      omit: OWNER_OMIT,
       data: { logo: result.secure_url },
     });
   }
@@ -160,16 +187,72 @@ export async function uploadLogo(
   throw new BadRequestError('Set up your business profile before uploading a logo.');
 }
 
-export async function setPublicFlag(userId: string, isPublic: boolean): Promise<VendorProfile> {
+export async function setPublicFlag(userId: string, isPublic: boolean): Promise<OwnVendorProfile> {
   const existing = await prisma.vendorProfile.findUnique({ where: { userId } });
   if (!existing) throw new NotFoundError('Vendor profile not found');
+  // Hidden by staff: only they list it again. Turning its own switch off still works.
+  if (isPublic && existing.hiddenByAdminAt) {
+    throw new AppError(
+      `Hire Adda has hidden your profile from the directory${
+        existing.hiddenByAdminReason ? `: ${existing.hiddenByAdminReason}` : ''
+      }. Contact support to have it listed again.`,
+      409,
+      'VENDOR_HIDDEN_BY_ADMIN'
+    );
+  }
   return prisma.vendorProfile.update({
     where: { id: existing.id },
+    omit: OWNER_OMIT,
     data: { isPublic },
   });
 }
 
 // --- Public directory ---
+
+/**
+ * Vendors covering a place, by the places they name: a city by its name; a
+ * district or a state by any of its towns (a state by its own name too).
+ * "Pan India" isn't any one place: those vendors are on the directory itself.
+ */
+function vendorPlaceCondition(place: string): { has: string } | { hasSome: string[] } {
+  const level = placeLevelOf(place);
+  if (level.level === 'district') {
+    return { hasSome: [...placeNamesWithin({ district: level.district })] };
+  }
+  if (level.level === 'state') {
+    return { hasSome: [...placeNamesWithin({ state: level.state }), level.state] };
+  }
+  return { has: place };
+}
+
+/**
+ * The vendor directory's place pages and how many vendors each lists, for the
+ * sitemap: every place a listed vendor names as written, and the districts
+ * ("Pune District") and states those are in.
+ */
+export async function listVendorLandings(): Promise<Array<{ name: string; count: number }>> {
+  const eligibleUserIds = await getUsersWithActiveVendorListing();
+  if (eligibleUserIds.length === 0) return [];
+  const vendors = await prisma.vendorProfile.findMany({
+    where: { ...LISTED, userId: { in: eligibleUserIds } },
+    select: { locations: true },
+  });
+  const counts = new Map<string, number>();
+  for (const { locations } of vendors) {
+    const places = new Set<string>();
+    for (const name of locations) {
+      const place = resolveIndiaPlace(name);
+      // A place in India only: "Pan India" names none.
+      if (!place?.city && !place?.state) continue;
+      places.add(name);
+      const district = districtOf(place.city, place.state);
+      if (district) places.add(`${district.name} District`);
+      if (place.state && !resolveIndiaPlace(place.state)?.city) places.add(place.state);
+    }
+    for (const place of places) counts.set(place, (counts.get(place) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => ({ name, count }));
+}
 
 export interface ListPublicArgs {
   service?: string;
@@ -195,11 +278,11 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
   }
 
   const where: Record<string, unknown> = {
-    isPublic: true,
+    ...LISTED,
     userId: { in: eligibleUserIds },
   };
   if (args.service) where.services = { has: args.service };
-  if (args.location) where.locations = { has: args.location };
+  if (args.location) where.locations = vendorPlaceCondition(args.location);
   if (args.industry) where.industries = { has: args.industry };
   if (args.query) {
     where.OR = [
@@ -231,12 +314,17 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
     prisma.vendorProfile.count({ where }),
   ]);
 
-  // Inject rating aggregates per card — single batched query.
-  const ratingStats = await getRatingStats(items.map((i) => i.id));
+  // Rating aggregates and recorded hires per card — one batched query each.
+  const ids = items.map((i) => i.id);
+  const [ratingStats, placements] = await Promise.all([
+    getRatingStats(ids),
+    getPlacementCounts(ids),
+  ]);
   const enriched = items.map((i) => ({
     ...i,
     avgRating: ratingStats.get(i.id)?.avgRating ?? null,
     reviewCount: ratingStats.get(i.id)?.reviewCount ?? 0,
+    placements: placements.get(i.id) ?? 0,
   }));
 
   return {
@@ -287,9 +375,10 @@ export async function getPublicVendorBySlug(slug: string) {
       teamSize: true,
       isVerified: true,
       isPublic: true,
+      hiddenByAdminAt: true,
     },
   });
-  if (!v || !v.isPublic) throw new NotFoundError('Vendor not found');
+  if (!v || !v.isPublic || v.hiddenByAdminAt) throw new NotFoundError('Vendor not found');
 
   // Same active-subscription check as the listing endpoint — direct
   // slug visits would otherwise bypass the entitlement filter.
@@ -298,12 +387,17 @@ export async function getPublicVendorBySlug(slug: string) {
     throw new NotFoundError('Vendor not found');
   }
 
-  // Attach rating aggregate so the public detail page can render stars.
-  const stats = await getRatingStats([v.id]);
+  // Rating aggregate (stars) and recorded hires for the public page.
+  const [stats, placements] = await Promise.all([
+    getRatingStats([v.id]),
+    getPlacementCounts([v.id]),
+  ]);
+  const { hiddenByAdminAt: _hidden, ...profile } = v;
   return {
-    ...v,
+    ...profile,
     avgRating: stats.get(v.id)?.avgRating ?? null,
     reviewCount: stats.get(v.id)?.reviewCount ?? 0,
+    placements: placements.get(v.id) ?? 0,
   };
 }
 
@@ -326,6 +420,8 @@ export async function listMyLeads(
       orderBy: { createdAt: 'desc' },
       skip,
       take: limit,
+      // Which staff member removed a hire stays with staff
+      omit: { hireVoidedBy: true },
       include: {
         jobPost: { select: { id: true, title: true, location: true } },
         employer: {
@@ -335,8 +431,11 @@ export async function listMyLeads(
     }),
     prisma.vendorLead.count({ where }),
   ]);
+  // Hires employers recorded against this vendor (all time, whatever the filter)
+  const placements = (await getPlacementCounts([profile.id])).get(profile.id) ?? 0;
   return {
     items,
+    placements,
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
   };
 }
@@ -356,12 +455,17 @@ export async function respondToLead(args: {
   if (lead.status !== VendorLeadStatus.PENDING) {
     throw new ConflictError('This lead has already been answered.');
   }
+  const now = new Date();
   const updated = await prisma.vendorLead.update({
     where: { id: lead.id },
     data: {
       status: args.status as VendorLeadStatus,
       responseText: args.responseText ?? null,
-      respondedAt: new Date(),
+      respondedAt: now,
+      // An accepted request: a month on, the employer is asked whether they hired through it.
+      ...(args.status === 'ACCEPTED'
+        ? { followUpAt: new Date(now.getTime() + HIRE_FOLLOW_UP_DAYS * DAY_MS) }
+        : {}),
     },
   });
 
@@ -458,6 +562,8 @@ export async function listSentLeads(
       orderBy: { createdAt: 'desc' },
       skip,
       take: limit,
+      // Which staff member removed a hire stays with staff
+      omit: { hireVoidedBy: true },
       include: {
         jobPost: { select: { id: true, title: true, slug: true } },
         vendorProfile: {
@@ -480,11 +586,277 @@ export async function listSentLeads(
     string,
     number
   >;
+  // Which of these vendors the employer has reviewed: after a hire the page asks for one.
+  const vendorIds = [...new Set(items.map((l) => l.vendorProfileId))];
+  const reviewed = new Set(
+    vendorIds.length
+      ? (
+          await prisma.vendorReview.findMany({
+            where: { reviewerId: employerUserId, vendorProfileId: { in: vendorIds } },
+            select: { vendorProfileId: true },
+          })
+        ).map((r) => r.vendorProfileId)
+      : []
+  );
   return {
-    items,
+    items: items.map((l) => ({ ...l, reviewed: reviewed.has(l.vendorProfileId) })),
     counts,
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
   };
+}
+
+// --- The follow-up: "Did you hire through them?" ---
+
+/** What the employer answers; "not yet" asks again a month later. */
+export type HireAnswer = 'HIRED' | 'NOT_HIRED' | 'NOT_YET';
+
+/**
+ * The employer says whether an accepted request ended in a hire. A hire is a
+ * placement for the vendor (its profile shows the count, the vendor is told);
+ * the page then asks for a review. The answer can be changed later.
+ */
+export async function recordHireOutcome(args: {
+  employerUserId: string;
+  /** Who clicked (the owner or a team member), for the audit trail */
+  actorUserId: string;
+  leadId: string;
+  answer: HireAnswer;
+}) {
+  const lead = await prisma.vendorLead.findFirst({
+    where: { id: args.leadId, employerId: args.employerUserId },
+    include: {
+      vendorProfile: { select: { id: true, slug: true, businessName: true } },
+    },
+  });
+  if (!lead) throw new NotFoundError('Request not found');
+  if (lead.status !== VendorLeadStatus.ACCEPTED) {
+    throw new ConflictError(
+      'You can tell us about a hire once the recruitment partner has accepted your request.'
+    );
+  }
+  // Staff removed this hire (fake or mistaken): only they change it now.
+  if (lead.hireVoidedAt) {
+    throw new ConflictError(
+      'Hire Adda has reviewed the hire recorded for this request. Contact support to change it.'
+    );
+  }
+  const now = new Date();
+  const hiredBefore = lead.hireOutcome === VendorHireOutcome.HIRED;
+  const updated = await prisma.vendorLead.update({
+    where: { id: lead.id },
+    data:
+      args.answer === 'NOT_YET'
+        ? {
+            hireOutcome: null,
+            hireOutcomeAt: null,
+            followUpAt:
+              lead.followUpCount >= MAX_FOLLOW_UPS
+                ? null
+                : new Date(now.getTime() + HIRE_FOLLOW_UP_DAYS * DAY_MS),
+          }
+        : {
+            hireOutcome:
+              args.answer === 'HIRED' ? VendorHireOutcome.HIRED : VendorHireOutcome.NOT_HIRED,
+            hireOutcomeAt: now,
+            followUpAt: null,
+          },
+  });
+  void AuditService.log({
+    action: 'VENDOR_HIRE_OUTCOME',
+    entity: 'VendorLead',
+    entityId: lead.id,
+    performedBy: args.actorUserId,
+    details: {
+      vendorProfileId: lead.vendorProfileId,
+      answer: args.answer,
+      previous: lead.hireOutcome,
+    },
+  });
+  if (args.answer === 'HIRED' && !hiredBefore) {
+    void notifyVendorOfPlacement(lead.id).catch((err) =>
+      logger.warn('vendor placement notification failed', {
+        leadId: lead.id,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+  }
+  let review: { slug: string; businessName: string; reviewed: boolean } | null = null;
+  if (args.answer === 'HIRED') {
+    const existing = await prisma.vendorReview.findUnique({
+      where: {
+        vendorProfileId_reviewerId: {
+          vendorProfileId: lead.vendorProfileId,
+          reviewerId: args.employerUserId,
+        },
+      },
+      select: { id: true },
+    });
+    review = {
+      slug: lead.vendorProfile.slug,
+      businessName: lead.vendorProfile.businessName,
+      reviewed: Boolean(existing),
+    };
+  }
+  return { lead: updated, review };
+}
+
+/**
+ * Ask employers whose request a vendor accepted a month ago whether they hired
+ * through it (daily, see jobs/vendor-lead-expiry.queue.ts). A request accepted
+ * before the follow-up existed has no date: it is due a month after the
+ * vendor's answer. Each request is claimed before it is asked, so a retry or a
+ * second worker never asks twice.
+ */
+export async function sendHireFollowUps(now = new Date()): Promise<{ asked: number }> {
+  const due = {
+    status: VendorLeadStatus.ACCEPTED,
+    hireOutcome: null,
+    OR: [
+      { followUpAt: { lte: now } },
+      {
+        followUpAt: null,
+        followUpCount: 0,
+        respondedAt: { lte: new Date(now.getTime() - HIRE_FOLLOW_UP_DAYS * DAY_MS) },
+      },
+    ],
+  };
+  const leads = await prisma.vendorLead.findMany({
+    where: due,
+    select: { id: true },
+    orderBy: { respondedAt: 'asc' },
+    take: 500,
+  });
+  let asked = 0;
+  for (const { id } of leads) {
+    const claimed = await prisma.vendorLead.updateMany({
+      where: { id, ...due },
+      data: { followUpAt: null, followUpSentAt: now, followUpCount: { increment: 1 } },
+    });
+    if (claimed.count === 0) continue;
+    try {
+      await notifyEmployerOfHireFollowUp(id);
+      asked++;
+    } catch (err) {
+      logger.warn('vendor hire follow-up failed', {
+        leadId: id,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+  if (asked > 0) logger.info(`vendor hire follow-up: asked ${asked} employers`);
+  return { asked };
+}
+
+async function notifyEmployerOfHireFollowUp(leadId: string): Promise<void> {
+  const lead = await prisma.vendorLead.findUnique({
+    where: { id: leadId },
+    include: {
+      employer: { select: { id: true, email: true, firstName: true } },
+      jobPost: { select: { title: true } },
+      vendorProfile: { select: { businessName: true } },
+    },
+  });
+  if (!lead?.employer) return;
+  const { env } = await import('../config/env');
+  const { notificationService } = await import('./notification.service');
+  const { vendorHireFollowUpEmail } = await import('../templates/email/vendor');
+  const vendorName = lead.vendorProfile.businessName;
+  const requestsUrl = `${env.FRONTEND_URL ?? 'https://hireadda.in'}/employer/vendor/requests?tab=ACCEPTED`;
+  const tmpl = vendorHireFollowUpEmail({
+    recipientName: lead.employer.firstName ?? undefined,
+    vendorName,
+    jobTitle: lead.jobPost?.title ?? null,
+    requestsUrl,
+  });
+  await notificationService.send({
+    userId: lead.employer.id,
+    title: `Did you hire through ${vendorName}?`,
+    message: `${vendorName} accepted your hiring request${
+      lead.jobPost?.title ? ` for ${lead.jobPost.title}` : ''
+    }. Tell us whether you hired through them: it takes one click.`,
+    category: 'vendor_hire_followup',
+    link: requestsUrl,
+    channels: ['in_app', 'email', 'fcm', 'web_push'],
+    emailOptions: {
+      to: lead.employer.email,
+      subject: tmpl.subject,
+      html: tmpl.html,
+      text: tmpl.text,
+    },
+  });
+}
+
+/** Tell the vendor an employer recorded a hire through it. */
+async function notifyVendorOfPlacement(leadId: string): Promise<void> {
+  const lead = await prisma.vendorLead.findUnique({
+    where: { id: leadId },
+    include: {
+      jobPost: { select: { title: true } },
+      employer: {
+        select: {
+          firstName: true,
+          lastName: true,
+          companyProfile: { select: { companyName: true } },
+        },
+      },
+      vendorProfile: {
+        select: { slug: true, user: { select: { id: true, email: true, firstName: true } } },
+      },
+    },
+  });
+  const vendorUser = lead?.vendorProfile.user;
+  if (!lead || !vendorUser) return;
+  const { env } = await import('../config/env');
+  const { notificationService } = await import('./notification.service');
+  const { vendorPlacementEmail } = await import('../templates/email/vendor');
+  const employerName =
+    lead.employer.companyProfile?.companyName ||
+    [lead.employer.firstName, lead.employer.lastName].filter(Boolean).join(' ').trim() ||
+    'An employer';
+  const base = env.FRONTEND_URL ?? 'https://hireadda.in';
+  const leadsUrl = `${base}/employer/vendor/leads`;
+  const tmpl = vendorPlacementEmail({
+    recipientName: vendorUser.firstName ?? undefined,
+    employerName,
+    jobTitle: lead.jobPost?.title ?? null,
+    leadsUrl,
+    profileUrl: `${base}/vendors/${lead.vendorProfile.slug}`,
+  });
+  await notificationService.send({
+    userId: vendorUser.id,
+    title: 'A hire through you was recorded',
+    message: `${employerName} says they hired through you${
+      lead.jobPost?.title ? ` for ${lead.jobPost.title}` : ''
+    }. It now counts on your public profile.`,
+    category: 'vendor_placement',
+    link: leadsUrl,
+    channels: ['in_app', 'email', 'fcm', 'web_push'],
+    emailOptions: {
+      to: vendorUser.email,
+      subject: tmpl.subject,
+      html: tmpl.html,
+      text: tmpl.text,
+    },
+  });
+}
+
+/**
+ * A request may link one of the sender's own jobs only: the vendor is shown
+ * its title and place, and the requests page links to it. `employerUserId`
+ * is the company owner's id (the controller acts as the owner), so a job any
+ * of the company's team posted counts.
+ */
+async function ownJobPostId(employerUserId: string, jobPostId: unknown): Promise<string | null> {
+  if (jobPostId === undefined || jobPostId === null || jobPostId === '') return null;
+  if (typeof jobPostId !== 'string') throw new BadRequestError('jobPostId must be a job id');
+  const job = await prisma.jobPost.findUnique({
+    where: { id: jobPostId },
+    select: { company: { select: { userId: true } } },
+  });
+  if (!job || job.company.userId !== employerUserId) {
+    throw new BadRequestError('That job isn’t one of your company’s jobs');
+  }
+  return jobPostId;
 }
 
 // --- Employer-side: send a hiring requirement to a vendor ---
@@ -501,10 +873,13 @@ export async function sendLeadToVendor(args: {
     throw new BadRequestError('requirementText must be at least 20 characters');
   }
   const vendor = await prisma.vendorProfile.findUnique({ where: { slug: args.vendorSlug } });
-  if (!vendor || !vendor.isPublic) throw new NotFoundError('Vendor not found');
+  if (!vendor || !vendor.isPublic || vendor.hiddenByAdminAt) {
+    throw new NotFoundError('Vendor not found');
+  }
   if (vendor.userId === args.employerUserId) {
     throw new BadRequestError('You cannot send a hiring lead to your own vendor profile');
   }
+  const jobPostId = await ownJobPostId(args.employerUserId, args.jobPostId);
   // The receiving vendor must currently hold the Vendor Connect capability,
   // else the lead would land in an inbox they can't open (the directory
   // already hides lapsed vendors, but a stale link could still reach here).
@@ -532,8 +907,8 @@ export async function sendLeadToVendor(args: {
       requirementText: args.requirementText.trim(),
       contactEmail: args.contactEmail.trim().toLowerCase(),
       contactPhone: args.contactPhone?.trim() ?? null,
-      jobPostId: args.jobPostId ?? null,
-      expiresAt: new Date(Date.now() + 14 * 86_400_000),
+      jobPostId,
+      expiresAt: new Date(Date.now() + 14 * DAY_MS),
     },
   });
 
@@ -658,7 +1033,12 @@ export interface VendorMatchPreview {
   isVerified: boolean;
   yearsInBusiness: number | null;
   teamSize: number | null;
+  /** How well it fits the requirement (vendor-matching.ts); always above zero */
   score: number;
+  /** The requested services, places and industries this vendor covers */
+  matched: { services: string[]; locations: string[]; industries: string[] };
+  /** Hires employers recorded through this vendor */
+  placements: number;
 }
 
 interface MatchAndSendResult {
@@ -667,20 +1047,20 @@ interface MatchAndSendResult {
 }
 
 /**
- * Find top-N matching vendors and fan out a single requirement to all
- * of them. Each receiving vendor gets their own VendorLead row so they
- * can respond independently.
+ * Score vendors against a requirement and return the top-N. Pure read, no
+ * side effects: the 2-step UI shows it as the preview, and `matchAndSendLead`
+ * calls it when no `vendorIds` are given.
  *
- * Matching score = service overlap × 3 + location overlap × 2 +
- * industry overlap × 1. Verified vendors get a +1 tie-breaker.
+ * Only vendors that cover at least one requested service, place or industry
+ * are matched (vendor-matching.ts `relevanceOf`): fit decides the order. The
+ * plan's "priority access to new leads" (`feature.vendor_priority_leads`)
+ * puts a vendor ahead of an equally good fit without it, then the verified
+ * badge, then hires recorded through the vendor. It never makes an unrelated
+ * vendor a match: before 4 Nov 2026 it was a +5 that every listed vendor got
+ * (they all hold the one plan that grants it), so anyone passed.
  *
- * Vendors must have an active VENDOR_CONNECT entitlement (same filter
- * as `listPublicVendors`) to be eligible.
- */
-/**
- * Score vendors against a requirement and return the top-N. Pure read,
- * no side effects — the 2-step UI uses this for the preview screen and
- * `matchAndSendLead` calls it internally when `vendorIds` is unset.
+ * Vendors must be listed (their switch, no staff hide) and hold an active
+ * VENDOR_CONNECT entitlement (as in `listPublicVendors`).
  */
 export async function previewMatches(args: {
   services?: string[];
@@ -690,7 +1070,15 @@ export async function previewMatches(args: {
   /** Requesting employer — their own vendor profile is never matched. */
   excludeUserId?: string;
 }): Promise<{ matches: VendorMatchPreview[] }> {
-  const limit = Math.min(10, Math.max(1, Math.floor(args.limit ?? 3)));
+  const limit = Math.min(MAX_MATCHED_VENDORS, Math.max(1, Math.floor(args.limit ?? 3)));
+  const request = {
+    services: args.services ?? [],
+    locations: args.locations ?? [],
+    industries: args.industries ?? [],
+  };
+  if (!request.services.length && !request.locations.length && !request.industries.length) {
+    return { matches: [] };
+  }
   let eligibleUserIds = await getUsersWithActiveVendorListing();
   if (args.excludeUserId) {
     eligibleUserIds = eligibleUserIds.filter((id) => id !== args.excludeUserId);
@@ -699,14 +1087,8 @@ export async function previewMatches(args: {
     return { matches: [] };
   }
 
-  // Plan-promise: VENDOR_CONNECT subscribers get "Priority Access to
-  // New Leads". The plan grants `feature.vendor_priority_leads`, which
-  // we now use as a +5 ranking bonus on top of overlap/verified scoring.
-  const { getUsersWithFeatureAll } = await import('./entitlement.service');
-  const priorityIds = new Set(await getUsersWithFeatureAll('feature.vendor_priority_leads'));
-
   const candidates = await prisma.vendorProfile.findMany({
-    where: { isPublic: true, userId: { in: eligibleUserIds } },
+    where: { ...LISTED, userId: { in: eligibleUserIds } },
     select: {
       id: true,
       slug: true,
@@ -723,33 +1105,50 @@ export async function previewMatches(args: {
     },
   });
 
-  const services = (args.services ?? []).map((s) => s.toLowerCase().trim());
-  const industries = (args.industries ?? []).map((s) => s.toLowerCase().trim());
-  const locations = (args.locations ?? []).map((s) => s.toLowerCase().trim());
+  const fits = candidates
+    .map((v) => ({ v, fit: relevanceOf(v, request) }))
+    .filter(({ fit }) => fit.score > 0);
+  if (fits.length === 0) return { matches: [] };
 
-  const scored: VendorMatchPreview[] = candidates
-    .map((v) => {
-      const sOverlap = countOverlap(v.services, services) * 3;
-      const lOverlap = countOverlap(v.locations, locations) * 2;
-      const iOverlap = countOverlap(v.industries, industries);
-      const verifiedBonus = v.isVerified ? 1 : 0;
-      const priorityBonus = priorityIds.has(v.userId) ? 5 : 0;
-      const score = sOverlap + lOverlap + iOverlap + verifiedBonus + priorityBonus;
-      // Strip userId before returning — keep the public preview shape clean.
-      const { userId: _userId, ...rest } = v;
-      return { ...rest, score };
+  const { getUsersWithFeatureAll } = await import('./entitlement.service');
+  const [priorityIds, placements] = await Promise.all([
+    getUsersWithFeatureAll('feature.vendor_priority_leads').then((ids) => new Set(ids)),
+    getPlacementCounts(fits.map(({ v }) => v.id)),
+  ]);
+  const rank = (v: (typeof candidates)[number]) => [
+    priorityIds.has(v.userId) ? 1 : 0,
+    v.isVerified ? 1 : 0,
+    placements.get(v.id) ?? 0,
+  ];
+
+  const matches: VendorMatchPreview[] = fits
+    .sort((a, b) => {
+      if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
+      const ra = rank(a.v);
+      const rb = rank(b.v);
+      for (let i = 0; i < ra.length; i++) if (rb[i] !== ra[i]) return rb[i]! - ra[i]!;
+      return a.v.businessName.localeCompare(b.v.businessName);
     })
-    .filter((v) => v.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+    .slice(0, limit)
+    .map(({ v, fit }) => {
+      // The public preview never carries the vendor's user id.
+      const { userId: _userId, ...rest } = v;
+      return {
+        ...rest,
+        score: fit.score,
+        matched: fit.matched,
+        placements: placements.get(v.id) ?? 0,
+      };
+    });
 
-  return { matches: scored };
+  return { matches };
 }
 
 export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAndSendResult> {
   if (!args.requirementText?.trim() || args.requirementText.trim().length < 20) {
     throw new BadRequestError('requirementText must be at least 20 characters');
   }
+  const jobPostId = await ownJobPostId(args.employerUserId, args.jobPostId);
 
   // Two paths: explicit `vendorIds` (from the preview-then-confirm UI),
   // or run matching ourselves. Both end up with `scored` of the vendors
@@ -757,16 +1156,21 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
   let scored: Array<{ id: string; slug: string; businessName: string; score: number }>;
 
   if (args.vendorIds && args.vendorIds.length > 0) {
+    // The preview's vendors, so no more than it can show (a hand-made list
+    // could otherwise reach every vendor at once).
+    if (args.vendorIds.length > MAX_MATCHED_VENDORS) {
+      throw new BadRequestError(`Send to at most ${MAX_MATCHED_VENDORS} vendors at a time`);
+    }
     // Re-validate against the active-subscription filter so a stale
-    // preview can't slip a lapsed vendor through.
+    // preview can't slip a lapsed (or since hidden) vendor through.
     const eligibleUserIds = await getUsersWithActiveVendorListing();
     if (eligibleUserIds.length === 0) {
       return { matched: 0, vendors: [] };
     }
     const rows = await prisma.vendorProfile.findMany({
       where: {
-        id: { in: args.vendorIds },
-        isPublic: true,
+        id: { in: args.vendorIds.filter((id): id is string => typeof id === 'string') },
+        ...LISTED,
         userId: { in: eligibleUserIds, not: args.employerUserId },
       },
       select: { id: true, slug: true, businessName: true },
@@ -809,7 +1213,7 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
   }
 
   // Create one VendorLead per matched vendor, then fire notification emails.
-  const expiresAt = new Date(Date.now() + 14 * 86_400_000);
+  const expiresAt = new Date(Date.now() + 14 * DAY_MS);
   const created = await prisma.$transaction(
     scored.map((v) =>
       prisma.vendorLead.create({
@@ -819,7 +1223,7 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
           requirementText: args.requirementText.trim(),
           contactEmail: args.contactEmail.trim().toLowerCase(),
           contactPhone: args.contactPhone?.trim() ?? null,
-          jobPostId: args.jobPostId ?? null,
+          jobPostId,
           expiresAt,
         },
       })
@@ -847,16 +1251,6 @@ export async function matchAndSendLead(args: MatchAndSendArgs): Promise<MatchAnd
       score: v.score,
     })),
   };
-}
-
-function countOverlap(a: string[], b: string[]): number {
-  if (a.length === 0 || b.length === 0) return 0;
-  const setB = new Set(b.map((s) => s.toLowerCase().trim()));
-  let count = 0;
-  for (const item of a) {
-    if (setB.has(item.toLowerCase().trim())) count += 1;
-  }
-  return count;
 }
 
 // =====================================================================
@@ -950,8 +1344,24 @@ export async function listReviewsForSlug(slug: string, page = 1, limit = 20) {
       _count: { _all: true },
     }),
   ]);
+  // Reviewers who recorded a hire through this vendor: "Hired through Hire Adda".
+  const reviewerIds = items.map((r) => r.reviewerId);
+  const hiredBy = new Set(
+    reviewerIds.length
+      ? (
+          await prisma.vendorLead.findMany({
+            where: {
+              vendorProfileId: vendor.id,
+              employerId: { in: reviewerIds },
+              ...COUNTED_HIRE,
+            },
+            select: { employerId: true },
+          })
+        ).map((l) => l.employerId)
+      : []
+  );
   return {
-    items,
+    items: items.map((r) => ({ ...r, hired: hiredBy.has(r.reviewerId) })),
     pagination: { total, page, limit: cappedLimit, pages: Math.ceil(total / cappedLimit) || 1 },
     avgRating: agg._avg.rating ?? null,
     reviewCount: agg._count._all,
@@ -978,6 +1388,26 @@ export async function getRatingStats(
     });
   }
   return map;
+}
+
+/**
+ * A hire that counts for the vendor: the employer said it hired through them,
+ * and Hire Adda staff haven't removed it (super-admin `voidPlacement`).
+ */
+export const COUNTED_HIRE = {
+  hireOutcome: VendorHireOutcome.HIRED,
+  hireVoidedAt: null,
+} as const;
+
+/** Hires employers recorded through each vendor (requests answered "Yes, we hired"). */
+export async function getPlacementCounts(vendorProfileIds: string[]): Promise<Map<string, number>> {
+  if (vendorProfileIds.length === 0) return new Map();
+  const rows = await prisma.vendorLead.groupBy({
+    by: ['vendorProfileId'],
+    where: { vendorProfileId: { in: vendorProfileIds }, ...COUNTED_HIRE },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.vendorProfileId, r._count._all]));
 }
 
 // =====================================================================

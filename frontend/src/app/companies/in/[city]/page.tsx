@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
+import { permanentRedirect } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicCompanyListingShell from '@/components/company-search/PublicCompanyListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { displayName } from '@/lib/job-slug-resolver';
+import { displayName, isIndia } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
 
@@ -17,6 +18,8 @@ export async function generateMetadata({
   params: Promise<{ city: string }>;
 }): Promise<Metadata> {
   const { city } = await params;
+  if (isIndia(city)) return buildMetadata({ title: 'Companies', url: '/companies' });
+  // A city, a district ("pune-district") or a state: the API reads the name.
   const label = displayName(city);
   const total = await fetchCompanyTotal({ location: label });
   return buildMetadata({
@@ -30,6 +33,8 @@ export async function generateMetadata({
 
 export default async function CompanyByCityPage({ params }: { params: Promise<{ city: string }> }) {
   const { city } = await params;
+  // India is every company: the directory itself.
+  if (isIndia(city)) permanentRedirect('/companies');
   const label = displayName(city);
 
   const jsonLd = graph(

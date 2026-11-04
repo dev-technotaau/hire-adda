@@ -13,6 +13,7 @@ import {
   Briefcase,
   Building2,
   Crown,
+  Handshake,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -106,8 +107,16 @@ export default function VendorLeadsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Lead inbox</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Hiring requirements employers have routed to your business.
+            Hiring requirements employers have routed to your business. About a month after you
+            accept one, we ask the employer whether they hired through you: each hire counts on your
+            public profile.
           </p>
+          {(data?.placements ?? 0) > 0 && (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+              <Handshake className="h-4 w-4" /> {data!.placements}{' '}
+              {data!.placements === 1 ? 'hire' : 'hires'} recorded through you
+            </p>
+          )}
         </div>
 
         {!entLoading && !hasAccess ? (
@@ -294,6 +303,16 @@ function LeadCard({ lead, onRespond }: { lead: VendorLead; onRespond: () => void
             >
               {lead.status.toLowerCase()}
             </Badge>
+            {lead.hireOutcome === 'HIRED' && !lead.hireVoidedAt && (
+              <Badge variant="success" className="inline-flex items-center gap-1">
+                <Handshake className="h-3 w-3" /> Hired through you
+              </Badge>
+            )}
+            {lead.hireOutcome === 'HIRED' && lead.hireVoidedAt && (
+              <Badge variant="neutral" className="inline-flex items-center gap-1">
+                Hire removed by Hire Adda
+              </Badge>
+            )}
             <span className="text-xs text-[var(--text-muted)]">
               {new Date(lead.createdAt).toLocaleString('en-IN')}
             </span>

@@ -9,7 +9,12 @@
  *   - Sitemap generators (`listPublicJobsForSitemap`)
  */
 import { prisma } from '../config/prisma';
-import { searchService, type SearchScope } from './search.service';
+import {
+  searchService,
+  type LandingFacets,
+  type LandingFacetsSpec,
+  type SearchScope,
+} from './search.service';
 import { sanitiseJobForPublic, applyGuestResultCap } from './public-sanitiser';
 import {
   RECRUITER_COMPANY_SELECT,
@@ -30,7 +35,8 @@ import {
   titleClause,
   type JobPresetSearch,
 } from './curated-filters';
-import { companyIdsWithOpenJobs } from './curated-companies';
+import { LISTED_COMPANY_WHERE, companyIdsWithOpenJobs } from './curated-companies';
+import { districtKey, placeLevelOf } from '../ingest/geo/india-districts';
 import { hasOperatorChars, parseMultiValue } from '../lib/operator-parser';
 
 export interface PublicJobSearchInput {
@@ -49,7 +55,13 @@ export interface PublicJobSearchInput {
   skills?: string;
   designation?: string;
   cities?: string;
+  /**
+   * A place: a city ("Pune"), a district ("Pune District") or a state
+   * ("Maharashtra"); a state or district means every job naming a place in it.
+   */
   location?: string;
+  /** One company's jobs, by the company page's slug */
+  company?: string;
   experienceMin?: number;
   experienceMax?: number;
   /** These six and `industry` take a sidebar's several picks (lib/filter-picks.ts). */
@@ -155,6 +167,41 @@ export async function countPublicJobsMatching(input: PublicJobSearchInput): Prom
   return result.total;
 }
 
+/**
+ * The ids of the jobs a search shows, or null when there are more than one
+ * request returns (10,000). The landing catalogue's estimates.
+ */
+export async function landingFacetsFor(
+  input: PublicJobSearchInput,
+  spec: LandingFacetsSpec
+): Promise<LandingFacets> {
+  const plan = await publicSearchPlan(input);
+  const result = (await searchService.searchJobs(input.query || '', plan.filters, {
+    facets: spec,
+    scope: plan.scope,
+  })) as { landingFacets?: LandingFacets };
+  return result.landingFacets ?? { total: 0, places: {}, years: {}, companies: {} };
+}
+
+const COMPANY_ID_TTL_MS = 10 * 60_000;
+const companyIds = new Map<string, { at: number; id: string | null }>();
+
+/** A listed company's id by its page's slug (kept for 10 minutes), or null. */
+async function listedCompanyId(slug: string): Promise<string | null> {
+  const key = slug.trim().toLowerCase();
+  const held = companyIds.get(key);
+  if (held && Date.now() - held.at < COMPANY_ID_TTL_MS) return held.id;
+  const row = LISTING_SLUG.test(key)
+    ? await prisma.companyProfile.findFirst({
+        where: { ...LISTED_COMPANY_WHERE, slug: key },
+        select: { id: true },
+      })
+    : null;
+  if (companyIds.size > 5_000) companyIds.clear();
+  companyIds.set(key, { at: Date.now(), id: row?.id ?? null });
+  return row?.id ?? null;
+}
+
 const LISTING_SLUG = /^[a-z0-9-]{1,120}$/;
 
 /** A curated job page's search, or null when it shows nothing. */
@@ -186,18 +233,55 @@ const REGION_CITIES: Record<string, string> = {
   ncr: 'Delhi,Gurugram,Gurgaon,Noida,Faridabad,Ghaziabad',
 };
 
+/** A region's cities as the job index files them, "Delhi NCR" itself among them. */
+function regionPlaces(region: string, name: string): string[] {
+  const cities = region
+    .split(',')
+    .map((city) => resolveIndiaPlace(city)?.city ?? city)
+    .concat(resolveIndiaPlace(name)?.city ?? []);
+  return [...new Set(cities)];
+}
+
+/** The regions a landing page can be about ("Delhi NCR": /jobs/in/delhi-ncr). */
+export const LANDING_REGIONS: ReadonlyArray<{ slug: string; label: string; cities: string[] }> = [
+  {
+    slug: 'delhi-ncr',
+    label: 'Delhi NCR',
+    cities: regionPlaces(REGION_CITIES['delhi ncr'], 'Delhi NCR'),
+  },
+];
+
 /**
  * A location as the index files it: a region's cities, or a city's current name
  * as well as the one typed. External jobs say "Bengaluru" and "Gurugram" while
  * people (and employers on Hire Adda) still write "Bangalore" and "Gurgaon".
  */
-function locationFilters(location: string): { location?: string; cities?: string } {
+function locationFilters(
+  location: string,
+  placesIndexed: boolean
+): {
+  location?: string;
+  cities?: string;
+  placeCity?: string;
+  placeCityAny?: string[];
+  placeState?: string;
+  placeDistrict?: string;
+} {
   const typed = location.trim();
   const key = typed.toLowerCase().replace(/[-\s]+/g, ' ');
   const region = REGION_CITIES[key];
-  if (region) return { cities: region };
+  if (region) {
+    return placesIndexed ? { placeCityAny: regionPlaces(region, typed) } : { cities: region };
+  }
   // A plain name only: "Noida, Uttar Pradesh" from the suggestions already matches as written.
   if (!/^[a-z .]+$/.test(key)) return { location };
+  // A place the index files: every job naming it, or a place in it, wherever
+  // the job puts the name ("Chakan", "Pune, MH", its other locations). Until
+  // a rebuild adds those fields, a city matches its name in the location text.
+  const place = placeLevelOf(typed);
+  if (place.level === 'district') return { placeDistrict: districtKey(place.district) };
+  if (place.level === 'state') return { placeState: place.state };
+  if (place.level === 'city' && placesIndexed) return { placeCity: place.city };
   const city = resolveIndiaPlace(typed)?.city;
   return city && city.toLowerCase() !== key ? { cities: `${city},${typed}` } : { location };
 }
@@ -208,6 +292,20 @@ function locationFilters(location: string): { location?: string; cities?: string
  * reaches 5 years or more, so each landing page holds different jobs. Jobs whose
  * source states no experience match no value (stored as 0).
  */
+/**
+ * The filter a landing page's "N years" adds (as `publicSearchPlan` does for
+ * experienceMin N, and a maximum of 1 for a fresher's 0): for counting levels
+ * of experience in one search (the landing catalogue's facets).
+ */
+export function experienceFilter(years: number): Record<string, unknown> {
+  return {
+    bool: {
+      filter: experienceClauses(years, years === 0 ? 1 : undefined),
+      must_not: [{ term: { experienceKnown: false } }],
+    },
+  };
+}
+
 function experienceClauses(min?: number, max?: number): Array<Record<string, unknown>> {
   if (min == null && max == null) return [];
   if (min == null) return [{ range: { experienceMin: { lte: max } } }];
@@ -277,6 +375,12 @@ async function publicSearchPlan(
     if (!clause) return nothing;
     clauses.push(clause);
   }
+  // A company page's jobs: never a confidential posting's (the index files those under no company).
+  if (input.company !== undefined) {
+    const companyId = await listedCompanyId(input.company);
+    if (!companyId) return nothing;
+    filters.companyId = companyId;
+  }
 
   // Operator-aware skills parsing — `,` AND (default), `|` OR, `!` NOT.
   if (asked.skills) {
@@ -291,7 +395,9 @@ async function publicSearchPlan(
   if (asked.location) {
     Object.assign(
       filters,
-      asked.cities ? { location: asked.location } : locationFilters(asked.location)
+      asked.cities
+        ? { location: asked.location }
+        : locationFilters(asked.location, await searchService.jobPlacesIndexed())
     );
   }
   const experience = experienceClauses(asked.experienceMin, asked.experienceMax);

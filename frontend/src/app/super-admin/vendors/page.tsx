@@ -30,6 +30,7 @@ export default function SuperAdminVendorsPage() {
   const [query, setQuery] = useUrlSearch('q');
   const [verified, setVerified] = useUrlParam<FilterTrio>('verified', 'any', TRIO);
   const [pub, setPub] = useUrlParam<FilterTrio>('public', 'any', TRIO);
+  const [staffHidden, setStaffHidden] = useUrlParam<FilterTrio>('hidden', 'any', TRIO);
   const [activeSub, setActiveSub] = useUrlParam<FilterTrio>('subscribed', 'any', TRIO);
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', 25);
@@ -39,12 +40,17 @@ export default function SuperAdminVendorsPage() {
     v === 'yes' ? true : v === 'no' ? false : undefined;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['super-admin', 'vendors', { query, verified, pub, activeSub, page, pageSize, sort }],
+    queryKey: [
+      'super-admin',
+      'vendors',
+      { query, verified, pub, staffHidden, activeSub, page, pageSize, sort },
+    ],
     queryFn: () =>
       superAdminVendorsService.list({
         query: query || undefined,
         isVerified: trio(verified),
         isPublic: trio(pub),
+        hiddenByAdmin: trio(staffHidden),
         hasActiveSub: trio(activeSub),
         ...sortParams(sort),
         page,
@@ -101,7 +107,11 @@ export default function SuperAdminVendorsPage() {
       id: 'status',
       header: 'Status',
       value: (v) =>
-        [v.hasActiveSub ? 'Active sub' : 'No sub', v.isPublic ? null : 'Hidden']
+        [
+          v.hasActiveSub ? 'Active sub' : 'No sub',
+          v.hiddenByAdminAt ? 'Hidden by Hire Adda' : null,
+          v.isPublic ? null : 'Hidden by vendor',
+        ]
           .filter(Boolean)
           .join(', '),
       headerClassName: 'pr-4 pb-2',
@@ -117,13 +127,32 @@ export default function SuperAdminVendorsPage() {
               No sub
             </Badge>
           )}
+          {v.hiddenByAdminAt && (
+            <Badge variant="error" size="sm">
+              <EyeOff className="mr-1 h-3 w-3" /> Hidden by Hire Adda
+            </Badge>
+          )}
           {!v.isPublic && (
             <Badge variant="warning" size="sm">
-              <EyeOff className="mr-1 h-3 w-3" /> Hidden
+              <EyeOff className="mr-1 h-3 w-3" /> Hidden by vendor
             </Badge>
           )}
         </div>
       ),
+    },
+    {
+      id: 'placements',
+      header: 'Hires',
+      type: 'number',
+      value: (v) => v.placements,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) =>
+        v.placements > 0 ? (
+          <span className="font-semibold text-emerald-700">{v.placements}</span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">—</span>
+        ),
     },
     {
       id: 'leads',
@@ -182,13 +211,13 @@ export default function SuperAdminVendorsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text)]">Vendors</h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            All vendor profiles. Filter by verification, public visibility and active VENDOR_CONNECT
-            subscription.
+            All vendor profiles. Filter by verification, the vendor&apos;s own visibility, a hide by
+            Hire Adda and an active VENDOR_CONNECT subscription.
           </p>
         </div>
 
         <Card padding="md">
-          <div className="grid gap-3 md:grid-cols-[1fr_140px_140px_140px]">
+          <div className="grid gap-3 md:grid-cols-[1fr_140px_140px_140px_140px]">
             <Input
               placeholder="Search by name, email or slug…"
               value={query}
@@ -207,10 +236,18 @@ export default function SuperAdminVendorsPage() {
               }}
             />
             <FilterPills
-              label="Public"
+              label="Public (vendor's switch)"
               value={pub}
               onChange={(v) => {
                 setPub(v);
+                setPage(1);
+              }}
+            />
+            <FilterPills
+              label="Hidden by Hire Adda"
+              value={staffHidden}
+              onChange={(v) => {
+                setStaffHidden(v);
                 setPage(1);
               }}
             />

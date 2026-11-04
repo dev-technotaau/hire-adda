@@ -2,6 +2,7 @@ import { getDomain } from 'tldts';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import {
+  AtsConnectRequestStatus,
   ExternalJobState,
   JobBoardStatus,
   JobSourceCategory,
@@ -21,19 +22,30 @@ import { connectorFor } from './connectors/registry';
 import { ensureOperations, createRun } from './scheduler/operations';
 import { ExternalCloseReason, closeRecord } from './persist/lifecycle';
 import { notifyAdmins } from './notify/admin';
-import { addCompanyAlias } from './companies/resolve';
+import {
+  connectBoard,
+  verifiedDomainsOf,
+  withdrawConnectRequest,
+  type ConnectOutcome,
+} from './connect-ownership';
+import { CONNECT_WAIT, domainOfUrl } from './connect-proof';
 
 /**
  * "Connect your ATS" for registered employers (free-routes §5.3; tasks 3.3,
  * 3.9). The employer picks its ATS and gives its board name, feed URL or
  * key; that is consent (EMPLOYER_CONSENT). Jobs synced from it attach to the
- * employer's own company, read-only (edited at the source). A board on a
- * provider Hire Adda already reads joins that source at once; a feed or a
- * key-based provider becomes its own source, which a super-admin activates
- * after its dry run. A careers site (its sitemap) is a board of the
- * careers-site reader when there is one (D31): the board discovery may have
- * listed already, now consented. Disconnecting stops syncing and closes
- * those jobs.
+ * employer's own company, read-only (edited at the source).
+ *
+ * A board on a provider Hire Adda already reads joins that source at once
+ * only when it is shown to be the company's: on one of its verified domains,
+ * or linked from its own website (connect-ownership.ts, since 4 Nov 2026).
+ * Otherwise it waits for a reviewer and the board is left as it is; one that
+ * opted out or was rejected is never connected from here, and one listed
+ * under another company is never taken over. A feed or a key-based provider
+ * becomes its own source, which a super-admin activates after its dry run. A
+ * careers site (its sitemap) is a board of the careers-site reader when there
+ * is one (D31): the board discovery may have listed already, now consented.
+ * Disconnecting stops syncing and closes those jobs.
  */
 
 /** feed+oauth: a feed read with OAuth 2.0 client credentials (iCIMS, §5.2) */
@@ -303,10 +315,16 @@ export function connectOptions() {
   }));
 }
 
-/** The employer's connections: boards it connected and feeds it connected. */
+/** How long a declined request stays in the employer's list. */
+const DECLINED_SHOWN_DAYS = 30;
+
+/**
+ * The employer's connections: boards it connected, feeds it connected, and
+ * requests that wait (or were declined lately).
+ */
 export async function listConnections(userId: string) {
   const company = await ownedCompany(userId);
-  const [boards, sources] = await Promise.all([
+  const [boards, sources, requests] = await Promise.all([
     prisma.jobSourceBoard.findMany({
       where: { companyId: company.id, connectedBy: { not: null } },
       select: {
@@ -338,6 +356,29 @@ export async function listConnections(userId: string) {
       },
       orderBy: { createdAt: 'desc' },
     }),
+    prisma.atsConnectRequest.findMany({
+      where: {
+        companyId: company.id,
+        OR: [
+          { status: AtsConnectRequestStatus.PENDING },
+          {
+            status: AtsConnectRequestStatus.DECLINED,
+            decidedAt: { gte: new Date(Date.now() - DECLINED_SHOWN_DAYS * 86_400_000) },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        ats: true,
+        value: true,
+        boardKey: true,
+        status: true,
+        reason: true,
+        decisionNote: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
   ]);
   const liveBySource = new Map(
     (
@@ -349,6 +390,31 @@ export async function listConnections(userId: string) {
     ).map((g) => [g.sourceId, g._count._all])
   );
   return [
+    ...requests.map((r) => ({
+      id: r.id,
+      type: 'request' as const,
+      ats: CONNECT_OPTIONS.find((o) => o.ats === r.ats)?.label ?? r.ats,
+      value: r.boardKey,
+      status:
+        r.status === AtsConnectRequestStatus.DECLINED
+          ? 'declined'
+          : r.reason === CONNECT_WAIT.CHECKING
+            ? 'checking'
+            : 'awaiting review',
+      // Declined: the reviewer's reason. Waiting: why, in the employer's words.
+      note:
+        r.status === AtsConnectRequestStatus.DECLINED
+          ? r.decisionNote
+          : r.reason === CONNECT_WAIT.CHECKING
+            ? "We're looking for a link to this board on your company's website."
+            : r.reason === CONNECT_WAIT.LINKED_ELSEWHERE
+              ? 'This board is listed under another company on Hire Adda. Our team is checking it.'
+              : "We couldn't confirm this board is your company's, so our team is reviewing it.",
+      connectedAt: r.createdAt,
+      lastSyncAt: null,
+      lastError: null,
+      liveJobs: 0,
+    })),
     ...boards.map((b) => ({
       id: b.id,
       type: 'board' as const,
@@ -419,7 +485,7 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
     );
   }
   const now = new Date();
-  let result: { id: string; type: 'board' | 'feed' };
+  let result: ConnectOutcome | { id: string; type: 'feed'; status: 'awaiting review' };
   // An employer's own careers site is a board of the careers-site reader, when there is one (D31).
   const careersSites = option.kind === JobSourceKind.JSONLD ? await careersSiteSource() : null;
 
@@ -518,11 +584,21 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
       dryRun: true,
       triggeredBy: userId,
     }).catch(() => null);
-    result = { id: source.id, type: 'feed' };
+    result = { id: source.id, type: 'feed', status: 'awaiting review' };
+    // Whether the feed is on a domain the company has verified (connect-proof.ts),
+    // for the reviewer who activates it: its jobs will be listed as the company's.
+    const verified = await verifiedDomainsOf(company.id);
+    const feedDomain = domainOfUrl(url.toString());
+    const where =
+      feedDomain && verified.includes(feedDomain)
+        ? `The feed is on ${feedDomain}, a domain the company has verified.`
+        : `The feed is on ${feedDomain ?? 'an unknown domain'}, which the company hasn't verified (${
+            verified.length ? `its verified domains: ${verified.join(', ')}` : 'no verified domain'
+          }): check that it's theirs.`;
     await notifyAdmins({
       kind: 'COMPANY_MATCH',
       title: `${company.companyName} connected its ${option.label} feed`,
-      message: 'A dry run is queued. Activate the source once its preview looks right.',
+      message: `A dry run is queued. Activate the source once its preview looks right. ${where}`,
       link: `/super-admin/external-jobs/sources/${source.id}`,
     });
   } else {
@@ -568,155 +644,130 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
         urlPattern: typeof current.urlPattern === 'string' ? current.urlPattern : '.',
       } as Prisma.InputJsonValue;
     }
-    const board = await prisma.jobSourceBoard.upsert({
-      where: { sourceId_boardKey: { sourceId: source.id, boardKey } },
-      create: {
-        sourceId: source.id,
-        boardKey,
-        companyId: company.id,
-        displayName: company.companyName,
-        status: JobBoardStatus.ACTIVE,
-        legalBasis: JobSourceLegalBasis.EMPLOYER_CONSENT,
-        discoveredVia: 'employer',
-        consentAt: now,
-        consentBy: userId,
-        connectedBy: userId,
-        primaryDomain: site ? site.domain : company.primaryDomain,
-        nextRunAt: now,
-        ...(siteConfig ? { config: siteConfig } : {}),
-        ...(input.apiKey
-          ? {
-              credentialsEnc: encryptField(
-                JSON.stringify(
-                  option.kind === JobSourceKind.JAZZHR
-                    ? { apiKey: input.apiKey }
-                    : { token: input.apiKey }
-                )
-              ),
-            }
-          : {}),
-      },
-      update: {
-        companyId: company.id,
-        status: JobBoardStatus.ACTIVE,
-        legalBasis: JobSourceLegalBasis.EMPLOYER_CONSENT,
-        consentAt: now,
-        consentBy: userId,
-        connectedBy: userId,
-        optedOutAt: null,
-        rejectedAt: null,
-        rejectedBy: null,
-        nextRunAt: now,
-        ...(siteConfig ? { config: siteConfig } : {}),
-        ...(input.apiKey
-          ? {
-              credentialsEnc: encryptField(
-                JSON.stringify(
-                  option.kind === JobSourceKind.JAZZHR
-                    ? { apiKey: input.apiKey }
-                    : { token: input.apiKey }
-                )
-              ),
-            }
-          : {}),
-      },
-      select: { id: true },
+    // Applied at once only when the board is shown to be the company's; else it
+    // waits for the website check or a reviewer, and the board is left as it is
+    // (connect-ownership.ts).
+    result = await connectBoard(userId, company, {
+      source,
+      boardKey,
+      ats: option.ats,
+      atsLabel: option.label,
+      value: input.value,
+      siteDomain: site?.domain ?? null,
+      siteConfig,
+      credentialsEnc: input.apiKey
+        ? encryptField(
+            JSON.stringify(
+              option.kind === JobSourceKind.JAZZHR
+                ? { apiKey: input.apiKey }
+                : { token: input.apiKey }
+            )
+          )
+        : null,
     });
-    // The company's own board from now on, and its domain no longer blocked.
-    await addCompanyAlias(company.id, 'SOURCE_REF', `${source.key}:${boardKey}`, userId);
-    if (company.primaryDomain) {
-      await prisma.ingestBlocklist.deleteMany({
-        where: { type: 'EMPLOYER_OPT_OUT', value: company.primaryDomain },
-      });
-    }
-    if (source.status === JobSourceStatus.ACTIVE) {
-      await createRun({
-        sourceId: source.id,
-        boardId: board.id,
-        operation: 'FETCH_NEW',
-        trigger: 'MANUAL',
-        triggeredBy: userId,
-      }).catch(() => null);
-    }
-    result = { id: board.id, type: 'board' };
   }
-  logger.info(`ATS connected by ${userId} for company ${company.id}: ${option.ats}`);
+  logger.info(
+    `ATS connect by ${userId} for company ${company.id}: ${option.ats} (${result.type}${
+      'status' in result ? `, ${result.status}` : ''
+    })`
+  );
   return result;
 }
 
-/** Stop syncing a connection and close the jobs it brought. */
+/**
+ * Stop syncing a connection and close the jobs it brought; or withdraw a
+ * request that waits (or dismiss a declined one).
+ */
 export async function disconnect(userId: string, id: string) {
   const company = await ownedCompany(userId);
+  if (await withdrawConnectRequest(company.id, id)) {
+    return { disconnected: true, closed: 0, withdrawn: true };
+  }
   const board = await prisma.jobSourceBoard.findFirst({
     where: { id, companyId: company.id, connectedBy: { not: null } },
+    select: { id: true },
   });
-  let closed = 0;
   if (board) {
-    await prisma.jobSourceBoard.update({
-      where: { id: board.id },
-      data: {
-        status: JobBoardStatus.PAUSED,
-        legalBasis: null,
-        consentAt: null,
-        credentialsEnc: null,
-        nextRunAt: null,
-      },
-    });
-    const live = await prisma.externalJobLink.findMany({
-      where: {
-        boardId: board.id,
-        state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] },
-      },
-    });
-    for (const link of live) {
-      if (
-        await closeRecord({
-          link,
-          reason: ExternalCloseReason.SOURCE_REMOVED,
-          state: ExternalJobState.SUPPRESSED,
-          actorId: userId,
-          note: 'The employer disconnected its ATS',
-          feed: false,
-        })
-      ) {
-        closed++;
-      }
-    }
+    const closed = await closeConnectedBoard(board.id, userId, 'The employer disconnected its ATS');
     return { disconnected: true, closed };
   }
   const source = await prisma.jobSource.findFirst({
     where: { id, config: { path: ['connectedCompanyId'], equals: company.id } },
+    select: { id: true },
   });
   if (!source) throw new AppError('Connection not found', 404);
-  await prisma.jobSource.update({
-    where: { id: source.id },
-    data: {
-      status: JobSourceStatus.PAUSED,
-      pausedAt: new Date(),
-      pausedBy: userId,
-      pauseReason: 'Disconnected by the employer',
-      credentialsEnc: null,
-    },
+  const closed = await closeConnectedFeed(source.id, userId, {
+    pauseReason: 'Disconnected by the employer',
+    note: 'The employer disconnected its feed',
   });
+  return { disconnected: true, closed };
+}
+
+/** Close a source's or board's live and soft-hidden jobs (SUPPRESSED, the source removed). */
+async function closeLiveJobs(
+  where: { boardId: string } | { sourceId: string },
+  actorId: string,
+  note: string
+): Promise<number> {
   const live = await prisma.externalJobLink.findMany({
-    where: {
-      sourceId: source.id,
-      state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] },
-    },
+    where: { ...where, state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] } },
   });
+  let closed = 0;
   for (const link of live) {
     if (
       await closeRecord({
         link,
         reason: ExternalCloseReason.SOURCE_REMOVED,
         state: ExternalJobState.SUPPRESSED,
-        actorId: userId,
-        note: 'The employer disconnected its feed',
+        actorId,
+        note,
         feed: false,
       })
     ) {
       closed++;
     }
   }
-  return { disconnected: true, closed };
+  return closed;
+}
+
+/**
+ * A connected board stops syncing: paused, its consent and key gone, and the
+ * jobs it brought closed. The employer's Disconnect, or Hire Adda's
+ * (admin/connections.ts). It stays the company's, so connecting again works.
+ */
+export async function closeConnectedBoard(
+  boardId: string,
+  actorId: string,
+  note: string
+): Promise<number> {
+  await prisma.jobSourceBoard.update({
+    where: { id: boardId },
+    data: {
+      status: JobBoardStatus.PAUSED,
+      legalBasis: null,
+      consentAt: null,
+      credentialsEnc: null,
+      nextRunAt: null,
+    },
+  });
+  return closeLiveJobs({ boardId }, actorId, note);
+}
+
+/** A connected feed stops syncing: paused with the reason, its credentials gone, its jobs closed. */
+export async function closeConnectedFeed(
+  sourceId: string,
+  actorId: string,
+  why: { pauseReason: string; note: string }
+): Promise<number> {
+  await prisma.jobSource.update({
+    where: { id: sourceId },
+    data: {
+      status: JobSourceStatus.PAUSED,
+      pausedAt: new Date(),
+      pausedBy: actorId,
+      pauseReason: why.pauseReason,
+      credentialsEnc: null,
+    },
+  });
+  return closeLiveJobs({ sourceId }, actorId, why.note);
 }

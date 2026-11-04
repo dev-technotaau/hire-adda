@@ -15,12 +15,18 @@ export interface SaVendorRow {
   contactPhone: string;
   logo: string | null;
   isVerified: boolean;
+  /** The vendor's own visibility switch */
   isPublic: boolean;
+  /** Hidden by Hire Adda staff (the vendor's switch can't undo it) */
+  hiddenByAdminAt: string | null;
+  hiddenByAdminReason: string | null;
   createdAt: string;
   services: string[];
   locations: string[];
   user: { email: string };
   leadCount: number;
+  /** Hires employers recorded through this vendor */
+  placements: number;
   avgRating: number | null;
   reviewCount: number;
   hasActiveSub: boolean;
@@ -41,6 +47,15 @@ export interface SaVendorLead {
   respondedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** The employer's answer to "Did you hire through them?" */
+  hireOutcome?: 'HIRED' | 'NOT_HIRED' | null;
+  hireOutcomeAt?: string | null;
+  /** The follow-up: when it is due, when it was last sent, how many times */
+  followUpAt?: string | null;
+  followUpSentAt?: string | null;
+  followUpCount?: number;
+  /** Staff removed the recorded hire */
+  hireVoidedAt?: string | null;
   jobPost?: { id: string; title: string } | null;
   employer?: {
     id: string;
@@ -81,7 +96,12 @@ export interface SaVendorDetail {
     yearsInBusiness: number | null;
     teamSize: number | null;
     isVerified: boolean;
+    /** The vendor's own visibility switch */
     isPublic: boolean;
+    /** Hidden by Hire Adda staff: when, by whom, and what the vendor is told */
+    hiddenByAdminAt: string | null;
+    hiddenByAdminBy: string | null;
+    hiddenByAdminReason: string | null;
     createdAt: string;
     updatedAt: string;
     user: {
@@ -105,6 +125,10 @@ export interface SaVendorDetail {
   contactReveals: SaVendorContactReveal[];
   revealCount: number;
   savedCount: number;
+  /** Hires employers recorded through this vendor (the follow-up's "yes"), not removed */
+  placements: number;
+  /** Every recorded hire, removed ones included (empty without `vendors.leads`) */
+  hires: SaVendorHire[];
   /**
    * Set when leads/reviews EXIST but were withheld because the caller lacks
    * `vendors.leads` / `vendors.reviews.view`. Both arrays arrive empty in
@@ -113,6 +137,31 @@ export interface SaVendorDetail {
    */
   leadsRedacted?: boolean;
   reviewsRedacted?: boolean;
+}
+
+/** A hire an employer recorded through the vendor (its request answered "Yes, we hired"). */
+export interface SaVendorHire {
+  /** The request (VendorLead) id */
+  id: string;
+  /** When the vendor accepted */
+  respondedAt: string | null;
+  /** When the employer said it hired */
+  hireOutcomeAt: string | null;
+  /** How many times we asked before the answer */
+  followUpCount: number;
+  /** Removed by staff: when, by whom, why */
+  hireVoidedAt: string | null;
+  hireVoidedBy: string | null;
+  hireVoidedByName: string | null;
+  hireVoidReason: string | null;
+  jobPost: { id: string; title: string; slug: string } | null;
+  employer: {
+    id: string;
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+    companyProfile: { id: string; companyName: string } | null;
+  };
 }
 
 export interface SaVendorContactReveal {
@@ -144,6 +193,10 @@ export interface SaTeamVendorAnalytics {
     avgRating: number | null;
     reviewCount: number;
     totalLeadReveals: number;
+    /** Vendors Hire Adda staff hid from the directory */
+    hiddenByAdmin: number;
+    /** Hires employers recorded through vendors */
+    totalPlacements: number;
     leadsByStatus: Record<string, number>;
     topByLeads: Array<{
       vendorProfileId: string;
@@ -151,6 +204,13 @@ export interface SaTeamVendorAnalytics {
       businessName: string;
       isVerified: boolean;
       leadCount: number;
+    }>;
+    topByHires: Array<{
+      vendorProfileId: string;
+      slug: string;
+      businessName: string;
+      isVerified: boolean;
+      hires: number;
     }>;
   };
 }
@@ -160,7 +220,10 @@ export const superAdminVendorsService = {
     args: {
       query?: string;
       isVerified?: boolean;
+      /** The vendor's own switch */
       isPublic?: boolean;
+      /** Hidden by Hire Adda staff */
+      hiddenByAdmin?: boolean;
       hasActiveSub?: boolean;
       sortBy?: string;
       sortOrder?: 'asc' | 'desc';
@@ -189,6 +252,10 @@ export const superAdminVendorsService = {
     return data.data;
   },
 
+  /**
+   * Staff hide (isPublic false) or lift the staff hide (true). The vendor's own
+   * switch is separate and stays as the vendor set it.
+   */
   async setVisibility(
     id: string,
     isPublic: boolean,
@@ -199,6 +266,18 @@ export const superAdminVendorsService = {
       { isPublic, reason },
     );
     return data.data;
+  },
+
+  /** Remove a fake or mistaken recorded hire; the vendor is told the reason. */
+  async voidHire(leadId: string, reason: string): Promise<void> {
+    await api.post(`/super-admin/vendors/leads/${encodeURIComponent(leadId)}/void-hire`, {
+      reason,
+    });
+  },
+
+  /** Put back a recorded hire removed by mistake. */
+  async restoreHire(leadId: string): Promise<void> {
+    await api.post(`/super-admin/vendors/leads/${encodeURIComponent(leadId)}/restore-hire`);
   },
 
   async deleteReview(reviewId: string, reason?: string): Promise<void> {

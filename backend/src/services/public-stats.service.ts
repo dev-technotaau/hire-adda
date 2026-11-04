@@ -17,6 +17,10 @@ import logger from '../config/logger';
 import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
 import { companyFacts, companyIdsForPreset } from './curated-companies';
 import { industryOptions, type IndustryOption } from '../lib/industry-options';
+import { resolveIndiaPlace } from '../ingest/geo/india-places';
+import { districtOf } from '../ingest/geo/india-districts';
+import { type CompanyFacts } from './curated-companies';
+import { landingsBuiltAt } from './landing-catalogue.service';
 
 // ─────────────────────────────────────────────────────────────────────
 // Section 2 — top company categories with per-category stats
@@ -418,26 +422,102 @@ export async function listCompanyIndustries(): Promise<IndustryOption[]> {
   return industryOptions([...counts].map(([industry, count]) => ({ industry, count })));
 }
 
+/** A page needs this many companies: one (owner decision, 4 Nov 2026), as job pages need a job. */
+const LANDING_MIN_COMPANIES = 1;
+
 /**
- * The company landing pages by city and by industry, and how many companies
- * each lists, for the sitemap to choose from. A city is any place a company
- * names, which is what its page searches.
+ * Every place a company's page can be listed under: each place it names as
+ * written (what a city's page searches), and the districts ("Pune District")
+ * and states those are in (a state that is also a city, like Delhi, is the
+ * city's page).
+ */
+function companyPlaces(company: Pick<CompanyFacts, 'city' | 'locations'>): string[] {
+  const named = new Set([...(company.city ? [company.city] : []), ...company.locations]);
+  const out = new Set(named);
+  for (const name of named) {
+    const place = resolveIndiaPlace(name);
+    const district = districtOf(place?.city, place?.state);
+    if (district) out.add(`${district.name} District`);
+    if (place?.state && !resolveIndiaPlace(place.state)?.city) out.add(place.state);
+  }
+  return [...out];
+}
+
+/**
+ * The company landing pages, and how many companies each lists, for the
+ * sitemap to choose from: by city (any place a company names, which is what
+ * its page searches), by district and state, by industry, and each industry
+ * and each curated company page (category or collection) in each place.
+ * Combinations with no company are left out.
  */
 export async function listCompanyLandings(): Promise<{
   cities: Array<{ name: string; count: number }>;
   industries: Array<{ name: string; count: number }>;
+  regions: Array<{ name: string; count: number }>;
+  industryPlaces: Array<{ industry: string; place: string; count: number }>;
+  listingPlaces: Array<{ slug: string; type: string; place: string; count: number }>;
 }> {
   const rows = await companyFacts();
   const cities = new Map<string, number>();
-  for (const { city, locations } of rows) {
-    for (const place of new Set([...(city ? [city] : []), ...locations])) {
-      cities.set(place, (cities.get(place) ?? 0) + 1);
+  const regions = new Map<string, number>();
+  const placesById = new Map<string, string[]>();
+  for (const company of rows) {
+    const named = new Set([...(company.city ? [company.city] : []), ...company.locations]);
+    const places = companyPlaces(company);
+    placesById.set(company.id, places);
+    for (const place of places) {
+      const tally = named.has(place) ? cities : regions;
+      tally.set(place, (tally.get(place) ?? 0) + 1);
     }
   }
   const industries = await listCompanyIndustries();
+  const labelOf = new Map(industries.map((option) => [option.value.toLowerCase(), option.label]));
+
+  const industryPlaces = new Map<string, number>();
+  for (const company of rows) {
+    const label = company.industry ? labelOf.get(company.industry.trim().toLowerCase()) : undefined;
+    if (!label) continue;
+    for (const place of placesById.get(company.id) ?? []) {
+      const key = `${label}\u0000${place}`;
+      industryPlaces.set(key, (industryPlaces.get(key) ?? 0) + 1);
+    }
+  }
+
+  const listings = await prisma.curatedListing.findMany({
+    where: {
+      isPublic: true,
+      type: { in: [CuratedType.COMPANY_CATEGORY, CuratedType.COMPANY_COLLECTION] },
+    },
+    select: { slug: true, type: true, filterPreset: true },
+  });
+  const listingPlaces: Array<{ slug: string; type: string; place: string; count: number }> = [];
+  for (const listing of listings) {
+    // A page that credits another page shows that page's companies.
+    if ((listing.filterPreset as { canonical?: unknown } | null)?.canonical) continue;
+    const counts = new Map<string, number>();
+    for (const id of await companyIdsForPreset(listing.filterPreset)) {
+      for (const place of placesById.get(id) ?? []) counts.set(place, (counts.get(place) ?? 0) + 1);
+    }
+    for (const [place, count] of counts) {
+      if (count >= LANDING_MIN_COMPANIES) {
+        listingPlaces.push({ slug: listing.slug, type: listing.type, place, count });
+      }
+    }
+  }
+
   return {
     cities: [...cities].map(([name, count]) => ({ name, count })),
     industries: industries.map(({ label, count }) => ({ name: label, count })),
+    regions: [...regions]
+      .filter(([, count]) => count >= LANDING_MIN_COMPANIES)
+      .map(([name, count]) => ({ name, count })),
+    industryPlaces: [...industryPlaces]
+      .filter(([, count]) => count >= LANDING_MIN_COMPANIES)
+      .map(([key, count]) => {
+        const [industry, place] = key.split('\u0000');
+        return { industry, place, count };
+      }),
+    listingPlaces,
   };
 }
 
@@ -500,5 +580,7 @@ export async function getSitemapLastmods(): Promise<Record<string, string | null
     reviews: iso(latest(reviews._max.updatedAt, companies._max.updatedAt)),
     vendors: iso(vendors._max.updatedAt),
     searchAggregates: iso(aggregates._max.updatedAt),
+    // The landing catalogue's build: what its sitemap files list.
+    jobLandings: await landingsBuiltAt(),
   };
 }

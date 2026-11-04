@@ -78,14 +78,28 @@ export interface AtsConnectOption {
 
 export interface AtsConnection {
   id: string;
-  type: 'board' | 'feed';
+  /**
+   * A connected board or feed, or a request that waits: the board isn't shown
+   * to be the company's yet (checking its website, or our team reviews it)
+   */
+  type: 'board' | 'feed' | 'request';
   ats: string;
   value: string;
+  /** syncing | disconnected | awaiting review | checking | declined | … */
   status: string;
+  /** A request: why it waits, or why it was declined */
+  note?: string | null;
   connectedAt: string | null;
   lastSyncAt: string | null;
   lastError: string | null;
   liveJobs: number;
+}
+
+/** What connecting did: synced at once, or waiting (the website check or a review). */
+export interface AtsConnectResult {
+  id: string;
+  type: 'board' | 'feed' | 'request';
+  status: 'syncing' | 'checking' | 'awaiting review';
 }
 
 export const externalJobsService = {
@@ -192,17 +206,20 @@ export const externalJobsService = {
     clientId?: string;
     clientSecret?: string;
     confirm: true;
-  }): Promise<{ id: string; type: 'board' | 'feed' }> {
-    const { data } = await api.post<Envelope<{ id: string; type: 'board' | 'feed' }>>(
+  }): Promise<AtsConnectResult> {
+    const { data } = await api.post<Envelope<AtsConnectResult>>(
       API.EXTERNAL_JOBS.ATS_CONNECTIONS,
       body,
     );
     return data.data;
   },
-  async disconnectAts(id: string): Promise<{ disconnected: boolean; closed: number }> {
-    const { data } = await api.delete<Envelope<{ disconnected: boolean; closed: number }>>(
-      API.EXTERNAL_JOBS.ATS_CONNECTION(id),
-    );
+  /** Disconnect a board or feed, or withdraw a request (`withdrawn`). */
+  async disconnectAts(
+    id: string,
+  ): Promise<{ disconnected: boolean; closed: number; withdrawn?: boolean }> {
+    const { data } = await api.delete<
+      Envelope<{ disconnected: boolean; closed: number; withdrawn?: boolean }>
+    >(API.EXTERNAL_JOBS.ATS_CONNECTION(id));
     return data.data;
   },
 };

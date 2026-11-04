@@ -1,4 +1,11 @@
-import { landingLabel, relatedLandings, type JobLanding } from '../job-landings';
+import {
+  companyJobsLabel,
+  landingLabel,
+  listedOrUnknown,
+  relatedCompanyLandings,
+  relatedLandings,
+  type JobLanding,
+} from '../job-landings';
 import { parseJobSearchSlug } from '../job-slug-resolver';
 
 const landings: JobLanding[] = [
@@ -100,5 +107,127 @@ describe('relatedLandings', () => {
 
   it('gives nothing when the catalogue has no neighbours', () => {
     expect(relatedLandings(match('/jobs/in/pune'), [], '/jobs/in/pune')).toEqual([]);
+  });
+});
+
+describe('places above a city, experience and companies', () => {
+  const wider: JobLanding[] = [
+    {
+      path: '/jobs/in/maharashtra',
+      kind: 'state',
+      city: 'maharashtra',
+      place: 'state',
+      count: 900,
+    },
+    { path: '/jobs/in/karnataka', kind: 'state', city: 'karnataka', place: 'state', count: 800 },
+    { path: '/jobs/in/pune', kind: 'city', city: 'pune', place: 'city', count: 300 },
+    {
+      path: '/jobs/jobs-for-5-years-experience-in-maharashtra',
+      kind: 'experience',
+      years: 5,
+      city: 'maharashtra',
+      place: 'state',
+      count: 200,
+    },
+    {
+      path: '/jobs/jobs-for-2-years-experience-in-maharashtra',
+      kind: 'experience',
+      years: 2,
+      city: 'maharashtra',
+      place: 'state',
+      count: 300,
+    },
+    {
+      path: '/companies/acme/jobs/in/maharashtra',
+      kind: 'company',
+      company: 'acme',
+      name: 'Acme',
+      city: 'maharashtra',
+      place: 'state',
+      count: 12,
+    },
+  ];
+
+  it('links a state page to its levels of experience, its companies and other states', () => {
+    const groups = relatedLandings(match('/jobs/in/maharashtra'), wider, '/jobs/in/maharashtra');
+    expect(hrefs(groups)).toEqual({
+      'Jobs in Maharashtra by experience': [
+        '/jobs/jobs-for-2-years-experience-in-maharashtra',
+        '/jobs/jobs-for-5-years-experience-in-maharashtra',
+      ],
+      'Companies hiring in Maharashtra': ['/companies/acme/jobs/in/maharashtra'],
+      'Jobs in other states': ['/jobs/in/karnataka'],
+    });
+    expect(groups[1].links[0].label).toBe('Acme Jobs in Maharashtra');
+  });
+
+  it('links a level of experience to the others in the same place', () => {
+    const self = '/jobs/jobs-for-5-years-experience-in-maharashtra';
+    const groups = relatedLandings(match(self), wider, self);
+    expect(hrefs(groups)).toEqual({
+      'Other levels of experience in Maharashtra': [
+        '/jobs/jobs-for-2-years-experience-in-maharashtra',
+      ],
+      'Also browse': ['/jobs/in/maharashtra'],
+    });
+  });
+
+  it('reads a district or a state page as listed when the catalogue lists it', () => {
+    expect(listedOrUnknown(true)).toBe(true);
+    expect(listedOrUnknown(false)).toBe(false);
+    // Not knowing (no catalogue yet, no answer) takes no page out of the index.
+    expect(listedOrUnknown(null)).toBe(true);
+  });
+});
+
+describe('a company by role and by place', () => {
+  const acme: JobLanding[] = [
+    { path: '/companies/acme/jobs', kind: 'company', company: 'acme', name: 'Acme', count: 30 },
+    {
+      path: '/companies/acme/jobs/in/pune',
+      kind: 'company',
+      company: 'acme',
+      name: 'Acme',
+      city: 'pune',
+      place: 'city',
+      count: 12,
+    },
+    {
+      path: '/companies/acme/jobs/software-engineer-jobs',
+      kind: 'company',
+      company: 'acme',
+      name: 'Acme',
+      role: 'software-engineer',
+      count: 9,
+    },
+    {
+      path: '/companies/acme/jobs/software-engineer-jobs-in-pune',
+      kind: 'company',
+      company: 'acme',
+      name: 'Acme',
+      role: 'software-engineer',
+      city: 'pune',
+      place: 'city',
+      count: 4,
+    },
+    { path: '/jobs/in/pune', kind: 'city', city: 'pune', place: 'city', count: 300 },
+  ];
+
+  it('names a company page by its role and place', () => {
+    expect(landingLabel(acme[3].path, acme[3])).toBe('Acme Software Engineer Jobs in Pune');
+    expect(companyJobsLabel('Acme', 'dept-finance', null)).toBe('Acme Finance Department Jobs');
+    expect(companyJobsLabel('Acme', null, 'pune-district')).toBe('Acme Jobs in Pune District');
+  });
+
+  it('links a company role page to the role elsewhere, the other roles and the company', () => {
+    const self = '/companies/acme/jobs/software-engineer-jobs';
+    const groups = relatedCompanyLandings('acme', 'Acme', 'software-engineer', null, acme, self);
+    expect(hrefs(groups)).toEqual({
+      'Acme Software Engineer jobs by place': [
+        '/companies/acme/jobs/software-engineer-jobs-in-pune',
+      ],
+      'Acme jobs by place': ['/companies/acme/jobs/in/pune'],
+      'Acme jobs across India': ['/companies/acme/jobs'],
+    });
   });
 });

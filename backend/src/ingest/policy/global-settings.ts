@@ -121,7 +121,8 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   // Employers are listed until they opt out (owner decision, 23 Oct 2026):
   // external jobs and company pages are indexed, and reviewed, like any.
   seo: {
-    maxNewIndexablePerDayGlobal: 2_000,
+    // Owner decision, 4 Nov 2026 (was 2,000): the schema's ceiling.
+    maxNewIndexablePerDayGlobal: 1_000_000,
     rampEnabled: true,
     searchConsoleHealthy: true,
   },

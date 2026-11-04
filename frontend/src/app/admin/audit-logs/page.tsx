@@ -162,6 +162,15 @@ const actionOptions = [
   { value: 'ASSISTED_HIRING_JOB_LINKED', label: 'Assisted Hiring: Job Linked' },
   { value: 'ASSISTED_HIRING_JOB_UNLINKED', label: 'Assisted Hiring: Job Unlinked' },
   { value: 'ASSISTED_HIRING_SETTINGS_UPDATED', label: 'Assisted Hiring: Settings Changed' },
+  // Vendor Connect: an employer said whether it hired through a vendor (4 Nov 2026)
+  { value: 'VENDOR_HIRE_OUTCOME', label: 'Vendor: Hire Recorded / Answered' },
+  { value: 'VENDOR_HIRE_VOID', label: 'Vendor: Recorded Hire Removed' },
+  { value: 'VENDOR_HIRE_RESTORE', label: 'Vendor: Recorded Hire Restored' },
+  // Connect your ATS: a reviewer decided a connection request, or Hire Adda
+  // disconnected an employer's connection (4 Nov 2026)
+  { value: 'ATS_CONNECT_REQUEST_APPROVE', label: 'ATS Connection: Request Approved' },
+  { value: 'ATS_CONNECT_REQUEST_DECLINE', label: 'ATS Connection: Request Declined' },
+  { value: 'ATS_CONNECTION_DISCONNECT', label: 'ATS Connection: Disconnected by Hire Adda' },
 ];
 
 const entityOptions = [
@@ -186,6 +195,10 @@ const entityOptions = [
   { value: 'CompanyJoinRequest', label: 'Join Request' },
   { value: 'EmployerTeamMember', label: 'Team Seat' },
   { value: 'AssistedHiringRequest', label: 'Assisted Hiring Request' },
+  { value: 'VendorLead', label: 'Vendor Request' },
+  { value: 'AtsConnectRequest', label: 'ATS Connection Request' },
+  { value: 'JobSourceBoard', label: 'External Jobs Board' },
+  { value: 'JobSource', label: 'External Jobs Source' },
 ];
 const ACTION_VALUES = actionOptions.map((o) => o.value);
 const ENTITY_VALUES = entityOptions.map((o) => o.value);

@@ -301,10 +301,16 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  * share a single source of truth — adding a new shard there propagates
  * to both consumers without code-level drift.
  */
-import { JOBS_SHARD_BASE, SHARD_PAGE_SIZE, getShardIds, getShardMap } from '@/lib/sitemap-shards';
+import {
+  COMBINATION_KINDS,
+  JOBS_SHARD_BASE,
+  SHARD_PAGE_SIZE,
+  getShardIds,
+  getShardMap,
+} from '@/lib/sitemap-shards';
 import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import { fetchJobLandings, type JobLanding } from '@/lib/job-landings';
+import { fetchLandingFeed, type JobLanding } from '@/lib/job-landings';
 import { serverRenderHeaders } from '@/lib/server-api';
 import { fetchCuratedCounts } from '@/services/curated.service';
 
@@ -472,27 +478,45 @@ async function fetchCuratedSitemapItems(): Promise<{ items: ShardItem[]; elsewhe
 /** Sitemap priority by kind of landing page, as the old role-by-city list had it. */
 const LANDING_PRIORITY: Record<JobLanding['kind'], number> = {
   city: 0.6,
+  district: 0.6,
+  state: 0.6,
   role: 0.6,
   'role-city': 0.55,
+  company: 0.55,
   'role-experience': 0.5,
+  experience: 0.5,
 };
 
 /**
- * Job landing pages from the backend's catalogue (lib/job-landings.ts): a city
- * page for every city open jobs are in, a role page for every role job titles
- * name, every role in every city and by experience. Each was counted by the
- * search its page shows, so they skip `withoutThinLandings`.
+ * Job landing pages from the backend's catalogue (lib/job-landings.ts): a page
+ * for every place open jobs are in (city or town, district, state), a role
+ * page for every role job titles name, every role and every level of
+ * experience in every place, and every company's jobs. Each was counted by
+ * the search its page shows, so they skip `withoutThinLandings`.
  */
-async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promise<ShardItem[]> {
-  const landings = await fetchJobLandings();
-  return landings
-    .filter((landing) => kinds.includes(landing.kind))
-    .slice(0, SHARD_PAGE_SIZE)
-    .map((landing) => ({
-      url: `${BASE_URL}${landing.path}`,
-      changeFrequency: 'weekly' as ChangeFreq,
-      priority: LANDING_PRIORITY[landing.kind],
-    }));
+async function jobLandingItems(
+  kinds: ReadonlyArray<JobLanding['kind']>,
+  shardIndex = 0,
+): Promise<ShardItem[]> {
+  const items: ShardItem[] = [];
+  const start = shardIndex * SHARD_PAGE_SIZE;
+  for (let offset = start; offset < start + SHARD_PAGE_SIZE; offset += SITEMAP_FEED_PAGE) {
+    const page = await fetchLandingFeed({
+      kinds,
+      offset,
+      limit: Math.min(SITEMAP_FEED_PAGE, start + SHARD_PAGE_SIZE - offset),
+    });
+    if (!page) break;
+    for (const landing of page.landings) {
+      items.push({
+        url: `${BASE_URL}${landing.path}`,
+        changeFrequency: 'weekly',
+        priority: LANDING_PRIORITY[landing.kind],
+      });
+    }
+    if (offset + page.landings.length >= page.total || page.landings.length === 0) break;
+  }
+  return items;
 }
 
 /**
@@ -506,7 +530,19 @@ function landingSlug(name: string): string | null {
     : null;
 }
 
-/** The company pages by city and by industry that are worth a search engine's time. */
+interface CompanyLandingsFeed {
+  cities: Array<{ name: string; count: number }>;
+  industries: Array<{ name: string; count: number }>;
+  /** Districts ("Pune District") and states */
+  regions?: Array<{ name: string; count: number }>;
+  industryPlaces?: Array<{ industry: string; place: string; count: number }>;
+  listingPlaces?: Array<{ slug: string; type: string; place: string; count: number }>;
+}
+
+/**
+ * The company pages worth a search engine's time: by city, district and
+ * state, by industry, and each industry, category and collection in each place.
+ */
 async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
@@ -518,18 +554,31 @@ async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
       next: { revalidate: 600 },
     });
     if (!res.ok) return [];
-    const data: Record<'cities' | 'industries', Array<{ name: string; count: number }>> = (
-      await res.json()
-    )?.data ?? { cities: [], industries: [] };
-    const pages = [
-      ...data.cities.map((page) => ({ ...page, base: '/companies/in' })),
-      ...data.industries.map((page) => ({ ...page, base: '/companies/industry' })),
-    ];
-    return pages.flatMap(({ name, count, base }): ShardItem[] => {
+    const data: CompanyLandingsFeed = (await res.json())?.data ?? { cities: [], industries: [] };
+    const page = (path: string | null, count: number, priority: number): ShardItem[] =>
+      path && landingWorthIndexing(count, null)
+        ? [{ url: `${BASE_URL}${path}`, changeFrequency: 'weekly', priority }]
+        : [];
+    const under = (base: string, name: string) => {
       const slug = landingSlug(name);
-      if (!slug || !landingWorthIndexing(count, null)) return [];
-      return [{ url: `${BASE_URL}${base}/${slug}`, changeFrequency: 'weekly', priority: 0.55 }];
-    });
+      return slug ? `${base}/${slug}` : null;
+    };
+    return [
+      ...[...data.cities, ...(data.regions ?? [])].flatMap(({ name, count }) =>
+        page(under('/companies/in', name), count, 0.55),
+      ),
+      ...data.industries.flatMap(({ name, count }) =>
+        page(under('/companies/industry', name), count, 0.55),
+      ),
+      ...(data.industryPlaces ?? []).flatMap(({ industry, place, count }) => {
+        const base = under('/companies/industry', industry);
+        return page(base && under(`${base}/in`, place), count, 0.5);
+      }),
+      ...(data.listingPlaces ?? []).flatMap(({ slug, type, place, count }) => {
+        const base = curatedSlugToPath(slug, type);
+        return page(base && under(`${base}/in`, place), count, 0.5);
+      }),
+    ];
   } catch {
     return [];
   }
@@ -625,9 +674,10 @@ async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
  * catalogue be unreadable, the curated combinations below, counted here as
  * they always were, so the shard never empties.
  */
-async function fetchCartesianComboItems(): Promise<ShardItem[]> {
-  const fromCatalogue = await jobLandingItems(['role', 'role-city', 'role-experience']);
-  return fromCatalogue.length > 0 ? fromCatalogue : withoutThinLandings(await curatedComboItems());
+async function fetchCartesianComboItems(shardIndex: number): Promise<ShardItem[]> {
+  const fromCatalogue = await jobLandingItems(COMBINATION_KINDS, shardIndex);
+  if (fromCatalogue.length > 0 || shardIndex > 0) return fromCatalogue;
+  return withoutThinLandings(await curatedComboItems());
 }
 
 /**
@@ -908,7 +958,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   if (resolvedId === map.curatedId) {
     const [curated, jobCities, companyLandings] = await Promise.all([
       fetchCuratedSitemapItems(),
-      jobLandingItems(['city']),
+      jobLandingItems(['city', 'district', 'state']),
       fetchCompanyLandingItems(),
     ]);
     const landings = await withoutThinLandings(curated.items);
@@ -938,9 +988,13 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     return items.map(toEntry);
   }
 
-  // Combinations shard: roles, roles in cities, roles by experience.
-  if (resolvedId === map.cartesianShardId) {
-    const items = uniqueByUrl(await fetchCartesianComboItems());
+  // Combination files: roles, roles in places, experience, companies (by
+  // place and by role), 50,000 to a file, biggest first.
+  if (
+    resolvedId >= map.cartesianShardId &&
+    resolvedId < map.cartesianShardId + map.cartesianShardCount
+  ) {
+    const items = uniqueByUrl(await fetchCartesianComboItems(resolvedId - map.cartesianShardId));
     return items.map(toEntry);
   }
 
@@ -959,10 +1013,13 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     return items.map(toEntry);
   }
 
-  // Vendors shard — public vendor profile pages.
+  // Vendors shard — public vendor profile pages, and the places vendors cover.
   if (resolvedId === map.vendorsShardId) {
-    const items = await fetchVendorsShardItems();
-    return items.map(toEntry);
+    const [profiles, places] = await Promise.all([
+      fetchVendorsShardItems(),
+      fetchVendorPlaceItems(),
+    ]);
+    return uniqueByUrl([...profiles, ...places]).map(toEntry);
   }
 
   // Help-articles shard — public help articles under /help/{slug}.
@@ -1019,6 +1076,29 @@ async function fetchVendorsShardItems(): Promise<ShardItem[]> {
     /* ignore — empty shard if backend unavailable */
   }
   return items;
+}
+
+/** The vendor directory's place pages with 5 vendors or more (/vendors/in/{place}). */
+async function fetchVendorPlaceItems(): Promise<ShardItem[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  try {
+    const res = await fetch(`${apiBase}/public/sitemap/vendor-landings`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
+    if (!res.ok) return [];
+    const places: Array<{ name: string; count: number }> = (await res.json())?.data?.places ?? [];
+    return places.flatMap(({ name, count }): ShardItem[] => {
+      const slug = landingSlug(name);
+      if (!slug || !landingWorthIndexing(count, null)) return [];
+      return [{ url: `${BASE_URL}/vendors/in/${slug}`, changeFrequency: 'weekly', priority: 0.5 }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /**

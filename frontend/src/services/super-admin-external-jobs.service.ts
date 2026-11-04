@@ -10,6 +10,9 @@ import type {
   BoardDetail,
   BoardListItem,
   BoardStatus,
+  ConnectRequestItem,
+  ConnectRequestStatus,
+  EmployerConnection,
   BoardUpdate,
   BulkJob,
   BulkOutcome,
@@ -290,6 +293,32 @@ export const xjService = {
     action: BoardActionName,
     extra: { note?: string; until?: string } = {},
   ) => post<BulkOutcome>('/boards/bulk', { ids, action, ...extra }),
+  // ── Connect your ATS: every employer's connections, and Hire Adda's Disconnect ──
+  employerConnections: (f: { companyId?: string } = {}) =>
+    get<{ items: EmployerConnection[]; total: number; counts: Counts; capped: boolean }>(
+      '/connections',
+      f,
+    ),
+  /** Stop syncing a connected board and close its jobs; the employer is emailed the reason. */
+  staffDisconnectBoard: (id: string, reason: string) =>
+    post<{ disconnected: true; closed: number }>(`/connections/boards/${id}/disconnect`, {
+      reason,
+    }),
+  /** The same for a connected feed. */
+  staffDisconnectFeed: (id: string, reason: string) =>
+    post<{ disconnected: true; closed: number }>(`/connections/feeds/${id}/disconnect`, {
+      reason,
+    }),
+  // ── Connect your ATS requests that wait for a reviewer ──
+  connectRequests: (
+    f: PageQuery & { status?: ConnectRequestStatus; q?: string; companyId?: string } = {},
+  ) => get<Paged<ConnectRequestItem> & { statusCounts: Counts }>('/connect-requests', f),
+  /** Apply the connection (refused while another company has the board). */
+  approveConnectRequest: (id: string, note?: string) =>
+    post<{ boardId: string }>(`/connect-requests/${id}/approve`, note ? { note } : {}),
+  /** Decline it; the employer is sent the note. */
+  declineConnectRequest: (id: string, note: string) =>
+    post<{ declined: true }>(`/connect-requests/${id}/decline`, { note }),
   seeds: (
     f: PageQuery & {
       q?: string;

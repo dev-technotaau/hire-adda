@@ -34,6 +34,8 @@ import {
   RECORD_STATE_LABEL,
 } from '@/components/super-admin/external-jobs/ui';
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
+import { EmployerConnectionsPanel } from '@/components/super-admin/external-jobs/EmployerConnectionsPanel';
+import { ConnectRequestsPanel } from '@/components/super-admin/external-jobs/ConnectRequestsPanel';
 import { BOARD_STATUS_LABEL, RECORD_STATES } from '@/components/super-admin/external-jobs/labels';
 import type {
   BrandingLock,
@@ -275,6 +277,25 @@ export default function CompanyPage() {
           </div>
         </Section>
       </div>
+
+      {/* A registered employer's own ATS: what it connected, and what waits for a reviewer */}
+      {c.userId && can(PERM.EXTERNAL_JOBS_BOARDS_VIEW) && (
+        <Section
+          title="Connect your ATS"
+          description="Boards and feeds this employer connected, how each was shown to be theirs, and the asks that wait for a reviewer."
+          actions={
+            <Link href={`${R.XJ_BOARDS}?tab=employer`} className="text-xs hover:underline">
+              All employer connections
+            </Link>
+          }
+        >
+          <EmployerConnectionsPanel companyId={c.id} />
+          <h3 className="mt-6 mb-2 text-sm font-semibold text-[var(--text)]">
+            Connection requests
+          </h3>
+          <ConnectRequestsPanel companyId={c.id} />
+        </Section>
+      )}
 
       <Section
         title="Aliases"

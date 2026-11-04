@@ -16,7 +16,13 @@ import {
   listPublicJobsForSitemap,
   type PublicJobSearchInput,
 } from '../services/public-jobs.service';
-import { getJobLandingCatalogue } from '../services/landing-catalogue.service';
+import {
+  LANDING_KINDS,
+  landingFeed,
+  landingNeighbours,
+  legacyLandings,
+  type LandingKind,
+} from '../services/landing-catalogue.service';
 import {
   searchPublicCompanies,
   getPublicCompanyBySlug,
@@ -25,6 +31,7 @@ import {
   listPublicCompaniesForSitemap,
 } from '../services/public-companies.service';
 import { listCompanyLandings } from '../services/public-stats.service';
+import { listVendorLandings } from '../services/vendor.service';
 import { BadRequestError } from '../exceptions';
 import { isServerRender } from '../utils/server-render';
 import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
@@ -75,6 +82,7 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
     designation: typeof q.designation === 'string' ? q.designation : undefined,
     cities: typeof q.cities === 'string' ? q.cities : undefined,
     location: typeof q.location === 'string' ? q.location : undefined,
+    company: typeof q.company === 'string' ? q.company : undefined,
     experienceMin: toInt(q.experienceMin),
     experienceMax: toInt(q.experienceMax),
     workMode: typeof q.workMode === 'string' ? q.workMode : undefined,
@@ -228,10 +236,29 @@ export const sitemapCompanyLandings = async (req: Request, res: Response, next: 
   }
 };
 
+/** GET /public/sitemap/vendor-landings: the vendor directory's place pages, and what each lists. */
+export const sitemapVendorLandings = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    res.status(200).json({ status: 'success', data: { places: await listVendorLandings() } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Landings per request to the catalogue's feed, as the other sitemap feeds. */
+const LANDING_FEED_PAGE = 2_000;
+
 /**
- * GET /public/sitemap/job-landings: the job landing pages worth indexing (city,
- * role, role in a city, role by experience) with their counts, from the
- * catalogue landing-catalogue.service.ts keeps.
+ * GET /public/sitemap/job-landings: the job landing pages worth indexing,
+ * with their counts, from the catalogue landing-catalogue.service.ts keeps,
+ * biggest first. `kinds` (comma-separated), `plain` (only pages about no
+ * place, and for companies no role), `offset` or `page`, and `limit` (at most
+ * 2,000) page through it; `pagination.total` is the filtered total. Without
+ * any of them: the biggest 5,000, for a frontend that reads the list whole.
  */
 export const sitemapJobLandings = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -239,8 +266,77 @@ export const sitemapJobLandings = async (req: Request, res: Response, next: Next
       res.status(403).json({ status: 'error', message: 'Server renders only' });
       return;
     }
-    const { landings, builtAt } = await getJobLandingCatalogue();
-    res.status(200).json({ status: 'success', data: { landings, builtAt } });
+    const q = req.query as Record<string, unknown>;
+    if (['offset', 'page', 'limit', 'kinds', 'plain'].every((key) => q[key] === undefined)) {
+      res.status(200).json({ status: 'success', data: await legacyLandings() });
+      return;
+    }
+    const limit = Math.min(
+      Math.max(Math.floor(toInt(q.limit) ?? LANDING_FEED_PAGE), 1),
+      LANDING_FEED_PAGE
+    );
+    const offset =
+      q.offset !== undefined
+        ? Math.max(Math.floor(toInt(q.offset) ?? 0), 0)
+        : (Math.max(Math.floor(toInt(q.page) ?? 1), 1) - 1) * limit;
+    const kinds =
+      typeof q.kinds === 'string'
+        ? q.kinds
+            .split(',')
+            .filter((kind): kind is LandingKind => LANDING_KINDS.includes(kind as LandingKind))
+        : undefined;
+    const feed = await landingFeed({
+      kinds,
+      plain: q.plain === '1' || q.plain === 'true',
+      offset,
+      limit,
+    });
+    res.status(200).json({
+      status: 'success',
+      data: {
+        landings: feed.landings,
+        builtAt: feed.builtAt,
+        pagination: { total: feed.total, offset, limit },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /public/sitemap/job-landings/related?path=&role=&city=&years=&company=:
+ * a landing page's neighbours in the catalogue (its related searches), and
+ * whether the page itself is listed (null before the first build).
+ */
+export const sitemapJobLandingsRelated = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    const q = req.query as Record<string, unknown>;
+    const path = typeof q.path === 'string' ? q.path : '';
+    if (!/^\/[a-z0-9/-]{1,300}$/i.test(path)) throw new BadRequestError('A page path is required');
+    const word = (value: unknown) =>
+      typeof value === 'string' && /^[a-z0-9-]{1,120}$/i.test(value)
+        ? value.toLowerCase()
+        : undefined;
+    const years = toInt(q.years);
+    res.status(200).json({
+      status: 'success',
+      data: await landingNeighbours({
+        path: path.toLowerCase(),
+        role: word(q.role),
+        city: word(q.city),
+        company: word(q.company),
+        years: years !== undefined && years >= 0 ? Math.floor(years) : undefined,
+      }),
+    });
   } catch (err) {
     next(err);
   }

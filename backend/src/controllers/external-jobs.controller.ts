@@ -6,6 +6,8 @@ import { assertPermission } from '../middleware/require-permission';
 import * as overview from '../ingest/admin/overview';
 import * as sources from '../ingest/admin/sources';
 import * as boards from '../ingest/admin/boards';
+import * as connectRequests from '../ingest/admin/connect-requests';
+import * as connections from '../ingest/admin/connections';
 import * as schedules from '../ingest/admin/schedules';
 import * as runs from '../ingest/admin/runs';
 import * as warehouse from '../ingest/admin/warehouse';
@@ -228,6 +230,26 @@ export const bulkBoards = wrap(async (req, res) => {
   await assertPermission(req, BOARD_ACTION_PERMISSION[req.body.action]);
   ok(res, await boards.bulkBoards(req.body, actor(req)));
 });
+// ── Connect your ATS: connection requests that wait for a reviewer ──────
+export const listConnectRequests = wrap(async (req, res) =>
+  ok(res, await connectRequests.listConnectRequests(q(req)))
+);
+export const approveConnectRequest = wrap(async (req, res) =>
+  ok(res, await connectRequests.approveRequest(id(req), req.body, actor(req)))
+);
+export const declineConnectRequest = wrap(async (req, res) =>
+  ok(res, await connectRequests.declineRequest(id(req), req.body, actor(req)))
+);
+// ── Connect your ATS: every employer's connections, and Hire Adda's Disconnect ──
+export const listEmployerConnections = wrap(async (req, res) =>
+  ok(res, await connections.listEmployerConnections(q(req)))
+);
+export const staffDisconnectBoard = wrap(async (req, res) =>
+  ok(res, await connections.staffDisconnectBoard(id(req), actor(req), req.body.reason))
+);
+export const staffDisconnectFeed = wrap(async (req, res) =>
+  ok(res, await connections.staffDisconnectFeed(id(req), actor(req), req.body.reason))
+);
 export const listSeeds = wrap(async (req, res) => ok(res, await boards.listSeeds(q(req))));
 export const addSeeds = wrap(async (req, res) =>
   ok(res, await boards.addSeeds(req.body, actor(req)), 201)

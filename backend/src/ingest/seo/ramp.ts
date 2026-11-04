@@ -143,68 +143,143 @@ async function accessToken(): Promise<string | null> {
     }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Google token request failed (${res.status})`);
+  if (!res.ok) {
+    const reason = reasonFrom(await res.text().catch(() => ''));
+    throw new Error(`Google token request failed (${res.status}: ${reason})`);
+  }
   const body = (await res.json()) as { access_token: string; expires_in: number };
   token = { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
   return token.value;
 }
 
-/** Send queued Indexing API notifications within today's quota (hourly). */
-export async function flushGoogleIndexing(): Promise<{ sent: number; left: number }> {
-  if (!indexingAccount() || env.NODE_ENV !== 'production') {
-    return { sent: 0, left: 0 };
+/** What one hourly send did: its log line and the scheduler job's result. */
+export interface GoogleIndexingRun {
+  /** Notices Google accepted */
+  sent: number;
+  /** Notices Google refused for good (a 4xx other than 401, 403 and 429): dropped */
+  rejected: number;
+  /** Notices still queued, for the next hour */
+  left: number;
+}
+
+/** Google's reason for an answer, from its error body, else the body itself. */
+function reasonFrom(text: string): string {
+  try {
+    const body = JSON.parse(text) as {
+      error?: string | { message?: string };
+      error_description?: string;
+    };
+    if (typeof body.error === 'object' && body.error?.message) return body.error.message;
+    if (typeof body.error === 'string') {
+      return body.error_description ? `${body.error}: ${body.error_description}` : body.error;
+    }
+  } catch {
+    /* not JSON: the text itself */
   }
+  return text.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no reason given';
+}
+
+/** Accepted notices named in one run's log line, at most. */
+const LOGGED_NOTICES = 20;
+
+/**
+ * Send queued Indexing API notifications within today's quota (hourly), and
+ * log what happened every hour, sent or not. Only a notice Google accepts
+ * counts as sent. One it refuses for good (a malformed address) is dropped
+ * and logged with Google's reason. When Google can't take more (429), fails
+ * (5xx), refuses the account (401, 403) or can't be reached, that notice
+ * and the rest stay queued for the next hour. Today's quota counts every
+ * notice Google answered.
+ */
+export async function flushGoogleIndexing(): Promise<GoogleIndexingRun> {
+  if (!indexingAccount() || env.NODE_ENV !== 'production') {
+    return { sent: 0, rejected: 0, left: 0 };
+  }
+  const queued = () => redis.scard(GOOGLE_QUEUE).catch(() => 0);
   const quotaKey = `ingest:seo:google-quota:${istDay()}`;
   const used = Number((await redis.get(quotaKey).catch(() => '0')) ?? 0);
   const room = Math.max(0, env.INGEST_INDEXING_DAILY_QUOTA - used);
-  if (room === 0) return { sent: 0, left: await redis.scard(GOOGLE_QUEUE).catch(() => 0) };
+  if (room === 0) {
+    const left = await queued();
+    logger.info(
+      `Google Indexing API: today's ${env.INGEST_INDEXING_DAILY_QUOTA} notices are used; ${left} waiting`,
+      { sent: 0, rejected: 0, left }
+    );
+    return { sent: 0, rejected: 0, left };
+  }
   const items = ((await redis.spop(GOOGLE_QUEUE, room).catch(() => [])) ?? []) as string[];
-  // Whatever was taken off the queue and not sent goes back on it: nothing is lost.
+  // Whatever was taken off the queue and not answered goes back on it: nothing is lost.
   const keep = async (rest: string[]) => {
     if (rest.length) await redis.sadd(GOOGLE_QUEUE, ...rest).catch(() => 0);
   };
-  let sent = 0;
+  const accepted: string[] = [];
+  const rejected: string[] = [];
+  /** Why the run stopped before the end of its batch */
+  let stopped: string | null = null;
+  /** Notices answered so far: the next one to send */
+  let done = 0;
   try {
-    const bearer = await accessToken();
-    if (!bearer) {
+    // Nothing to send: no token asked for either.
+    const bearer = items.length > 0 ? await accessToken() : null;
+    if (items.length > 0 && !bearer) {
       await keep(items);
-      return { sent: 0, left: await redis.scard(GOOGLE_QUEUE).catch(() => 0) };
+      stopped = 'no service account';
     }
-    for (let i = 0; i < items.length; i++) {
-      const [type, url] = items[i].split('|');
+    for (; bearer && done < items.length; done++) {
+      const [type, url] = items[done].split('|');
       const res = await fetch('https://indexing.googleapis.com/v3/urlNotifications:publish', {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ url, type }),
         signal: AbortSignal.timeout(10_000),
       });
-      if (res.status === 429) {
-        // Google's own limit for now: the rest wait for the next hour.
-        await keep(items.slice(i));
+      if (res.ok) {
+        accepted.push(`${type} ${url}`);
+        continue;
+      }
+      const reason = reasonFrom(await res.text().catch(() => ''));
+      if (res.status === 429 || res.status >= 500) {
+        // Google's own limit, or Google failing: this one and the rest wait for the next hour.
+        await keep(items.slice(done));
+        stopped = `Google answered ${res.status}: ${reason}`;
         break;
       }
       if (res.status === 401 || res.status === 403) {
         // Not allowed yet: the rest wait until it is.
-        await keep(items.slice(i));
+        await keep(items.slice(done));
         logger.error(
-          `Google Indexing API refused (${res.status}): make ${indexingAccountEmail()} an owner of the site in Search Console, and turn the Indexing API on in its Google Cloud project`
+          `Google Indexing API refused (${res.status}: ${reason}): make ${indexingAccountEmail()} an owner of the site in Search Console, and turn the Indexing API on in its Google Cloud project`
         );
+        stopped = `refused (${res.status})`;
         break;
       }
-      if (!res.ok) logger.warn(`Google Indexing API ${res.status} for ${url}`);
-      sent++;
+      // Wrong for good (a malformed address, say): dropped, and said why.
+      rejected.push(`${type} ${url} (${res.status}: ${reason})`);
     }
   } catch (err) {
-    logger.warn('Google Indexing API batch failed', {
-      err: err instanceof Error ? err.message : err,
-    });
-    await keep(items.slice(sent));
+    await keep(items.slice(done));
+    stopped = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
-  if (sent) {
-    await redis.incrby(quotaKey, sent).catch(() => 0);
+  const answered = accepted.length + rejected.length;
+  if (answered) {
+    await redis.incrby(quotaKey, answered).catch(() => 0);
     await redis.expire(quotaKey, 2 * 86_400).catch(() => 0);
   }
-  return { sent, left: await redis.scard(GOOGLE_QUEUE).catch(() => 0) };
+  const run: GoogleIndexingRun = {
+    sent: accepted.length,
+    rejected: rejected.length,
+    left: await queued(),
+  };
+  const details = {
+    ...run,
+    ...(accepted.length > 0 ? { accepted: accepted.slice(0, LOGGED_NOTICES) } : {}),
+    ...(rejected.length > 0 ? { rejected } : {}),
+    ...(stopped ? { stopped } : {}),
+  };
+  const line = `Google Indexing API: ${run.sent} sent, ${run.rejected} rejected, ${run.left} waiting`;
+  if (rejected.length > 0 || stopped) logger.warn(line, details);
+  else logger.info(line, details);
+  return run;
 }
 
 // ── Indexing at publish ────────────────────────────────────────────────

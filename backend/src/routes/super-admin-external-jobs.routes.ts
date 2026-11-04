@@ -31,6 +31,12 @@ import {
   seedFilterSchema,
 } from '../ingest/admin/boards';
 import {
+  connectApproveSchema,
+  connectDeclineSchema,
+  connectRequestFilterSchema,
+} from '../ingest/admin/connect-requests';
+import { connectionFilterSchema, staffDisconnectSchema } from '../ingest/admin/connections';
+import {
   operationUpdateSchema,
   scheduleFilterSchema,
   scheduledRunCreateSchema,
@@ -391,6 +397,48 @@ router.post(
   validate({ ...idParams, body: boardActionSchema }),
   audit('JOB_BOARD_ACTION', 'JobSourceBoard'),
   ctrl.boardAction
+);
+// Connect your ATS requests that wait for a reviewer (ingest/connect-ownership.ts)
+router.get(
+  '/connect-requests',
+  P('boards.view'),
+  validate({ query: connectRequestFilterSchema }),
+  ctrl.listConnectRequests
+);
+router.post(
+  '/connect-requests/:id/approve',
+  P('boards.approve'),
+  validate({ ...idParams, body: connectApproveSchema }),
+  audit('ATS_CONNECT_REQUEST_APPROVE', 'AtsConnectRequest'),
+  ctrl.approveConnectRequest
+);
+router.post(
+  '/connect-requests/:id/decline',
+  P('boards.approve'),
+  validate({ ...idParams, body: connectDeclineSchema }),
+  audit('ATS_CONNECT_REQUEST_DECLINE', 'AtsConnectRequest'),
+  ctrl.declineConnectRequest
+);
+// Every employer's ATS connections, and Hire Adda's Disconnect (ingest/admin/connections.ts)
+router.get(
+  '/connections',
+  P('boards.view'),
+  validate({ query: connectionFilterSchema }),
+  ctrl.listEmployerConnections
+);
+router.post(
+  '/connections/boards/:id/disconnect',
+  P('boards.approve'),
+  validate({ ...idParams, body: staffDisconnectSchema }),
+  audit('ATS_CONNECTION_DISCONNECT', 'JobSourceBoard'),
+  ctrl.staffDisconnectBoard
+);
+router.post(
+  '/connections/feeds/:id/disconnect',
+  P('boards.approve'),
+  validate({ ...idParams, body: staffDisconnectSchema }),
+  audit('ATS_CONNECTION_DISCONNECT', 'JobSource'),
+  ctrl.staffDisconnectFeed
 );
 router.get(
   '/discovery/seeds',

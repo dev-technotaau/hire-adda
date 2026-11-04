@@ -89,6 +89,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'reconsider', pattern: '*/5 * * * *' },
   // Once after the board key rules change (BOARD_KEY_RULES_VERSION): malformed boards merged, renamed or rejected
   { name: 'repair-board-keys', pattern: '*/5 * * * *' },
+  // Connect your ATS: read a waiting company's own website for its board (connect-ownership.ts)
+  { name: 'connect-checks', pattern: '*/2 * * * *' },
 ];
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
@@ -187,6 +189,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'repair-board-keys': {
       const { repairBoardKeys } = await import('./discovery/repair-board-keys');
       return repairBoardKeys();
+    }
+    case 'connect-checks': {
+      const { runConnectChecks } = await import('./connect-ownership');
+      return runConnectChecks();
     }
     case 'dead-link-sample':
       return sampleDeadLinks();

@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { jobSlugTag } from '@/lib/cache-tags';
 import { htmlToText } from '@/lib/html-text';
-import { serverRenderHeaders } from '@/lib/server-api';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
 import PublicJobDetailView from '@/components/job-search/PublicJobDetailView';
@@ -27,12 +26,20 @@ import {
   presetFromSlug,
   defaultHeroFromSlug,
   curatedSlugCandidates,
-  displayName,
+  indiaRedirect,
+  placeLevel,
+  placeName,
   type JobSearchSlugMatch,
 } from '@/lib/job-slug-resolver';
 import { curatedHref } from '@/lib/curated-href';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import { fetchJobLandings, relatedLandings } from '@/lib/job-landings';
+import {
+  fetchRelatedLandings,
+  listedOrUnknown,
+  pageFacts,
+  relatedLandings,
+} from '@/lib/job-landings';
+import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
 import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
@@ -73,72 +80,6 @@ function jobIndexable(external: ExternalJobInfo | null | undefined): boolean {
   return !external || external.seoMode !== 'NOINDEX';
 }
 
-interface PublicJobListItem {
-  id: string;
-  slug?: string | null;
-  title: string;
-  company?: { companyName?: string | null } | null;
-  /** NOINDEX: an external job search engines may not index yet */
-  seoMode?: string | null;
-}
-
-async function fetchTopJobsForPreset(
-  preset: Record<string, string>,
-  limit = 10,
-): Promise<PublicJobListItem[]> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
-  const qs = new URLSearchParams({ limit: String(limit), page: '1', ...preset });
-  try {
-    // A server render: not held to the guest cap (lib/server-api.ts).
-    const res = await fetch(`${apiBase}/public/jobs?${qs.toString()}`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return [];
-    const body = await res.json();
-    return (body?.data?.items ?? []) as PublicJobListItem[];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * The preset's job count, or null when it couldn't be read. `landingCounts`
- * counts external jobs only where their source allows landing counts: the
- * number that decides whether the page is thin (and noindex).
- */
-async function fetchTotalForPreset(
-  preset: Record<string, string>,
-  surface?: 'landingCounts',
-): Promise<number | null> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
-  const qs = new URLSearchParams({
-    limit: '1',
-    page: '1',
-    ...preset,
-    ...(surface ? { surface } : {}),
-  });
-  try {
-    // The real total: a guest's is capped at 30 (lib/server-api.ts).
-    const res = await fetch(`${apiBase}/public/jobs?${qs.toString()}`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    const total = Number(body?.data?.pagination?.total);
-    return Number.isFinite(total) ? total : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The curated listing behind a landing page, when it has one. */
 async function curatedListingFor(match: JobSearchSlugMatch): Promise<CuratedListing | null> {
   for (const slug of curatedSlugCandidates(match)) {
@@ -168,6 +109,14 @@ function landingCanonical(
   row: CuratedListing | null,
 ): string {
   if (match.kind === 'role-city') return `/jobs/${match.role}-jobs-in-${match.city}`;
+  const at = (city?: string) => (city ? `-in-${city}` : '');
+  if (match.kind === 'role-experience') {
+    return `/jobs/${match.role}-jobs-for-${match.experienceYears}-years-experience${at(match.city)}`;
+  }
+  if (match.kind === 'experience') {
+    return `/jobs/jobs-for-${match.experienceYears}-years-experience${at(match.city)}`;
+  }
+  if (match.kind === 'district' || match.kind === 'state') return `/jobs/in/${match.city}`;
   if (row) {
     const named = row.filterPreset?.canonical;
     return typeof named === 'string' ? named : curatedHref(row);
@@ -186,6 +135,9 @@ export async function generateMetadata({
   const sp = await searchParams;
   const segments = slug ?? [];
   const match = parseJobSearchSlug(segments);
+  // "...in India" is the page without a place (the page redirects there).
+  const india = indiaRedirect(match);
+  if (india) return buildMetadata({ title: 'Jobs in India', url: india });
 
   if (match.kind === 'detail') {
     const data = await fetchJobBySlug(match.fullSlug);
@@ -220,10 +172,12 @@ export async function generateMetadata({
   // adjacent pages so Bing/Yandex/screen-readers can navigate.
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
   const preset = presetFromSlug(match);
-  const [total, landingTotal, everyJob] = await Promise.all([
+  const wide = widePlace(match);
+  const [total, landingTotal, everyJob, neighbours] = await Promise.all([
     fetchTotalForPreset(preset),
     fetchTotalForPreset(preset, 'landingCounts'),
     fetchTotalForPreset({}, 'landingCounts'),
+    wide ? fetchRelatedLandings(canonical, pageFacts(match)) : Promise.resolve(null),
   ]);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prev =
@@ -236,9 +190,28 @@ export async function generateMetadata({
     url: canonical,
     pagination: { prev, next },
     // Thin landings, and ones listing nearly every job (the main list under
-    // another name), stay out of the index and the sitemap (task 1.20).
-    noindex: !landingWorthIndexing(landingTotal, everyJob),
+    // another name), stay out of the index and the sitemap (task 1.20). A
+    // district's or a state's page must also show more than the biggest place
+    // in it, which the catalogue decides.
+    noindex:
+      !landingWorthIndexing(landingTotal, everyJob) ||
+      (wide && !listedOrUnknown(neighbours?.listed ?? null)),
   });
+}
+
+/** A page about a district or a state (alone or with a role or experience). */
+function widePlace(match: JobSearchSlugMatch): boolean {
+  switch (match.kind) {
+    case 'district':
+    case 'state':
+      return true;
+    case 'role-city':
+    case 'role-experience':
+    case 'experience':
+      return match.city ? placeLevel(match.city) !== 'city' : false;
+    default:
+      return false;
+  }
 }
 
 export default async function JobsCatchAllPage({
@@ -257,6 +230,9 @@ export default async function JobsCatchAllPage({
   if (match.kind === 'unknown' && segments.length === 0) {
     notFound();
   }
+  // India is every job: "...in India" is the page without a place.
+  const india = indiaRedirect(match);
+  if (india) permanentRedirect(india);
 
   // Job detail page — slug ends in 8-char shortid.
   if (match.kind === 'detail') {
@@ -316,14 +292,14 @@ export default async function JobsCatchAllPage({
 
   // Concurrent fetch — top 10 results for ItemList JSON-LD + total
   // count for pagination prev/next link tags.
-  const [topJobs, faqs, total, landings] = await Promise.all([
+  const [topJobs, faqs, total, neighbours] = await Promise.all([
     fetchTopJobsForPreset(preset, 10),
     Promise.resolve(getPublicJobsFaqs('en', 6)),
     fetchTotalForPreset(preset),
-    fetchJobLandings(),
+    fetchRelatedLandings(canonical, pageFacts(match)),
   ]);
   // The same role in other cities, other roles here: only pages worth indexing.
-  const related = relatedLandings(match, landings, canonical);
+  const related = relatedLandings(match, neighbours.landings, canonical);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prevHref =
     pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
@@ -339,7 +315,9 @@ export default async function JobsCatchAllPage({
     match.kind === 'qualification' ||
     match.kind === 'collection' ||
     match.kind === 'curated' ||
-    match.kind === 'city';
+    match.kind === 'city' ||
+    match.kind === 'district' ||
+    match.kind === 'state';
 
   const pageSchemaInput = {
     url: canonical,
@@ -468,9 +446,15 @@ function composeSeoIntro(match: JobSearchSlugMatch, heading: string): string {
     case 'role-city':
       return `Browse the latest ${heading} on Hire Adda, with salary ranges in Indian rupees. Filter by experience, work mode, salary and shift to find your match, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'role-experience':
-      return `Looking for ${heading}? Hire Adda lists openings across India that match your seniority. Filter by location, salary and work mode, save the search, and get alerts when new openings arrive. Free for candidates.`;
+      return `Looking for ${heading}? Hire Adda lists openings ${match.city ? `in ${placeName(match.city)}` : 'across India'} that match your seniority. Filter by salary, work mode and shift, save the search, and get alerts when new openings arrive. Free for candidates.`;
+    case 'experience':
+      return `Browse ${heading} on Hire Adda: openings ${match.city ? `in ${placeName(match.city)}` : 'across India'} for people with this much experience, across IT, sales, finance, operations and more. Filter by salary and work mode, save jobs, and set alerts for new openings. Free for candidates.`;
     case 'city':
       return `Find the latest ${heading} on Hire Adda, across IT, sales, marketing, finance, healthcare, manufacturing and more. Filter by experience, salary and work mode, save jobs, and get email alerts for new openings. Free for candidates.`;
+    case 'district':
+      return `Find the latest ${heading} on Hire Adda, in every town of the district, across IT, sales, manufacturing, finance and more. Filter by experience, salary and work mode, save jobs, and get email alerts for new openings. Free for candidates.`;
+    case 'state':
+      return `Find the latest ${heading} on Hire Adda, in every city and town of the state, across IT, sales, manufacturing, finance, healthcare and more. Filter by city, experience and salary, save jobs, and get email alerts for new openings. Free for candidates.`;
     case 'role':
       return `Looking for ${heading}? Hire Adda lists these openings across India, from freshers to senior leadership. Filter by city, experience and salary to narrow the results, save the jobs you like, and set alerts for new openings. Free for candidates.`;
     case 'curated':

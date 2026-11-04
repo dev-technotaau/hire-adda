@@ -32,7 +32,9 @@ const STATUS: Record<
   { label: string; variant: 'success' | 'warning' | 'neutral' | 'error' | 'info' }
 > = {
   syncing: { label: 'Syncing', variant: 'success' },
+  checking: { label: 'Checking your website', variant: 'info' },
   'awaiting review': { label: 'Awaiting review', variant: 'warning' },
+  declined: { label: 'Declined', variant: 'error' },
   disconnected: { label: 'Disconnected', variant: 'neutral' },
   opted_out: { label: 'Opted out', variant: 'neutral' },
   dead: { label: 'Board not found', variant: 'error' },
@@ -83,12 +85,27 @@ export default function AtsConnectionsPage() {
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['employer', 'ats-connections'] });
-      showToast.success(
-        'Connected',
-        res.type === 'feed'
-          ? 'We’re checking your feed. Its jobs appear once our team has looked at the first sync.'
-          : 'We’re syncing your open jobs. They appear on your company page once they’re checked.',
-      );
+      if (res.type === 'feed') {
+        showToast.success(
+          'Connected',
+          'We’re checking your feed. Its jobs appear once our team has looked at the first sync.',
+        );
+      } else if (res.status === 'syncing') {
+        showToast.success(
+          'Connected',
+          'We’re syncing your open jobs. They appear on your company page once they’re checked.',
+        );
+      } else if (res.status === 'checking') {
+        showToast.success(
+          'Request received',
+          'We’re looking for a link to this board on your company’s website. If we find it, it connects in a few minutes; if not, our team reviews it.',
+        );
+      } else {
+        showToast.success(
+          'Request received',
+          'Our team checks that this board is your company’s before syncing it. We’ll email you when it’s decided.',
+        );
+      }
       setValue('');
       setApiKey('');
       setTokenUrl('');
@@ -103,6 +120,10 @@ export default function AtsConnectionsPage() {
     mutationFn: (id: string) => externalJobsService.disconnectAts(id),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['employer', 'ats-connections'] });
+      if (res.withdrawn) {
+        showToast.success('Request removed');
+        return;
+      }
       showToast.success(
         'Disconnected',
         res.closed > 0
@@ -149,6 +170,19 @@ export default function AtsConnectionsPage() {
   };
 
   const onDisconnect = async (c: AtsConnection) => {
+    if (c.type === 'request') {
+      const ok = await confirmDialog({
+        title: c.status === 'declined' ? 'Remove this request?' : 'Withdraw this request?',
+        message:
+          c.status === 'declined'
+            ? 'It disappears from your list. You can ask again later.'
+            : 'Our team stops looking at it. You can ask again later.',
+        confirmLabel: c.status === 'declined' ? 'Remove' : 'Withdraw',
+        variant: 'danger',
+      });
+      if (ok) disconnect.mutate(c.id);
+      return;
+    }
     const ok = await confirmDialog({
       title: `Disconnect ${c.ats}?`,
       message:
@@ -176,6 +210,13 @@ export default function AtsConnectionsPage() {
             <Link href="/employers/feeds" className="text-primary hover:underline">
               Other ways to send jobs
             </Link>
+          </p>
+          <p className="mt-2 max-w-3xl text-xs text-[var(--text-muted)]">
+            We check a board is your company&apos;s before syncing it: it connects at once when its
+            jobs or careers page are on your company&apos;s own domain, one where someone on your
+            team has a verified work email (or when your website links to it, which we check in a
+            few minutes). Otherwise our team reviews it, usually within a working day. A board
+            listed under another company, or one that opted out, isn&apos;t connected from here.
           </p>
         </div>
 
@@ -230,18 +271,35 @@ export default function AtsConnectionsPage() {
                           <p className="mt-0.5 truncate font-mono text-xs text-[var(--text-muted)]">
                             {c.value}
                           </p>
-                          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-                            <span className="inline-flex items-center gap-1">
-                              <Briefcase className="h-3.5 w-3.5" /> {c.liveJobs} live{' '}
-                              {c.liveJobs === 1 ? 'job' : 'jobs'}
-                            </span>
-                            {c.lastSyncAt && (
-                              <span>Last synced {formatRelativeDate(c.lastSyncAt)}</span>
-                            )}
-                            {c.connectedAt && (
-                              <span>Connected {formatRelativeDate(c.connectedAt)}</span>
-                            )}
-                          </p>
+                          {c.type === 'request' ? (
+                            <>
+                              {c.connectedAt && (
+                                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                                  Asked {formatRelativeDate(c.connectedAt)}
+                                </p>
+                              )}
+                              {c.note && (
+                                <p
+                                  className={`mt-1 text-xs ${c.status === 'declined' ? 'text-error' : 'text-[var(--text-muted)]'}`}
+                                >
+                                  {c.status === 'declined' ? `Our team's note: ${c.note}` : c.note}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+                              <span className="inline-flex items-center gap-1">
+                                <Briefcase className="h-3.5 w-3.5" /> {c.liveJobs} live{' '}
+                                {c.liveJobs === 1 ? 'job' : 'jobs'}
+                              </span>
+                              {c.lastSyncAt && (
+                                <span>Last synced {formatRelativeDate(c.lastSyncAt)}</span>
+                              )}
+                              {c.connectedAt && (
+                                <span>Connected {formatRelativeDate(c.connectedAt)}</span>
+                              )}
+                            </p>
+                          )}
                           {c.lastError && c.status !== 'disconnected' && (
                             <p className="text-error mt-1 text-xs">
                               Last sync failed: {c.lastError}
@@ -260,7 +318,12 @@ export default function AtsConnectionsPage() {
                             onClick={() => onDisconnect(c)}
                             isLoading={disconnect.isPending && disconnect.variables === c.id}
                           >
-                            <Unplug className="mr-1 h-3.5 w-3.5" /> Disconnect
+                            <Unplug className="mr-1 h-3.5 w-3.5" />{' '}
+                            {c.type !== 'request'
+                              ? 'Disconnect'
+                              : c.status === 'declined'
+                                ? 'Remove'
+                                : 'Withdraw'}
                           </Button>
                         )}
                       </li>
