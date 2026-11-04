@@ -4,6 +4,14 @@ jest.mock('../../../config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+// The real sanitiser loads jsdom, which needs an ES module Jest can't load
+// (@exodus/bytes). These tests are about places, so the HTML comes back as it
+// went in; for the plain <p> markup used here DOMPurify returns the same.
+jest.mock('isomorphic-dompurify', () => ({
+  __esModule: true,
+  default: { sanitize: (dirty: string) => dirty },
+  clearWindow: () => undefined,
+}));
 
 import type { SourcePolicy } from '../../policy/source-policy';
 import type { ConnectorCapabilities, RawJob, RawJobFields } from '../../types';

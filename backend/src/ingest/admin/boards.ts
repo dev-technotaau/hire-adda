@@ -13,6 +13,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { connectorFor, usesBoards } from '../connectors/registry';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
+import { boardKeyProblem } from '../discovery/board-key';
 import { upsertDiscoveredBoard } from '../discovery/discover';
 import { normaliseSeedWebsite } from '../discovery/seed-website';
 import { approveBoard, pauseBoard, rejectBoard, resumeBoard } from '../notices/boards';
@@ -260,6 +261,11 @@ export async function createBoard(input: z.infer<typeof boardCreateSchema>, acto
   }
   const careersSite = source.kind === JobSourceKind.JSONLD;
   const boardKey = careersSite ? careersSiteKey(input.boardKey) : input.boardKey;
+  // Said here: discovery's own check would only answer "skipped".
+  const problem = careersSite ? null : boardKeyProblem(boardKey);
+  if (problem) {
+    throw new AppError(`That board key can't be used: ${problem}`, 400, 'BOARD_KEY_INVALID');
+  }
   const outcome = await upsertDiscoveredBoard(source.id, {
     boardKey,
     displayName: input.displayName ?? null,

@@ -10008,6 +10008,19 @@ A word-for-word repeat (`DedupeMatch.identical`) makes its cluster `AUTO_RESOLVE
 
 `reconsider`'s `duplicates` step (`DEDUPE_RULES_VERSION`) dissolves every `NEEDS_REVIEW` cluster, clears its members' `clusterId`, and marks its `DUPLICATE` members `reprocess`, so each is decided again at its next sighting. Reviewed clusters and exact ones are left as they are.
 
+**Board keys** (4 Nov 2026). Before a board is filed, its key is checked by `boardKeyProblem` (`discovery/board-key.ts`). A key is never filed if it has either:
+
+- a leftover of the page it was read from: `&`, `&quot;`, quotes, a script's `${…}`, a space or an undecoded `%xx`;
+- an empty part (`host|`, `tenant|wd3|`).
+
+The check applies in `upsertDiscoveredBoard` (discovery and the census import), admin's Add board (400 `BOARD_KEY_INVALID`) and Connect your ATS (400 `ATS_CONNECT_VALUE`). `detectAtsReference` names no board for such a link, or for one without a site. `atsUrlsInText` decodes every HTML entity in the links a page writes into its scripts and JSON. The scanners used to decode only `&amp;`, which filed JPMorgan's `…|CX_1001&` from `CX_1001&#x2F;job…`. That board read the same jobs as `…|CX_1001` but built broken links, so every run of either board was held and the staleness fuse hid the jobs.
+
+Housekeeping's `repair-board-keys` (`discovery/repair-board-keys.ts`) runs once per `BOARD_KEY_RULES_VERSION` and repairs the boards filed before the check:
+
+- **The right key belongs to another board:** the malformed board merges into it. Its records move, the held runs the two left are ignored, its queued runs stop, and it is rejected.
+- **No board has the right key:** the board is renamed to it.
+- **Nothing usable is left:** the board is rejected.
+
 `backend/src/services/curated.service.ts` caches every public read in Redis for **300 seconds**, under `curated:slug:{slug}` for single reads and `curated:{type}:{f|a}-{limit}` for type listings, because a listing page can trigger hundreds of these.
 
 | Public endpoint                        | Cache                                                            | Returns                                                                                                                      |

@@ -11,8 +11,12 @@
  *
  * `detectAtsReference` maps one URL to an ATS and board key; `detectJobBoard`
  * flags links to job boards (Naukri, LinkedIn…) that are never a source
- * (rule L2) but say something about how the employer hires.
+ * (rule L2) but say something about how the employer hires. `atsUrlsInText`
+ * finds the ATS links a page writes into its scripts and JSON.
  */
+
+import { decodeEntities } from '../pipeline/text';
+import { boardKeyProblem } from './board-key';
 
 export type AtsKind =
   | 'WORKABLE'
@@ -116,14 +120,18 @@ function parse(raw: string): URL | undefined {
   }
 }
 
-/** The ATS board a URL points at, or undefined when it is not an ATS link. */
+/**
+ * The ATS board a URL points at, or undefined when it is not an ATS link, or
+ * names no usable board (discovery/board-key: a leftover of the page's markup
+ * or template in the name, or a part missing).
+ */
 export function detectAtsReference(raw: string): AtsReference | undefined {
   const url = parse(raw.trim());
   if (!url) return undefined;
   const host = url.hostname.toLowerCase();
   const path = url.pathname;
   const ref = (ats: AtsKind, board: string | undefined): AtsReference | undefined =>
-    board ? { ats, board, url: url.toString() } : undefined;
+    board && !boardKeyProblem(board) ? { ats, board, url: url.toString() } : undefined;
 
   // Lever: jobs.lever.co/{site}, jobs.eu.lever.co/{site}, api.lever.co/v0/postings/{site}
   if (host === 'jobs.lever.co' || host === 'jobs.eu.lever.co') {
@@ -173,13 +181,14 @@ export function detectAtsReference(raw: string): AtsReference | undefined {
   if (wd) {
     const segs = path.split('/').filter(Boolean);
     const site = segs.find((s) => !WORKDAY_LOCALE.test(s) && s !== 'recruiting');
-    return ref('WORKDAY', `${wd[1]}|${wd[2]}|${site ?? ''}`);
+    // No site, no board: `tenant|wd3|` reads nothing.
+    return ref('WORKDAY', site ? `${wd[1]}|${wd[2]}|${site}` : undefined);
   }
 
   // Oracle Recruiting Cloud: {pod}.fa.{region}.oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}
   if (host.endsWith('.oraclecloud.com') && /\/hcmUI\/CandidateExperience\//i.test(path)) {
     const site = path.match(/\/sites\/([^/?#]+)/)?.[1];
-    return ref('ORACLE_RECRUITING', `${host}|${site ?? ''}`);
+    return ref('ORACLE_RECRUITING', site ? `${host}|${site}` : undefined);
   }
 
   const sub = (suffix: string) => subdomainOf(host, suffix);
@@ -211,6 +220,27 @@ export function detectAtsReference(raw: string): AtsReference | undefined {
   if (host === 'jobs.jobvite.com') return ref('JOBVITE', firstSegment(path)?.toLowerCase());
 
   return undefined;
+}
+
+/** URLs that look like ATS links, as a page's text has them (scripts, JSON). */
+const ATS_URL_IN_TEXT =
+  /https?:\/\/(?:[a-z0-9-]+\.)*(?:lever\.co|greenhouse\.io|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|personio\.(?:de|com)|breezy\.hr|bamboohr\.com|teamtailor\.com|recruitee\.com|applytojob\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|jobs2web\.com|taleo\.net|zohorecruit\.(?:com|in)|darwinbox\.(?:in|com)|keka\.com|freshteam\.com|jobvite\.com)[^\s"'<>\\)]*/gi;
+
+/**
+ * The ATS links a page writes into its text (inline scripts, JSON), decoded.
+ * The text has them HTML-encoded (`&#x2F;`, `&quot;`, `&amp;`); decoding only
+ * `&amp;` once filed `jpmc.fa.oraclecloud.com|CX_1001&` from
+ * `…/sites/CX_1001&#x2F;job…` (the `#` reads as the start of a fragment) and
+ * `Grubhub_Careers&quot;,` from a JSON string. A link ends where the decoded
+ * text has a quote, a space or markup.
+ */
+export function atsUrlsInText(html: string): string[] {
+  const urls: string[] = [];
+  for (const match of html.match(ATS_URL_IN_TEXT) ?? []) {
+    const url = decodeEntities(match).split(/[\s"'<>\\]/)[0];
+    if (url) urls.push(url);
+  }
+  return urls;
 }
 
 /** Job boards whose links show up on careers pages; never sources (rule L2). */

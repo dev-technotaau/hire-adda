@@ -2,7 +2,12 @@
  * ATS fingerprints (ingest/discovery/ats-fingerprints.ts): reading the ATS
  * and board name from a careers link, the basis of board discovery.
  */
-import { atsReferenceKey, detectAtsReference, detectJobBoard } from '../ats-fingerprints';
+import {
+  atsReferenceKey,
+  atsUrlsInText,
+  detectAtsReference,
+  detectJobBoard,
+} from '../ats-fingerprints';
 
 describe('detectAtsReference', () => {
   it.each([
@@ -48,6 +53,51 @@ describe('detectAtsReference', () => {
     expect(detectAtsReference('https://www.workable.com/pricing')).toBeUndefined();
     expect(detectAtsReference('https://example.com/careers')).toBeUndefined();
     expect(detectAtsReference('javascript:void(0)')).toBeUndefined();
+  });
+
+  it('names no board from a leftover of the page or a script', () => {
+    // An undecoded entity: the `#` of `&#x2F;` starts the fragment, leaving `CX_1001&`
+    expect(
+      detectAtsReference(
+        'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001&#x2F;job'
+      )
+    ).toBeUndefined();
+    expect(detectAtsReference('https://jobs.lever.co/${options.accountname}')).toBeUndefined();
+    expect(
+      detectAtsReference('https://careers.smartrecruiters.com/${CONFIG.company}')
+    ).toBeUndefined();
+  });
+
+  it('names no board from a link without a site', () => {
+    expect(
+      detectAtsReference('https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/')
+    ).toBeUndefined();
+    expect(detectAtsReference('https://repsol.wd3.myworkdayjobs.com/en-US/')).toBeUndefined();
+  });
+});
+
+describe('atsUrlsInText', () => {
+  it('decodes the links a page writes into its scripts and JSON', () => {
+    const html = [
+      '<script>var jobs = "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001&#x2F;job&#x2F;210802844";</script>',
+      '<div data-config="{&quot;url&quot;:&quot;https://wonder.wd1.myworkdayjobs.com/Grubhub_Careers&quot;,&quot;intendedAudience&quot;:1}"></div>',
+      '<script>embed("https://boards.greenhouse.io/embed/job_board?for=acme&amp;b=https://acme.com")</script>',
+    ].join('\n');
+    const urls = atsUrlsInText(html);
+    expect(urls).toEqual([
+      'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210802844',
+      'https://wonder.wd1.myworkdayjobs.com/Grubhub_Careers',
+      'https://boards.greenhouse.io/embed/job_board?for=acme&b=https://acme.com',
+    ]);
+    expect(urls.map((url) => detectAtsReference(url)?.board)).toEqual([
+      'jpmc.fa.oraclecloud.com|CX_1001',
+      'wonder|wd1|Grubhub_Careers',
+      'acme',
+    ]);
+  });
+
+  it('finds nothing in a page without ATS links', () => {
+    expect(atsUrlsInText('<a href="https://example.com/careers">Careers</a>')).toEqual([]);
   });
 });
 

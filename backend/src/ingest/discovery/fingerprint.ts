@@ -3,6 +3,7 @@ import { getDomain } from 'tldts';
 import type { IngestHttpClient } from '../http/client';
 import {
   atsReferenceKey,
+  atsUrlsInText,
   detectAtsReference,
   detectJobBoard,
   type AtsReference,
@@ -34,8 +35,6 @@ const CAREERS_TEXT =
 const CAREERS_PATH = /(career|jobs?\b|join-?us|work-?with-?us|vacanc|opening|hiring|opportunit)/i;
 const OPENINGS_TEXT =
   /\b(open (positions|roles|jobs)|current (openings|vacancies)|view (all )?(jobs|openings|positions)|see (all )?(jobs|openings|positions)|search jobs|job search|all jobs|explore (jobs|roles|opportunities)|apply now)\b/i;
-const ATS_URL_IN_TEXT =
-  /https?:\/\/(?:[a-z0-9-]+\.)*(?:lever\.co|greenhouse\.io|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|personio\.(?:de|com)|breezy\.hr|bamboohr\.com|teamtailor\.com|recruitee\.com|applytojob\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|jobs2web\.com|taleo\.net|zohorecruit\.(?:com|in)|darwinbox\.(?:in|com)|keka\.com|freshteam\.com|jobvite\.com)[^\s"'<>\\)]*/gi;
 const MAX_FETCHES = 4;
 
 interface PageScan {
@@ -62,7 +61,8 @@ function scanPage(html: string, pageUrl: string, siteDomain: string | null): Pag
   );
   $('iframe[src], script[src], frame[src]').each((_, el) => addUrl($(el).attr('src')));
   $('link[href], form[action]').each((_, el) => addUrl($(el).attr('href') ?? $(el).attr('action')));
-  for (const m of html.match(ATS_URL_IN_TEXT) ?? []) addUrl(m.replace(/&amp;/g, '&'));
+  // Attributes come decoded; links in scripts and JSON are decoded here.
+  for (const url of atsUrlsInText(html)) addUrl(url);
 
   const refs = new Map<string, AtsReference>();
   const boards = new Set<string>();

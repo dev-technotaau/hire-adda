@@ -10,6 +10,7 @@ import type { BoardRef, RawJob } from '../types';
 import { isIndiaJob } from '../geo/india-location';
 import { loadBlocklist } from '../pipeline/blocklist';
 import type { AtsKind } from './ats-fingerprints';
+import { boardKeyProblem } from './board-key';
 import { careersSiteSource, findCareersSite, type CareersSiteFinding } from './careers-site';
 import { fingerprintWebsite } from './fingerprint';
 import { slugVariants } from './names';
@@ -148,6 +149,18 @@ export async function upsertDiscoveredBoard(
   sourceId: string,
   ref: BoardRef
 ): Promise<'created' | 'updated' | 'skipped'> {
+  // A key with a leftover of a page in it (`CX_1001&`) or a part missing reads
+  // broken links, or nothing (discovery/board-key): it is never filed.
+  const problem = boardKeyProblem(ref.boardKey);
+  if (problem) {
+    logger.warn('A board with a malformed key was not filed', {
+      sourceId,
+      boardKey: ref.boardKey.slice(0, 120),
+      problem,
+      via: ref.discoveredVia,
+    });
+    return 'skipped';
+  }
   const existing = await prisma.jobSourceBoard.findUnique({
     where: { sourceId_boardKey: { sourceId, boardKey: ref.boardKey } },
     select: { id: true, status: true, config: true },

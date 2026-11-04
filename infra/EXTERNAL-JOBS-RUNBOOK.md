@@ -147,11 +147,21 @@ What stays limited: external jobs rank below native ones (weight 0.6, native boo
 Boards are found three ways, and every one lands in Boards → To review for a super-admin to approve (**Approve all** approves every board there that matches the filters, 100 at a time):
 
 - **The census list**: 6,415 employers the census gathered (Wikipedia's lists of Indian companies, NSE listings), imported by the worker on its first start with origin `census` (`backend/src/data/census-seeds.json`). Employers already on record, by domain or name, are skipped.
-- **The census's boards**: the 564 boards the census found on ATSs the engine reads, filed once by the worker as candidates (Found via → Census, with the census's job and India counts; `backend/src/data/census-boards.json`). They are the boards an employer's own careers page links to (414), Workable employers (78) and the name guesses that held India jobs (72). A guess whose company name differs from the seed's comes without a website, so set its notice contact before approving it. 262 of them had India jobs (4,371 in all): sort To review by India jobs.
+- **The census's boards**: the 563 boards the census found on ATSs the engine reads, filed once by the worker as candidates (Found via → Census, with the census's job and India counts; `backend/src/data/census-boards.json`). They are the boards an employer's own careers page links to (413), Workable employers (78) and the name guesses that held India jobs (72). A 564th, JPMorgan's malformed `jpmc.fa.oraclecloud.com|CX_1001&`, was taken out on 4 Nov 2026 (see below). A guess whose company name differs from the seed's comes without a website, so set its notice contact before approving it. 262 of them had India jobs (4,371 in all): sort To review by India jobs.
 - **Discovery on its own**: the Workable feed and name probes (source runs), and website checks of every seed: hourly, Settings → **Website checks a day** (1,200 by default: 50 an hour, four sites at a time). All of it needs the code master on and the engine `RUNNING`.
 - **By hand**: Boards → Discovery seeds → **Add employers**, one per line (`name, website`), up to 5,000 at a time (origin `admin`).
 
 To go through the census list and its boards again (only those not on record are added): `kubectl -n hire-adda exec deploy/ingest-worker -- node dist/scripts/import-census-seeds.js --force`.
+
+**Board keys are checked before a board is filed** (`backend/src/ingest/discovery/board-key.ts`):
+
+- A key with a leftover of the page it was read from (`&`, `&quot;`, quotes, a script's `${…}`) or a missing part (`host|`, `tenant|wd3|`) is never filed. That holds for discovery, the census import, Add board and Connect your ATS.
+- The scanners decode every HTML entity in the links they find in a page's scripts and JSON (`atsUrlsInText`). Until 4 Nov 2026 they decoded only `&amp;`, and 11 boards were filed with such keys. JPMorgan's `…|CX_1001&` (from `CX_1001&#x2F;job…`) read the same jobs as `…|CX_1001` but built broken links, and the two boards undid each other's changes on every run.
+- The housekeeping job `repair-board-keys` runs once per `BOARD_KEY_RULES_VERSION` (`ingest/discovery/repair-board-keys.ts`) and logs `Repaired malformed board keys`. For each malformed board:
+  - **The right key is another board (its twin):** the board's queued runs stop, the held runs the two left undecided are ignored, its records move to the twin, and the board is rejected. Discovery never files a rejected board again.
+  - **No board has the right key:** the board is renamed to it.
+  - **Nothing usable is left:** the board is rejected.
+- A twin that opted out keeps that decision: nothing moves, and the log names the jobs left for a person to purge.
 
 ## Alerts
 
@@ -193,6 +203,9 @@ All are in `infra/k8s/monitoring/alerting-rules/app-alerts.yaml`, group `hire-ad
 - **A source closed jobs by mistake:** the mass-drop guard holds such a run. If one slipped through, Warehouse → filter by source and state → **Restore** (back to staged), then publish. The next complete run also re-decides them.
 - **Takedown order (government or court, 3 hours):** Reports & Takedowns, or Warehouse → record → **Purge**. The page goes (404) and indexable pages get the IndexNow and Google deletions. To keep a company's future jobs off as well, add a blocklist entry (Rules → Blocklist) or record its opt-out. Hiding a company (Companies → company → Hide) takes its page out of search engines; its live jobs stay, and new ones wait in the warehouse while it is hidden.
 - **Roll back the engine:** engine `STOPPED`, then scale the worker to 0. Live external jobs stay up until you hide them.
+- **Every run of a board is held, and the staleness fuse has hidden its jobs:** look in Boards for a second board of the same site whose key has a leftover in it (JPMorgan, 3–4 Nov 2026). `repair-board-keys` merges the two (see Board discovery). Pausing the bad board isn't enough: the fuse hides a paused board's jobs too, and no admin action moves jobs between boards.
+  - After the merge, the right board's next run may be held once more, because its records still carry the bad links. **Confirm** it while it's fresh, or let the run after it succeed. Either brings back what the fuse hid.
+  - The older held runs of the two boards were ignored by the repair. Never confirm those: an hours-old run's Confirm also counts every job listed since then as missing once.
 
 ## Useful commands
 

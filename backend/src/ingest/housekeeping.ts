@@ -87,6 +87,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'retitle', pattern: '*/5 * * * *' },
   // Once after a rule set changes (PLACE_RULES_VERSION, DESCRIPTION_RULES_VERSION): its rejections decided again
   { name: 'reconsider', pattern: '*/5 * * * *' },
+  // Once after the board key rules change (BOARD_KEY_RULES_VERSION): malformed boards merged, renamed or rejected
+  { name: 'repair-board-keys', pattern: '*/5 * * * *' },
 ];
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
@@ -181,6 +183,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'retitle': {
       const { retitleJobs } = await import('./pipeline/retitle');
       return retitleJobs();
+    }
+    case 'repair-board-keys': {
+      const { repairBoardKeys } = await import('./discovery/repair-board-keys');
+      return repairBoardKeys();
     }
     case 'dead-link-sample':
       return sampleDeadLinks();

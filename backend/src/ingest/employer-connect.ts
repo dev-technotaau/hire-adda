@@ -15,6 +15,7 @@ import logger from '../config/logger';
 import { AppError } from '../middleware/error';
 import { encryptField, isEncryptionEnabled } from '../utils/encryption';
 import { detectJobBoard } from './discovery/ats-fingerprints';
+import { boardKeyProblem } from './discovery/board-key';
 import { careersSiteSource } from './discovery/careers-site';
 import { connectorFor } from './connectors/registry';
 import { ensureOperations, createRun } from './scheduler/operations';
@@ -527,6 +528,15 @@ export async function connect(userId: string, input: z.infer<typeof connectSchem
   } else {
     const site = careersSites ? careersSiteFrom(input.value) : null;
     const boardKey = site ? site.domain : boardKeyFrom(option, input.value);
+    // A pasted address with leftovers in it (discovery/board-key) reads broken links.
+    const problem = site ? null : boardKeyProblem(boardKey);
+    if (problem) {
+      throw new AppError(
+        `That address doesn't name a board we can read: ${problem}. Copy it from your careers site's address bar.`,
+        400,
+        'ATS_CONNECT_VALUE'
+      );
+    }
     const source =
       careersSites ??
       (await prisma.jobSource.findFirst({

@@ -3520,13 +3520,6 @@
   },
   {
    "ats": "ORACLE_RECRUITING",
-   "board": "jpmc.fa.oraclecloud.com|CX_1001&",
-   "name": "JPMorgan Chase",
-   "via": "fingerprint",
-   "website": "https://www.jpmorganchase.com"
-  },
-  {
-   "ats": "ORACLE_RECRUITING",
    "board": "rjcorphcm-iacbiz.fa.ocs.oraclecloud.com|CX_1",
    "name": "Varun Beverages",
    "via": "fingerprint",
