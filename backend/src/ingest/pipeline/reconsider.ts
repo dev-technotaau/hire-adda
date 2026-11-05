@@ -37,8 +37,10 @@ import { TITLE_LENGTH_RULES_VERSION } from './validate';
  *   duplicates    DEDUPE_RULES_VERSION (dedupe/resolve): another requisition
  *                 on an employer's own board is another job unless repeated
  *                 word for word, and a shared description needs the same
- *                 title. The groups no one confirmed are dissolved and their
- *                 hidden copies decided again at their next sighting.
+ *                 title (1); across boards and sources the requisition
+ *                 decides when both records name one (2). The groups no one
+ *                 confirmed are dissolved and their hidden copies decided
+ *                 again at their next sighting.
  *   titles        TITLE_LENGTH_RULES_VERSION (pipeline/validate): a title of
  *                 any length. TITLE_TOO_SHORT and TITLE_TOO_LONG.
  *   quality       QUALITY_BACKFILL_VERSION: records never scored (rejected

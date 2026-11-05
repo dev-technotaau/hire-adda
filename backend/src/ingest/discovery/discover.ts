@@ -1,16 +1,17 @@
 import { getDomain } from 'tldts';
-import { JobBoardStatus, JobSourceKind, Prisma } from '@prisma/client';
+import { JobBoardStatus, JobSourceKind, JobSourceStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { withLock } from '../../utils/distributed-lock';
 import { ingestHttp } from '../http/client';
-import { connectorFor } from '../connectors/registry';
+import { connectorFor, legalGate } from '../connectors/registry';
 import type { FetchContext } from '../connectors/types';
 import type { BoardRef, RawJob } from '../types';
 import { isIndiaJob } from '../geo/india-location';
 import { loadBlocklist } from '../pipeline/blocklist';
 import type { AtsKind } from './ats-fingerprints';
 import { boardKeyProblem } from './board-key';
+import { needsCareersSiteCheck } from './careers-check';
 import { careersSiteSource, findCareersSite, type CareersSiteFinding } from './careers-site';
 import { fingerprintWebsite } from './fingerprint';
 import { slugVariants } from './names';
@@ -48,7 +49,7 @@ export const ATS_SOURCE_KIND: Partial<Record<AtsKind, JobSourceKind>> = {
 };
 
 /** Kinds whose public API answers a board-name guess cheaply. */
-const NAME_PROBE_KINDS = new Set<JobSourceKind>([
+export const NAME_PROBE_KINDS = new Set<JobSourceKind>([
   JobSourceKind.LEVER,
   JobSourceKind.ASHBY,
   JobSourceKind.GREENHOUSE,
@@ -218,6 +219,71 @@ export async function upsertDiscoveredBoard(
 /** Websites checked at once: each is its own host, paced by the engine's HTTP client. */
 const FINGERPRINT_PARALLEL = 4;
 const FINGERPRINT_LOCK = 'ingest:discovery-fingerprint';
+/** A website is checked again after this long, whatever it answered last time. */
+const RECHECK_MS = 30 * 86_400_000;
+
+/** An ATS reference as a seed stores it. */
+interface SeedAtsRef {
+  ats: string;
+  board?: string;
+  url?: string;
+}
+
+function seedAtsRefs(value: Prisma.JsonValue | null): SeedAtsRef[] {
+  return Array.isArray(value)
+    ? (value as unknown[]).filter(
+        (r): r is SeedAtsRef =>
+          Boolean(r) && typeof r === 'object' && typeof (r as SeedAtsRef).ats === 'string'
+      )
+    : [];
+}
+
+/** Bump to send once more to a website check every seed whose ATSs no running source reads. */
+const UNREAD_ATS_RECHECK_VERSION = 1;
+const UNREAD_ATS_MARKER = 'ingest.discovery.unreadAtsRecheck';
+
+/**
+ * Once per UNREAD_ATS_RECHECK_VERSION: the seeds whose website answered but
+ * whose careers site was never checked, because an ATS no running source reads
+ * was found there, are made due again, so the next batches check it.
+ */
+async function requeueUnreadAtsSeeds(readable: (ats: string) => boolean): Promise<number> {
+  const marker = await prisma.systemConfig.findUnique({ where: { key: UNREAD_ATS_MARKER } });
+  if ((marker?.value as { version?: number } | null)?.version === UNREAD_ATS_RECHECK_VERSION) {
+    return 0;
+  }
+  const seeds = await prisma.ingestDiscoverySeed.findMany({
+    where: {
+      lastStatus: 'ok',
+      website: { not: null },
+      NOT: [{ atsRefs: { equals: Prisma.DbNull } }, { probedKinds: { has: JobSourceKind.JSONLD } }],
+    },
+    select: { id: true, atsRefs: true },
+  });
+  const ids = seeds
+    .filter((s) => needsCareersSiteCheck(seedAtsRefs(s.atsRefs), readable))
+    .map((s) => s.id);
+  if (ids.length > 0) {
+    await prisma.ingestDiscoverySeed.updateMany({
+      where: { id: { in: ids } },
+      data: { lastFingerprintAt: null },
+    });
+  }
+  const value = {
+    version: UNREAD_ATS_RECHECK_VERSION,
+    requeued: ids.length,
+    at: new Date().toISOString(),
+  };
+  await prisma.systemConfig.upsert({
+    where: { key: UNREAD_ATS_MARKER },
+    create: { key: UNREAD_ATS_MARKER, value, updatedBy: 'system' },
+    update: { value, updatedBy: 'system' },
+  });
+  logger.info('Discovery: employers on an ATS no source reads sent back to a website check', {
+    requeued: ids.length,
+  });
+  return ids.length;
+}
 
 /** Run `fn` over `items`, at most `limit` at a time. */
 async function eachLimit<T>(
@@ -255,26 +321,32 @@ export async function fingerprintSeeds(opts: {
 async function fingerprintBatch(
   batch: number
 ): Promise<{ seeds: number; boards: number; careersSites: number }> {
+  const sources = await prisma.jobSource.findMany({
+    where: {
+      kind: { in: Object.values(ATS_SOURCE_KIND) as JobSourceKind[] },
+      status: { not: 'REMOVED' },
+    },
+    select: { id: true, key: true, kind: true, config: true, status: true },
+  });
+  const sourceByKind = new Map(sources.map((s) => [s.kind, s]));
+  /** An ATS a running source reads (a draft one files boards, but never reads them). */
+  const readable = (ats: string): boolean => {
+    const kind = ATS_SOURCE_KIND[ats as AtsKind];
+    return kind !== undefined && sourceByKind.get(kind)?.status === JobSourceStatus.ACTIVE;
+  };
+  await requeueUnreadAtsSeeds(readable);
   const due = await prisma.ingestDiscoverySeed.findMany({
     where: {
       website: { not: null },
       OR: [
         { lastFingerprintAt: null },
-        { lastFingerprintAt: { lt: new Date(Date.now() - 30 * 86_400_000) } },
+        { lastFingerprintAt: { lt: new Date(Date.now() - RECHECK_MS) } },
       ],
     },
     orderBy: [{ lastFingerprintAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
     take: batch,
   });
   if (due.length === 0) return { seeds: 0, boards: 0, careersSites: 0 };
-  const sources = await prisma.jobSource.findMany({
-    where: {
-      kind: { in: Object.values(ATS_SOURCE_KIND) as JobSourceKind[] },
-      status: { not: 'REMOVED' },
-    },
-    select: { id: true, key: true, kind: true, config: true },
-  });
-  const sourceByKind = new Map(sources.map((s) => [s.kind, s]));
   const careers = await careersSiteSource();
   const blocklist = careers ? await loadBlocklist(null) : null;
   let boards = 0;
@@ -292,11 +364,12 @@ async function fingerprintBatch(
         result = { status: 'unreachable' as const, ats: [], jobBoards: [] };
       }
       const careersUrl = 'careersUrl' in result ? (result.careersUrl ?? null) : null;
-      // No ATS: its own careers site, when it has one with the markup (D31).
+      // No ATS a running source reads: its own careers site, when it has one
+      // with the markup (D31).
       const checkSite =
         careers &&
         result.status === 'ok' &&
-        result.ats.length === 0 &&
+        needsCareersSiteCheck(result.ats, readable) &&
         !blocklist?.companyDomain(seed.domain);
       let site: CareersSiteFinding | null = null;
       if (checkSite) {
@@ -398,11 +471,26 @@ export async function nameProbeBoards(args: {
   if (!NAME_PROBE_KINDS.has(args.kind)) return 0;
   const variants =
     args.kind === JobSourceKind.PERSONIO || args.kind === JobSourceKind.BREEZY ? 1 : 2;
-  const seeds = await prisma.ingestDiscoverySeed.findMany({
-    where: { NOT: { probedKinds: { has: args.kind } } },
+  const take = args.batch ?? 100;
+  const pending = { NOT: { probedKinds: { has: args.kind } } };
+  // India's employers first (owner decision, 5 Nov 2026): three in four of the
+  // census's have no website to fingerprint, so a name is their only way in.
+  const india = await prisma.ingestDiscoverySeed.findMany({
+    where: { ...pending, scope: 'INDIA' },
     orderBy: { createdAt: 'asc' },
-    take: args.batch ?? 100,
+    take,
   });
+  const seeds =
+    india.length < take
+      ? [
+          ...india,
+          ...(await prisma.ingestDiscoverySeed.findMany({
+            where: { ...pending, scope: { not: 'INDIA' } },
+            orderBy: { createdAt: 'asc' },
+            take: take - india.length,
+          })),
+        ]
+      : india;
   let created = 0;
   for (const seed of seeds) {
     for (const guess of slugVariants(seed.name).slice(0, variants)) {
@@ -426,4 +514,59 @@ export async function nameProbeBoards(args: {
     });
   }
   return created;
+}
+
+/**
+ * Name probes for every running source whose ATS answers a name guess (the
+ * hourly `discovery-name-probes` housekeeping; owner decision, 5 Nov 2026).
+ * They used to run only inside each source's weekly discovery run, 100 seeds a
+ * week, so 200 of 6,414 seeds had been tried. A source is skipped as its own
+ * run would be: not ACTIVE, its route paused, or its legal gate closed (a
+ * Greenhouse without its clearance). One batch per source at a time.
+ */
+export async function probeNamesForAll(args: {
+  perSource: number;
+  workDir: string;
+}): Promise<{ sources: number; boards: number; skipped: string[] }> {
+  const sources = await prisma.jobSource.findMany({
+    where: { kind: { in: [...NAME_PROBE_KINDS] }, status: JobSourceStatus.ACTIVE },
+    include: { route: { select: { status: true } } },
+    orderBy: { key: 'asc' },
+  });
+  let probed = 0;
+  let boards = 0;
+  const skipped: string[] = [];
+  for (const source of sources) {
+    const gate = source.route.status !== 'ACTIVE' ? 'the route is paused' : legalGate(source);
+    if (gate) {
+      skipped.push(`${source.key}: ${gate}`);
+      continue;
+    }
+    try {
+      const created = await withLock(`ingest:discovery-probe:${source.id}`, 2 * 60 * 60, () =>
+        nameProbeBoards({
+          sourceId: source.id,
+          sourceKey: source.key,
+          kind: source.kind,
+          config: (source.config ?? {}) as Record<string, unknown>,
+          workDir: args.workDir,
+          batch: args.perSource,
+        })
+      );
+      if (created === null) {
+        skipped.push(`${source.key}: a batch is already running`);
+        continue;
+      }
+      probed++;
+      boards += created;
+    } catch (err) {
+      // One ATS's trouble never stops the others.
+      logger.warn('Name probes failed for a source', {
+        source: source.key,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+  if (boards > 0) logger.info('Discovery: name probes filed new boards', { boards });
+  return { sources: probed, boards, skipped };
 }

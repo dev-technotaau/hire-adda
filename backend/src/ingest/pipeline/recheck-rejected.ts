@@ -37,6 +37,12 @@ import { reprocessRecords } from '../warehouse/edit';
  *     warehouse's Recheck does.
  * A page that can't be read is tried again a day later. A few a run, at each
  * host's own pace, and only while the engine may run and the board is active.
+ *
+ * Hidden copies whose duplicate group was dissolved are read the same way
+ * (owner decision, 5 Nov 2026): a group no one confirmed is dissolved when the
+ * matching rules change, and its copies are decided again at their next
+ * sighting, which a Workday sitemap may never give (61 sat hidden, with no
+ * live copy, after the 3 Nov change).
  */
 
 /** Records read per run (every 10 minutes). */
@@ -61,9 +67,12 @@ export async function recheckRejected(): Promise<{
 
   const candidates = await prisma.externalJobLink.findMany({
     where: {
-      state: ExternalJobState.REJECTED,
-      rejectedBy: null,
-      contentHash: 'reprocess',
+      OR: [
+        // The engine's rejection a changed rule marked
+        { state: ExternalJobState.REJECTED, rejectedBy: null, contentHash: 'reprocess' },
+        // A hidden copy with no group, so no live copy of its own
+        { state: ExternalJobState.DUPLICATE, clusterId: null },
+      ],
       lastSeenAt: { lt: new Date(Date.now() - UNSEEN_FOR_MS) },
       source: { kind: { in: READS_PAGES }, status: JobSourceStatus.ACTIVE },
       board: { status: JobBoardStatus.ACTIVE },

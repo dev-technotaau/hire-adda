@@ -43,6 +43,7 @@ import {
 } from './finalize';
 import { discoverBoards } from './discover-run';
 import { QUIET_AFTER_RUNS, restQuietBoard } from './quiet-board';
+import { sourceBlockAfterFailure } from './source-block';
 import { checkExpiry } from '../reconcile/expiry';
 import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
@@ -71,7 +72,6 @@ const PROGRESS_EVERY_MS = 30_000;
 const LOCK_TTL_S = 10 * 60;
 const BOARD_CIRCUIT_AFTER = 5;
 const DEAD_BOARD_AFTER = 2;
-const BLOCKED_PAUSE_MS = 24 * 60 * 60_000;
 
 function workDirFor(runId: string): string {
   const dir = path.join(process.env.INGEST_WORK_DIR ?? path.join(os.tmpdir(), 'ingest'), runId);
@@ -650,7 +650,15 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
   // The source's own breaker: a block on a single-feed source, or repeated failures.
   const sourceFailures = board ? source.consecutiveFailures : source.consecutiveFailures + 1;
   const openSource = !board && (blocked || sourceFailures >= BOARD_CIRCUIT_AFTER);
-  const blockedSince = blocked ? (source.blockedSince ?? now) : source.blockedSince;
+  // A board that blocks us (an employer's robots.txt, a 403 on its own site)
+  // blocks only itself: its circuit and failures above (source-block.ts).
+  const block = sourceBlockAfterFailure({
+    blocked,
+    boardRun: Boolean(board),
+    blockedSince: source.blockedSince,
+    now,
+  });
+  const { blockedSince } = block;
   await prisma.jobSource.update({
     where: { id: source.id },
     data: {
@@ -665,17 +673,12 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
             ),
           }
         : {}),
-      ...(blocked ? { blockedSince } : {}),
+      ...(block.mark ? { blockedSince } : {}),
     },
   });
   if (openSource) ingestCircuitOpen.set({ target: `source:${source.key}` }, 1);
   // Rule L1: blocked for 24 hours pauses the source and flags it for legal review.
-  if (
-    blocked &&
-    blockedSince &&
-    now.getTime() - blockedSince.getTime() >= BLOCKED_PAUSE_MS &&
-    source.status === JobSourceStatus.ACTIVE
-  ) {
+  if (block.pause && source.status === JobSourceStatus.ACTIVE) {
     await prisma.jobSource.update({
       where: { id: source.id },
       data: {

@@ -20,7 +20,7 @@ import {
   resolveCompany,
 } from '../companies/resolve';
 import { brandNewCompany } from '../companies/branding';
-import { precedenceOf } from '../dedupe/resolve';
+import { precedenceOf, strandedGroupsWhere } from '../dedupe/resolve';
 import {
   addVersion,
   closeRecord,
@@ -458,7 +458,10 @@ export async function promoteDuplicate(clusterId: string | null): Promise<string
       (a, b) => a.precedence - b.precedence || b.length - a.length || a.firstSeenAt - b.firstSeenAt
     );
   for (const candidate of ranked) {
-    const result = await publishExisting(candidate.id, { respectCaps: true });
+    // A copy taking a closed one's place adds nothing to the live count, so no
+    // cap stops it (owner decision, 5 Nov 2026: 8 Kotak jobs stayed hidden,
+    // their board over its cap, after their live copies closed).
+    const result = await publishExisting(candidate.id, { respectCaps: false });
     if (result.published) {
       await prisma.jobDuplicateCluster
         .update({
@@ -470,4 +473,41 @@ export async function promoteDuplicate(clusterId: string | null): Promise<string
     }
   }
   return null;
+}
+
+/**
+ * Copies hidden with no live copy of their job: a group whose public copy
+ * closed while none of the others could take its place then (a cap, before
+ * 5 Nov 2026; a run that ended). Hourly, the `promote-copies` housekeeping
+ * gives each such group's best still-listed copy the public place. A group
+ * whose public copy is a native job (no canonical record), or still has a
+ * live or soft-hidden copy, is left alone.
+ */
+export async function promoteStrandedCopies(
+  limit = 200
+): Promise<{ groups: number; promoted: number }> {
+  const groups = await prisma.jobDuplicateCluster.findMany({
+    where: strandedGroupsWhere(),
+    orderBy: { updatedAt: 'asc' },
+    take: limit,
+    select: { id: true },
+  });
+  let promoted = 0;
+  for (const group of groups) {
+    const id = await promoteDuplicate(group.id).catch((err: unknown) => {
+      logger.warn("A hidden copy could not take its closed copy's place", {
+        clusterId: group.id,
+        err: err instanceof Error ? err.message : err,
+      });
+      return null;
+    });
+    if (id) promoted++;
+  }
+  if (promoted > 0) {
+    logger.info('Hidden copies went live in place of closed ones', {
+      groups: groups.length,
+      promoted,
+    });
+  }
+  return { groups: groups.length, promoted };
 }

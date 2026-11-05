@@ -26,6 +26,11 @@ export async function register() {
       });
       sdk.start();
     }
+
+    // Each pod asks itself for every sitemap file hourly, so a crawler never
+    // gets a copy more than an hour old (lib/sitemap-refresh.ts, 5 Nov 2026).
+    const { startSitemapRefresh } = await import('@/lib/sitemap-refresh');
+    startSitemapRefresh();
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

@@ -29,7 +29,12 @@ import { normaliseForMatch } from '../pipeline/text';
  * so another requisition on the same board is another job unless it is the
  * same posting word for word (title, city and description): employers fill
  * one template description in for many vacancies (Kotak, 155 of them across
- * 51 cities, Nov 2026). A word-for-word repeat settles itself. The copy that wins:
+ * 51 cities, Nov 2026). A word-for-word repeat settles itself. Across boards
+ * and sources, when both records name a requisition, its number decides: the
+ * same number is the same job and settles itself; another number is another
+ * job, whatever the title (5 Nov 2026: Cisco's careers site and its Workday
+ * board list the same requisitions, and several openings share one title).
+ * The copy that wins:
  *   1 native · 2 employer-consented feed or push · 3 ATS partner feed ·
  *   4 ATS public endpoint · 5 careers-site connector · 6 aggregator
  * then the longer description, then the earlier first sighting. Copies are
@@ -47,6 +52,22 @@ const LIVE_OR_PENDING: ExternalJobState[] = [
   ExternalJobState.HELD,
   ExternalJobState.DUPLICATE,
 ];
+
+/**
+ * Duplicate groups whose hidden copies have no live copy: the public copy (a
+ * record, not a native job) is gone, no copy is live or soft-hidden, and one is
+ * still listed (warehouse/actions promoteStrandedCopies).
+ */
+export function strandedGroupsWhere(): Prisma.JobDuplicateClusterWhereInput {
+  return {
+    status: { not: DuplicateClusterStatus.DISSOLVED },
+    canonicalLinkId: { not: null },
+    members: {
+      some: { state: ExternalJobState.DUPLICATE, missingRuns: 0 },
+      none: { state: { in: [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP] } },
+    },
+  };
+}
 
 export function precedenceOf(args: {
   category: JobSourceCategory;
@@ -76,8 +97,30 @@ export function precedenceOf(args: {
 /**
  * Bump when the matching rules change: duplicate groups no one confirmed are
  * dissolved and their hidden copies decided again (pipeline/reconsider).
+ *   1: same-board copies only word for word (D35, 3 Nov 2026)
+ *   2: across boards and sources, the requisition decides (5 Nov 2026)
  */
-export const DEDUPE_RULES_VERSION = 1;
+export const DEDUPE_RULES_VERSION = 2;
+
+/** An id that names a requisition: a short prefix, four digits or more, a posting number. */
+const REQUISITION_LIKE = /^[a-z]{0,4}[-_]?\d{4,}(-\d{1,3})?$/i;
+
+/**
+ * The employer's requisition number a record's id names, or null when its id
+ * isn't one (a UUID, a short code). Its posting number and leading zeros go:
+ * Cisco's Workday job `2025941-1` is `2025941` on its careers site, and
+ * `R0123456` is `123456`.
+ */
+export function requisitionKey(externalId: string): string | null {
+  const id = externalId.trim();
+  if (!REQUISITION_LIKE.test(id)) return null;
+  const core = id
+    .toLowerCase()
+    .replace(/-\d{1,3}$/, '')
+    .replace(/\D/g, '')
+    .replace(/^0+/, '');
+  return core.length >= 4 ? core : null;
+}
 
 export interface DedupeSubject {
   linkId: string | null;
@@ -115,6 +158,11 @@ export interface DedupeMatch {
   confidence: number;
   /** The same posting word for word: title, city and description */
   identical: boolean;
+  /**
+   * Another board's or source's copy naming the same requisition (owner
+   * decision, 5 Nov 2026): the same job for certain, so it settles itself.
+   */
+  sameRequisition: boolean;
   key: string;
 }
 
@@ -216,6 +264,18 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
     sameTitle(row) &&
     cityOf(row) === subjectCity &&
     descriptionKey(descriptionOf(row.normalised)) === subject.descriptionKey;
+  const subjectRequisition = requisitionKey(subject.externalId);
+  /**
+   * Across boards and sources, whether both records name the same requisition;
+   * null when either names none. Two copies of one job carry its number (Cisco's
+   * careers site and its Workday board); two openings with one title don't
+   * (several "Software Engineer, Bengaluru" on Cisco's careers site, 5 Nov 2026).
+   */
+  const requisitionMatch = (row: LinkRow): boolean | null => {
+    if (sameBoard(row) || !subjectRequisition) return null;
+    const other = requisitionKey(row.externalId);
+    return other ? other === subjectRequisition : null;
+  };
 
   const add = (row: LinkRow, matchType: DuplicateMatchType) => {
     if (row.sourceId === subject.sourceId && row.externalId === subject.externalId) return;
@@ -238,6 +298,7 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       matchType,
       confidence: STRENGTH[matchType],
       identical: identical(row),
+      sameRequisition: requisitionMatch(row) === true,
       key,
     });
   };
@@ -275,6 +336,8 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       // Another requisition with this title and city on the employer's own
       // board is another opening (another team, another branch).
       if (sameBoard(r) && !identical(r)) continue;
+      // So is one another board or source lists under another requisition.
+      if (requisitionMatch(r) === false) continue;
       add(r, DuplicateMatchType.FINGERPRINT);
     }
   }
@@ -295,6 +358,7 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       // own board, the same posting word for word.
       const sameCity = !subjectCity || !cityOf(r) || cityOf(r) === subjectCity;
       if (sameBoard(r) ? !identical(r) : !(sameTitle(r) && sameCity)) continue;
+      if (requisitionMatch(r) === false) continue;
       add(r, DuplicateMatchType.SIMHASH);
     }
     if (subject.companyId) companies.add(subject.companyId);
@@ -347,6 +411,7 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
       matchType: DuplicateMatchType.NATIVE,
       confidence: STRENGTH.NATIVE,
       identical: false,
+      sameRequisition: false,
       key,
     });
   }
@@ -400,11 +465,13 @@ export async function upsertCluster(args: {
   const strongest = verdict.matches.reduce((a, b) =>
     STRENGTH[a.matchType] >= STRENGTH[b.matchType] ? a : b
   );
-  // Exact matches, and a posting repeated word for word, need no one to look.
+  // Exact matches, a posting repeated word for word, and another source's copy
+  // of the same requisition need no one to look.
   const exact =
     strongest.matchType === DuplicateMatchType.ATS_IDENTITY ||
     strongest.matchType === DuplicateMatchType.APPLY_URL ||
-    strongest.identical;
+    strongest.identical ||
+    strongest.sameRequisition;
   const existingClusterId = verdict.matches.find((m) => m.clusterId)?.clusterId ?? null;
   const linkIds = [
     args.subjectLinkId,

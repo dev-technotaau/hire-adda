@@ -152,6 +152,8 @@ function draftOf(s: GlobalSettings): Draft {
     seo: { ...s.seo },
     livenessBudgetPerDay: s.livenessBudgetPerDay,
     discoveryWebsitesPerDay: s.discoveryWebsitesPerDay,
+    // An older backend has no such setting: 500, its default.
+    discoveryNameProbesPerDay: s.discoveryNameProbesPerDay ?? 500,
     quietHours: { ...s.quietHours },
     unclaimedReviews: s.unclaimedReviews,
     dailyDigestHourIst: s.dailyDigestHourIst,
@@ -496,6 +498,27 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
                   ...d,
                   discoveryWebsitesPerDay: Math.round(
                     num(e.target.value, d.discoveryWebsitesPerDay),
+                  ),
+                })
+              }
+            />
+          </Field>
+          <Field
+            label="Name probes a day"
+            hint="Board discovery tries employers' names against each public ATS (Lever, Ashby, Greenhouse, Personio, Breezy), hourly, India's employers first. 0 stops it."
+          >
+            <input
+              type="number"
+              min={0}
+              max={24000}
+              className={inputCls}
+              disabled={disabled}
+              value={d.discoveryNameProbesPerDay}
+              onChange={(e) =>
+                setD({
+                  ...d,
+                  discoveryNameProbesPerDay: Math.round(
+                    num(e.target.value, d.discoveryNameProbesPerDay),
                   ),
                 })
               }

@@ -2036,6 +2036,8 @@ export interface GlobalSettings {
   livenessBudgetPerDay: number;
   /** Board discovery: employers' websites checked a day, hourly; 0 stops it */
   discoveryWebsitesPerDay: number;
+  /** Board discovery: seeds' names tried against each public ATS API a day, hourly; 0 stops it */
+  discoveryNameProbesPerDay: number;
   quietHours: { enabled: boolean; start: string; end: string };
   unclaimedReviews: 'on' | 'premoderated' | 'off';
   hideAll: HideAllState;
@@ -2055,6 +2057,7 @@ export type SettingsPatch = Partial<{
   seo: Partial<GlobalSettings['seo']>;
   livenessBudgetPerDay: number;
   discoveryWebsitesPerDay: number;
+  discoveryNameProbesPerDay: number;
   quietHours: Partial<GlobalSettings['quietHours']>;
   unclaimedReviews: GlobalSettings['unclaimedReviews'];
   dailyDigestHourIst: number;

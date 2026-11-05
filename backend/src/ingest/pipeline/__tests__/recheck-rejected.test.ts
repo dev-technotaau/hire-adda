@@ -91,14 +91,15 @@ beforeEach(() => {
 });
 
 describe('recheckRejected', () => {
-  it('asks only for marked engine rejections of page-reading sources not listed for a day and a half', async () => {
+  it('asks only for marked engine rejections, and hidden copies with no group, of page-reading sources not listed for a day and a half', async () => {
     findMany.mockResolvedValueOnce([]);
     await recheckRejected();
     const where = findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      state: 'REJECTED',
-      rejectedBy: null,
-      contentHash: 'reprocess',
+      OR: [
+        { state: 'REJECTED', rejectedBy: null, contentHash: 'reprocess' },
+        { state: 'DUPLICATE', clusterId: null },
+      ],
       source: { kind: { in: ['WORKDAY_SITEMAP', 'JSONLD'] }, status: 'ACTIVE' },
       board: { status: 'ACTIVE' },
     });

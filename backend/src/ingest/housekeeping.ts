@@ -29,7 +29,7 @@ import { flushChangeNotifications, maybeSendDailyDigest, notifyAdmins } from './
 import { workItem } from '../services/staff-work-items';
 import { reevaluateStaged } from './warehouse/actions';
 import { expirePins } from './warehouse/edit';
-import { fingerprintSeeds } from './discovery/discover';
+import { fingerprintSeeds, probeNamesForAll } from './discovery/discover';
 import { reportEngineState, runAllowed } from './engine';
 import { refreshCircuitGauge } from './http/circuit';
 import {
@@ -65,6 +65,15 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'retention', pattern: '15 3 * * *' },
   // Hourly: a twenty-fourth of Settings → website checks a day each time
   { name: 'discovery-fingerprint', pattern: '35 * * * *' },
+  // Discovery's pace (owner decision, 5 Nov 2026): hourly name probes, a
+  // twenty-fourth of Settings → name probes a day per ATS, India seeds first;
+  // hourly website lookups on Wikipedia for seeds that have none; and daily,
+  // the companies on Hire Adda as seeds.
+  { name: 'discovery-name-probes', pattern: '45 * * * *' },
+  // Hourly: a hidden copy whose live copy closed takes its place (warehouse/actions.ts)
+  { name: 'promote-copies', pattern: '27 * * * *' },
+  { name: 'discovery-seed-websites', pattern: '50 * * * *' },
+  { name: 'discovery-company-seeds', pattern: '10 3 * * *' },
   { name: 'dead-link-sample', pattern: '30 4 * * *' },
   { name: 'licence-check', pattern: '0 10 * * *' },
   { name: 'weekly-report', pattern: '0 9 * * 1' },
@@ -111,6 +120,9 @@ export async function registerHousekeeping(): Promise<number> {
   }
   return HOUSEKEEPING.length;
 }
+
+/** Seeds looked up on Wikipedia an hour (at most three article reads each). */
+const SEED_WEBSITE_LOOKUPS_PER_HOUR = 50;
 
 function workDir(name: string): string {
   const dir = path.join(
@@ -165,6 +177,41 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
+    }
+    case 'discovery-name-probes': {
+      // Its guesses reach the ATSs' public APIs: the same switches as a scheduled run.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { sources: 0, boards: 0, skipped: allowed.reason };
+      const perSource = Math.ceil((await getGlobalSettings()).discoveryNameProbesPerDay / 24);
+      if (perSource === 0) {
+        return { sources: 0, boards: 0, skipped: 'Name probes are off (Settings)' };
+      }
+      const dir = workDir(name);
+      try {
+        return await probeNamesForAll({ perSource, workDir: dir });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    case 'discovery-seed-websites': {
+      // It reads Wikipedia's articles, and feeds the website checks: their switches.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { looked: 0, found: 0, skipped: allowed.reason };
+      if ((await getGlobalSettings()).discoveryWebsitesPerDay === 0) {
+        return { looked: 0, found: 0, skipped: 'Website checks are off (Settings)' };
+      }
+      const { findSeedWebsites } = await import('./discovery/seed-websites');
+      return findSeedWebsites({ batch: SEED_WEBSITE_LOOKUPS_PER_HOUR });
+    }
+    case 'promote-copies': {
+      // The database and publishing only: no request leaves.
+      const { promoteStrandedCopies } = await import('./warehouse/actions');
+      return promoteStrandedCopies();
+    }
+    case 'discovery-company-seeds': {
+      // The database only: no request leaves.
+      const { seedsFromCompanies } = await import('./discovery/company-seeds');
+      return seedsFromCompanies();
     }
     case 'company-branding': {
       // It reads employers' job pages and careers APIs: the same switches as a scheduled run.

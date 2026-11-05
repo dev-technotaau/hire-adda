@@ -22,7 +22,14 @@ jest.mock('../../../config/prisma', () => ({
 }));
 
 import { descriptionKey } from '../../pipeline/dedupe-keys';
-import { findDuplicates, upsertCluster, type DedupeMatch, type DedupeSubject } from '../resolve';
+import {
+  findDuplicates,
+  requisitionKey,
+  strandedGroupsWhere,
+  upsertCluster,
+  type DedupeMatch,
+  type DedupeSubject,
+} from '../resolve';
 
 /** Kotak fills one description in for its branches' vacancies (Nov 2026). */
 const TEMPLATE = 'Acquire and serve customers at the branch. Cross-sell bank products.';
@@ -143,6 +150,50 @@ describe('findDuplicates across sources', () => {
     found.simhash = [row({ ...elsewhere, city: 'Pune' })];
     expect((await findDuplicates(subject())).matches).toEqual([]);
   });
+
+  // Cisco's careers site and its Workday board, 5 Nov 2026.
+  it("takes another source's copy of the same requisition for the same job, for certain", async () => {
+    found.fingerprint = [
+      row({ ...elsewhere, externalId: '2025941-1', normalised: { descriptionText: OTHER_TEXT } }),
+    ];
+    const verdict = await findDuplicates(subject({ externalId: '2025941' }));
+    expect(verdict.matches[0]).toMatchObject({ matchType: 'FINGERPRINT', sameRequisition: true });
+  });
+
+  it('takes another requisition elsewhere for another job, whatever its title and text', async () => {
+    found.fingerprint = [row({ ...elsewhere, externalId: '2030493-1' })];
+    found.simhash = [row({ ...elsewhere, externalId: '2030493-1' })];
+    expect((await findDuplicates(subject({ externalId: '2025714' }))).matches).toEqual([]);
+  });
+});
+
+describe('requisitionKey', () => {
+  it('reads the requisition a record id names', () => {
+    expect(requisitionKey('2025941-1')).toBe('2025941');
+    expect(requisitionKey('2025941')).toBe('2025941');
+    expect(requisitionKey('R0123456')).toBe('123456');
+    expect(requisitionKey('JR-0012345')).toBe('12345');
+    expect(requisitionKey('8247127')).toBe('8247127');
+  });
+
+  it('reads none in an id that names no requisition', () => {
+    expect(requisitionKey('REQ-1')).toBeNull();
+    expect(requisitionKey('7b3e2a10-4c2d-4f6e-9a1b-2c3d4e5f6a7b')).toBeNull();
+    expect(requisitionKey('ABC12DEF')).toBeNull();
+  });
+});
+
+describe('strandedGroupsWhere', () => {
+  it('finds groups kept by a record with a listed hidden copy and no live one', () => {
+    expect(strandedGroupsWhere()).toEqual({
+      status: { not: 'DISSOLVED' },
+      canonicalLinkId: { not: null },
+      members: {
+        some: { state: 'DUPLICATE', missingRuns: 0 },
+        none: { state: { in: ['ACTIVE', 'HIDDEN_TEMP'] } },
+      },
+    });
+  });
 });
 
 describe('upsertCluster', () => {
@@ -158,6 +209,7 @@ describe('upsertCluster', () => {
     matchType: 'FINGERPRINT',
     confidence: 75,
     identical: false,
+    sameRequisition: false,
     key: 'oracle-recruiting:REQ-2',
     ...over,
   });
@@ -176,5 +228,10 @@ describe('upsertCluster', () => {
   it("leaves another source's likely copy for a person to confirm", async () => {
     await cluster(match());
     expect(clusterCreate.mock.calls[0][0].data.status).toBe('NEEDS_REVIEW');
+  });
+
+  it("settles another source's copy of the same requisition by itself", async () => {
+    await cluster(match({ sameRequisition: true }));
+    expect(clusterCreate.mock.calls[0][0].data.status).toBe('AUTO_RESOLVED');
   });
 });

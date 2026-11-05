@@ -1,5 +1,5 @@
-import type { IngestTrigger, Prisma } from '@prisma/client';
-import { ExternalJobState, IngestOperation, IngestRunStatus } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
+import { ExternalJobState, IngestOperation, IngestRunStatus, IngestTrigger } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
 import type { RawJob, RawJobFields } from './types';
@@ -137,10 +137,18 @@ export async function processInbound(args: {
       rejectCounts: issues.counts as Prisma.InputJsonValue,
     },
   });
-  await prisma.jobSource.update({
-    where: { id: ctx.source.id },
-    data: { lastRunAt: finishedAt, lastSuccessAt: finishedAt },
-  });
+  // Stored items processed again (EVENT: warehouse/edit.ts reprocessRecords,
+  // the rejected re-check among its callers) contacted no one: such a run isn't
+  // the source's last run, nor a successful read of it, which its health light
+  // reads (5 Nov 2026: re-checks showed Workday "run 2 hours ago" next to an
+  // error and a block they hadn't cleared). Pushed and hand-entered items are
+  // the source's own and still count.
+  if (args.trigger !== IngestTrigger.EVENT) {
+    await prisma.jobSource.update({
+      where: { id: ctx.source.id },
+      data: { lastRunAt: finishedAt, lastSuccessAt: finishedAt },
+    });
+  }
   void publishRunSummary(run.id);
   return {
     runId: run.id,
