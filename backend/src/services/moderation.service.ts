@@ -7,6 +7,13 @@ interface ModerationResult {
   severity: 'none' | 'low' | 'medium' | 'high';
 }
 
+/** How serious this many flagged terms are: one is low, two or three medium, more high. */
+export function keywordSeverity(count: number): ModerationResult['severity'] {
+  if (count === 0) return 'none';
+  if (count <= 1) return 'low';
+  return count <= 3 ? 'medium' : 'high';
+}
+
 class ModerationService {
   private blockedKeywords: string[] = [];
   private keywordsFilePath: string;
@@ -46,14 +53,7 @@ class ModerationService {
       }
     }
 
-    const severity =
-      flaggedTerms.length === 0
-        ? 'none'
-        : flaggedTerms.length <= 1
-          ? 'low'
-          : flaggedTerms.length <= 3
-            ? 'medium'
-            : 'high';
+    const severity = keywordSeverity(flaggedTerms.length);
 
     return { isClean: flaggedTerms.length === 0, flaggedTerms, severity };
   }

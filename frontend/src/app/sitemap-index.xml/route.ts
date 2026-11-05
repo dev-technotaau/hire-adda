@@ -91,6 +91,11 @@ export async function GET() {
   });
 }
 
-// Dynamic = ISR-revalidate the index so growing job/company counts get
-// reflected on the next 10-min interval without redeploying.
-export const revalidate = 600;
+// Built per request (owner decision, 5 Nov 2026), from the shard map and the
+// lastmods each process keeps for 10 minutes (lib/sitemap-shards.ts), so
+// growing job and company counts still show within 10 minutes. It was cached
+// for 10 minutes instead (`revalidate = 600`), which made `next build` render
+// it into the image with the build's own counts (none readable there: one
+// combination file), and a pod served that index to the first crawler after
+// every start, leaving out the files past the build's count.
+export const dynamic = 'force-dynamic';

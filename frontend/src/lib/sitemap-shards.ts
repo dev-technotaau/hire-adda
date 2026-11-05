@@ -17,6 +17,7 @@
  *
  * @see https://www.sitemaps.org/protocol.html
  */
+import { unstable_rethrow } from 'next/navigation';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 /** Sitemap-spec hard cap — 50,000 URLs per shard file. */
@@ -69,47 +70,46 @@ export interface ShardMap {
  */
 export const STANDALONE_SITEMAP_PATHS: ReadonlyArray<string> = ['/sitemap-news.xml'];
 
+const apiRoot = () =>
+  process.env.BACKEND_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:5000/api/v1';
+
 /**
- * The total a sitemap feed will list. Used to derive jobsShardCount /
- * companiesShardCount.
+ * The total a server-render feed reports (`pagination.total`; a feed that
+ * reports none lists nothing), or null when the feed can't be read.
  */
-export async function fetchPublicCount(path: string): Promise<number> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
+async function readTotal(url: string): Promise<number | null> {
   try {
     // Server renders only (lib/server-api.ts).
-    const res = await fetch(`${apiBase}${path}?limit=1&page=1`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return 0;
+    const res = await fetch(url, { headers: serverRenderHeaders(), next: { revalidate: 600 } });
+    if (!res.ok) return null;
     const body = await res.json();
-    return Number(body?.data?.pagination?.total ?? 0);
-  } catch {
-    return 0;
+    return Number(body?.data?.pagination?.total ?? 0) || 0;
+  } catch (err) {
+    unstable_rethrow(err);
+    return null;
   }
 }
 
-/** How many combination pages the landing catalogue lists (0 when it can't be read). */
-async function fetchCombinationTotal(): Promise<number> {
-  const apiBase =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5000/api/v1';
+/** The total a sitemap feed lists, or null when it can't be read. */
+function readPublicTotal(path: string): Promise<number | null> {
+  return readTotal(`${apiRoot()}${path}?limit=1&page=1`);
+}
+
+/**
+ * The total a sitemap feed will list (0 when it can't be read). The shard map
+ * itself reads the totals through `readPublicTotal`, which tells a failure
+ * from an empty feed.
+ */
+export async function fetchPublicCount(path: string): Promise<number> {
+  return (await readPublicTotal(path)) ?? 0;
+}
+
+/** How many combination pages the landing catalogue lists (null when it can't be read). */
+function fetchCombinationTotal(): Promise<number | null> {
   const qs = new URLSearchParams({ kinds: COMBINATION_KINDS.join(','), offset: '0', limit: '1' });
-  try {
-    const res = await fetch(`${apiBase}/public/sitemap/job-landings?${qs.toString()}`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return 0;
-    const body = await res.json();
-    return Number(body?.data?.pagination?.total ?? 0) || 0;
-  } catch {
-    return 0;
-  }
+  return readTotal(`${apiRoot()}/public/sitemap/job-landings?${qs.toString()}`);
 }
 
 /**
@@ -121,6 +121,9 @@ async function fetchCombinationTotal(): Promise<number> {
 let shardMapCache: { map: ShardMap; expires: number } | null = null;
 
 const SHARD_CACHE_TTL_MS = 10 * 60 * 1000;
+
+/** How soon a process that kept its map over an unreadable count reads the counts again. */
+const SHARD_RETRY_MS = 60 * 1000;
 
 /**
  * Compute the canonical shard map.
@@ -140,10 +143,21 @@ export async function getShardMap(): Promise<ShardMap> {
     return shardMapCache.map;
   }
   const [jobsTotal, companiesTotal, combinationTotal] = await Promise.all([
-    fetchPublicCount('/public/sitemap/jobs'),
-    fetchPublicCount('/public/sitemap/companies'),
+    readPublicTotal('/public/sitemap/jobs'),
+    readPublicTotal('/public/sitemap/companies'),
     fetchCombinationTotal(),
   ]);
+  if (jobsTotal === null || companiesTotal === null || combinationTotal === null) {
+    // A count read as 0 would move every file after it: the index would list
+    // fewer files, and a file's address would serve another one's list. Keep
+    // the map this process last read and try again in a minute; with none yet,
+    // fail (the sitemaps answer 500 and a crawler asks again later).
+    if (shardMapCache) {
+      shardMapCache = { map: shardMapCache.map, expires: Date.now() + SHARD_RETRY_MS };
+      return shardMapCache.map;
+    }
+    throw new Error('Sitemap shard map: a sitemap feed total could not be read');
+  }
   const jobsShardCount = Math.max(1, Math.ceil(jobsTotal / SHARD_PAGE_SIZE));
   const companiesShardBase = JOBS_SHARD_BASE + jobsShardCount;
   const companiesShardCount = Math.max(1, Math.ceil(companiesTotal / SHARD_PAGE_SIZE));

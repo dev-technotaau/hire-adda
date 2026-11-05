@@ -165,6 +165,52 @@ describe('employers’ warnings to applicants', () => {
   });
 });
 
+// D39 (5 Nov 2026): a U.S. Bancorp "Fraud Risk Analyst" in Chennai scored 40
+// for "scam, fraud" and was kept out of search engines.
+describe("a fraud or risk role's own words", () => {
+  const fraudWork =
+    'Monitor card transactions to detect fraud and scam patterns, and review phishing reports from customers.';
+
+  it("don't count as scam keywords in a fraud role's title", () => {
+    const outcome = moderateJob(job(fraudWork, { title: 'Fraud Risk Analyst' }), ats);
+    expect(outcome.hits.map((h) => h.rule)).not.toContain('KEYWORDS');
+    expect(outcome.scamScore).toBe(0);
+    // Still listed for staff on the warehouse record.
+    expect(outcome.keywordTerms).toEqual(expect.arrayContaining(['scam', 'fraud', 'phishing']));
+  });
+
+  it.each(['AML Investigator', 'KYC Analyst', 'Information Security Analyst', 'Internal Auditor'])(
+    "don't count in a %s's job either",
+    (title) => {
+      const outcome = moderateJob(job(fraudWork, { title }), ats);
+      expect(outcome.hits.map((h) => h.rule)).not.toContain('KEYWORDS');
+    }
+  );
+
+  it('still count in any other role', () => {
+    const outcome = moderateJob(job(fraudWork, { title: 'Data Entry Operator' }), ats);
+    expect(outcome.hits.find((h) => h.rule === 'KEYWORDS')?.score).toBe(40);
+    expect(outcome.scamScore).toBeGreaterThanOrEqual(30);
+  });
+
+  it('leave the real scam phrases counting in a fraud role', () => {
+    const outcome = moderateJob(
+      job('Detect fraud. Pay to join our team: send money for your kit, investment required.', {
+        title: 'Fraud Analyst',
+      }),
+      ats
+    );
+    const keywords = outcome.hits.find((h) => h.rule === 'KEYWORDS');
+    expect(keywords?.evidence).not.toMatch(/\bfraud\b/);
+    expect(keywords?.score).toBeGreaterThanOrEqual(40);
+  });
+
+  it("don't read a risk-free offer as a risk role", () => {
+    const outcome = moderateJob(job(fraudWork, { title: 'Risk-free Work From Home' }), ats);
+    expect(outcome.hits.map((h) => h.rule)).toContain('KEYWORDS');
+  });
+});
+
 describe('MLM', () => {
   it("doesn't read a bank's direct selling agents as MLM", () => {
     expect(

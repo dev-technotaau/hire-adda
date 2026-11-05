@@ -2,6 +2,8 @@ import { execSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { MetadataRoute } from 'next';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import { unstable_rethrow } from 'next/navigation';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
@@ -322,6 +324,49 @@ const COMPANY_COUNT_BATCH = 30;
 const SITEMAP_FEED_PAGE = 2_000;
 
 /**
+ * A list a sitemap file is made from couldn't be read. Thrown rather than
+ * writing the file with what was read: Next.js then keeps serving the file's
+ * last good copy (a failed revalidation leaves the cached one in place), where
+ * an empty or partial file would replace it and tell search engines its pages
+ * went. A file never rendered yet answers 500 until the list can be read, and a
+ * crawler asks again later. Not exported: Next.js re-exports this file's named
+ * exports from the sitemap route it generates.
+ */
+class SitemapFeedError extends Error {
+  constructor(what: string, cause?: unknown) {
+    super(`Sitemap list unreadable: ${what}`, cause === undefined ? undefined : { cause });
+    this.name = 'SitemapFeedError';
+  }
+}
+
+/**
+ * A sitemap list's JSON body. With `missingOk`, null when it answers 404: a list
+ * the backend doesn't have yet (help and news articles), which is simply empty.
+ * Any other failure throws SitemapFeedError.
+ */
+async function readFeed<T>(
+  url: string,
+  init: RequestInit,
+  { missingOk = false }: { missingOk?: boolean } = {},
+): Promise<T | null> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    // Next.js's own signals (a render going dynamic) aren't failures to report.
+    unstable_rethrow(err);
+    throw new SitemapFeedError(url, err);
+  }
+  if (res.status === 404 && missingOk) return null;
+  if (!res.ok) throw new SitemapFeedError(`${url} answered ${res.status}`);
+  try {
+    return (await res.json()) as T;
+  } catch (err) {
+    throw new SitemapFeedError(`${url} sent no JSON`, err);
+  }
+}
+
+/**
  * The curated listing behind a company landing URL, or null for any other URL.
  * The inverse of `curatedSlugToPath`.
  */
@@ -368,7 +413,12 @@ async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
         headers: { 'Content-Type': 'application/json', ...serverRenderHeaders() },
         // The empty preset first: every job, to compare each page with.
         body: JSON.stringify({ presets: [{}, ...batch.map((l) => l.preset)] }),
-        cache: 'no-store',
+        // Kept as long as the file itself (a POST is cached by its body). It
+        // was `no-store`, which made each file reading it render afresh on
+        // every request, never cached: the curated file, the popular one, and
+        // whichever the build saw on the fallback (the combinations, 21 MB in
+        // about 15 s each time).
+        next: { revalidate: 600 },
       });
       if (!res.ok) continue;
       const [everyJob = null, ...counts]: Array<number | null> =
@@ -377,7 +427,8 @@ async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
         const count = counts[i] ?? null;
         if (!landingWorthIndexing(count, everyJob)) skipped.add(landing.index);
       });
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err);
       /* counts unavailable for this batch: keep its pages */
     }
   }
@@ -393,7 +444,21 @@ async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
   return skipped.size === 0 ? items : items.filter((_, index) => !skipped.has(index));
 }
 
+/**
+ * The sitemap files, by id. Next.js calls this per request too (its sitemap
+ * route answers 404 for an id not listed), so the list is always today's.
+ *
+ * Empty while `next build` runs (owner decision, 5 Nov 2026): no file is
+ * rendered into the image. The build can read none of the lists (no backend,
+ * no server-render secret), so a file rendered there was empty (jobs,
+ * companies) or the curated fallback (combinations), and a pod served that
+ * copy to the first crawler after every start: Bingbot got an empty jobs file
+ * 3 times in 8 over 3 days. The build's file numbers were its own, too, so a
+ * shifted file was served as another one. Unlisted at build, each file is
+ * rendered on its first request and then cached for 10 minutes like any page.
+ */
 export async function generateSitemaps() {
+  if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) return [];
   const ids = await getShardIds();
   return ids.map((id) => ({ id }));
 }
@@ -430,47 +495,44 @@ async function fetchCuratedSitemapItems(): Promise<{ items: ShardItem[]; elsewhe
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
   const elsewhere = new Set<string>();
-  try {
-    const res = await fetch(`${apiBase}/public/curated/menu`, {
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return { items, elsewhere };
-    const body = await res.json();
-    type CuratedRow = {
-      slug: string;
-      type: string;
-      updatedAt: string;
-      filterPreset?: { canonical?: unknown };
-    };
-    const grouped: Record<string, CuratedRow[]> = body?.data ?? {};
-    // The menu leaves these two types out, and they have pages of their own.
-    const others = await Promise.all(
-      ['JOB_COLLECTION', 'JOB_DEPARTMENT'].map(async (type): Promise<CuratedRow[]> => {
-        const list = await fetch(`${apiBase}/public/curated/${type}?limit=100`, {
-          next: { revalidate: 600 },
-        });
-        return list.ok ? ((await list.json())?.data?.items ?? []) : [];
-      }),
-    );
-    const all = [...Object.values(grouped), ...others].flat();
-    for (const item of all) {
-      const path = curatedSlugToPath(item.slug, item.type);
-      // It shows another page's jobs, and tells search engines to credit that page.
-      if (item.filterPreset?.canonical) {
-        if (path) elsewhere.add(`${BASE_URL}${path}`);
-        continue;
-      }
-      if (path) {
-        items.push({
-          url: `${BASE_URL}${path}`,
-          lastModified: item.updatedAt ? new Date(item.updatedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        });
-      }
+  type CuratedRow = {
+    slug: string;
+    type: string;
+    updatedAt: string;
+    filterPreset?: { canonical?: unknown };
+  };
+  // Unreadable, the file keeps its last good copy (SitemapFeedError).
+  const menu = await readFeed<{ data?: Record<string, CuratedRow[]> }>(
+    `${apiBase}/public/curated/menu`,
+    { next: { revalidate: 600 } },
+  );
+  const grouped: Record<string, CuratedRow[]> = menu?.data ?? {};
+  // The menu leaves these two types out, and they have pages of their own.
+  const others = await Promise.all(
+    ['JOB_COLLECTION', 'JOB_DEPARTMENT'].map(async (type): Promise<CuratedRow[]> => {
+      const list = await readFeed<{ data?: { items?: CuratedRow[] } }>(
+        `${apiBase}/public/curated/${type}?limit=100`,
+        { next: { revalidate: 600 } },
+      );
+      return list?.data?.items ?? [];
+    }),
+  );
+  const all = [...Object.values(grouped), ...others].flat();
+  for (const item of all) {
+    const path = curatedSlugToPath(item.slug, item.type);
+    // It shows another page's jobs, and tells search engines to credit that page.
+    if (item.filterPreset?.canonical) {
+      if (path) elsewhere.add(`${BASE_URL}${path}`);
+      continue;
     }
-  } catch {
-    /* ignore — curated section will be empty for this build */
+    if (path) {
+      items.push({
+        url: `${BASE_URL}${path}`,
+        lastModified: item.updatedAt ? new Date(item.updatedAt) : undefined,
+        changeFrequency: 'weekly',
+        priority: 0.6,
+      });
+    }
   }
   return { items, elsewhere };
 }
@@ -506,7 +568,9 @@ async function jobLandingItems(
       offset,
       limit: Math.min(SITEMAP_FEED_PAGE, start + SHARD_PAGE_SIZE - offset),
     });
-    if (!page) break;
+    // Unreadable (null; an empty catalogue is a page with none): the file keeps
+    // its last good copy rather than listing part of the catalogue.
+    if (!page) throw new SitemapFeedError(`the landing catalogue at ${offset}`);
     for (const landing of page.landings) {
       items.push({
         url: `${BASE_URL}${landing.path}`,
@@ -548,40 +612,36 @@ async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/sitemap/company-landings`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return [];
-    const data: CompanyLandingsFeed = (await res.json())?.data ?? { cities: [], industries: [] };
-    const page = (path: string | null, count: number, priority: number): ShardItem[] =>
-      path && landingWorthIndexing(count, null)
-        ? [{ url: `${BASE_URL}${path}`, changeFrequency: 'weekly', priority }]
-        : [];
-    const under = (base: string, name: string) => {
-      const slug = landingSlug(name);
-      return slug ? `${base}/${slug}` : null;
-    };
-    return [
-      ...[...data.cities, ...(data.regions ?? [])].flatMap(({ name, count }) =>
-        page(under('/companies/in', name), count, 0.55),
-      ),
-      ...data.industries.flatMap(({ name, count }) =>
-        page(under('/companies/industry', name), count, 0.55),
-      ),
-      ...(data.industryPlaces ?? []).flatMap(({ industry, place, count }) => {
-        const base = under('/companies/industry', industry);
-        return page(base && under(`${base}/in`, place), count, 0.5);
-      }),
-      ...(data.listingPlaces ?? []).flatMap(({ slug, type, place, count }) => {
-        const base = curatedSlugToPath(slug, type);
-        return page(base && under(`${base}/in`, place), count, 0.5);
-      }),
-    ];
-  } catch {
-    return [];
-  }
+  // Unreadable, the file keeps its last good copy (SitemapFeedError).
+  const body = await readFeed<{ data?: CompanyLandingsFeed }>(
+    `${apiBase}/public/sitemap/company-landings`,
+    { headers: serverRenderHeaders(), next: { revalidate: 600 } },
+  );
+  const data: CompanyLandingsFeed = body?.data ?? { cities: [], industries: [] };
+  const page = (path: string | null, count: number, priority: number): ShardItem[] =>
+    path && landingWorthIndexing(count, null)
+      ? [{ url: `${BASE_URL}${path}`, changeFrequency: 'weekly', priority }]
+      : [];
+  const under = (base: string, name: string) => {
+    const slug = landingSlug(name);
+    return slug ? `${base}/${slug}` : null;
+  };
+  return [
+    ...[...(data.cities ?? []), ...(data.regions ?? [])].flatMap(({ name, count }) =>
+      page(under('/companies/in', name), count, 0.55),
+    ),
+    ...(data.industries ?? []).flatMap(({ name, count }) =>
+      page(under('/companies/industry', name), count, 0.55),
+    ),
+    ...(data.industryPlaces ?? []).flatMap(({ industry, place, count }) => {
+      const base = under('/companies/industry', industry);
+      return page(base && under(`${base}/in`, place), count, 0.5);
+    }),
+    ...(data.listingPlaces ?? []).flatMap(({ slug, type, place, count }) => {
+      const base = curatedSlugToPath(slug, type);
+      return page(base && under(`${base}/in`, place), count, 0.5);
+    }),
+  ];
 }
 
 function curatedSlugToPath(slug: string, type: string): string | null {
@@ -622,9 +682,10 @@ function curatedSlugToPath(slug: string, type: string): string | null {
 /**
  * One shard's rows from a sitemap feed, a page at a time. Not the listing
  * search: that treats a caller without the server-render headers as a guest,
- * which stopped these sitemaps at 30 of thousands. Wrapped in try/catch so a
- * backend outage during build (CI/Docker) emits what was read instead of
- * crashing the entire Next.js export.
+ * which stopped these sitemaps at 30 of thousands. A page that can't be read
+ * throws (SitemapFeedError): the file keeps its last good copy rather than
+ * listing what was read before the failure, or nothing. The build never reads
+ * these (generateSitemaps lists no file while `next build` runs).
  */
 async function sitemapFeedRows<T>(feed: 'jobs' | 'companies', shardIndex: number): Promise<T[]> {
   const apiBase =
@@ -633,20 +694,15 @@ async function sitemapFeedRows<T>(feed: 'jobs' | 'companies', shardIndex: number
     'http://localhost:5000/api/v1';
   const rows: T[] = [];
   const start = shardIndex * SHARD_PAGE_SIZE;
-  try {
-    while (rows.length < SHARD_PAGE_SIZE) {
-      const limit = Math.min(SITEMAP_FEED_PAGE, SHARD_PAGE_SIZE - rows.length);
-      const res = await fetch(
-        `${apiBase}/public/sitemap/${feed}?offset=${start + rows.length}&limit=${limit}`,
-        { headers: serverRenderHeaders(), next: { revalidate: 600 } },
-      );
-      if (!res.ok) break;
-      const page: T[] = (await res.json())?.data?.items ?? [];
-      rows.push(...page);
-      if (page.length < limit) break;
-    }
-  } catch {
-    /* ignore — what was read so far if the backend is unavailable */
+  while (rows.length < SHARD_PAGE_SIZE) {
+    const limit = Math.min(SITEMAP_FEED_PAGE, SHARD_PAGE_SIZE - rows.length);
+    const body = await readFeed<{ data?: { items?: T[] } }>(
+      `${apiBase}/public/sitemap/${feed}?offset=${start + rows.length}&limit=${limit}`,
+      { headers: serverRenderHeaders(), next: { revalidate: 600 } },
+    );
+    const page: T[] = body?.data?.items ?? [];
+    rows.push(...page);
+    if (page.length < limit) break;
   }
   return rows;
 }
@@ -671,8 +727,9 @@ async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
 /**
  * The combinations shard: role pages from job titles, every role in every city
  * and every role by experience, from the backend's catalogue. Should the
- * catalogue be unreadable, the curated combinations below, counted here as
- * they always were, so the shard never empties.
+ * catalogue be empty (before its first build), the curated combinations below,
+ * counted here as they always were, so the shard never empties. Should it be
+ * unreadable, the file keeps its last good copy (jobLandingItems throws).
  */
 async function fetchCartesianComboItems(shardIndex: number): Promise<ShardItem[]> {
   const fromCatalogue = await jobLandingItems(COMBINATION_KINDS, shardIndex);
@@ -698,47 +755,43 @@ async function curatedComboItems(): Promise<ShardItem[]> {
     'http://localhost:5000/api/v1';
 
   const items: ShardItem[] = [];
-  try {
-    const res = await fetch(`${apiBase}/public/curated/menu`, {
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return items;
-    const body = await res.json();
-    const grouped: Record<string, Array<{ slug: string; type: string }>> = body?.data ?? {};
+  // Unreadable, the file keeps its last good copy (SitemapFeedError).
+  const body = await readFeed<{ data?: Record<string, Array<{ slug: string; type: string }>> }>(
+    `${apiBase}/public/curated/menu`,
+    { next: { revalidate: 600 } },
+  );
+  const grouped: Record<string, Array<{ slug: string; type: string }>> = body?.data ?? {};
 
-    const roles = [
-      ...(grouped.JOB_CATEGORY ?? []),
-      ...(grouped.JOB_DEMAND ?? []),
-      ...(grouped.JOB_DEPARTMENT ?? []),
-    ];
-    const cities = (grouped.JOB_LOCATION ?? []).slice(0, 50);
-    const expBuckets = [0, 2, 5, 8, 12]; // 5 buckets matching plan §14.
+  const roles = [
+    ...(grouped.JOB_CATEGORY ?? []),
+    ...(grouped.JOB_DEMAND ?? []),
+    ...(grouped.JOB_DEPARTMENT ?? []),
+  ];
+  const cities = (grouped.JOB_LOCATION ?? []).slice(0, 50);
+  const expBuckets = [0, 2, 5, 8, 12]; // 5 buckets matching plan §14.
 
-    for (const role of roles) {
-      // Strip well-known suffixes so the URL slug is clean.
-      const r = role.slug.replace(/-jobs$/, '').replace(/^jobs-in-/, '');
-      // role × city
-      for (const city of cities) {
-        const c = city.slug.replace(/^jobs-in-/, '');
-        items.push({
-          url: `${BASE_URL}/jobs/${r}-jobs-in-${c}`,
-          changeFrequency: 'weekly',
-          priority: 0.55,
-        });
-        if (items.length >= SHARD_PAGE_SIZE) return items;
-      }
-      // role × exp
-      for (const yrs of expBuckets) {
-        items.push({
-          url: `${BASE_URL}/jobs/${r}-jobs-for-${yrs}-years-experience`,
-          changeFrequency: 'weekly',
-          priority: 0.5,
-        });
-        if (items.length >= SHARD_PAGE_SIZE) return items;
-      }
+  for (const role of roles) {
+    // Strip well-known suffixes so the URL slug is clean.
+    const r = role.slug.replace(/-jobs$/, '').replace(/^jobs-in-/, '');
+    // role × city
+    for (const city of cities) {
+      const c = city.slug.replace(/^jobs-in-/, '');
+      items.push({
+        url: `${BASE_URL}/jobs/${r}-jobs-in-${c}`,
+        changeFrequency: 'weekly',
+        priority: 0.55,
+      });
+      if (items.length >= SHARD_PAGE_SIZE) return items;
     }
-  } catch {
-    /* curated API down — return whatever we have collected */
+    // role × exp
+    for (const yrs of expBuckets) {
+      items.push({
+        url: `${BASE_URL}/jobs/${r}-jobs-for-${yrs}-years-experience`,
+        changeFrequency: 'weekly',
+        priority: 0.5,
+      });
+      if (items.length >= SHARD_PAGE_SIZE) return items;
+    }
   }
   return items;
 }
@@ -759,22 +812,22 @@ async function fetchPopularAggregateItems(): Promise<ShardItem[]> {
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/search-aggregates?limit=5000`, {
-      next: { revalidate: 7 * 24 * 60 * 60 },
-    });
-    if (!res.ok) return [];
-    const body = await res.json();
-    const rows: Array<{ url: string; updatedAt?: string }> = body?.data?.items ?? [];
-    return rows.map((r) => ({
+  // A backend without the endpoint (404) lists none; any other failure keeps
+  // the file's last good copy (SitemapFeedError).
+  const body = await readFeed<{ data?: { items?: Array<{ url: string; updatedAt?: string }> } }>(
+    `${apiBase}/public/search-aggregates?limit=5000`,
+    { next: { revalidate: 7 * 24 * 60 * 60 } },
+    { missingOk: true },
+  );
+  const rows: Array<{ url: string; updatedAt?: string }> = body?.data?.items ?? [];
+  return rows
+    .filter((r) => typeof r.url === 'string' && r.url.length > 0)
+    .map((r) => ({
       url: r.url.startsWith('http') ? r.url : `${BASE_URL}${r.url}`,
       lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
       changeFrequency: 'weekly' as ChangeFreq,
       priority: 0.55,
     }));
-  } catch {
-    return [];
-  }
 }
 
 async function fetchCompaniesShard(shardIndex: number): Promise<ShardItem[]> {
@@ -813,37 +866,34 @@ async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
-  try {
-    let cursor: string | null = null;
-    while (items.length < 50_000) {
-      const url = `${apiBase}/public/companies-with-reviews-sitemap?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-      const res = await fetch(url, { next: { revalidate: 600 } });
-      if (!res.ok) break;
-      const body = await res.json();
-      const rows: Array<{ slug: string; refreshedAt: string }> = body?.data?.items ?? [];
-      for (const r of rows) {
-        if (!r.slug) continue;
-        items.push(
-          {
-            url: `${BASE_URL}/companies/${r.slug}/reviews`,
-            lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
-            changeFrequency: 'weekly',
-            priority: 0.6,
-          },
-          {
-            url: `${BASE_URL}/companies/${r.slug}/reviews/write`,
-            changeFrequency: 'monthly',
-            priority: 0.4,
-          },
-        );
-        if (items.length >= 50_000) break;
-      }
-      const next = body?.data?.cursor as string | null | undefined;
-      if (!next) break;
-      cursor = next;
+  let cursor: string | null = null;
+  while (items.length < 50_000) {
+    const url: string = `${apiBase}/public/companies-with-reviews-sitemap?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    // A page that can't be read keeps the file's last good copy (SitemapFeedError).
+    const body: {
+      data?: { items?: Array<{ slug: string; refreshedAt: string }>; cursor?: string | null };
+    } | null = await readFeed(url, { next: { revalidate: 600 } });
+    const rows: Array<{ slug: string; refreshedAt: string }> = body?.data?.items ?? [];
+    for (const r of rows) {
+      if (!r.slug) continue;
+      items.push(
+        {
+          url: `${BASE_URL}/companies/${r.slug}/reviews`,
+          lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
+          changeFrequency: 'weekly',
+          priority: 0.6,
+        },
+        {
+          url: `${BASE_URL}/companies/${r.slug}/reviews/write`,
+          changeFrequency: 'monthly',
+          priority: 0.4,
+        },
+      );
+      if (items.length >= 50_000) break;
     }
-  } catch {
-    /* ignore — shard renders empty if backend is unavailable */
+    const next: string | null | undefined = body?.data?.cursor;
+    if (!next) break;
+    cursor = next;
   }
   return items;
 }
@@ -1048,32 +1098,28 @@ async function fetchVendorsShardItems(): Promise<ShardItem[]> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
-  try {
-    let page = 1;
-    while (items.length < 50_000) {
-      const res = await fetch(`${apiBase}/vendors?limit=100&page=${page}`, {
-        next: { revalidate: 600 },
+  type VendorRow = { slug?: string; updatedAt?: string };
+  let page = 1;
+  while (items.length < 50_000) {
+    // A page that can't be read keeps the file's last good copy (SitemapFeedError).
+    const body = await readFeed<{ data?: { items?: VendorRow[]; vendors?: VendorRow[] } }>(
+      `${apiBase}/vendors?limit=100&page=${page}`,
+      { next: { revalidate: 600 } },
+    );
+    const rows: VendorRow[] = body?.data?.items ?? body?.data?.vendors ?? [];
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      if (!r.slug) continue;
+      items.push({
+        url: `${BASE_URL}/vendors/${r.slug}`,
+        lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+        changeFrequency: 'weekly',
+        priority: 0.5,
       });
-      if (!res.ok) break;
-      const body = await res.json();
-      const rows: Array<{ slug?: string; updatedAt?: string }> =
-        body?.data?.items ?? body?.data?.vendors ?? [];
-      if (rows.length === 0) break;
-      for (const r of rows) {
-        if (!r.slug) continue;
-        items.push({
-          url: `${BASE_URL}/vendors/${r.slug}`,
-          lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.5,
-        });
-        if (items.length >= 50_000) break;
-      }
-      if (rows.length < 100) break;
-      page += 1;
+      if (items.length >= 50_000) break;
     }
-  } catch {
-    /* ignore — empty shard if backend unavailable */
+    if (rows.length < 100) break;
+    page += 1;
   }
   return items;
 }
@@ -1084,26 +1130,23 @@ async function fetchVendorPlaceItems(): Promise<ShardItem[]> {
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  try {
-    const res = await fetch(`${apiBase}/public/sitemap/vendor-landings`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return [];
-    const places: Array<{ name: string; count: number }> = (await res.json())?.data?.places ?? [];
-    return places.flatMap(({ name, count }): ShardItem[] => {
-      const slug = landingSlug(name);
-      if (!slug || !landingWorthIndexing(count, null)) return [];
-      return [{ url: `${BASE_URL}/vendors/in/${slug}`, changeFrequency: 'weekly', priority: 0.5 }];
-    });
-  } catch {
-    return [];
-  }
+  // Unreadable, the file keeps its last good copy (SitemapFeedError).
+  const body = await readFeed<{ data?: { places?: Array<{ name: string; count: number }> } }>(
+    `${apiBase}/public/sitemap/vendor-landings`,
+    { headers: serverRenderHeaders(), next: { revalidate: 600 } },
+  );
+  const places: Array<{ name: string; count: number }> = body?.data?.places ?? [];
+  return places.flatMap(({ name, count }): ShardItem[] => {
+    const slug = landingSlug(name);
+    if (!slug || !landingWorthIndexing(count, null)) return [];
+    return [{ url: `${BASE_URL}/vendors/in/${slug}`, changeFrequency: 'weekly', priority: 0.5 }];
+  });
 }
 
 /**
- * Help-articles shard — public help/{slug} pages. Empty array on
- * failure so the sitemap remains spec-valid.
+ * Help-articles shard — public help/{slug} pages. Empty while the backend has
+ * no such list (404, as on 5 Nov 2026); any other failure keeps the file's last
+ * good copy (SitemapFeedError).
  */
 async function fetchHelpArticlesShardItems(): Promise<ShardItem[]> {
   const apiBase =
@@ -1111,33 +1154,45 @@ async function fetchHelpArticlesShardItems(): Promise<ShardItem[]> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
-  try {
-    const res = await fetch(`${apiBase}/public/help-articles?limit=500`, {
-      next: { revalidate: 600 },
+  const body = await readFeed<ArticleList>(
+    `${apiBase}/public/help-articles?limit=500`,
+    { next: { revalidate: 600 } },
+    { missingOk: true },
+  );
+  const rows = articleRows(body?.data);
+  for (const r of rows) {
+    if (!r.slug) continue;
+    items.push({
+      url: `${BASE_URL}/help/${r.slug}`,
+      lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+      changeFrequency: 'monthly',
+      priority: 0.5,
     });
-    if (!res.ok) return items;
-    const body = await res.json();
-    const rows: Array<{ slug?: string; updatedAt?: string }> =
-      body?.data?.items ?? body?.data ?? [];
-    for (const r of rows) {
-      if (!r.slug) continue;
-      items.push({
-        url: `${BASE_URL}/help/${r.slug}`,
-        lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-        changeFrequency: 'monthly',
-        priority: 0.5,
-      });
-    }
-  } catch {
-    /* ignore */
   }
   return items;
 }
 
+interface ArticleRow {
+  slug?: string;
+  updatedAt?: string;
+}
+
+/** A help or news article list: `data.items`, or `data` itself as the list. */
+interface ArticleList {
+  data?: { items?: ArticleRow[] } | ArticleRow[];
+}
+
+/** An article list's rows. */
+function articleRows(data: ArticleList['data']): ArticleRow[] {
+  if (Array.isArray(data)) return data;
+  return data?.items ?? [];
+}
+
 /**
  * News-articles shard — Google News sitemap candidate. Empty until a
- * /news or /blog surface ships; emitted regardless so Googlebot has a
- * stable shard URL waiting.
+ * /news or /blog surface ships (the backend answers 404 until then); emitted
+ * regardless so Googlebot has a stable shard URL waiting. Any other failure
+ * keeps the file's last good copy (SitemapFeedError).
  */
 async function fetchNewsArticlesShardItems(): Promise<ShardItem[]> {
   const apiBase =
@@ -1145,25 +1200,20 @@ async function fetchNewsArticlesShardItems(): Promise<ShardItem[]> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
-  try {
-    const res = await fetch(`${apiBase}/public/news?limit=500`, {
-      next: { revalidate: 600 },
+  const body = await readFeed<ArticleList>(
+    `${apiBase}/public/news?limit=500`,
+    { next: { revalidate: 600 } },
+    { missingOk: true },
+  );
+  const rows = articleRows(body?.data);
+  for (const r of rows) {
+    if (!r.slug) continue;
+    items.push({
+      url: `${BASE_URL}/news/${r.slug}`,
+      lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+      changeFrequency: 'daily',
+      priority: 0.6,
     });
-    if (!res.ok) return items;
-    const body = await res.json();
-    const rows: Array<{ slug?: string; updatedAt?: string }> =
-      body?.data?.items ?? body?.data ?? [];
-    for (const r of rows) {
-      if (!r.slug) continue;
-      items.push({
-        url: `${BASE_URL}/news/${r.slug}`,
-        lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-        changeFrequency: 'daily',
-        priority: 0.6,
-      });
-    }
-  } catch {
-    /* ignore */
   }
   return items;
 }

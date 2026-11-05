@@ -1,7 +1,7 @@
 import { JobSeoMode, JobSourceCategory } from '@prisma/client';
 import type { NormalisedJob } from '../types';
 import type { SourcePolicy } from '../policy/source-policy';
-import { moderationService } from '../../services/moderation.service';
+import { keywordSeverity, moderationService } from '../../services/moderation.service';
 
 /**
  * The moderate stage: India job-scam rules, keyword moderation, quality
@@ -45,8 +45,30 @@ export interface ModerationOutcome {
  * Bump when a scam rule changes. The re-score walk (pipeline/rescore.ts) then
  * reads the stored records again: a record is otherwise scored only when its
  * source changes it.
+ *   2: employers' fraud notices, applicant fees, business fees (3 Nov 2026)
+ *   3: a fraud or risk role's own words don't count as keywords (D39, 5 Nov 2026)
  */
-export const SCAM_RULES_VERSION = 2;
+export const SCAM_RULES_VERSION = 3;
+
+/**
+ * Words the keyword list holds that fraud and risk work names as its subject:
+ * "investigate fraud and scams", "phishing simulations". In a job whose title
+ * names such a role they aren't counted as keywords (D39, owner decision,
+ * 5 Nov 2026: a U.S. Bancorp "Fraud Risk Analyst" was kept out of search for
+ * "scam, fraud"). The rest of the list (send money, pay to join, advance fee,
+ * investment required…) still counts there, and so does every scam rule.
+ */
+const FRAUD_SUBJECT_TERMS: ReadonlySet<string> = new Set(['fraud', 'scam', 'phishing']);
+
+/** A title naming fraud, risk, financial-crime, security or audit work ("Fraud Risk Analyst"). */
+const FRAUD_ROLE_TITLE =
+  /\b(fraud|scams?|anti[-\s]?(fraud|money[-\s]?laundering|scam)|aml|kyc|cdd|financial[-\s]crimes?|fin[-\s]?crime|risk(?![-\s]?free)|compliance|trust\s*(and|&)\s*safety|investigat\w*|forensics?|cyber\w*|security|soc|threats?|phishing|sanctions|chargebacks?|disputes?|loss[-\s]prevention|vigilance|audit\w*)\b/i;
+
+/** The flagged terms that count as scam keywords for this title. */
+export function countedKeywordTerms(title: string, flaggedTerms: string[]): string[] {
+  if (!FRAUD_ROLE_TITLE.test(title)) return flaggedTerms;
+  return flaggedTerms.filter((term) => !FRAUD_SUBJECT_TERMS.has(term.toLowerCase()));
+}
 
 // Whole words, so "interview feedback" isn't an interview fee.
 const FEE =
@@ -364,12 +386,16 @@ export function moderateJob(
     const screened = moderationService.screenContent(
       withoutWarnings(`${job.title}\n${job.descriptionText}`)
     );
+    // Every term found stays on the record (the warehouse shows them); a fraud
+    // or risk role's own words don't count toward the score (D39).
     keywordTerms = screened.flaggedTerms;
-    if (screened.severity === 'medium' || screened.severity === 'high') {
+    const counted = countedKeywordTerms(job.title, keywordTerms);
+    const severity = keywordSeverity(counted.length);
+    if (severity === 'medium' || severity === 'high') {
       hits.push({
         rule: 'KEYWORDS',
-        score: screened.severity === 'high' ? 60 : 40,
-        evidence: keywordTerms.join(', '),
+        score: severity === 'high' ? 60 : 40,
+        evidence: counted.join(', '),
       });
     }
   } catch {
