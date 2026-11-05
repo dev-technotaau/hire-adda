@@ -9,6 +9,7 @@ import {
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { buildJobSlug, shortId } from '../../lib/slugs';
+import { isUniqueViolation } from '../../utils/prisma-errors';
 import type { NormalisedJob } from '../types';
 import type { FieldPolicy } from '../policy/field-policy';
 import { ingestListLag, ingestRemoveLag } from '../metrics';
@@ -226,14 +227,94 @@ export async function publishRecord(args: {
       }
       return postId;
     } catch (err) {
-      const collision =
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002' &&
-        String((err.meta as { target?: unknown })?.target ?? '').includes('slug');
-      if (!collision || attempt === 2) throw err;
+      if (!isUniqueViolation(err, 'slug') || attempt === 2) throw err;
     }
   }
   throw new Error('unreachable');
+}
+
+/**
+ * Publish a record that had a page before (hidden as a duplicate, suppressed,
+ * or closed and decided again): its own JobPost opens again at the same
+ * address, so what a search engine knew of the page carries on, with today's
+ * content and SEO mode. A new JobPost would take the same stable slug and be
+ * refused: on 4 Nov 2026 that kept 165 jobs from going live. Null when the
+ * record has no JobPost, or it's gone: publish it anew.
+ */
+export async function republishRecord(args: {
+  link: ExternalJobLink;
+  job: NormalisedJob;
+  companyId: string;
+  fields: FieldPolicy;
+  seoMode: Prisma.JobPostUncheckedCreateInput['seoMode'];
+  indexNow?: boolean;
+  runId?: string | null;
+  actorId?: string | null;
+}): Promise<string | null> {
+  if (!args.link.jobPostId) return null;
+  const post = await prisma.jobPost.findUnique({
+    where: { id: args.link.jobPostId },
+    select: { id: true, slug: true },
+  });
+  if (!post) return null;
+  const seoMode = args.seoMode ?? 'NOINDEX';
+  await prisma.$transaction(async (tx) => {
+    await tx.jobPost.update({
+      where: { id: post.id },
+      data: {
+        status: JobStatus.OPEN,
+        closedAt: null,
+        closedReason: null,
+        companyId: args.companyId,
+        seoMode,
+      },
+    });
+    const updated = await tx.externalJobLink.update({
+      where: { id: args.link.id },
+      data: {
+        state: ExternalJobState.ACTIVE,
+        companyId: args.companyId,
+        publishedAt: args.link.publishedAt ?? new Date(),
+        ...(args.actorId ? { publishedBy: args.actorId } : {}),
+        closedAt: null,
+        closedReason: null,
+        hiddenReason: null,
+        pendingPatch: Prisma.DbNull,
+        pendingRunId: null,
+      },
+      select: { id: true, version: true },
+    });
+    await addVersion(tx, updated, {
+      changeType: ExternalJobChangeType.EDITED,
+      action: ExternalJobAction.PUBLISHED,
+      runId: args.runId,
+      actorId: args.actorId,
+      note: args.actorId ? 'Published again by hand' : 'Published again',
+    });
+  });
+  // The page shows what the source says now, not what it said when it closed;
+  // unless retention dropped the record's text, when the page keeps its own.
+  if (!args.link.rawDroppedAt) {
+    await applyToLiveJob({
+      link: { ...args.link, state: ExternalJobState.ACTIVE, companyId: args.companyId },
+      job: args.job,
+      fields: args.fields,
+      companyId: args.companyId,
+      runId: args.runId,
+      actorId: args.actorId,
+    });
+  }
+  void import('../events').then(({ announceExternal }) =>
+    announceExternal('posted', { jobPostId: post.id, sourceId: args.link.sourceId })
+  );
+  if (seoMode === 'INDEX_MARKUP' || seoMode === 'INDEX_NO_MARKUP') {
+    void import('../seo/ramp')
+      .then(({ announceIndexable }) =>
+        announceIndexable(post.slug, seoMode, args.indexNow ?? false)
+      )
+      .catch(() => {});
+  }
+  return post.id;
 }
 
 /** Observe list lag for a job going live (posting time at the source → live here). */

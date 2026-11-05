@@ -9,7 +9,7 @@ import {
   CompanyClaimStatus,
   CompanyClaimSubject,
   CompanyMatchStatus,
-  Prisma,
+  type Prisma,
   Role,
   TeamMemberStatus,
   VerificationStatus,
@@ -46,6 +46,7 @@ import {
 import { employerDomainOf } from '../ingest/notices/optout-requests';
 import { gstinProblem } from '../utils/gstin';
 import { inspectDocument } from '../utils/document-forensics';
+import { isUniqueViolation } from '../utils/prisma-errors';
 import { emailDomainOf, isDisposableDomain } from '../utils/email-domain';
 import { isIdentityBlocked } from './company-identity.service';
 import { getIntegritySettings } from './company-integrity-settings.service';
@@ -661,11 +662,7 @@ export async function submitClaim(args: {
           return claim;
         });
       } catch (err) {
-        const reference =
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === 'P2002' &&
-          String((err.meta as { target?: unknown })?.target ?? '').includes('reference');
-        if (!reference || attempt === 2) throw err;
+        if (!isUniqueViolation(err, 'reference') || attempt === 2) throw err;
       }
     }
   } catch (err) {
@@ -1426,12 +1423,11 @@ export async function completeOnboarding(args: {
       { timeout: 30_000, maxWait: 10_000 }
     );
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const target = String((err.meta as { target?: unknown })?.target ?? '');
-      if (target.includes('email')) {
+    if (isUniqueViolation(err)) {
+      if (isUniqueViolation(err, 'email')) {
         throw fieldError('email', 'This email already has a Hire Adda account. Use another email.');
       }
-      if (target.includes('mobileNumber')) {
+      if (isUniqueViolation(err, 'mobileNumber')) {
         throw fieldError('mobileNumber', 'This mobile number is on another Hire Adda account.');
       }
       throw new AppError(

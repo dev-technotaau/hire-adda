@@ -1191,6 +1191,25 @@ export interface RunDetail {
   issuesByCode: IssueCodeCount[];
   reruns: Array<{ id: string; status: RunStatus; startedAt: string; trigger: Trigger }>;
   pendingChanges: number;
+  /** An undecided held run's changes by kind: apply, suppress, close, quarantine, reopen */
+  pendingByAction: Record<string, number>;
+  /** The board's newest clean run after this held one: Confirm would replay an old snapshot */
+  laterSuccessAt: string | null;
+}
+
+/** A held run's decision: "apply" applies its content updates only. */
+export type SuspectDecision = 'confirm' | 'apply' | 'ignore';
+
+/** One request of a bulk held-run decision; `remaining` are left for the next one. */
+export interface SuspectBulkOutcome {
+  succeeded: number;
+  failed: number;
+  failures: Array<{ id: string; error: string }>;
+  remaining: number;
+  applied: number;
+  recheck: number;
+  dropped: number;
+  discarded: number;
 }
 
 // ── Warehouse ────────────────────────────────────────────────────────────

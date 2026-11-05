@@ -231,5 +231,7 @@ export interface ConnectorRunInfo {
     displayName: string | null;
     /** A careers-site board's own settings (its sitemaps and job-page pattern) */
     config?: Record<string, unknown> | null;
+    /** Jobs in India its last successful run found (null before one) */
+    lastIndiaCount?: number | null;
   } | null;
 }

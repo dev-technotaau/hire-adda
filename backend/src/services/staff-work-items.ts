@@ -486,7 +486,12 @@ const JUDGES: Record<WorkKind, Judge> = {
       (_n, r) =>
         r.suspectDecision
           ? {
-              outcome: r.suspectDecision === 'CONFIRMED' ? 'Confirmed' : 'Ignored',
+              outcome:
+                r.suspectDecision === 'CONFIRMED'
+                  ? 'Confirmed'
+                  : r.suspectDecision === 'APPLIED'
+                    ? 'Changes applied'
+                    : 'Ignored',
               byId: r.decidedBy,
             }
           : null

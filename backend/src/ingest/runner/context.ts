@@ -154,6 +154,7 @@ export async function loadRunContext(run: JobIngestRun): Promise<RunContext> {
             primaryDomain: board.primaryDomain,
             displayName: board.displayName,
             config: (board.config ?? null) as Record<string, unknown> | null,
+            lastIndiaCount: board.lastIndiaCount,
           }
         : null,
     },

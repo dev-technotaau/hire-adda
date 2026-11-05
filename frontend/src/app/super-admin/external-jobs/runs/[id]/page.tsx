@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Ban, CalendarClock, Check, RotateCcw, X } from 'lucide-react';
+import { Ban, CalendarClock, Check, CheckCheck, RotateCcw, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { ROUTES } from '@/constants/routes';
@@ -59,6 +59,30 @@ interface DryRunPreview {
 }
 
 const RERUNNABLE = ['FAILED', 'PARTIAL', 'CANCELLED', 'ABORTED', 'SUCCEEDED'];
+
+/** A held change by kind, as the run page counts them. */
+const HELD_KIND: Record<string, string> = {
+  apply: 'content update',
+  suppress: 'hide',
+  close: 'close',
+  quarantine: 'quarantine',
+  reopen: 'reopen',
+};
+
+const DECIDED_AS: Record<string, string> = {
+  CONFIRMED: 'Suspect run confirmed',
+  APPLIED: 'Suspect run’s content changes applied (nothing hidden or closed)',
+  IGNORED: 'Suspect run ignored',
+};
+
+/** "842 content updates, 145 hides" */
+function heldSummary(byAction: Record<string, number>): string {
+  return Object.entries(byAction)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, n]) => `${fmtNum(n)} ${HELD_KIND[kind] ?? 'other'}${n === 1 ? '' : 's'}`)
+    .join(', ');
+}
 
 /** One run: counters, issues by code, the dry-run preview, re-runs, and the suspect-run decision. */
 export default function RunDetailPage() {
@@ -194,23 +218,71 @@ export default function RunDetailPage() {
             This run looks wrong, so its changes are held: {run.suspectReason ?? 'unusual changes'}.
           </p>
           <p className="mt-1">
-            {fmtNum(data.pendingChanges)} record(s) wait on your decision. Confirm applies the
-            changes and closes what the run found missing; ignore discards them and keeps the live
-            jobs as they are.
+            {fmtNum(data.pendingChanges)} record(s) wait on your decision
+            {heldSummary(data.pendingByAction ?? {})
+              ? `: ${heldSummary(data.pendingByAction ?? {})}`
+              : ''}
+            .
           </p>
+          {data.laterSuccessAt && (
+            <p className="mt-1 font-medium">
+              This board has run cleanly since ({fmtDateTime(data.laterSuccessAt)}). Confirm would
+              close jobs by this run&apos;s old snapshot, including ones listed since: apply its
+              changes only, or ignore it.
+            </p>
+          )}
+          <ul className="mt-2 list-disc space-y-0.5 pl-5">
+            <li>
+              <span className="font-medium">Apply changes only</span>: the held content updates go
+              live. Held hides and closures aren&apos;t applied (the board&apos;s next run checks
+              each live record again), and nothing is closed for being missing.
+            </li>
+            <li>
+              <span className="font-medium">Confirm</span>: applies every held change and closes
+              what the run found missing.
+            </li>
+            <li>
+              <span className="font-medium">Ignore</span>: discards the held changes; the live jobs
+              stay as they are.
+            </li>
+          </ul>
           {can(PERM.EXTERNAL_JOBS_RUNS_DECIDE) && (
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="sm"
                 leftIcon={<Check className="h-4 w-4" />}
+                isLoading={busy === 'apply'}
+                onClick={() =>
+                  act('apply', () => xjService.decideRun(id, 'apply'), {
+                    confirm: {
+                      title: 'Apply the held changes only',
+                      message:
+                        'Its content updates go live. Its hides and closures are left to the board’s next run, and nothing is closed for being missing.',
+                      confirmLabel: 'Apply changes only',
+                    },
+                    success: (r) =>
+                      `Applied ${fmtNum(Number(r.applied ?? 0))} change(s)` +
+                      (Number(r.recheck ?? 0)
+                        ? `; the next run checks ${fmtNum(Number(r.recheck))} again`
+                        : ''),
+                  })
+                }
+              >
+                Apply changes only
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<CheckCheck className="h-4 w-4" />}
                 isLoading={busy === 'confirm'}
                 onClick={() =>
                   act('confirm', () => xjService.decideRun(id, 'confirm'), {
                     confirm: {
                       title: 'Confirm the suspect run',
-                      message:
-                        'Its held changes are applied to the live jobs, and jobs it found missing are closed.',
-                      confirmLabel: 'Apply changes',
+                      message: data.laterSuccessAt
+                        ? 'The board has run cleanly since this run. Its held changes are applied to the live jobs, and jobs missing from this run’s old snapshot are closed, even ones listed since.'
+                        : 'Its held changes are applied to the live jobs, and jobs it found missing are closed.',
+                      confirmLabel: 'Confirm and apply',
                       variant: 'warning',
                     },
                     success: 'Applied',
@@ -243,7 +315,7 @@ export default function RunDetailPage() {
       )}
       {run.suspectDecision && (
         <Notice tone="info">
-          Suspect run {run.suspectDecision === 'CONFIRMED' ? 'confirmed' : 'ignored'}{' '}
+          {DECIDED_AS[run.suspectDecision] ?? `Suspect run ${run.suspectDecision.toLowerCase()}`}{' '}
           {fmtDateTime(run.decidedAt)}.
         </Notice>
       )}

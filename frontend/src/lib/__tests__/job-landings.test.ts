@@ -1,7 +1,6 @@
 import {
   companyJobsLabel,
   landingLabel,
-  listedOrUnknown,
   relatedCompanyLandings,
   relatedLandings,
   type JobLanding,
@@ -170,13 +169,6 @@ describe('places above a city, experience and companies', () => {
       ],
       'Also browse': ['/jobs/in/maharashtra'],
     });
-  });
-
-  it('reads a district or a state page as listed when the catalogue lists it', () => {
-    expect(listedOrUnknown(true)).toBe(true);
-    expect(listedOrUnknown(false)).toBe(false);
-    // Not knowing (no catalogue yet, no answer) takes no page out of the index.
-    expect(listedOrUnknown(null)).toBe(true);
   });
 });
 

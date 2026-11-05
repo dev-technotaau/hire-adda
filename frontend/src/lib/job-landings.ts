@@ -130,16 +130,6 @@ export async function fetchLandingFeed(opts: {
   }
 }
 
-/**
- * Whether search engines may index a district's, a state's or a region's
- * page: when the catalogue lists it (it must show a job more than the
- * biggest place in it, which only the catalogue knows). Not knowing never
- * takes a page out of the index.
- */
-export function listedOrUnknown(listed: boolean | null): boolean {
-  return listed !== false;
-}
-
 /** "{Company} Jobs", "{Company} Software Engineer Jobs in Pune". */
 export function companyJobsLabel(name: string, role?: string | null, city?: string | null): string {
   const what = role ? `${name} ${roleLabel(role)} Jobs` : `${name} Jobs`;

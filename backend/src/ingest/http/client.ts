@@ -217,11 +217,14 @@ export class IngestHttpClient {
 
   /**
    * Download a large file (a whole-feed snapshot) to disk on its own
-   * connection, uncompressed, and check it is all there: the bytes against
-   * Content-Length, and the caller's `complete` check on the file's tail.
-   * Each attempt writes its own file; nothing is retried inline (the census
-   * found the Workable feed cut mid-way and rate-limited for an hour after
-   * quick retries).
+   * connection and check it is all there: the bytes against Content-Length,
+   * and the caller's `complete` check on the file's tail. Uncompressed unless
+   * the caller asks for `compressed`: then the server may send it gzip or
+   * brotli, it is decoded on the way to disk, and only the `complete` check
+   * can tell a cut transfer (Content-Length counts the compressed bytes, and a
+   * cut compressed stream ends without an error). Each attempt writes its own
+   * file; nothing is retried inline (the census found the Workable feed cut
+   * mid-way and rate-limited for an hour after quick retries).
    */
   async download(
     url: string,
@@ -230,6 +233,8 @@ export class IngestHttpClient {
       timeoutMs?: number;
       maxBytes?: number;
       complete?: (tail: string) => boolean;
+      /** Ask for gzip or brotli (decoded as it is written); needs `complete` */
+      compressed?: boolean;
       /** Conditional GET: a 304 comes back as not_modified, with no file */
       etag?: string | null;
       lastModified?: string | null;
@@ -246,6 +251,8 @@ export class IngestHttpClient {
     error?: string;
     etag?: string | null;
     lastModified?: string | null;
+    /** How the server sent it: "gzip", "br", or null for as it is */
+    encoding?: string | null;
   }> {
     const unsafe = await unsafeUrlReason(url);
     if (unsafe) return { outcome: 'unsafe_host', status: 0, bytes: 0, error: unsafe };
@@ -291,7 +298,8 @@ export class IngestHttpClient {
           'User-Agent': BOT_USER_AGENT,
           From: BOT_FROM,
           Accept: '*/*',
-          'Accept-Encoding': 'identity',
+          // fetch decodes gzip and brotli itself, so the stream below is the file.
+          'Accept-Encoding': options.compressed ? 'gzip, br' : 'identity',
           ...(options.headers ?? {}),
           ...(options.etag ? { 'If-None-Match': options.etag } : {}),
           ...(options.lastModified ? { 'If-Modified-Since': options.lastModified } : {}),
@@ -326,7 +334,10 @@ export class IngestHttpClient {
       await response.body?.cancel().catch(() => {});
       return { outcome: 'http_error', status: response.status, bytes: 0 };
     }
-    const expected = Number(response.headers.get('content-length'));
+    const coding = response.headers.get('content-encoding')?.trim().toLowerCase() || null;
+    const encoding = coding && coding !== 'identity' ? coding : null;
+    // An encoded body's Content-Length counts what came over the wire, not the file.
+    const expected = encoding ? NaN : Number(response.headers.get('content-length'));
     const expectedBytes = Number.isFinite(expected) && expected > 0 ? expected : undefined;
     if (expectedBytes && expectedBytes > maxBytes) {
       await response.body.cancel().catch(() => {});
@@ -353,6 +364,7 @@ export class IngestHttpClient {
         status: response.status,
         bytes,
         expectedBytes,
+        encoding,
         error: describe(err),
       };
     }
@@ -362,6 +374,7 @@ export class IngestHttpClient {
         status: response.status,
         bytes,
         expectedBytes,
+        encoding,
         error: `incomplete: ${bytes} of ${expectedBytes} bytes`,
       };
     }
@@ -371,11 +384,20 @@ export class IngestHttpClient {
         status: response.status,
         bytes,
         expectedBytes,
-        error: 'incomplete: the file ends before its closing tag',
+        encoding,
+        error: `incomplete: the file ends before its closing tag${encoding ? ` (sent ${encoding})` : ''}`,
       };
     }
     await recordOutcome(bucket.key, true);
-    return { outcome: 'ok', status: response.status, bytes, expectedBytes, etag, lastModified };
+    return {
+      outcome: 'ok',
+      status: response.status,
+      bytes,
+      expectedBytes,
+      etag,
+      lastModified,
+      encoding,
+    };
   }
 
   private refused(url: string, outcome: IngestOutcome, error?: string): IngestResponse {

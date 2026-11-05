@@ -517,6 +517,9 @@ interface WorkdayPage {
   id: string | null;
 }
 
+/** A Workday job whose address names no title. */
+const WORKDAY_UNTITLED = 'Workday job';
+
 /** Job URLs look like /job/{location}/{title}_{id}, and a few have no location. */
 function workdayPage(url: string): WorkdayPage {
   const words = (segment: string): string => {
@@ -533,7 +536,7 @@ function workdayPage(url: string): WorkdayPage {
   return {
     url,
     place: place ? words(place) || null : null,
-    title: words(last.replace(/_[A-Za-z0-9-]+$/, '')) || 'Workday job',
+    title: words(last.replace(/_[A-Za-z0-9-]+$/, '')) || WORKDAY_UNTITLED,
     id: last.match(/_([A-Za-z0-9-]+)$/)?.[1] ?? null,
   };
 }
@@ -591,6 +594,11 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
     for (const item of items) {
       item.externalId = page.id ?? item.externalId ?? page.url;
       item.fields.companyName = employer(item.fields.companyName);
+      // Some sites (DaVita) leave the JobPosting's title empty: the job's
+      // address carries it ("…/job/Gurugram/Data-Analyst_R123" is "Data Analyst").
+      if (!item.fields.title?.trim() && page.title !== WORKDAY_UNTITLED) {
+        item.fields.title = page.title;
+      }
     }
     return items;
   };

@@ -184,6 +184,83 @@ export async function applyPending(
   return out;
 }
 
+/** A record its source still lists and whose job page is up. */
+const LIVE_STATES = new Set<ExternalJobState>([
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+]);
+
+/**
+ * "Apply changes only" for a held run (owner decision, 5 Nov 2026): only the
+ * content updates it held go live, each record's job taking the content its
+ * source sent, as stored on the record (a later change to a record would have
+ * replaced its held one, so what is left is what the source says now).
+ *
+ * Nothing else is applied. A held hide, close or quarantine was decided by the
+ * rules of that run's day: a live record is marked for re-check instead, and
+ * its board's next run decides it under today's rules. A held reopen is
+ * dropped (a later sighting reopens the job again), and nothing is closed for
+ * being missing, which only a run's own snapshot can say.
+ */
+export async function applyHeldContent(
+  runId: string,
+  ctx: { fields: FieldPolicy; sourceKey: string }
+): Promise<{ applied: number; recheck: number; dropped: number; failed: number }> {
+  const out = { applied: 0, recheck: 0, dropped: 0, failed: 0 };
+  let cursor: string | undefined;
+  for (;;) {
+    // By id after the last one done, as applyPending: each change leaves the filter.
+    const batch: ExternalJobLink[] = await prisma.externalJobLink.findMany({
+      where: { pendingRunId: runId, ...(cursor ? { id: { gt: cursor } } : {}) },
+      orderBy: { id: 'asc' },
+      take: 200,
+    });
+    if (batch.length === 0) break;
+    cursor = batch[batch.length - 1].id;
+    for (const link of batch) {
+      const patch = link.pendingPatch as PendingPatch | null;
+      try {
+        if (patch?.action === 'apply') {
+          const done = await applyContent(link, runId, ctx, patch.companyId ?? null);
+          out[done ? 'applied' : 'dropped']++;
+          continue;
+        }
+        const recheck = Boolean(patch) && patch?.action !== 'reopen' && LIVE_STATES.has(link.state);
+        await prisma.externalJobLink.update({
+          where: { id: link.id },
+          data: {
+            pendingPatch: Prisma.DbNull,
+            pendingRunId: null,
+            // The stored hash would otherwise read the record as unchanged.
+            ...(recheck ? { contentHash: 'reprocess' } : {}),
+          },
+        });
+        out[recheck ? 'recheck' : 'dropped']++;
+      } catch (err) {
+        out.failed++;
+        logger.warn('Applying a held content change failed', {
+          linkId: link.id,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+    if (batch.length < 200) break;
+  }
+  // A record that failed keeps its live job as it was, as Ignore would leave it.
+  await prisma.externalJobLink.updateMany({
+    where: { pendingRunId: runId },
+    data: { pendingPatch: Prisma.DbNull, pendingRunId: null },
+  });
+  await prisma.externalJobLinkVersion.updateMany({
+    where: { runId, action: ExternalJobAction.PENDING },
+    data: {
+      action: ExternalJobAction.NONE,
+      note: 'Not applied: the held run applied its content changes only',
+    },
+  });
+  return out;
+}
+
 async function markVersions(
   linkId: string,
   runId: string,

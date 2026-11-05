@@ -4,7 +4,9 @@ const listCompanies = jest.fn();
 const countJobs = jest.fn();
 const countCompanies = jest.fn();
 const landings = jest.fn();
-const catalogue = jest.fn();
+const legacy = jest.fn();
+const feed = jest.fn();
+const neighbours = jest.fn();
 
 jest.mock('../../utils/server-render', () => ({
   isServerRender: (...args: unknown[]) => isServerRender(...args),
@@ -29,7 +31,19 @@ jest.mock('../public-stats.service', () => ({
 }));
 jest.mock('../../ingest/search-profile', () => ({ SEARCH_SURFACES: [] }));
 jest.mock('../landing-catalogue.service', () => ({
-  getJobLandingCatalogue: (...args: unknown[]) => catalogue(...args),
+  LANDING_KINDS: [
+    'city',
+    'district',
+    'state',
+    'role',
+    'role-city',
+    'role-experience',
+    'experience',
+    'company',
+  ],
+  legacyLandings: (...args: unknown[]) => legacy(...args),
+  landingFeed: (...args: unknown[]) => feed(...args),
+  landingNeighbours: (...args: unknown[]) => neighbours(...args),
 }));
 
 import type { Request, Response } from 'express';
@@ -37,6 +51,7 @@ import {
   sitemapCompanies,
   sitemapCompanyLandings,
   sitemapJobLandings,
+  sitemapJobLandingsRelated,
   sitemapJobs,
 } from '../../controllers/public.controller';
 
@@ -58,12 +73,16 @@ beforeEach(() => {
   countJobs.mockResolvedValue(3953);
   countCompanies.mockResolvedValue(187);
   landings.mockResolvedValue({ cities: [], industries: [] });
-  catalogue.mockResolvedValue({
-    version: 1,
+  legacy.mockResolvedValue({
     builtAt: '2026-11-03T06:00:00.000Z',
-    everyJob: 4990,
     landings: [{ path: '/jobs/in/thane', kind: 'city', city: 'thane', count: 82 }],
   });
+  feed.mockResolvedValue({
+    builtAt: '2026-11-03T06:00:00.000Z',
+    total: 46837,
+    landings: [{ path: '/jobs/it-jobs', kind: 'role', role: 'it', count: 900 }],
+  });
+  neighbours.mockResolvedValue({ listed: true, landings: [] });
 });
 
 describe('the sitemap feeds', () => {
@@ -94,7 +113,7 @@ describe('the sitemap feeds', () => {
     expect(listJobs).toHaveBeenLastCalledWith({ offset: 1, limit: 2 });
   });
 
-  it('lists the job landing pages worth indexing, from the catalogue', async () => {
+  it('gives a frontend that reads the catalogue whole its biggest pages', async () => {
     const { res } = await run(sitemapJobLandings);
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
@@ -103,6 +122,55 @@ describe('the sitemap feeds', () => {
         builtAt: '2026-11-03T06:00:00.000Z',
       },
     });
+    expect(feed).not.toHaveBeenCalled();
+  });
+
+  it('pages through the catalogue by kind, 2,000 at most at a time', async () => {
+    const { res } = await run(sitemapJobLandings, {
+      kinds: 'role,company,nonsense',
+      offset: '4000',
+      limit: '5000',
+    });
+    expect(feed).toHaveBeenCalledWith({
+      kinds: ['role', 'company'],
+      plain: false,
+      offset: 4000,
+      limit: 2000,
+    });
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: {
+        landings: [{ path: '/jobs/it-jobs', kind: 'role', role: 'it', count: 900 }],
+        builtAt: '2026-11-03T06:00:00.000Z',
+        pagination: { total: 46837, offset: 4000, limit: 2000 },
+      },
+    });
+  });
+
+  it("gives a landing page its neighbours, by what it's about", async () => {
+    const { res } = await run(sitemapJobLandingsRelated, {
+      path: '/jobs/IT-jobs-in-pune',
+      role: 'IT',
+      city: 'pune',
+      years: '5',
+    });
+    expect(neighbours).toHaveBeenCalledWith({
+      path: '/jobs/it-jobs-in-pune',
+      role: 'it',
+      city: 'pune',
+      company: undefined,
+      years: 5,
+    });
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: { listed: true, landings: [] },
+    });
+  });
+
+  it('asks for a page path before it looks for neighbours', async () => {
+    const { next } = await run(sitemapJobLandingsRelated, { path: 'https://elsewhere.example' });
+    expect(neighbours).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
   });
 
   it.each([
@@ -110,6 +178,7 @@ describe('the sitemap feeds', () => {
     ['companies', sitemapCompanies],
     ['company landings', sitemapCompanyLandings],
     ['job landings', sitemapJobLandings],
+    ['job landing neighbours', sitemapJobLandingsRelated],
   ])('refuses anyone but a server render: %s', async (_, handler) => {
     isServerRender.mockReturnValue(false);
     const { res } = await run(handler);
@@ -117,7 +186,9 @@ describe('the sitemap feeds', () => {
     expect(listJobs).not.toHaveBeenCalled();
     expect(listCompanies).not.toHaveBeenCalled();
     expect(landings).not.toHaveBeenCalled();
-    expect(catalogue).not.toHaveBeenCalled();
+    expect(legacy).not.toHaveBeenCalled();
+    expect(feed).not.toHaveBeenCalled();
+    expect(neighbours).not.toHaveBeenCalled();
   });
 
   it('passes a failure on', async () => {

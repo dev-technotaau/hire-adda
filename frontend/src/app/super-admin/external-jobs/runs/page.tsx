@@ -4,6 +4,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { Check as CheckIcon, X } from 'lucide-react';
+import Button from '@/components/ui/Button';
+import { useBulkSelect } from '@/hooks/use-bulk-select';
 import { ROUTES } from '@/constants/routes';
 import {
   useUrlDate,
@@ -14,12 +17,14 @@ import {
 } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
-import type { Operation, RunStatus, Trigger } from '@/types/external-jobs';
+import type { Operation, RunStatus, SuspectDecision, Trigger } from '@/types/external-jobs';
 import {
+  Check,
   CountTabs,
   FilterSelect,
   Pager,
   Section,
+  SelectionBar,
   StatusBadge,
   T,
   T_DATA_TABLE,
@@ -31,6 +36,8 @@ import {
   fmtNum,
   inputCls,
   PAGER_SIZES,
+  useAct,
+  useCan,
   useRouteOptions,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
@@ -83,6 +90,12 @@ export default function RunsPage() {
   const [limit, setLimit] = useUrlPageSize('size', 50, PAGER_SIZES);
   const routeOptions = useRouteOptions();
   const sourceOptions = useSourceOptions(routeId || undefined);
+  const sel = useBulkSelect();
+  const { act, busy } = useAct();
+  const { can } = useCan();
+  const [progress, setProgress] = useState<string | null>(null);
+  // Held runs are decided many at once from the "Suspect, undecided" list.
+  const canDecide = suspectOpen && can(PERM.EXTERNAL_JOBS_RUNS_DECIDE);
 
   const filter = {
     routeId: routeId || undefined,
@@ -103,7 +116,82 @@ export default function RunsPage() {
   });
   const rows = data?.items ?? [];
   const counts = data?.statusCounts ?? {};
-  const reset = () => setPage(1);
+  const reset = () => {
+    setPage(1);
+    sel.clear();
+  };
+  const undecided = (r: (typeof rows)[number]) => r.status === 'SUSPECT' && !r.suspectDecision;
+  const pageIds = rows.filter(undecided).map((r) => r.id);
+
+  /**
+   * Apply the changes of, or ignore, every held run picked (or every one the
+   * filter matches). The API decides them a batch at a time, so this asks
+   * again until none is left, leaving out any that failed.
+   */
+  async function decideMany(decision: Exclude<SuspectDecision, 'confirm'>) {
+    const n = sel.allMatching ? (data?.total ?? 0) : sel.count;
+    const selection = sel.allMatching
+      ? {
+          filter: {
+            routeId: filter.routeId,
+            sourceId: filter.sourceId,
+            boardId: filter.boardId,
+            from: filter.from,
+            to: filter.to,
+          },
+        }
+      : { ids: sel.ids };
+    const done = await act(
+      `bulk-${decision}`,
+      async () => {
+        const total = { succeeded: 0, applied: 0, recheck: 0, discarded: 0 };
+        const failed: string[] = [];
+        let firstError: string | null = null;
+        try {
+          for (let round = 0; round < 100; round++) {
+            const r = await xjService.decideRuns({
+              decision,
+              selection,
+              excludeIds: failed.length ? failed : undefined,
+            });
+            total.succeeded += r.succeeded;
+            total.applied += r.applied;
+            total.recheck += r.recheck;
+            total.discarded += r.discarded;
+            failed.push(...r.failures.map((f) => f.id));
+            firstError ??= r.failures[0]?.error ?? null;
+            setProgress(`${fmtNum(total.succeeded + failed.length)} of ${fmtNum(n)} decided…`);
+            if (r.remaining === 0 || r.succeeded + r.failed === 0) break;
+          }
+        } finally {
+          setProgress(null);
+        }
+        return { ...total, failed: failed.length, firstError };
+      },
+      {
+        confirm:
+          decision === 'apply'
+            ? {
+                title: `Apply the changes of ${fmtNum(n)} held run(s) only`,
+                message:
+                  'Each run’s content updates go live. Its hides and closures are left to its board’s next run, and nothing is closed for being missing. Confirm isn’t offered for many runs at once: each closes jobs by its own run’s snapshot.',
+                confirmLabel: 'Apply changes only',
+              }
+            : {
+                title: `Ignore ${fmtNum(n)} held run(s)`,
+                message: 'Their held changes are discarded; the live jobs stay as they are.',
+                confirmLabel: 'Ignore',
+              },
+        success: (t) =>
+          (decision === 'apply'
+            ? `${fmtNum(t.succeeded)} held run(s) decided: ${fmtNum(t.applied)} change(s) applied` +
+              (t.recheck ? `, ${fmtNum(t.recheck)} for the next run to check again` : '')
+            : `${fmtNum(t.succeeded)} held run(s) ignored: ${fmtNum(t.discarded)} change(s) discarded`) +
+          (t.failed ? `. ${fmtNum(t.failed)} failed: ${t.firstError ?? 'see the run'}` : ''),
+      },
+    );
+    if (done) sel.clear();
+  }
 
   const count = (
     id: string,
@@ -120,7 +208,31 @@ export default function RunsPage() {
     cellClassName: T.td,
     cell: (r) => fmtNum(pick(r)),
   });
+  const selectColumn: DataTableColumn<(typeof rows)[number]> = {
+    id: 'select',
+    header: (
+      <Check
+        label="Select the held runs on this page"
+        checked={sel.allOnPage(pageIds)}
+        indeterminate={sel.someOnPage(pageIds)}
+        onChange={(on) => sel.setPage(pageIds, on)}
+      />
+    ),
+    label: 'Select',
+    pin: 'start',
+    headerClassName: 'w-10 px-3 py-2.5',
+    cellClassName: 'px-3 py-2.5 align-top',
+    cell: (r) =>
+      undecided(r) ? (
+        <Check
+          label={`Select the run of ${fmtDateTime(r.startedAt)}`}
+          checked={sel.isSelected(r.id)}
+          onChange={() => sel.toggle(r.id)}
+        />
+      ) : null,
+  };
   const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    ...(canDecide ? [selectColumn] : []),
     {
       id: 'started',
       header: 'Started',
@@ -334,8 +446,45 @@ export default function RunsPage() {
             className="accent-primary h-4 w-4"
           />
           Suspect, undecided
+          {canDecide && pageIds.length > 0 && !sel.active && (
+            <span className="text-xs text-[var(--text-muted)]">
+              (tick runs to decide them at once)
+            </span>
+          )}
         </label>
       </div>
+
+      {canDecide && sel.active && (
+        <SelectionBar
+          count={sel.count}
+          allMatching={sel.allMatching}
+          total={data?.total ?? 0}
+          allOnPage={sel.allOnPage(pageIds)}
+          onSelectAll={sel.selectAllMatching}
+          onClear={sel.clear}
+        >
+          {progress && <span className="text-sm text-[var(--text-secondary)]">{progress}</span>}
+          <Button
+            size="sm"
+            leftIcon={<CheckIcon className="h-4 w-4" />}
+            isLoading={busy === 'bulk-apply'}
+            disabled={Boolean(busy)}
+            onClick={() => decideMany('apply')}
+          >
+            Apply changes only
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<X className="h-4 w-4" />}
+            isLoading={busy === 'bulk-ignore'}
+            disabled={Boolean(busy)}
+            onClick={() => decideMany('ignore')}
+          >
+            Ignore
+          </Button>
+        </SelectionBar>
+      )}
 
       <DataTable
         id="xj-runs"

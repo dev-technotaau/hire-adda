@@ -3,11 +3,9 @@ import { prisma } from '../config/prisma';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { env } from '../config/env';
-import { resolveIndiaPlace } from '../ingest/geo/india-places';
 import {
   DISTRICTS,
   districtKey,
-  districtOf,
   placeLevelOf,
   type IndiaDistrict,
 } from '../ingest/geo/india-districts';
@@ -45,9 +43,9 @@ import { searchService, type FacetCounts, type LandingFacetsSpec } from './searc
  * of a place searches the job index's place fields, as these counts do, so
  * each count is the page's own. It is kept when the page indexes itself
  * (landingWorthIndexing: a job or more, and not nearly every job under
- * another name). A district's, a state's or a region's page must also show a
- * job more than the biggest place in it, or it is that page under another
- * name. So a listed page is never empty and never tells search engines to
+ * another name). A district's, a state's or a region's page is kept even when
+ * it shows the same jobs as a town or district in it (owner decision, 5 Nov
+ * 2026). So a listed page is never empty and never tells search engines to
  * skip it.
  *
  * Built every hour (the scheduler's job-landings-rebuild, and any read of an
@@ -453,10 +451,6 @@ interface Place {
   level: LandingPlace;
   /** The address word: "pune", "pune-district", "maharashtra", "delhi-ncr" */
   slug: string;
-  /** A district, a state or a region: more than one town */
-  wide: boolean;
-  /** The places inside it, by key: a district's or a region's towns, a state's towns and districts */
-  within: string[];
 }
 
 const DISTRICT_BY_KEY = new Map<string, IndiaDistrict>(DISTRICTS.map((d) => [districtKey(d), d]));
@@ -466,7 +460,7 @@ const DISTRICT_BY_KEY = new Map<string, IndiaDistrict>(DISTRICTS.map((d) => [dis
  * the page searches by the name its address gives, which must lead to the
  * same place ("Vasco Da Gama" does; a name the resolver can't place doesn't).
  */
-function placeOfKey(key: string): Omit<Place, 'within'> | null {
+function placeOfKey(key: string): Place | null {
   const name = key.slice(2);
   switch (key[0]) {
     case 'c': {
@@ -474,28 +468,24 @@ function placeOfKey(key: string): Omit<Place, 'within'> | null {
       if (LANDING_REGIONS.some((region) => region.label === name)) return null;
       const slug = kebabize(name);
       const read = slug ? placeLevelOf(slugDisplayName(slug)) : null;
-      return read?.level === 'city' && read.city === name
-        ? { key, level: 'city', slug, wide: false }
-        : null;
+      return read?.level === 'city' && read.city === name ? { key, level: 'city', slug } : null;
     }
     case 'd': {
       const district = DISTRICT_BY_KEY.get(name);
       const base = district ? kebabize(district.name) : '';
       const read = base ? placeLevelOf(`${slugDisplayName(base)} District`) : null;
       return read?.level === 'district' && read.district === district
-        ? { key, level: 'district', slug: `${base}-district`, wide: true }
+        ? { key, level: 'district', slug: `${base}-district` }
         : null;
     }
     case 's': {
       const slug = kebabize(name);
       const read = slug ? placeLevelOf(slugDisplayName(slug)) : null;
-      return read?.level === 'state' && read.state === name
-        ? { key, level: 'state', slug, wide: true }
-        : null;
+      return read?.level === 'state' && read.state === name ? { key, level: 'state', slug } : null;
     }
     case 'r': {
       const region = LANDING_REGIONS.find((r) => r.label === name);
-      return region ? { key, level: 'city', slug: region.slug, wide: true } : null;
+      return region ? { key, level: 'city', slug: region.slug } : null;
     }
     default:
       return null;
@@ -606,34 +596,6 @@ async function inParallel<T, R>(
   return out;
 }
 
-/**
- * The places inside each district, state and region, by key, from the towns
- * the jobs are in: a district's towns; a state's towns and districts.
- */
-function placesWithin(cityKeys: string[]): Map<string, Set<string>> {
-  const within = new Map<string, Set<string>>();
-  const add = (outer: string, inner: string) => {
-    let set = within.get(outer);
-    if (!set) within.set(outer, (set = new Set()));
-    set.add(inner);
-  };
-  for (const key of cityKeys) {
-    const name = key.slice(2);
-    const resolved = resolveIndiaPlace(name);
-    const state = resolved?.city === name ? resolved.state : null;
-    const district = districtOf(name, state);
-    if (district) add(`d:${districtKey(district)}`, key);
-    if (state) {
-      add(`s:${state}`, key);
-      if (district) add(`s:${state}`, `d:${districtKey(district)}`);
-    }
-  }
-  for (const region of LANDING_REGIONS) {
-    for (const city of region.cities) add(`r:${region.label}`, `c:${city}`);
-  }
-  return within;
-}
-
 /** Build the catalogue from the live jobs and curated pages, and keep it in Redis. */
 export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null> {
   const started = Date.now();
@@ -732,13 +694,9 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
   );
   const everyJob = base.total;
 
-  const within = placesWithin(Object.keys(base.places).filter((key) => key.startsWith('c:')));
   const places = new Map<string, Place | null>();
   const placeFor = (key: string): Place | null => {
-    if (!places.has(key)) {
-      const found = placeOfKey(key);
-      places.set(key, found ? { ...found, within: [...(within.get(key) ?? [])] } : null);
-    }
+    if (!places.has(key)) places.set(key, placeOfKey(key));
     return places.get(key) ?? null;
   };
   const at = (place: Place) => ({ city: place.slug, place: place.level });
@@ -749,20 +707,8 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
 
   const rows: Row[] = [];
   const seen = new Set<string>();
-  let sameAsAPlaceInside = 0;
-  /** A district's, a state's or a region's page must show a job more than the biggest place in it. */
-  const addsToItsPlaces = (place: Place | undefined, count: number, facet: FacetCounts) => {
-    if (!place?.wide) return true;
-    let biggest = 0;
-    for (const inner of place.within) biggest = Math.max(biggest, facet.places[inner] ?? 0);
-    return count - biggest >= MIN_RESULTS;
-  };
-  const push = (landing: LandingFacts, count: number, facet: FacetCounts, place?: Place) => {
+  const push = (landing: LandingFacts, count: number) => {
     if (!landingWorthIndexing(count, everyJob) || !parsesAs(landing)) return;
-    if (!addsToItsPlaces(place, count, facet)) {
-      sameAsAPlaceInside++;
-      return;
-    }
     const path = landingPath(landing);
     if (seen.has(path)) return;
     seen.add(path);
@@ -780,7 +726,7 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
   const eachPlace = (facet: FacetCounts, make: (place: Place) => LandingFacts) => {
     for (const [key, count] of Object.entries(facet.places)) {
       const place = placeFor(key);
-      if (place) push(make(place), count, facet, place);
+      if (place) push(make(place), count);
     }
   };
   /** Each listed company's jobs in a facet, across India and in every place. */
@@ -789,7 +735,7 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
       const slug = companySlug.get(id);
       if (!slug) continue;
       const own = { kind: 'company' as const, company: slug, ...(role ? { role } : {}) };
-      push(own, counts.total, counts);
+      push(own, counts.total);
       eachPlace(counts, (place) => ({ ...own, ...at(place) }));
       names[slug] ??= companyName.get(slug) ?? slug;
     }
@@ -800,7 +746,7 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
   for (const years of EXPERIENCE_ONLY_YEARS) {
     const facet = base.years[String(years)];
     if (!facet) continue;
-    push({ kind: 'experience', years }, facet.total, facet);
+    push({ kind: 'experience', years }, facet.total);
     eachPlace(facet, (place) => ({ kind: 'experience', years, ...at(place) }));
   }
   eachCompany(base);
@@ -813,12 +759,12 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
       return;
     }
     // A curated page by the role's name is its page across India.
-    if (titleRoleSet.has(role) && !named(role)) push({ kind: 'role', role }, facet.total, facet);
+    if (titleRoleSet.has(role) && !named(role)) push({ kind: 'role', role }, facet.total);
     eachPlace(facet, (place) => ({ kind: 'role-city', role, ...at(place) }));
     for (const years of EXPERIENCE_YEARS) {
       const level = facet.years[String(years)];
       if (!level) continue;
-      push({ kind: 'role-experience', role, years }, level.total, level);
+      push({ kind: 'role-experience', role, years }, level.total);
       eachPlace(level, (place) => ({ kind: 'role-experience', role, years, ...at(place) }));
     }
     eachCompany(facet, role);
@@ -869,7 +815,6 @@ export async function buildJobLandingCatalogue(): Promise<StoredCatalogue | null
     failedSearches,
     listed: rows.length,
     byKind,
-    sameAsAPlaceInside,
     ms: Date.now() - started,
   });
   await announceChanges(previous, catalogue);

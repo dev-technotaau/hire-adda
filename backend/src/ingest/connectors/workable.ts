@@ -33,12 +33,23 @@ import {
  * used only to find accounts with India jobs. Measured by the census: no Range
  * support, a compressed read ends silently at ~100 MB, uncompressed reads
  * were cut at 593 and 705 MB, and quick retries earn a 429 with an hour-long
- * Retry-After. So it is downloaded to disk on its own connection,
- * uncompressed, checked against Content-Length and its closing `</source>`,
- * then parsed from the file; an incomplete download is never retried inline.
+ * Retry-After. In production every uncompressed download was cut too (7 of 7
+ * from 31 Oct to 5 Nov 2026, at about 656 MB), so it is asked for compressed
+ * (an eighth of the bytes) and written to disk decoded, on its own connection;
+ * as a cut compressed read ends without an error, only its closing `</source>`
+ * says it is whole. Then it is parsed from the file; an incomplete download is
+ * never retried inline.
+ *
+ * Each account the feed names that we don't know yet costs one request (the
+ * redirect that gives its board name), so a run looks up at most
+ * MAX_ACCOUNT_LOOKUPS of them, the most India jobs first; the next day's run
+ * goes on from there, as the accounts found are known by name by then.
  */
 
 export const WORKABLE_FEED_URL = 'https://www.workable.com/boards/workable.xml';
+
+/** New accounts looked up per discovery run (one request each, a second apart). */
+export const MAX_ACCOUNT_LOOKUPS = 300;
 
 const configSchema = z
   .object({
@@ -237,9 +248,14 @@ export const workableConnector: SourceConnector = {
     const dl = await ctx.http.download(feedUrl, file, {
       timeoutMs: 90 * 60_000,
       maxBytes: 2 * 1024 * 1024 * 1024,
+      compressed: true,
       complete: (tail) => tail.includes('</source>'),
     });
     ctx.observe({ bytes: dl.bytes, status: dl.status || dl.outcome });
+    ctx.log(
+      `Workable feed: ${dl.outcome}, ${Math.round(dl.bytes / 1_048_576)} MB written` +
+        (dl.encoding ? `, sent ${dl.encoding}` : ', sent uncompressed')
+    );
     if (dl.outcome !== 'ok') {
       fs.rmSync(file, { force: true });
       throw new FetchError(
@@ -264,9 +280,16 @@ export const workableConnector: SourceConnector = {
       const ordered = [...companies.values()].sort(
         (a, b) => b.freshIndiaJobs - a.freshIndiaJobs || b.indiaJobs - a.indiaJobs
       );
+      let lookups = 0;
+      let deferred = 0;
       for (const company of ordered) {
         let account = byName.get(company.name.toLowerCase()) ?? null;
         if (!account) {
+          if (lookups >= MAX_ACCOUNT_LOOKUPS) {
+            deferred++;
+            continue;
+          }
+          lookups++;
           // One redirect gives the account: /j/{code} → /{account}/j/{code}.
           const res = await ctx.http.request(company.sampleUrl, { maxRedirects: 0, retries: 1 });
           ctx.observe({ status: res.status || res.outcome });
@@ -282,6 +305,11 @@ export const workableConnector: SourceConnector = {
           freshIndiaJobs: company.freshIndiaJobs,
         };
         yield ref;
+      }
+      if (deferred > 0) {
+        ctx.log(
+          `Workable feed: looked up ${lookups} new accounts; ${deferred} wait for the next run`
+        );
       }
     } finally {
       fs.rmSync(file, { force: true });

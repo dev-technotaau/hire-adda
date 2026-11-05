@@ -85,8 +85,11 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'rescore-scam', pattern: '*/5 * * * *' },
   // Only does anything after the title rules change, then a batch at a time
   { name: 'retitle', pattern: '*/5 * * * *' },
-  // Once after a rule set changes (PLACE_RULES_VERSION, DESCRIPTION_RULES_VERSION): its rejections decided again
+  // Once after a rule set changes (PLACE_RULES_VERSION, DESCRIPTION_RULES_VERSION,
+  // TITLE_LENGTH_RULES_VERSION, QUALITY_BACKFILL_VERSION): its rejections decided again
   { name: 'reconsider', pattern: '*/5 * * * *' },
+  // Those rejections their board no longer lists: read again from their own page
+  { name: 'recheck-rejected', pattern: '*/10 * * * *' },
   // Once after the board key rules change (BOARD_KEY_RULES_VERSION): malformed boards merged, renamed or rejected
   { name: 'repair-board-keys', pattern: '*/5 * * * *' },
   // Connect your ATS: read a waiting company's own website for its board (connect-ownership.ts)
@@ -181,6 +184,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'reconsider': {
       const { reconsiderRules } = await import('./pipeline/reconsider');
       return reconsiderRules();
+    }
+    case 'recheck-rejected': {
+      const { recheckRejected } = await import('./pipeline/recheck-rejected');
+      return recheckRejected();
     }
     case 'retitle': {
       const { retitleJobs } = await import('./pipeline/retitle');

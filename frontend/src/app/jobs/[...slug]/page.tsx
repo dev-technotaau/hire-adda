@@ -27,18 +27,12 @@ import {
   defaultHeroFromSlug,
   curatedSlugCandidates,
   indiaRedirect,
-  placeLevel,
   placeName,
   type JobSearchSlugMatch,
 } from '@/lib/job-slug-resolver';
 import { curatedHref } from '@/lib/curated-href';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import {
-  fetchRelatedLandings,
-  listedOrUnknown,
-  pageFacts,
-  relatedLandings,
-} from '@/lib/job-landings';
+import { fetchRelatedLandings, pageFacts, relatedLandings } from '@/lib/job-landings';
 import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
 import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
@@ -172,12 +166,10 @@ export async function generateMetadata({
   // adjacent pages so Bing/Yandex/screen-readers can navigate.
   const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
   const preset = presetFromSlug(match);
-  const wide = widePlace(match);
-  const [total, landingTotal, everyJob, neighbours] = await Promise.all([
+  const [total, landingTotal, everyJob] = await Promise.all([
     fetchTotalForPreset(preset),
     fetchTotalForPreset(preset, 'landingCounts'),
     fetchTotalForPreset({}, 'landingCounts'),
-    wide ? fetchRelatedLandings(canonical, pageFacts(match)) : Promise.resolve(null),
   ]);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
   const prev =
@@ -189,29 +181,12 @@ export async function generateMetadata({
     description: `${hero.h1}. ${hero.subtitle}. Search, save and set job alerts on Hire Adda.`,
     url: canonical,
     pagination: { prev, next },
-    // Thin landings, and ones listing nearly every job (the main list under
+    // Empty landings, and ones listing nearly every job (the main list under
     // another name), stay out of the index and the sitemap (task 1.20). A
-    // district's or a state's page must also show more than the biggest place
-    // in it, which the catalogue decides.
-    noindex:
-      !landingWorthIndexing(landingTotal, everyJob) ||
-      (wide && !listedOrUnknown(neighbours?.listed ?? null)),
+    // district's or a state's page is indexed even when it shows the same jobs
+    // as a place in it (owner decision, 5 Nov 2026).
+    noindex: !landingWorthIndexing(landingTotal, everyJob),
   });
-}
-
-/** A page about a district or a state (alone or with a role or experience). */
-function widePlace(match: JobSearchSlugMatch): boolean {
-  switch (match.kind) {
-    case 'district':
-    case 'state':
-      return true;
-    case 'role-city':
-    case 'role-experience':
-    case 'experience':
-      return match.city ? placeLevel(match.city) !== 'city' : false;
-    default:
-      return false;
-  }
 }
 
 export default async function JobsCatchAllPage({

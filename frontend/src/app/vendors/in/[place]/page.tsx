@@ -21,7 +21,8 @@ const PAGE_LIMIT = 50;
  * Recruitment partners covering a place: a city, a district ("pune-district")
  * or a state, as the vendors name the places they cover (backend
  * vendor.service listPublicVendors). "Pan India" vendors are on the directory
- * itself. The sitemap lists the places with 5 vendors or more.
+ * itself. The sitemap lists every place with a vendor or more (owner decision,
+ * 4 Nov 2026).
  */
 async function fetchVendorsIn(
   where: string,

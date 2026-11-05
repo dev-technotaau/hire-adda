@@ -8,15 +8,10 @@ import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 import { breadcrumbSchema, collectionPageSchema, graph, jobPostingListSchema } from '@/lib/json-ld';
 import { fetchCompanyBySlug } from '@/lib/company-fetch';
-import { isIndia, placeLevel, placeName, roleLabel } from '@/lib/job-slug-resolver';
+import { isIndia, placeName, roleLabel } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
-import {
-  companyJobsLabel,
-  fetchRelatedLandings,
-  listedOrUnknown,
-  relatedCompanyLandings,
-} from '@/lib/job-landings';
+import { companyJobsLabel, fetchRelatedLandings, relatedCompanyLandings } from '@/lib/job-landings';
 
 const PAGE_SIZE = 20;
 
@@ -67,12 +62,10 @@ export async function companyJobsMetadata(page: CompanyJobsPage): Promise<Metada
   const name = data.company.companyName;
   const heading = companyJobsLabel(name, role, place);
   const preset = presetOf(page);
-  const wide = place !== null && placeLevel(place) !== 'city';
-  const [total, landingTotal, everyJob, neighbours] = await Promise.all([
+  const [total, landingTotal, everyJob] = await Promise.all([
     fetchTotalForPreset(preset),
     fetchTotalForPreset(preset, 'landingCounts'),
     fetchTotalForPreset({}, 'landingCounts'),
-    wide ? fetchRelatedLandings(url, { company: slug, role, city: place }) : Promise.resolve(null),
   ]);
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE));
   const prev = pageNum > 1 ? (pageNum === 2 ? url : `${url}?page=${pageNum - 1}`) : undefined;
@@ -84,11 +77,8 @@ export async function companyJobsMetadata(page: CompanyJobsPage): Promise<Metada
     description: `${total ?? 'All'} open ${what} at ${name}${where}. Search by experience, salary and work mode, and apply on Hire Adda.`,
     url,
     pagination: { prev, next },
-    // An empty page: out of the index and the sitemap, by the catalogue's rules
-    // (a district's or a state's page must show more than the biggest place in it).
-    noindex:
-      !landingWorthIndexing(landingTotal, everyJob) ||
-      (wide && !listedOrUnknown(neighbours?.listed ?? null)),
+    // An empty page: out of the index and the sitemap, by the catalogue's rules.
+    noindex: !landingWorthIndexing(landingTotal, everyJob),
   });
 }
 

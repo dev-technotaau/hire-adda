@@ -42,6 +42,7 @@ import {
   wouldCloseCount,
 } from './finalize';
 import { discoverBoards } from './discover-run';
+import { QUIET_AFTER_RUNS, restQuietBoard } from './quiet-board';
 import { checkExpiry } from '../reconcile/expiry';
 import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
@@ -446,6 +447,11 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
         lastError: null,
       },
     });
+    if (!notModified && processor.inScope === 0 && (await restQuietBoard(board.id))) {
+      logger.info(
+        `[ingest ${source.key}/${board.boardKey}] No job in India in ${QUIET_AFTER_RUNS} runs: read weekly until one appears`
+      );
+    }
   }
   if (op && status === IngestRunStatus.SUCCEEDED && !run.dryRun) {
     const today = new Date();

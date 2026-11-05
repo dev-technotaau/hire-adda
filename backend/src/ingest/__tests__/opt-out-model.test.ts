@@ -59,12 +59,22 @@ describe('admissionSeoMode', () => {
     );
   });
 
-  it('keeps snippet-only, low-quality and doubtful jobs out', () => {
+  it('keeps snippet-only and doubtful jobs out', () => {
     const policy = publicApi();
     expect(admissionSeoMode(policy, { ...good, flags: ['SNIPPET_ONLY'] })).toBe(JobSeoMode.NOINDEX);
-    expect(admissionSeoMode(policy, { ...good, qualityScore: 10 })).toBe(JobSeoMode.NOINDEX);
     expect(admissionSeoMode(policy, { ...good, scamScore: 30 })).toBe(JobSeoMode.NOINDEX);
     expect(admissionSeoMode(policy, { ...good, companyResolved: false })).toBe(JobSeoMode.NOINDEX);
+  });
+
+  it('indexes a published job whatever its quality score (owner decision, 4 Nov 2026)', () => {
+    const policy = publicApi();
+    expect(policy.seo.minQualityScoreForIndex).toBe(0);
+    expect(admissionSeoMode(policy, { ...good, qualityScore: 0 })).toBe(JobSeoMode.INDEX_NO_MARKUP);
+    // Publishing keeps its own minimum: a record under it waits for review.
+    expect(policy.quality.minQualityScore).toBeGreaterThan(0);
+    // A source that sets an indexing minimum keeps the jobs under it out.
+    const strict = { ...policy, seo: { ...policy.seo, minQualityScoreForIndex: 40 } };
+    expect(admissionSeoMode(strict, { ...good, qualityScore: 10 })).toBe(JobSeoMode.NOINDEX);
   });
 
   it('keeps a source that points search engines at the employer on CANONICAL_SOURCE', () => {

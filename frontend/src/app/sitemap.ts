@@ -1078,7 +1078,7 @@ async function fetchVendorsShardItems(): Promise<ShardItem[]> {
   return items;
 }
 
-/** The vendor directory's place pages with 5 vendors or more (/vendors/in/{place}). */
+/** The vendor directory's place pages with a vendor or more (/vendors/in/{place}). */
 async function fetchVendorPlaceItems(): Promise<ShardItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||

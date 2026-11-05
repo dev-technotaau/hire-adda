@@ -1,8 +1,12 @@
 const searchJobs = jest.fn();
 const getBySlug = jest.fn();
+const jobPlacesIndexed = jest.fn();
 
 jest.mock('../search.service', () => ({
-  searchService: { searchJobs: (...args: unknown[]) => searchJobs(...args) },
+  searchService: {
+    searchJobs: (...args: unknown[]) => searchJobs(...args),
+    jobPlacesIndexed: (...args: unknown[]) => jobPlacesIndexed(...args),
+  },
 }));
 jest.mock('../curated.service', () => ({
   getBySlug: (...args: unknown[]) => getBySlug(...args),
@@ -51,6 +55,9 @@ beforeEach(() => {
   searchJobs.mockResolvedValue({ hits: [], total: 0, facets: {} });
   getBySlug.mockReset();
   getBySlug.mockResolvedValue(null);
+  // The index files no places yet: a city matches its name in the location text.
+  jobPlacesIndexed.mockReset();
+  jobPlacesIndexed.mockResolvedValue(false);
 });
 
 describe('the /jobs sidebar filters', () => {
@@ -161,5 +168,38 @@ describe('places', () => {
   it('leaves a place from the suggestions as written', async () => {
     const { filters } = await planOf({ location: 'Noida, Uttar Pradesh' });
     expect(filters.location).toBe('Noida, Uttar Pradesh');
+  });
+
+  it('reads a district and a state by the places in them, whatever the index files', async () => {
+    expect((await planOf({ location: 'Pune District' })).filters).toMatchObject({
+      placeDistrict: 'Pune, Maharashtra',
+    });
+    expect((await planOf({ location: 'Maharashtra' })).filters).toMatchObject({
+      placeState: 'Maharashtra',
+    });
+  });
+
+  describe('once the index files places', () => {
+    beforeEach(() => jobPlacesIndexed.mockResolvedValue(true));
+
+    it('finds a city by the place the job names, under its current name', async () => {
+      const { filters } = await planOf({ location: 'Bangalore' });
+      expect(filters).toMatchObject({ placeCity: 'Bengaluru' });
+      expect(filters.cities).toBeUndefined();
+      expect(filters.location).toBeUndefined();
+    });
+
+    it('makes a region its cities, and the region itself', async () => {
+      const { filters } = await planOf({ location: 'Delhi NCR' });
+      expect(filters.placeCityAny).toEqual(
+        expect.arrayContaining(['Delhi', 'Gurugram', 'Noida', 'Delhi NCR'])
+      );
+      expect(filters.cities).toBeUndefined();
+    });
+
+    it('still leaves a place from the suggestions as written', async () => {
+      const { filters } = await planOf({ location: 'Noida, Uttar Pradesh' });
+      expect(filters.location).toBe('Noida, Uttar Pradesh');
+    });
   });
 });

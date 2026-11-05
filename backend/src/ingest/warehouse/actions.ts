@@ -27,6 +27,7 @@ import {
   ExternalCloseReason,
   observeListLag,
   publishRecord,
+  republishRecord,
 } from '../persist/lifecycle';
 import { CapTracker } from '../persist/caps';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
@@ -231,61 +232,35 @@ export async function publishExisting(
   if ('blocked' in company) return { published: false, reason: company.blocked };
 
   const { admitSeoMode } = await import('../seo/ramp');
-  const jobPostId = link.jobPostId
-    ? await republish(link, company.companyId)
-    : await publishRecord({
-        link,
-        job,
-        companyId: company.companyId,
-        sourceKey: source.key,
-        fields,
-        seoMode: await admitSeoMode({
-          policy,
-          sourceId: source.id,
-          settings,
-          job: {
-            descriptionText: job.descriptionText,
-            flags: link.flags,
-            companyResolved: true,
-            qualityScore: link.qualityScore,
-            scamScore: link.scamScore,
-          },
-          // A government record reaching here passed the official-domain check.
-          official: source.category === JobSourceCategory.GOVERNMENT,
-        }),
-        indexNow: policy.fanout.indexNow,
-        runId: opts.runId,
-        actorId: opts.actorId,
-      });
+  const publish = {
+    link,
+    job,
+    companyId: company.companyId,
+    fields,
+    seoMode: await admitSeoMode({
+      policy,
+      sourceId: source.id,
+      settings,
+      job: {
+        descriptionText: job.descriptionText,
+        flags: link.flags,
+        companyResolved: true,
+        qualityScore: link.qualityScore,
+        scamScore: link.scamScore,
+      },
+      // A government record reaching here passed the official-domain check.
+      official: source.category === JobSourceCategory.GOVERNMENT,
+    }),
+    indexNow: policy.fanout.indexNow,
+    runId: opts.runId,
+    actorId: opts.actorId,
+  };
+  // A record that had a page (closed as a duplicate, suppressed) gets that page back.
+  const jobPostId =
+    (await republishRecord(publish)) ??
+    (await publishRecord({ ...publish, sourceKey: source.key }));
   observeListLag(source.key, job);
   return { published: true, jobPostId };
-}
-
-/** A record that had a JobPost before (closed as a duplicate, suppressed): reopen it. */
-async function republish(link: ExternalJobLink, companyId: string): Promise<string> {
-  await prisma.$transaction(async (tx) => {
-    await tx.jobPost.update({
-      where: { id: link.jobPostId! },
-      data: { status: 'OPEN', closedAt: null, closedReason: null, companyId },
-    });
-    const updated = await tx.externalJobLink.update({
-      where: { id: link.id },
-      data: {
-        state: ExternalJobState.ACTIVE,
-        closedAt: null,
-        closedReason: null,
-        hiddenReason: null,
-        companyId,
-      },
-      select: { id: true, version: true },
-    });
-    await addVersion(tx, updated, {
-      changeType: ExternalJobChangeType.EDITED,
-      action: ExternalJobAction.PUBLISHED,
-      note: 'Published again',
-    });
-  });
-  return link.jobPostId!;
 }
 
 /** Hold a record: not published for now (a person's choice). */

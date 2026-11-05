@@ -9,7 +9,9 @@ import { normaliseForMatch } from './text';
  * The validate stage (master §6.3, §9.5, §10.5)
  * ═══════════════════════════════════════════════════════════════════════
  *
- * Required: a title of 5–150 characters with no phone number or price in it;
+ * Required: a title, of any length (owner decision, 5 Nov 2026: "SDE" and a
+ * 198-character Cisco title are real jobs; the normaliser turns away an item
+ * with none), with no phone number or price in it;
  * a company that isn't a job board or blocklisted; a place in India (a city,
  * a state, remote, or the country alone); an HTTPS apply URL whose host isn't
  * deny-listed (rule L2);
@@ -25,6 +27,13 @@ export interface ValidationFailure {
   /** Filters are the source's choice: counted, and the record is not stored */
   filter?: boolean;
 }
+
+/**
+ * Moves when the title checks change: the engine's TITLE_TOO_SHORT and
+ * TITLE_TOO_LONG rejections are then decided again (pipeline/reconsider).
+ * 1: no length limit (5 Nov 2026).
+ */
+export const TITLE_LENGTH_RULES_VERSION = 1;
 
 function regexFrom(pattern: string | undefined): RegExp | null {
   if (!pattern) return null;
@@ -47,12 +56,6 @@ export function validateJob(
   const { policy, blocklist } = ctx;
 
   // ── Title ──────────────────────────────────────────────────────────
-  if (job.title.length < 5) {
-    return { code: 'TITLE_TOO_SHORT', message: `"${job.title}" is under 5 characters` };
-  }
-  if (job.title.length > 150) {
-    return { code: 'TITLE_TOO_LONG', message: 'The title is over 150 characters' };
-  }
   if (/(?:\+?91[\s-]?)?[6-9]\d{9}|contact details removed/i.test(job.title)) {
     return { code: 'TITLE_HAS_PHONE', message: 'The title contains a phone number' };
   }

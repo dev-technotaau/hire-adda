@@ -296,6 +296,9 @@ export const cancelRun = wrap(async (req, res) =>
 export const decideSuspect = wrap(async (req, res) =>
   ok(res, await runs.decideSuspect(id(req), req.body.decision, actor(req)))
 );
+export const decideSuspectBulk = wrap(async (req, res) =>
+  ok(res, await runs.decideSuspectBulk(req.body, actor(req)))
+);
 
 // ── Warehouse ───────────────────────────────────────────────────────────
 const RECORD_ACTION_PERMISSION: Record<string, string> = {

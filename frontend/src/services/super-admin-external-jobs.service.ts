@@ -97,6 +97,8 @@ import type {
   SettingsPatch,
   SettingsResponse,
   GlobalSettings,
+  SuspectBulkOutcome,
+  SuspectDecision,
   SourceCategory,
   SourceDetail,
   SourceHistory,
@@ -375,8 +377,24 @@ export const xjService = {
     ),
   cancelRun: (id: string) =>
     post<{ cancelled?: boolean; cancelRequested?: boolean }>(`/runs/${id}/cancel`),
-  decideRun: (id: string, decision: 'confirm' | 'ignore') =>
+  decideRun: (id: string, decision: SuspectDecision) =>
     post<Record<string, unknown>>(`/runs/${id}/decision`, { decision }),
+  /** Decide many held runs: apply their changes only, or ignore them (never confirm). */
+  decideRuns: (body: {
+    decision: Exclude<SuspectDecision, 'confirm'>;
+    selection:
+      | { ids: string[] }
+      | {
+          filter: {
+            routeId?: string;
+            sourceId?: string;
+            boardId?: string;
+            from?: string;
+            to?: string;
+          };
+        };
+    excludeIds?: string[];
+  }) => post<SuspectBulkOutcome>('/runs/decisions', body),
 
   // ── Warehouse ──
   records: (f: WarehouseFilter & PageQuery & { sort?: WarehouseSort; dir?: 'asc' | 'desc' } = {}) =>

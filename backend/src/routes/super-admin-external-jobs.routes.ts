@@ -45,6 +45,7 @@ import {
   issueFilterSchema,
   rerunSchema,
   runFilterSchema,
+  suspectBulkSchema,
   suspectDecisionSchema,
 } from '../ingest/admin/runs';
 import {
@@ -520,6 +521,13 @@ router.post(
   validate({ ...idParams, body: suspectDecisionSchema }),
   audit('JOB_INGEST_SUSPECT_DECISION', 'JobIngestRun'),
   ctrl.decideSuspect
+);
+router.post(
+  '/runs/decisions',
+  P('runs.decide'),
+  validate({ body: suspectBulkSchema }),
+  audit('JOB_INGEST_SUSPECT_BULK_DECISION', 'JobIngestRun'),
+  ctrl.decideSuspectBulk
 );
 
 // ── Warehouse ───────────────────────────────────────────────────────────

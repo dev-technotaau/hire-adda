@@ -13,7 +13,12 @@ import logger from '../../config/logger';
 import type { NormalisedJob, RawJob } from '../types';
 import { normaliseJob, type NormaliseContext } from '../pipeline/normalise';
 import { validateJob, withinMaxAge } from '../pipeline/validate';
-import { moderateJob, officialNotice, type ModerationOutcome } from '../pipeline/moderate';
+import {
+  moderateJob,
+  officialNotice,
+  qualityScore,
+  type ModerationOutcome,
+} from '../pipeline/moderate';
 import {
   atsJobIdentity,
   canonicalApplyUrl,
@@ -34,6 +39,7 @@ import {
   isReopenable,
   observeListLag,
   publishRecord,
+  republishRecord,
 } from '../persist/lifecycle';
 import { companyForPublish } from '../warehouse/actions';
 import { publishedOverCheck } from '../warehouse/published-over';
@@ -115,6 +121,14 @@ interface Decision {
     simhash: bigint | null;
     simhashBands: string[];
   };
+}
+
+/** A record rejected by a check, with what it was worth all the same. */
+interface Rejection {
+  rejected: string;
+  message: string;
+  qualityScore: number;
+  scamScore?: number;
 }
 
 export class ItemProcessor {
@@ -363,14 +377,18 @@ export class ItemProcessor {
   private async decide(
     job: NormalisedJob,
     link: ExternalJobLink | undefined
-  ): Promise<Decision | { rejected: string; message: string }> {
+  ): Promise<Decision | Rejection> {
     const failure = validateJob(job, {
       policy: this.ctx.policy,
       category: this.ctx.source.category,
       blocklist: this.ctx.blocklist,
       boardKey: this.ctx.board?.boardKey,
     });
-    if (failure) return { rejected: failure.code, message: failure.message };
+    // Scored all the same: a rejected record shows what it is worth, and keeps
+    // that score should a person publish it.
+    if (failure) {
+      return { rejected: failure.code, message: failure.message, qualityScore: qualityScore(job) };
+    }
 
     // A board the employer connected ("Connect your ATS", consent): its jobs
     // are that employer's own, whatever name the feed gives (§5.3).
@@ -406,6 +424,7 @@ export class ItemProcessor {
       return {
         rejected: 'OFFICIAL_DOMAIN_REQUIRED',
         message: 'The notice must link to an allow-listed official domain',
+        qualityScore: qualityScore(job),
       };
     }
     const moderation = moderateJob(job, this.ctx.policy, { official: official === true });
@@ -415,6 +434,8 @@ export class ItemProcessor {
       return {
         rejected: moderation.rejectCode ?? 'SCAM',
         message: moderation.hits.map((h) => h.rule).join(', '),
+        qualityScore: moderation.qualityScore,
+        scamScore: moderation.scamScore,
       };
     }
 
@@ -629,6 +650,8 @@ export class ItemProcessor {
             externalId: job.externalId,
             state: ExternalJobState.REJECTED,
             rejectCode: decision.rejected,
+            qualityScore: decision.qualityScore,
+            scamScore: decision.scamScore ?? 0,
             fingerprint: jobFingerprint(companyNameKey(job.companyName), job.title, job.city),
             ttlExpiresAt: ttl,
             changeType: ExternalJobChangeType.NEW,
@@ -721,11 +744,10 @@ export class ItemProcessor {
       this.tally(ExternalJobState.STAGED);
       return;
     }
-    const jobPostId = await publishRecord({
+    const publish = {
       link,
       job,
       companyId: company.companyId,
-      sourceKey: this.ctx.source.key,
       fields: this.ctx.fields,
       seoMode: await admitSeoMode({
         policy: this.ctx.policy,
@@ -742,7 +764,12 @@ export class ItemProcessor {
       }),
       indexNow: this.ctx.policy.fanout.indexNow,
       runId: this.ctx.run.id,
-    });
+    };
+    // A record that had a page (hidden as a duplicate, suppressed) gets that
+    // page back, at its address; a new one would be refused its stable slug.
+    const jobPostId =
+      (await republishRecord(publish)) ??
+      (await publishRecord({ ...publish, sourceKey: this.ctx.source.key }));
     this.caps.admitted({
       boardId: link.boardId,
       companyId: company.companyId,
@@ -914,7 +941,7 @@ export class ItemProcessor {
         {
           pendingPatch: patch as unknown as Prisma.InputJsonValue,
           pendingRunId: this.ctx.run.id,
-          qualityScore: moderation?.qualityScore ?? link.qualityScore,
+          qualityScore: moderation?.qualityScore ?? qualityScore(job),
           scamScore: moderation?.scamScore ?? link.scamScore,
         },
         kept ? `Kept: published by hand over ${kept}` : undefined
@@ -964,7 +991,12 @@ export class ItemProcessor {
         job,
         hash,
         ExternalJobAction.REJECTED,
-        { state: ExternalJobState.REJECTED, rejectCode: decision.rejected },
+        {
+          state: ExternalJobState.REJECTED,
+          rejectCode: decision.rejected,
+          qualityScore: decision.qualityScore,
+          ...(decision.scamScore !== undefined ? { scamScore: decision.scamScore } : {}),
+        },
         decision.rejected
       );
       this.tally(ExternalJobState.REJECTED);

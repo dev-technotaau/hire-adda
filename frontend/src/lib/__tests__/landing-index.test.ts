@@ -5,10 +5,10 @@ describe('landingWorthIndexing', () => {
     expect(landingWorthIndexing(725, 5116)).toBe(true);
   });
 
-  it('drops a thin page', () => {
-    expect(landingWorthIndexing(4, 5116)).toBe(false);
+  it('keeps a page with one job and drops an empty one (owner decision, 4 Nov 2026)', () => {
     expect(landingWorthIndexing(0, 5116)).toBe(false);
-    expect(landingWorthIndexing(5, 5116)).toBe(true);
+    expect(landingWorthIndexing(1, 5116)).toBe(true);
+    expect(landingWorthIndexing(4, 5116)).toBe(true);
   });
 
   it('drops a page listing nearly everything: the main list under another name', () => {

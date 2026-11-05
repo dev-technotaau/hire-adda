@@ -189,13 +189,26 @@ describe('the job landing catalogue', () => {
           count: 16,
         },
         { path: '/jobs/in/delhi-ncr', kind: 'city', city: 'delhi-ncr', place: 'city', count: 30 },
+        // Every job in each is in one town, and each has its page all the same
+        // (owner decision, 5 Nov 2026).
+        {
+          path: '/jobs/in/thane-district',
+          kind: 'district',
+          city: 'thane-district',
+          place: 'district',
+          count: 8,
+        },
+        { path: '/jobs/in/karnataka', kind: 'state', city: 'karnataka', place: 'state', count: 1 },
+        {
+          path: '/jobs/in/bengaluru-rural-district',
+          kind: 'district',
+          city: 'bengaluru-rural-district',
+          place: 'district',
+          count: 1,
+        },
       ])
     );
     const all = landings.map((l) => l.path);
-    // Every job in each is in the one town: the town's page under another name.
-    expect(all).not.toContain('/jobs/in/thane-district');
-    expect(all).not.toContain('/jobs/in/karnataka');
-    expect(all).not.toContain('/jobs/in/bengaluru-rural-district');
     // Delhi is a city as much as a territory: its page is the city's.
     expect(all).toContain('/jobs/in/delhi');
   });
@@ -207,6 +220,9 @@ describe('the job landing catalogue', () => {
       expect.arrayContaining([
         '/jobs/relationship-manager-jobs',
         '/jobs/relationship-manager-jobs-in-thane',
+        // The same 8 jobs as Thane's, and listed all the same.
+        '/jobs/relationship-manager-jobs-in-thane-district',
+        '/jobs/relationship-manager-jobs-in-maharashtra',
         '/jobs/relationship-manager-jobs-for-2-years-experience',
         '/jobs/relationship-manager-jobs-for-2-years-experience-in-thane',
         '/jobs/banker-jobs',
@@ -220,7 +236,6 @@ describe('the job landing catalogue', () => {
         '/companies/acme/jobs/relationship-manager-jobs-in-thane',
       ])
     );
-    expect(all).not.toContain('/jobs/relationship-manager-jobs-in-maharashtra');
     // A company the directory doesn't list has no pages.
     expect(all.some((p) => p.includes('unlisted'))).toBe(false);
     // A curated page is its role's page across India; it is crossed with places all the same.
@@ -280,10 +295,8 @@ describe('the job landing catalogue', () => {
         '/jobs/in/pune',
       ])
     );
-    const unlisted = await catalogue.landingNeighbours({
-      path: '/jobs/in/thane-district',
-      city: 'thane-district',
-    });
+    // No job is in Patna: its page isn't listed.
+    const unlisted = await catalogue.landingNeighbours({ path: '/jobs/in/patna', city: 'patna' });
     expect(unlisted.listed).toBe(false);
   });
 

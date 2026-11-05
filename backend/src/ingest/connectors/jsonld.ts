@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { JobSourceKind, JobSourceMedium } from '@prisma/client';
 import type { RawJob } from '../types';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
+import { placeVerdict } from '../geo/india-location';
 import { JOBPOSTING_JSON_MAP, jsonGetter, mapItem } from '../mediums/field-map';
 import { streamXmlItems, xmlChunks, xmlGetter } from '../mediums/xml';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
@@ -185,9 +186,32 @@ export async function readJobPage(ctx: FetchContext, url: string): Promise<RawJo
 }
 
 /**
+ * Pages a careers site that had no job in India at its last run is read for:
+ * when they hold none either, the rest of its pages wait for the next run.
+ */
+export const QUIET_SAMPLE_PAGES = 300;
+
+/**
+ * Whether a job may be in India: anything but a place that is surely elsewhere
+ * ("Irvine, CA, US"). A job that names no place counts, as the pipeline decides.
+ */
+export function mayBeInIndia(item: RawJob): boolean {
+  const locations = item.fields.locations ?? [];
+  if (locations.length === 0) return true;
+  return locations.some((l) => {
+    if (/^(in|ind|india)$/i.test((l.country ?? '').trim())) return true;
+    const text = [l.text, l.city, l.region, l.country].filter(Boolean).join(', ');
+    return placeVerdict(text) !== 'elsewhere';
+  });
+}
+
+/**
  * Sites mode: one careers-site board's job pages. A page that can't be read is
  * an issue, not the end of the run, unless the site refuses us (the circuit
- * opens) or no page could be read at all.
+ * opens) or no page could be read at all. A site whose last run found no job
+ * in India is read for a sample first (QUIET_SAMPLE_PAGES): 29 US-only sites
+ * cost 88,000 page reads a week for nothing (5 Nov 2026). Sites mode is a
+ * delta, so the pages left unread close nothing.
  */
 async function* readCareersSite(
   ctx: FetchContext,
@@ -210,7 +234,20 @@ async function* readCareersSite(
   });
   let yielded = 0;
   let unreadable = 0;
+  let read = 0;
+  const sampleFirst = board.lastIndiaCount === 0;
+  let indiaLikely = false;
   for (const page of pages) {
+    if (sampleFirst && !indiaLikely && read >= QUIET_SAMPLE_PAGES) {
+      if (unreadable === read) {
+        throw new FetchError(`None of the first ${read} job pages could be read`, 'network_error');
+      }
+      ctx.log(
+        `No job in India in its first ${read} pages, as at its last run: the other ${pages.length - read} wait`
+      );
+      return;
+    }
+    read++;
     let items: RawJob[] | 'gone';
     try {
       items = await readJobPage(ctx, page.url);
@@ -227,6 +264,7 @@ async function* readCareersSite(
     }
     if (items === 'gone') continue;
     for (const item of items) {
+      if (!indiaLikely && mayBeInIndia(item)) indiaLikely = true;
       if (yielded++ >= max) return;
       yield item;
     }

@@ -18,6 +18,7 @@ export class AppError extends Error {
 
 import type { Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
+import { uniqueViolationFields } from '../utils/prisma-errors';
 import logger from '../config/logger';
 
 /**
@@ -28,7 +29,8 @@ const handlePrismaError = (err: Error): AppError => {
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     switch (err.code) {
       case 'P2002': {
-        const target = (err.meta?.target as string[])?.join(', ') || 'field';
+        // Prisma 7's driver adapter names the fields elsewhere (utils/prisma-errors).
+        const target = uniqueViolationFields(err)?.join(', ') || 'field';
         return new AppError(`A record with this ${target} already exists`, 409, 'DUPLICATE_ENTRY');
       }
       case 'P2025':
