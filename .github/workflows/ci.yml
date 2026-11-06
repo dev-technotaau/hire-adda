@@ -117,6 +117,11 @@ jobs:
           # 4 GB again on 27 Oct 2026; 6 GB matches the Dockerfile, whose build
           # runs fine on the same runner in the container scan.
           NODE_OPTIONS: --max-old-space-size=6144
+          # The Type check step above already ran tsc; `next build` repeating it
+          # got this runner killed for memory twice (5–6 Nov 2026). Skips only
+          # the build's own type check (next.config.ts); CD's image build still
+          # runs it.
+          NEXT_SKIP_BUILD_TYPECHECK: '1'
           NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
           NEXT_PUBLIC_SOCKET_URL: http://localhost:5000
           NEXT_PUBLIC_APP_URL: http://localhost:3000

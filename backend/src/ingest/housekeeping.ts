@@ -99,6 +99,9 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'reconsider', pattern: '*/5 * * * *' },
   // Those rejections their board no longer lists: read again from their own page
   { name: 'recheck-rejected', pattern: '*/10 * * * *' },
+  // Descriptions stored as entity-encoded HTML, processed again until none is
+  // left (ENCODED_DESCRIPTIONS_VERSION, pipeline/fix-encoded-descriptions.ts)
+  { name: 'fix-encoded-descriptions', pattern: '*/5 * * * *' },
   // Once after the board key rules change (BOARD_KEY_RULES_VERSION): malformed boards merged, renamed or rejected
   { name: 'repair-board-keys', pattern: '*/5 * * * *' },
   // Connect your ATS: read a waiting company's own website for its board (connect-ownership.ts)
@@ -235,6 +238,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'recheck-rejected': {
       const { recheckRejected } = await import('./pipeline/recheck-rejected');
       return recheckRejected();
+    }
+    case 'fix-encoded-descriptions': {
+      const { fixEncodedDescriptions } = await import('./pipeline/fix-encoded-descriptions');
+      return fixEncodedDescriptions();
     }
     case 'retitle': {
       const { retitleJobs } = await import('./pipeline/retitle');

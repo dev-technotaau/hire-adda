@@ -136,7 +136,10 @@ const homeJsonLd = graph(
     '@id': `${WEBSITE_ID}#hero-search`,
     target: {
       '@type': 'EntryPoint',
-      urlTemplate: `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://hireadda.in'}/candidate/jobs?search={search_term_string}&location={location_string}`,
+      // The public job search the hero search box opens (`q` and `location`);
+      // /candidate/jobs?search= until 6 Nov 2026 was for signed-in candidates
+      // only, and never read `search`.
+      urlTemplate: `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://hireadda.in'}/jobs?q={search_term_string}&location={location_string}`,
       actionPlatform: [
         'https://schema.org/DesktopWebPlatform',
         'https://schema.org/MobileWebPlatform',

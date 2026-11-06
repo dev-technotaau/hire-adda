@@ -103,12 +103,19 @@ export async function policiesFor(
   return { policy, fields };
 }
 
-export async function loadRunContext(run: JobIngestRun): Promise<RunContext> {
+/**
+ * `boardId`: the board whose records a source-wide run reads again (stored
+ * items processed again, items.ts processInbound), so they are read as their
+ * board's own runs read them; the run itself stays the source's.
+ */
+export async function loadRunContext(
+  run: JobIngestRun,
+  opts: { boardId?: string | null } = {}
+): Promise<RunContext> {
   const source = await loadSource(run.sourceId);
   if (!source) throw new Error(`Source ${run.sourceId} not found`);
-  const board = run.boardId
-    ? await prisma.jobSourceBoard.findUnique({ where: { id: run.boardId } })
-    : null;
+  const boardId = run.boardId ?? opts.boardId ?? null;
+  const board = boardId ? await prisma.jobSourceBoard.findUnique({ where: { id: boardId } }) : null;
   const connector = connectorFor(source.kind);
   const config = (source.config ?? {}) as Record<string, unknown>;
   const settings = await getGlobalSettings({ fresh: true });

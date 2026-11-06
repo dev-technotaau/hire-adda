@@ -164,9 +164,14 @@ spec:
             limits:
               memory: '3Gi'
               cpu: '1500m'
+          # Liveness asks this node alone (`local=true`): the plain
+          # /_cluster/health waits for the cluster manager, so while opensearch-0
+          # (the only voting node) restarted, opensearch-1 failed it and was
+          # restarted for nothing (6 Nov 2026). Readiness below still waits for
+          # the cluster, which is what takes a node out of the Service.
           livenessProbe:
             httpGet:
-              path: /_cluster/health
+              path: /_cluster/health?local=true
               port: 9200
             initialDelaySeconds: 60
             periodSeconds: 30

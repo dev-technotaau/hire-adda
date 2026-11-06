@@ -29,6 +29,20 @@ router.get(
   cache({ ttl: 300 }),
   searchController.autocomplete
 );
+// Address-bar suggestions for browsers that added Hire Adda as a search engine
+// (frontend/public/opensearch.xml). The type is set first: a cached hit is
+// replayed with res.json, which keeps a type already set.
+router.get(
+  '/opensearch-suggestions',
+  validate({ query: autocompleteQuery }),
+  (_req, res, next) => {
+    res.type('application/x-suggestions+json');
+    next();
+  },
+  etagCache({ ttl: 300 }),
+  cache({ ttl: 300 }),
+  searchController.openSearchSuggestions
+);
 router.get(
   '/suggest',
   validate({ query: unifiedSuggestQuery }),

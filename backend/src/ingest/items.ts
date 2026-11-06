@@ -41,6 +41,15 @@ export async function processInbound(args: {
   closeIds?: string[];
   trigger: IngestTrigger;
   actorId?: string | null;
+  /**
+   * The board the jobs are from (stored items processed again): read with
+   * what the board knows, its employer's domain and name, its policy and a
+   * connected employer's company, as its own runs read them. Without it a
+   * careers site's job read again came out different from its next run's
+   * (6 Nov 2026), which counted it changed. The run isn't filed under the
+   * board: the scheduler reads a board's runs for its pace and its lane.
+   */
+  boardId?: string | null;
 }): Promise<InboundResult> {
   const allowed = await runAllowed(args.trigger, false);
   if (!allowed.ok) throw new AppError(allowed.reason ?? 'Ingestion is off', 503, 'INGEST_OFF');
@@ -53,7 +62,7 @@ export async function processInbound(args: {
       triggeredBy: args.actorId ?? null,
     },
   });
-  const ctx = await loadRunContext(run);
+  const ctx = await loadRunContext(run, { boardId: args.boardId });
   const issues = new IssueCollector(run.id, ctx.source.id);
   const processor = new ItemProcessor(ctx, issues, false);
   await processor.init();
@@ -101,7 +110,7 @@ export async function processInbound(args: {
   closed += applied.closed;
   if (args.mode === 'full-sync') {
     closed += await reconcileAbsence({
-      scope: { sourceId: ctx.source.id, boardId: null },
+      scope: { sourceId: ctx.source.id, boardId: ctx.board?.id ?? null },
       seen: processor.seen,
       missingRunsToClose: 1,
       runId: run.id,

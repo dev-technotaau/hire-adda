@@ -23,18 +23,27 @@
   <Image width="32" height="32" type="image/png">https://hireadda.in/favicon-32x32.png</Image>
   <Image width="48" height="48" type="image/png">https://hireadda.in/favicon-48x48.png</Image>
 
-  <!-- Search URL: user's query is substituted into {searchTerms}. -->
+  <!-- Search URL: user's query is substituted into {searchTerms}. The public
+       job search, the same one the homepage search box opens (/jobs?q=): it
+       was /candidate/jobs?search= until 6 Nov 2026, which signed-in
+       candidates alone may open and which reads `q` or `keyword`, never
+       `search`, so no one got results from it. -->
   <Url type="text/html"
        method="get"
-       template="https://hireadda.in/candidate/jobs?search={searchTerms}" />
+       template="https://hireadda.in/jobs?q={searchTerms}" />
 
-  <!-- Browser search-suggestions endpoint. Optional — implement when the
-       autocomplete API is public. Format: JSON array per OpenSearch spec.
+  <!-- Address-bar suggestions while someone types (6 Nov 2026): the job
+       titles, skills, companies and places the site's search box suggests,
+       answered in the OpenSearch suggestions format, ["java", ["Java
+       Developer", ...]], by an endpoint made for it
+       (backend/src/controllers/search.controller.ts openSearchSuggestions).
+       The site's own /search/autocomplete answers in the app's format, which
+       browsers can't read. -->
   <Url type="application/x-suggestions+json"
-       template="https://api.hireadda.in/api/v1/search/autocomplete?q={searchTerms}" />
-  -->
+       method="get"
+       template="https://api.hireadda.in/api/v1/search/opensearch-suggestions?q={searchTerms}" />
 
-  <moz:SearchForm>https://hireadda.in/candidate/jobs</moz:SearchForm>
+  <moz:SearchForm>https://hireadda.in/jobs</moz:SearchForm>
   <AdultContent>false</AdultContent>
   <Developer>Hire Adda</Developer>
   <Contact>support@hireadda.in</Contact>

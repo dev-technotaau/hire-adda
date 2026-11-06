@@ -278,7 +278,8 @@ export async function expirePins(): Promise<number> {
 /**
  * Process records again from their stored raw items under the current
  * rules (after a mapping rule, a blocklist or a filter changed): a run of
- * their source with trigger EVENT.
+ * their source with trigger EVENT, one for each board, with the board's
+ * context (items.ts processInbound `boardId`).
  */
 export async function reprocessRecords(
   linkIds: string[],
@@ -286,13 +287,27 @@ export async function reprocessRecords(
 ): Promise<{ runIds: string[] }> {
   const links = await prisma.externalJobLink.findMany({
     where: { id: { in: linkIds }, rawPayload: { not: Prisma.DbNull } },
-    select: { sourceId: true, externalId: true, rawPayload: true, contentHash: true, id: true },
+    select: {
+      sourceId: true,
+      boardId: true,
+      externalId: true,
+      rawPayload: true,
+      contentHash: true,
+      id: true,
+    },
   });
-  const bySource = new Map<string, typeof links>();
-  for (const l of links) bySource.set(l.sourceId, [...(bySource.get(l.sourceId) ?? []), l]);
+  // A run per source and board: each record read as its board's runs read it.
+  const groups = new Map<string, typeof links>();
+  for (const l of links) {
+    const key = `${l.sourceId}|${l.boardId ?? ''}`;
+    const group = groups.get(key);
+    if (group) group.push(l);
+    else groups.set(key, [l]);
+  }
   const runIds: string[] = [];
   const { processInbound } = await import('../items');
-  for (const [sourceId, group] of bySource) {
+  for (const group of groups.values()) {
+    const { sourceId, boardId } = group[0];
     // Force re-evaluation: the stored hash would otherwise mark them unchanged.
     await prisma.externalJobLink.updateMany({
       where: { id: { in: group.map((g) => g.id) } },
@@ -312,6 +327,7 @@ export async function reprocessRecords(
       jobs: jobs as Array<{ externalId: string; raw: RawJob['raw']; fields: RawJobFields }>,
       trigger: IngestTrigger.EVENT,
       actorId,
+      boardId,
     });
     runIds.push(result.runId);
   }

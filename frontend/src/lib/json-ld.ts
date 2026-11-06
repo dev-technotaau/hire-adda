@@ -224,7 +224,9 @@ export function websiteSchema(): JsonLd {
         '@type': 'SearchAction',
         target: {
           '@type': 'EntryPoint',
-          urlTemplate: `${BASE_URL}/candidate/jobs?search={search_term_string}`,
+          // The public job search (`q`), as the homepage search box opens it
+          // (6 Nov 2026; /candidate/jobs?search= sent visitors to sign in).
+          urlTemplate: `${BASE_URL}/jobs?q={search_term_string}`,
         },
         'query-input': 'required name=search_term_string',
       },

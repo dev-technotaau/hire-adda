@@ -69,7 +69,9 @@ jest.mock('../warehouse/actions', () => ({ promoteDuplicate: jest.fn() }));
 jest.mock('../events', () => ({ publishRunSummary: jest.fn() }));
 
 import { IngestTrigger } from '@prisma/client';
+import { prisma } from '../../config/prisma';
 import { processInbound } from '../items';
+import { loadRunContext } from '../runner/context';
 
 beforeEach(() => {
   sourceUpdate.mockReset();
@@ -99,5 +101,22 @@ describe('processInbound', () => {
       where: { id: 'source-1' },
       data: { lastRunAt: expect.any(Date), lastSuccessAt: expect.any(Date) },
     });
+  });
+
+  it("reads a board's stored items with the board, without filing the run under it", async () => {
+    const create = prisma.jobIngestRun.create as unknown as jest.Mock;
+    create.mockClear();
+    await processInbound({
+      sourceId: 'source-1',
+      mode: 'upsert',
+      jobs: [],
+      trigger: IngestTrigger.EVENT,
+      boardId: 'board-1',
+    });
+    expect(loadRunContext).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'run-1' }), {
+      boardId: 'board-1',
+    });
+    // The scheduler reads a board's runs for its pace and its lane.
+    expect(create.mock.calls[0][0].data).not.toHaveProperty('boardId');
   });
 });

@@ -25,6 +25,42 @@ export const autocomplete = async (
   }
 };
 
+/** Suggestions a browser shows under its address bar: about what fits there. */
+const OPENSEARCH_SUGGESTIONS = 8;
+
+/**
+ * Address-bar suggestions, for browsers that added Hire Adda as a search
+ * engine (frontend/public/opensearch.xml, 6 Nov 2026): the job suggestions the
+ * site's search box shows (job titles, then skills, companies and places), in
+ * the OpenSearch suggestions format a browser reads: `[query, [completions]]`.
+ * Each completion opens the public search, /jobs?q=. The route sets the
+ * `application/x-suggestions+json` type.
+ * GET /api/v1/search/opensearch-suggestions?q=java
+ */
+export const openSearchSuggestions = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = String(req.query.q ?? '');
+    const results = await searchService.autocomplete(q.trim(), 'jobs', OPENSEARCH_SUGGESTIONS);
+    const seen = new Set<string>();
+    const completions: string[] = [];
+    for (const result of results) {
+      const text = String(result.text ?? '').trim();
+      const key = text.toLowerCase();
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      completions.push(text);
+      if (completions.length === OPENSEARCH_SUGGESTIONS) break;
+    }
+    res.status(200).json([q, completions]);
+  } catch (error) {
+    next(error);
+  }
+};
+
 /**
  * Suggest Skills — for form fields (skills input)
  * GET /api/v1/search/suggest/skills?q=reac&limit=15
