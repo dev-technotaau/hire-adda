@@ -42,8 +42,9 @@ jest.mock('../../ingest/job-page', () => ({
 import {
   listCompanyReviewPagesForSitemap,
   listPublicCompaniesForSitemap,
+  listPublicCompaniesInSitemapBucket,
 } from '../public-companies.service';
-import { listPublicJobsForSitemap } from '../public-jobs.service';
+import { listPublicJobsForSitemap, listPublicJobsInSitemapBucket } from '../public-jobs.service';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -118,5 +119,69 @@ describe('the company review pages', () => {
     expect(query.cursor).toEqual({ id: 'c9' });
     expect(query.skip).toBe(1);
     expect(page.cursor).toBeNull();
+  });
+});
+
+describe('a sitemap file by id range (6 Nov 2026)', () => {
+  it("reads one file's jobs by id, after the last page's last", async () => {
+    const updatedAt = new Date('2026-11-06T00:00:00Z');
+    findJobs.mockResolvedValue([
+      { id: '3a', slug: 'a-1', updatedAt, isConfidential: false, company: { logo: 'a.png' } },
+      { id: '3b', slug: 'b-2', updatedAt, isConfidential: true, company: { logo: 'b.png' } },
+    ]);
+    const page = await listPublicJobsInSitemapBucket({
+      range: { gte: '3', lt: '4' },
+      after: '39',
+      limit: 2,
+    });
+    // A confidential posting's employer stays hidden; a full page has a cursor.
+    expect(page).toEqual({
+      items: [
+        { slug: 'a-1', updatedAt, logo: 'a.png' },
+        { slug: 'b-2', updatedAt, logo: null },
+      ],
+      cursor: '3b',
+    });
+    const query = findJobs.mock.calls[0][0];
+    expect(query.where.AND[0].seoMode).toEqual({ in: ['INDEX_MARKUP', 'INDEX_NO_MARKUP'] });
+    expect(query.where.AND[0].publicSearchable).toBe(true);
+    expect(query.where.AND[1]).toEqual({ id: { gte: '3', lt: '4', gt: '39' } });
+    expect(query.orderBy).toEqual({ id: 'asc' });
+    expect(query.skip).toBeUndefined();
+    expect(query.take).toBe(2);
+  });
+
+  it('ends a file on a page that is not full', async () => {
+    findJobs.mockResolvedValue([
+      { id: 'f1', slug: 'z', updatedAt: new Date(), isConfidential: false, company: null },
+    ]);
+    const page = await listPublicJobsInSitemapBucket({
+      range: { gte: 'f' },
+      after: null,
+      limit: 2000,
+    });
+    expect(page.cursor).toBeNull();
+    expect(findJobs.mock.calls[0][0].where.AND[1]).toEqual({ id: { gte: 'f' } });
+  });
+
+  it("reads one file's companies the same way", async () => {
+    const updatedAt = new Date('2026-11-06T00:00:00Z');
+    findCompanies.mockResolvedValue([
+      { id: '0a', slug: 'acme', updatedAt, logo: null, coverImage: null },
+    ]);
+    const page = await listPublicCompaniesInSitemapBucket({
+      range: { lt: '1' },
+      after: null,
+      limit: 1,
+    });
+    expect(page).toEqual({
+      items: [{ slug: 'acme', updatedAt, logo: null, coverImage: null }],
+      cursor: '0a',
+    });
+    const { where, orderBy, take } = findCompanies.mock.calls[0][0];
+    expect(where.AND[0].publicSearchable).toBe(true);
+    expect(where.AND[1]).toEqual({ id: { lt: '1' } });
+    expect(orderBy).toEqual({ id: 'asc' });
+    expect(take).toBe(1);
   });
 });

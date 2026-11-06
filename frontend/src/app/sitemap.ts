@@ -288,15 +288,24 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  *             qualifications, collections — both job-side and company-side),
  *             the job city pages for every city open jobs are in, and the
  *             company city and industry pages
- *   2..K    = jobs (50k URLs/shard, paginated by id ASC)
- *   K+1..N  = companies (50k URLs/shard)
- *   N+1     = cartesian: the landing catalogue's roles, roles × cities and
- *             roles × experience (lib/job-landings.ts)
- *   N+2     = popular role×city aggregates (from SearchHistory hits)
- *   N+3     = company-reviews (each listed company's reviews and write-a-review pages)
- *   N+4     = vendors (per-vendor public profile pages)
- *   N+5     = help-articles (per-article URLs under /help/{slug})
- *   N+6     = news-articles (Google News sitemap candidate)
+ *   2       = jobs, in one file while there are up to 10,000
+ *   3       = companies, the same
+ *   4       = combinations, the same: the landing catalogue's roles, roles ×
+ *             places, roles × experience, experience and companies
+ *             (lib/job-landings.ts)
+ *   6       = popular role×city aggregates (from SearchHistory hits)
+ *   7       = company-reviews (each listed company's reviews and write-a-review pages)
+ *   8       = vendors (per-vendor public profile pages)
+ *   9       = help-articles (per-article URLs under /help/{slug})
+ *   10      = news-articles (Google News sitemap candidate)
+ *   1000+n, 2000+n, 3000+n = jobs, companies, combinations in 16 files
+ *   1100+n, 2100+n, 3100+n = the same in 256 files
+ *
+ * Past 10,000 a list is split by key, not by position (6 Nov 2026): a job or
+ * a company by its id, a landing page by a hash of its address, so a page is
+ * in exactly one file however the list changes between the files' renders.
+ * Each file is read a page at a time after the last page's key. The files
+ * that aren't split keep the spec's cap (SITEMAP_MAX_URLS).
  *
  * Constants, shard counters, and ID arithmetic live in
  * `@/lib/sitemap-shards` so this file and `app/sitemap-index.xml/route.ts`
@@ -305,14 +314,21 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  */
 import {
   COMBINATION_KINDS,
-  JOBS_SHARD_BASE,
-  SHARD_PAGE_SIZE,
-  getShardIds,
-  getShardMap,
+  CURATED_FILE_ID,
+  HELP_FILE_ID,
+  NEWS_ARTICLES_FILE_ID,
+  POPULAR_FILE_ID,
+  REVIEWS_FILE_ID,
+  SITEMAP_MAX_URLS,
+  STATIC_FILE_ID,
+  VENDORS_FILE_ID,
+  fileOf,
+  getServableIds,
+  type SplitFile,
 } from '@/lib/sitemap-shards';
 import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import { fetchLandingFeed, type JobLanding } from '@/lib/job-landings';
+import { fetchLandingFeed, fetchLandingFile, type JobLanding } from '@/lib/job-landings';
 import { serverRenderHeaders } from '@/lib/server-api';
 import { fetchCuratedCounts } from '@/services/curated.service';
 
@@ -459,7 +475,11 @@ async function withoutThinLandings(items: ShardItem[]): Promise<ShardItem[]> {
  */
 export async function generateSitemaps() {
   if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) return [];
-  const ids = await getShardIds();
+  // Every file this pod serves, which Next.js checks a requested number
+  // against: the listed ones and the split files at the levels around them
+  // (lib/sitemap-shards.ts getServableIds), so a number another pod's index
+  // lists is served here too.
+  const ids = await getServableIds();
   return ids.map((id) => ({ id }));
 }
 
@@ -554,19 +574,17 @@ const LANDING_PRIORITY: Record<JobLanding['kind'], number> = {
  * for every place open jobs are in (city or town, district, state), a role
  * page for every role job titles name, every role and every level of
  * experience in every place, and every company's jobs. Each was counted by
- * the search its page shows, so they skip `withoutThinLandings`.
+ * the search its page shows, so they skip `withoutThinLandings`. The whole
+ * list, in one file, up to the spec's cap: the curated file's places, and the
+ * combinations from a backend that doesn't split them yet (a rollout).
  */
-async function jobLandingItems(
-  kinds: ReadonlyArray<JobLanding['kind']>,
-  shardIndex = 0,
-): Promise<ShardItem[]> {
+async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promise<ShardItem[]> {
   const items: ShardItem[] = [];
-  const start = shardIndex * SHARD_PAGE_SIZE;
-  for (let offset = start; offset < start + SHARD_PAGE_SIZE; offset += SITEMAP_FEED_PAGE) {
+  for (let offset = 0; offset < SITEMAP_MAX_URLS; offset += SITEMAP_FEED_PAGE) {
     const page = await fetchLandingFeed({
       kinds,
       offset,
-      limit: Math.min(SITEMAP_FEED_PAGE, start + SHARD_PAGE_SIZE - offset),
+      limit: Math.min(SITEMAP_FEED_PAGE, SITEMAP_MAX_URLS - offset),
     });
     // Unreadable (null; an empty catalogue is a page with none): the file keeps
     // its last good copy rather than listing part of the catalogue.
@@ -680,24 +698,24 @@ function curatedSlugToPath(slug: string, type: string): string | null {
 }
 
 /**
- * One shard's rows from a sitemap feed, a page at a time. Not the listing
- * search: that treats a caller without the server-render headers as a guest,
- * which stopped these sitemaps at 30 of thousands. A page that can't be read
- * throws (SitemapFeedError): the file keeps its last good copy rather than
- * listing what was read before the failure, or nothing. The build never reads
- * these (generateSitemaps lists no file while `next build` runs).
+ * A whole sitemap feed by offset, a page at a time, up to the spec's cap: one
+ * file's list from a backend that doesn't split files yet (a rollout). Not the
+ * listing search: that treats a caller without the server-render headers as a
+ * guest, which stopped these sitemaps at 30 of thousands. A page that can't be
+ * read throws (SitemapFeedError): the file keeps its last good copy rather
+ * than listing what was read before the failure, or nothing. The build never
+ * reads these (generateSitemaps lists no file while `next build` runs).
  */
-async function sitemapFeedRows<T>(feed: 'jobs' | 'companies', shardIndex: number): Promise<T[]> {
+async function sitemapFeedRows<T>(feed: 'jobs' | 'companies'): Promise<T[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const rows: T[] = [];
-  const start = shardIndex * SHARD_PAGE_SIZE;
-  while (rows.length < SHARD_PAGE_SIZE) {
-    const limit = Math.min(SITEMAP_FEED_PAGE, SHARD_PAGE_SIZE - rows.length);
+  while (rows.length < SITEMAP_MAX_URLS) {
+    const limit = Math.min(SITEMAP_FEED_PAGE, SITEMAP_MAX_URLS - rows.length);
     const body = await readFeed<{ data?: { items?: T[] } }>(
-      `${apiBase}/public/sitemap/${feed}?offset=${start + rows.length}&limit=${limit}`,
+      `${apiBase}/public/sitemap/${feed}?offset=${rows.length}&limit=${limit}`,
       { headers: serverRenderHeaders(), next: { revalidate: 600 } },
     );
     const page: T[] = body?.data?.items ?? [];
@@ -707,10 +725,54 @@ async function sitemapFeedRows<T>(feed: 'jobs' | 'companies', shardIndex: number
   return rows;
 }
 
-async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
-  const rows = await sitemapFeedRows<{ slug: string; updatedAt?: string; logo?: string | null }>(
+/**
+ * One split file's rows from a sitemap feed (6 Nov 2026): the jobs or
+ * companies whose ids fall in the file's range, a page at a time after the
+ * last page's last id, so a list changing while the file renders can't move a
+ * row past a page. The backend names the file it read; one that doesn't
+ * (a rollout's older backend) can still give a one-file list whole, and a
+ * split file then keeps its last good copy.
+ */
+async function sitemapFileRows<T>(feed: 'jobs' | 'companies', file: SplitFile): Promise<T[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  const rows: T[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const qs: URLSearchParams = new URLSearchParams({
+      level: String(file.level),
+      bucket: String(file.bucket),
+      limit: String(SITEMAP_FEED_PAGE),
+      ...(after ? { after } : {}),
+    });
+    const body: {
+      data?: { items?: T[]; bucket?: { level?: number; index?: number }; cursor?: string | null };
+    } | null = await readFeed(`${apiBase}/public/sitemap/${feed}?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
+    const named = body?.data?.bucket;
+    if (named?.level !== file.level || named?.index !== file.bucket) {
+      if (file.level === 0 && after === null) return sitemapFeedRows<T>(feed);
+      throw new SitemapFeedError(`the ${feed} sitemap feed doesn't split files yet`);
+    }
+    rows.push(...(body?.data?.items ?? []));
+    const next: string | null = body?.data?.cursor ?? null;
+    if (!next) return rows;
+    // A cursor that doesn't move would page forever.
+    if (next === after || rows.length >= SITEMAP_MAX_URLS) {
+      throw new SitemapFeedError(`the ${feed} sitemap feed's file ${file.level}/${file.bucket}`);
+    }
+    after = next;
+  }
+}
+
+async function fetchJobsShard(file: SplitFile): Promise<ShardItem[]> {
+  const rows = await sitemapFileRows<{ slug: string; updatedAt?: string; logo?: string | null }>(
     'jobs',
-    shardIndex,
+    file,
   );
   return rows.map((r) => ({
     url: `${BASE_URL}/jobs/${r.slug}`,
@@ -725,15 +787,52 @@ async function fetchJobsShard(shardIndex: number): Promise<ShardItem[]> {
 }
 
 /**
- * The combinations shard: role pages from job titles, every role in every city
- * and every role by experience, from the backend's catalogue. Should the
- * catalogue be empty (before its first build), the curated combinations below,
- * counted here as they always were, so the shard never empties. Should it be
- * unreadable, the file keeps its last good copy (jobLandingItems throws).
+ * A combination file: role pages from job titles, every role in every place,
+ * every role by experience and every company's jobs, from the backend's
+ * catalogue: the pages whose address the backend puts in this file (by a hash
+ * of each, 6 Nov 2026), a page at a time after the last page's last address.
+ * Should the catalogue be empty (before its first build), the one file lists
+ * the curated combinations below, counted here as they always were, so it
+ * never empties. Should a page be unreadable, the file keeps its last good
+ * copy (SitemapFeedError). From a backend that doesn't split the catalogue yet
+ * (a rollout), the one file is read whole as before, and a split file keeps
+ * its last good copy.
  */
-async function fetchCartesianComboItems(shardIndex: number): Promise<ShardItem[]> {
-  const fromCatalogue = await jobLandingItems(COMBINATION_KINDS, shardIndex);
-  if (fromCatalogue.length > 0 || shardIndex > 0) return fromCatalogue;
+async function fetchCartesianComboItems(file: SplitFile): Promise<ShardItem[]> {
+  const items: ShardItem[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const page: Awaited<ReturnType<typeof fetchLandingFile>> = await fetchLandingFile({
+      kinds: COMBINATION_KINDS,
+      level: file.level,
+      bucket: file.bucket,
+      after,
+      limit: SITEMAP_FEED_PAGE,
+    });
+    if (!page)
+      throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`);
+    if (page.bucket?.level !== file.level || page.bucket?.index !== file.bucket) {
+      if (file.level !== 0 || after !== null) {
+        throw new SitemapFeedError("the landing catalogue doesn't split files yet");
+      }
+      const whole = await jobLandingItems(COMBINATION_KINDS);
+      return whole.length > 0 ? whole : withoutThinLandings(await curatedComboItems());
+    }
+    for (const landing of page.landings) {
+      items.push({
+        url: `${BASE_URL}${landing.path}`,
+        changeFrequency: 'weekly',
+        priority: LANDING_PRIORITY[landing.kind],
+      });
+    }
+    if (!page.cursor) break;
+    // A cursor that doesn't move would page forever.
+    if (page.cursor === after || items.length >= SITEMAP_MAX_URLS) {
+      throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`);
+    }
+    after = page.cursor;
+  }
+  if (items.length > 0 || file.level > 0) return items;
   return withoutThinLandings(await curatedComboItems());
 }
 
@@ -781,7 +880,7 @@ async function curatedComboItems(): Promise<ShardItem[]> {
         changeFrequency: 'weekly',
         priority: 0.55,
       });
-      if (items.length >= SHARD_PAGE_SIZE) return items;
+      if (items.length >= SITEMAP_MAX_URLS) return items;
     }
     // role × exp
     for (const yrs of expBuckets) {
@@ -790,7 +889,7 @@ async function curatedComboItems(): Promise<ShardItem[]> {
         changeFrequency: 'weekly',
         priority: 0.5,
       });
-      if (items.length >= SHARD_PAGE_SIZE) return items;
+      if (items.length >= SITEMAP_MAX_URLS) return items;
     }
   }
   return items;
@@ -830,13 +929,13 @@ async function fetchPopularAggregateItems(): Promise<ShardItem[]> {
     }));
 }
 
-async function fetchCompaniesShard(shardIndex: number): Promise<ShardItem[]> {
-  const rows = await sitemapFeedRows<{
+async function fetchCompaniesShard(file: SplitFile): Promise<ShardItem[]> {
+  const rows = await sitemapFileRows<{
     slug: string;
     updatedAt?: string;
     logo?: string | null;
     coverImage?: string | null;
-  }>('companies', shardIndex);
+  }>('companies', file);
   return rows.map((r) => {
     // Surface the brand logo + cover image as sitemap-image entries.
     // Google Images extracts these for visual-search and the
@@ -867,7 +966,7 @@ async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
     'http://localhost:5000/api/v1';
   const items: ShardItem[] = [];
   let cursor: string | null = null;
-  while (items.length < 50_000) {
+  while (items.length < SITEMAP_MAX_URLS) {
     const url: string = `${apiBase}/public/companies-with-reviews-sitemap?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     // A page that can't be read keeps the file's last good copy (SitemapFeedError).
     const body: {
@@ -889,7 +988,7 @@ async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
           priority: 0.4,
         },
       );
-      if (items.length >= 50_000) break;
+      if (items.length >= SITEMAP_MAX_URLS) break;
     }
     const next: string | null | undefined = body?.data?.cursor;
     if (!next) break;
@@ -988,9 +1087,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
       ? Number(await (id as unknown as Promise<number>))
       : Number(id);
 
-  if (resolvedId === 0) return staticShardEntries();
-
-  const map = await getShardMap();
+  if (resolvedId === STATIC_FILE_ID) return staticShardEntries();
 
   // Single mapper — propagates url, lastModified, change-freq, priority,
   // alternates AND `images` (when present) for every dynamic shard.
@@ -1005,7 +1102,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     ...(it.images && it.images.length > 0 ? { images: it.images } : {}),
   });
 
-  if (resolvedId === map.curatedId) {
+  if (resolvedId === CURATED_FILE_ID) {
     const [curated, jobCities, companyLandings] = await Promise.all([
       fetchCuratedSitemapItems(),
       jobLandingItems(['city', 'district', 'state']),
@@ -1021,50 +1118,33 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     ]).map(toEntry);
   }
 
-  // Jobs shards.
-  if (resolvedId >= JOBS_SHARD_BASE && resolvedId < map.companiesShardBase) {
-    const shardIndex = resolvedId - JOBS_SHARD_BASE;
-    const items = await fetchJobsShard(shardIndex);
-    return items.map(toEntry);
-  }
-
-  // Companies shards.
-  if (
-    resolvedId >= map.companiesShardBase &&
-    resolvedId < map.companiesShardBase + map.companiesShardCount
-  ) {
-    const shardIndex = resolvedId - map.companiesShardBase;
-    const items = await fetchCompaniesShard(shardIndex);
-    return items.map(toEntry);
-  }
-
-  // Combination files: roles, roles in places, experience, companies (by
-  // place and by role), 50,000 to a file, biggest first.
-  if (
-    resolvedId >= map.cartesianShardId &&
-    resolvedId < map.cartesianShardId + map.cartesianShardCount
-  ) {
-    const items = uniqueByUrl(await fetchCartesianComboItems(resolvedId - map.cartesianShardId));
-    return items.map(toEntry);
+  // The split files: jobs, companies, and the combination pages (roles, roles
+  // in places, experience, companies by place and by role), each file a fixed
+  // range of keys (lib/sitemap-shards.ts).
+  const file = fileOf(resolvedId);
+  if (file?.family === 'jobs') return (await fetchJobsShard(file)).map(toEntry);
+  if (file?.family === 'companies') return (await fetchCompaniesShard(file)).map(toEntry);
+  if (file?.family === 'combinations') {
+    return uniqueByUrl(await fetchCartesianComboItems(file)).map(toEntry);
   }
 
   // Popular role×city aggregates from SearchHistory. Returns [] when
   // the aggregates endpoint isn't yet available — Googlebot still picks
   // up the empty shard and re-crawls when content arrives.
-  if (resolvedId === map.popularAggregatesShardId) {
+  if (resolvedId === POPULAR_FILE_ID) {
     const items = await withoutThinLandings(await fetchPopularAggregateItems());
     return items.map(toEntry);
   }
 
   // Company-reviews shard — `/companies/{slug}/reviews` for every
   // company with ≥1 approved review.
-  if (resolvedId === map.companyReviewsShardId) {
+  if (resolvedId === REVIEWS_FILE_ID) {
     const items = await fetchCompanyReviewsShardItems();
     return items.map(toEntry);
   }
 
   // Vendors shard — public vendor profile pages, and the places vendors cover.
-  if (resolvedId === map.vendorsShardId) {
+  if (resolvedId === VENDORS_FILE_ID) {
     const [profiles, places] = await Promise.all([
       fetchVendorsShardItems(),
       fetchVendorPlaceItems(),
@@ -1073,13 +1153,13 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   }
 
   // Help-articles shard — public help articles under /help/{slug}.
-  if (resolvedId === map.helpArticlesShardId) {
+  if (resolvedId === HELP_FILE_ID) {
     const items = await fetchHelpArticlesShardItems();
     return items.map(toEntry);
   }
 
   // News-articles shard — Google News candidate. Empty until /news ships.
-  if (resolvedId === map.newsArticlesShardId) {
+  if (resolvedId === NEWS_ARTICLES_FILE_ID) {
     const items = await fetchNewsArticlesShardItems();
     return items.map(toEntry);
   }
@@ -1100,7 +1180,7 @@ async function fetchVendorsShardItems(): Promise<ShardItem[]> {
   const items: ShardItem[] = [];
   type VendorRow = { slug?: string; updatedAt?: string };
   let page = 1;
-  while (items.length < 50_000) {
+  while (items.length < SITEMAP_MAX_URLS) {
     // A page that can't be read keeps the file's last good copy (SitemapFeedError).
     const body = await readFeed<{ data?: { items?: VendorRow[]; vendors?: VendorRow[] } }>(
       `${apiBase}/vendors?limit=100&page=${page}`,
@@ -1116,7 +1196,7 @@ async function fetchVendorsShardItems(): Promise<ShardItem[]> {
         changeFrequency: 'weekly',
         priority: 0.5,
       });
-      if (items.length >= 50_000) break;
+      if (items.length >= SITEMAP_MAX_URLS) break;
     }
     if (rows.length < 100) break;
     page += 1;

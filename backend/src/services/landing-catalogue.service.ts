@@ -12,6 +12,7 @@ import {
 import { kebabize, parseJobSearchSlug, slugDisplayName } from '../lib/slugs';
 import { LANDING_REGIONS, experienceFilter, landingFacetsFor } from './public-jobs.service';
 import { LISTED_COMPANY_WHERE } from './curated-companies';
+import { BUCKETS, hashBucket, type SplitLevel } from '../utils/sitemap-buckets';
 import { searchService, type FacetCounts, type LandingFacetsSpec } from './search.service';
 
 /**
@@ -925,6 +926,8 @@ interface CatalogueIndex {
   byKind: Map<LandingKind, JobLanding[]>;
   /** Filtered lists the feed has served, by filter */
   feeds: Map<string, JobLanding[]>;
+  /** A filtered list split into sitemap files by address, each sorted by address, by filter and level */
+  buckets: Map<string, JobLanding[][]>;
 }
 
 /** How often a pod checks whether a newer catalogue was built. */
@@ -944,6 +947,7 @@ function indexOf(stored: StoredCatalogue | LegacyCatalogue | null): CatalogueInd
     byCompany: new Map(),
     byKind: new Map(),
     feeds: new Map(),
+    buckets: new Map(),
   };
   const add = <K>(map: Map<K, JobLanding[]>, key: K | undefined, landing: JobLanding) => {
     if (key === undefined) return;
@@ -1041,20 +1045,78 @@ export async function landingFeed(opts: {
   limit: number;
 }): Promise<{ landings: JobLanding[]; total: number; builtAt: string | null }> {
   const index = await catalogueIndex();
-  const key = `${(opts.kinds ?? []).join(',')}|${opts.plain ? 1 : 0}`;
-  let list = index.feeds.get(key);
-  if (!list) {
-    list = index.all.filter(
-      (l) =>
-        (!opts.kinds?.length || opts.kinds.includes(l.kind)) &&
-        (!opts.plain || (!l.city && !(l.kind === 'company' && l.role)))
-    );
-    index.feeds.set(key, list);
-  }
+  const list = feedList(index, opts.kinds, opts.plain);
   return {
     landings: list.slice(opts.offset, opts.offset + opts.limit),
     total: list.length,
     builtAt: index.builtAt,
+  };
+}
+
+/** The catalogue's landings of some kinds (and only plain ones when asked), biggest first. */
+function feedList(index: CatalogueIndex, kinds?: LandingKind[], plain?: boolean): JobLanding[] {
+  const key = `${(kinds ?? []).join(',')}|${plain ? 1 : 0}`;
+  let list = index.feeds.get(key);
+  if (!list) {
+    list = index.all.filter(
+      (l) =>
+        (!kinds?.length || kinds.includes(l.kind)) &&
+        (!plain || (!l.city && !(l.kind === 'company' && l.role)))
+    );
+    index.feeds.set(key, list);
+  }
+  return list;
+}
+
+/**
+ * A page of one sitemap file's landings (owner decision, 6 Nov 2026): the file
+ * a fixed set of addresses, by a hash of each (utils/sitemap-buckets.ts), so a
+ * page is in exactly one file of a level however the catalogue changes between
+ * the files' renders. Of some kinds, sorted by address, after `after`; `cursor`
+ * is the last address when more follow, for the next page.
+ */
+export async function landingFeedBucket(opts: {
+  kinds?: LandingKind[];
+  level: SplitLevel;
+  bucket: number;
+  after: string | null;
+  limit: number;
+}): Promise<{
+  landings: JobLanding[];
+  total: number;
+  builtAt: string | null;
+  cursor: string | null;
+}> {
+  const index = await catalogueIndex();
+  const key = `${(opts.kinds ?? []).join(',')}|L${opts.level}`;
+  let split = index.buckets.get(key);
+  if (!split) {
+    split = Array.from({ length: BUCKETS[opts.level] }, () => [] as JobLanding[]);
+    for (const landing of feedList(index, opts.kinds, false)) {
+      split[hashBucket(landing.path, opts.level)].push(landing);
+    }
+    for (const files of split) {
+      files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    }
+    index.buckets.set(key, split);
+  }
+  const mine = split[opts.bucket] ?? [];
+  // The first address after `after`.
+  let start = 0;
+  if (opts.after !== null) {
+    let hi = mine.length;
+    while (start < hi) {
+      const mid = (start + hi) >> 1;
+      if (mine[mid].path <= opts.after) start = mid + 1;
+      else hi = mid;
+    }
+  }
+  const landings = mine.slice(start, start + opts.limit);
+  return {
+    landings,
+    total: mine.length,
+    builtAt: index.builtAt,
+    cursor: start + opts.limit < mine.length ? landings[landings.length - 1].path : null,
   };
 }
 

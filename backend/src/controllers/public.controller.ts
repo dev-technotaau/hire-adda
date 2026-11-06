@@ -14,11 +14,13 @@ import {
   countPublicJobs,
   countPublicJobsMatching,
   listPublicJobsForSitemap,
+  listPublicJobsInSitemapBucket,
   type PublicJobSearchInput,
 } from '../services/public-jobs.service';
 import {
   LANDING_KINDS,
   landingFeed,
+  landingFeedBucket,
   landingNeighbours,
   legacyLandings,
   type LandingKind,
@@ -29,11 +31,13 @@ import {
   getCompanyJobs,
   countPublicCompanies,
   listPublicCompaniesForSitemap,
+  listPublicCompaniesInSitemapBucket,
 } from '../services/public-companies.service';
 import { listCompanyLandings } from '../services/public-stats.service';
 import { listVendorLandings } from '../services/vendor.service';
 import { BadRequestError } from '../exceptions';
 import { isServerRender } from '../utils/server-render';
+import { bucketIdRange, parseBucket } from '../utils/sitemap-buckets';
 import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
 
 function isAuthenticated(req: Request): boolean {
@@ -195,7 +199,12 @@ const SITEMAP_FEED_PAGE = 2_000;
 const sitemapFeed =
   (
     list: (page: { offset: number; limit: number }) => Promise<unknown[]>,
-    count: () => Promise<number>
+    count: () => Promise<number>,
+    listBucket: (page: {
+      range: { gte?: string; lt?: string };
+      after: string | null;
+      limit: number;
+    }) => Promise<{ items: unknown[]; cursor: string | null }>
   ) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -203,11 +212,33 @@ const sitemapFeed =
         res.status(403).json({ status: 'error', message: 'Server renders only' });
         return;
       }
-      const offset = Math.max(Math.floor(toInt(req.query.offset) ?? 0), 0);
       const limit = Math.min(
         Math.max(Math.floor(toInt(req.query.limit) ?? SITEMAP_FEED_PAGE), 1),
         SITEMAP_FEED_PAGE
       );
+      // One sitemap file, a fixed range of ids (utils/sitemap-buckets.ts,
+      // 6 Nov 2026), a page at a time by id. The answer names the file, so a
+      // sitemap knows this backend split it.
+      if (req.query.level !== undefined || req.query.bucket !== undefined) {
+        const split = parseBucket(req.query.level, req.query.bucket);
+        if (!split) throw new BadRequestError('No such sitemap file');
+        const after = sitemapCursor(req.query.after);
+        const page = await listBucket({
+          range: bucketIdRange(split.level, split.bucket),
+          after,
+          limit,
+        });
+        res.status(200).json({
+          status: 'success',
+          data: {
+            items: page.items,
+            bucket: { level: split.level, index: split.bucket },
+            cursor: page.cursor,
+          },
+        });
+        return;
+      }
+      const offset = Math.max(Math.floor(toInt(req.query.offset) ?? 0), 0);
       const [items, total] = await Promise.all([list({ offset, limit }), count()]);
       res
         .status(200)
@@ -217,11 +248,26 @@ const sitemapFeed =
     }
   };
 
+/** A sitemap page's cursor: where the last page ended (an id or an address), or null. */
+function sitemapCursor(value: unknown): string | null {
+  if (typeof value !== 'string' || value === '') return null;
+  if (value.length > 400) throw new BadRequestError('No such sitemap page');
+  return value;
+}
+
 /** GET /public/sitemap/jobs: only jobs search engines may index. */
-export const sitemapJobs = sitemapFeed(listPublicJobsForSitemap, countPublicJobs);
+export const sitemapJobs = sitemapFeed(
+  listPublicJobsForSitemap,
+  countPublicJobs,
+  listPublicJobsInSitemapBucket
+);
 
 /** GET /public/sitemap/companies: every company the directory lists. */
-export const sitemapCompanies = sitemapFeed(listPublicCompaniesForSitemap, countPublicCompanies);
+export const sitemapCompanies = sitemapFeed(
+  listPublicCompaniesForSitemap,
+  countPublicCompanies,
+  listPublicCompaniesInSitemapBucket
+);
 
 /** GET /public/sitemap/company-landings: the city and industry pages, and what each lists. */
 export const sitemapCompanyLandings = async (req: Request, res: Response, next: NextFunction) => {
@@ -267,7 +313,11 @@ export const sitemapJobLandings = async (req: Request, res: Response, next: Next
       return;
     }
     const q = req.query as Record<string, unknown>;
-    if (['offset', 'page', 'limit', 'kinds', 'plain'].every((key) => q[key] === undefined)) {
+    if (
+      ['offset', 'page', 'limit', 'kinds', 'plain', 'level', 'bucket', 'after'].every(
+        (key) => q[key] === undefined
+      )
+    ) {
       res.status(200).json({ status: 'success', data: await legacyLandings() });
       return;
     }
@@ -275,16 +325,40 @@ export const sitemapJobLandings = async (req: Request, res: Response, next: Next
       Math.max(Math.floor(toInt(q.limit) ?? LANDING_FEED_PAGE), 1),
       LANDING_FEED_PAGE
     );
-    const offset =
-      q.offset !== undefined
-        ? Math.max(Math.floor(toInt(q.offset) ?? 0), 0)
-        : (Math.max(Math.floor(toInt(q.page) ?? 1), 1) - 1) * limit;
     const kinds =
       typeof q.kinds === 'string'
         ? q.kinds
             .split(',')
             .filter((kind): kind is LandingKind => LANDING_KINDS.includes(kind as LandingKind))
         : undefined;
+    // One sitemap file, a fixed set of addresses (utils/sitemap-buckets.ts,
+    // 6 Nov 2026), a page at a time by address. The answer names the file.
+    if (q.level !== undefined || q.bucket !== undefined) {
+      const split = parseBucket(q.level, q.bucket);
+      if (!split) throw new BadRequestError('No such sitemap file');
+      const page = await landingFeedBucket({
+        kinds,
+        level: split.level,
+        bucket: split.bucket,
+        after: sitemapCursor(q.after),
+        limit,
+      });
+      res.status(200).json({
+        status: 'success',
+        data: {
+          landings: page.landings,
+          builtAt: page.builtAt,
+          pagination: { total: page.total, limit },
+          bucket: { level: split.level, index: split.bucket },
+          cursor: page.cursor,
+        },
+      });
+      return;
+    }
+    const offset =
+      q.offset !== undefined
+        ? Math.max(Math.floor(toInt(q.offset) ?? 0), 0)
+        : (Math.max(Math.floor(toInt(q.page) ?? 1), 1) - 1) * limit;
     const feed = await landingFeed({
       kinds,
       plain: q.plain === '1' || q.plain === 'true',

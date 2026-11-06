@@ -748,6 +748,48 @@ export async function listPublicJobsForSitemap({
 }
 
 /**
+ * A page of one sitemap file's jobs, the file a fixed range of job ids
+ * (utils/sitemap-buckets.ts, 6 Nov 2026): the jobs as the feed above lists
+ * them, by id, after `after`. `cursor` is the last id when the page is full,
+ * for the next page; null when none follow.
+ */
+export async function listPublicJobsInSitemapBucket({
+  range,
+  after,
+  limit,
+}: {
+  range: { gte?: string; lt?: string };
+  after: string | null;
+  limit: number;
+}) {
+  const rows = await prisma.jobPost.findMany({
+    where: {
+      AND: [
+        { ...SITEMAP_JOB_WHERE, ...INDEXABLE_JOB_WHERE },
+        { id: { ...range, ...(after ? { gt: after } : {}) } },
+      ],
+    },
+    select: {
+      id: true,
+      slug: true,
+      updatedAt: true,
+      isConfidential: true,
+      company: { select: { logo: true } },
+    },
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  return {
+    items: rows.map(({ slug, updatedAt, isConfidential, company }) => ({
+      slug,
+      updatedAt,
+      logo: isConfidential ? null : (company?.logo ?? null),
+    })),
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
+}
+
+/**
  * Count total public jobs — used by sitemap shard planner to determine
  * how many shards to allocate.
  */

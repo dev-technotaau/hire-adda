@@ -361,3 +361,34 @@ async function untilBuilt(): Promise<void> {
   }
   expect(redisDel).toHaveBeenCalledWith('public:job-landings:v2:building');
 }
+
+describe('the catalogue as sitemap files (6 Nov 2026)', () => {
+  it('puts every page in exactly one file of a level, and pages each file by address', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const kinds: Catalogue.LandingKind[] = [
+      'role',
+      'role-city',
+      'role-experience',
+      'experience',
+      'company',
+    ];
+    const all = (await catalogue.landingFeed({ kinds, offset: 0, limit: 10_000 })).landings
+      .map((l) => l.path)
+      .sort();
+    expect(all.length).toBeGreaterThan(2);
+    for (const level of [1, 2] as const) {
+      const seen: string[] = [];
+      for (let bucket = 0; bucket < (level === 1 ? 16 : 256); bucket++) {
+        let after: string | null = null;
+        do {
+          const page: Awaited<ReturnType<typeof catalogue.landingFeedBucket>> =
+            await catalogue.landingFeedBucket({ kinds, level, bucket, after, limit: 2 });
+          seen.push(...page.landings.map((l) => l.path));
+          after = page.cursor;
+        } while (after);
+      }
+      // Each page once: none left out, none in two files.
+      expect([...seen].sort()).toEqual(all);
+    }
+  });
+});

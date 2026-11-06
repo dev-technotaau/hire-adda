@@ -10227,29 +10227,43 @@ The sitemap system is sharded, dynamically sized, and driven by one shared layou
 #### The shard layout — `frontend/src/lib/sitemap-shards.ts`
 
 ```ts
-export const SHARD_PAGE_SIZE = 50_000; // sitemap-spec hard cap per file
-export const JOBS_SHARD_BASE = 2; // ids 0 and 1 are static + curated
+export const SHARD_PAGE_SIZE = 10_000; // the most a file is meant to hold (6 Nov 2026)
+export const SITEMAP_MAX_URLS = 50_000; // the spec's cap, for the files that aren't split
 export const STANDALONE_SITEMAP_PATHS = ['/sitemap-news.xml'];
 ```
 
-`getShardMap()` fetches the live totals via `fetchPublicCount('/public/sitemap/jobs')` and `fetchPublicCount('/public/sitemap/companies')` (each a `?limit=1&page=1` call reading `data.pagination.total`, with a 600-second Next fetch revalidate), then derives every shard id arithmetically:
+`getShardMap()` fetches the live totals of the three split lists: jobs and companies via `?limit=1&page=1` (`data.pagination.total`), and the landing catalogue's combination pages (`fetchCombinationTotal`), each with a 600-second Next fetch revalidate. It also works out the level each total calls for (`splitLevel`): one file up to 10,000, 16 files up to 144,000 (9,000 a file on average), and 256 past that.
 
-| Shard              | Id                                         | Content                                                                                                                                                                                |
-| ------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Static             | `0`                                        | Hand-declared marketing / legal / auth / pricing pages                                                                                                                                 |
-| Curated            | `1`                                        | Every public `CuratedListing` landing                                                                                                                                                  |
-| Jobs               | `2 … 2 + jobsShardCount - 1`               | `/jobs/{slug}`, 50k per shard                                                                                                                                                          |
-| Companies          | `companiesShardBase …`                     | `/companies/{slug}`, 50k per shard                                                                                                                                                     |
-| Combinations       | `cartesianShardId` + `cartesianShardCount` | Every role, role × place, experience and company page in the landing catalogue (`COMBINATION_KINDS`), 50,000 to a file, as many files as the catalogue needs (`fetchCombinationTotal`) |
-| Popular aggregates | `+1`                                       | Top 5,000 real search combinations                                                                                                                                                     |
-| Company reviews    | `+1`                                       | `/companies/{slug}/reviews`                                                                                                                                                            |
-| Vendors            | `+1`                                       | `/vendors/{slug}`                                                                                                                                                                      |
-| Help articles      | `+1`                                       | `/help/{slug}`                                                                                                                                                                         |
-| News articles      | `+1`                                       | `/news/{slug}`                                                                                                                                                                         |
+| File               | Number                                              | Content                                                                                                                                     |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static             | `0`                                                 | Hand-declared marketing / legal / auth / pricing pages                                                                                      |
+| Curated            | `1`                                                 | Every public `CuratedListing` landing, the catalogue's places, the company landings                                                         |
+| Jobs               | `2` (one file), `1000–1015` (16), `1100–1355` (256) | `/jobs/{slug}`, split by job id                                                                                                             |
+| Companies          | `3`, `2000–2015`, `2100–2355`                       | `/companies/{slug}`, split by company id                                                                                                    |
+| Combinations       | `4`, `3000–3015`, `3100–3355`                       | Every role, role × place, experience and company page in the landing catalogue (`COMBINATION_KINDS`), split by a hash of the page's address |
+| Popular aggregates | `6`                                                 | Top 5,000 real search combinations                                                                                                          |
+| Company reviews    | `7`                                                 | `/companies/{slug}/reviews`                                                                                                                 |
+| Vendors            | `8`                                                 | `/vendors/{slug}`                                                                                                                           |
+| Help articles      | `9`                                                 | `/help/{slug}`                                                                                                                              |
+| News articles      | `10`                                                | `/news/{slug}`                                                                                                                              |
 
-`jobsShardCount` and `companiesShardCount` are `Math.max(1, Math.ceil(total / 50_000))` — always at least one shard, so an empty catalogue still emits a valid (empty) file. The map is memoised in-process for `SHARD_CACHE_TTL_MS = 10 minutes`, shared between the two consumers. A total that can't be read (a failed request, not an empty feed) never counts as 0, which would move every file after it: the process keeps the map it last read and reads the totals again a minute later (`SHARD_RETRY_MS`); with none read yet, `getShardMap()` throws and the sitemaps answer 500 until the backend answers (5 Nov 2026). `fetchPublicCount` still reads a failure as 0 for any other caller.
+**Files split by key, not by position (owner decision, 6 Nov 2026).** A split file is a fixed range of keys.
 
-`getShardIds()` flattens the map into the render-order id list that both consumers iterate.
+- **How a key finds its file:** the backend (`backend/src/utils/sitemap-buckets.ts`) puts a job or a company in the file whose id range holds its UUID. Bucket `3` holds ids from `3` up to `4`; the first bucket has no lower bound and the last none above, so every id falls in exactly one file. A landing page goes by the first hex digits of its address's MD5.
+- **How a file is read:** a page at a time after the last page's key: `?level=&bucket=&after=` on `/public/sitemap/jobs`, `/companies` and `/job-landings`. The answer names the file it read and carries a `cursor`.
+- **Why:** the files used to read their lists by offset. When a list changed between two neighbouring files' renders (a job opened or closed, the hourly catalogue rebuild), a page at the boundary could be missing from both. Now every page is in exactly one file of a level, whenever each file renders, and a file's number names its range for good.
+- **Which files are listed and which are served:**
+  - The index lists each list's files at its level (`getShardIds()`).
+  - `generateSitemaps()`, which Next.js checks every requested number against, returns `getServableIds()`: those files, the next level up, and the level below while its files stay at 15,000 or fewer. So while two pods' counts disagree about a level, each serves the files the other lists.
+  - An old link to a whole big list in one file is never rendered: `/sitemap-4.xml` with 96,000 combination pages was the 21 MB render that OOM-killed a pod on 6 Nov.
+  - A file renders without the map, by its fixed number, so it no longer reads the counts.
+- **During a rollout:** a frontend talking to a backend from before the split still reads a one-file list whole by offset. A split file keeps its last good copy (`SitemapFeedError`).
+- **The files that aren't split** (curated places, the curated-combinations fallback, reviews, vendors) keep the spec's cap, `SITEMAP_MAX_URLS` = 50,000, so none can be cut short; all hold far fewer.
+- **On 6 Nov:** 9,258 jobs and 265 companies were one file each, and 95,873 combination pages were 16 files of about 6,000.
+
+The map is memoised in-process for `SHARD_CACHE_TTL_MS` = 10 minutes, shared between the consumers. A total that can't be read (a failed request, not an empty feed) never counts as 0, which would list a level its files can't hold. The process keeps the map it last read and reads the totals again a minute later (`SHARD_RETRY_MS`). With none read yet, `getShardMap()` throws and the sitemaps answer 500 until the backend answers (5 Nov 2026). `fetchPublicCount` still reads a failure as 0 for any other caller.
+
+`getShardIds()` lists the files the index lists, in order (the index route and the hourly refresh iterate it); `getServableIds()` adds the levels around each split list for `generateSitemaps()`.
 
 #### Per-shard `lastmod`
 
@@ -10265,7 +10279,7 @@ That distinction is deliberate. The index revalidates every ten minutes; a `last
 
 **Every file is cached.** Until 5 Nov 2026 the thin-page counts (`withoutThinLandings`, `POST /public/jobs/landing-counts`) were fetched `no-store`. Each file the build rendered through it (curated, popular, and the combinations on their fallback) bailed out to dynamic, and a bail-out also took the route's on-demand caching away (`hasRevalidateZero` in Next's build), so those files and every file the build didn't list were rendered afresh on every request: the 21 MB combinations file took about 15 seconds each time. The counts are now cached for 10 minutes like the file (Next caches a POST by its body).
 
-**Each pod refreshes its files hourly** (`frontend/src/lib/sitemap-refresh.ts`, started from `instrumentation.ts`, 5 Nov 2026). After its 10 minutes, a cached file's first request gets the old copy while a new one renders, and each frontend pod keeps its own copy, so a crawler reading a file a few times a day got that pod's copy from its previous read: at 20:46 IST on 5 Nov the jobs file still listed 8,809 jobs when 8,990 were live. At :20 UTC every hour, 13 minutes after the catalogue's build, each pod asks itself (`http://127.0.0.1:$PORT`) for every file in `getShardIds()` and for `/sitemap-news.xml`, one at a time, waiting for a file served from its old copy (`x-nextjs-cache: STALE`) until the new one is served. A file renders with fresh lists: Next waits for a stale data entry when the result is kept (`willConsumerServerCache`). Nothing runs in a pod's first 10 minutes (a rollout's tight memory) or outside production. Each run logs `[sitemap-refresh] N files: … rendered again, … already fresh, … failed`.
+**Each pod refreshes its files hourly** (`frontend/src/lib/sitemap-refresh.ts`, started from `instrumentation.ts`, 5 Nov 2026). After its 10 minutes, a cached file's first request gets the old copy while a new one renders, and each frontend pod keeps its own copy, so a crawler reading a file a few times a day got that pod's copy from its previous read: at 20:46 IST on 5 Nov the jobs file still listed 8,809 jobs when 8,990 were live. At :20 UTC every hour, 13 minutes after the catalogue's build, each pod asks itself (`http://127.0.0.1:$PORT`) for every file in `getShardIds()` and for `/sitemap-news.xml`, one at a time, waiting for a file served from its old copy (`x-nextjs-cache: STALE`) until the new one is served. A file renders with fresh lists: Next waits for a stale data entry when the result is kept (`willConsumerServerCache`). Nothing runs in a pod's first 10 minutes (a rollout's tight memory) or outside production. Each run logs `[sitemap-refresh] N files: … rendered again, … already fresh, … failed`, plus `, stopped at …` when a file got no answer. Every run ends, and none stops the next (6 Nov 2026): the first version waited on each step with no limit and set the next run only after a run ended, and in production each pod's first run (23:50 IST, 5 Nov) rendered file 0 and then waited forever, so no run followed and nothing was logged. Now the next run is set before a run starts; the list of files and each answer have 60 s; a file with no answer ends the run (`stopped at …` in the summary, the file named in a warning); a run still going at the next :20 is reported (`skipped: the run started … is still on …`), and one older than 3 hours is replaced. The requests are plain `node:http` GETs, each on its own connection, whose body is never read.
 
 | Shard              | Fetcher                           | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51740,8 +51754,8 @@ Everything below lives in the `hire-adda` namespace unless stated otherwise.
 Summed requests for the steady state (2 backend + 2 frontend + 1 nginx + 1 roundcube +
 1 postgres + 1 redis + 2 kafka + 3 opensearch, sidecars included) come to roughly
 **1.9 vCPU and 8.4 GB of memory reserved** against a 16 GB node — which is why every HPA
-caps at 3 replicas, why the OpenSearch heap is pinned at `-Xms1536m -Xmx1536m`, and why
-Kafka's is `-Xmx384m -Xms384m`.
+caps at 3 replicas, why the OpenSearch heap is pinned at `-Xms1024m -Xmx1024m`, and why
+Kafka's is `-Xmx384m -Xms384m`. (OpenSearch's heap was 1.5 GB until 6 Nov 2026. A measurement that day found about 310 MB of old generation per node and no old-generation collection since start, so it went to 1 GB, which frees about 1 GB on the node and keeps the pods' memory request at 1,536 Mi.)
 
 Every application pod runs unprivileged. The common shape is a pod-level `securityContext`
 with `runAsNonRoot: true`, `seccompProfile.type: RuntimeDefault` and an explicit uid/gid
@@ -52698,7 +52712,7 @@ command:
 | `node.name`                             | from the downward API — `fieldRef: metadata.name`, i.e. `opensearch-0/1/2` |
 | `discovery.seed_hosts`                  | `opensearch-0.opensearch,opensearch-1.opensearch,opensearch-2.opensearch`  |
 | `cluster.initial_cluster_manager_nodes` | `opensearch-0,opensearch-1,opensearch-2`                                   |
-| `OPENSEARCH_JAVA_OPTS`                  | `-Xms1536m -Xmx1536m`                                                      |
+| `OPENSEARCH_JAVA_OPTS`                  | `-Xms1024m -Xmx1024m`                                                      |
 | `DISABLE_SECURITY_PLUGIN`               | `true` (internal network only, guarded by NetworkPolicy)                   |
 | `DISABLE_INSTALL_DEMO_CONFIG`           | `true`                                                                     |
 | `s3.client.default.endpoint`            | `a8b640d2139e475f3b205abffe656faf.r2.cloudflarestorage.com`                |
@@ -57302,7 +57316,7 @@ formation is by pod DNS:
 - name: cluster.initial_cluster_manager_nodes
   value: 'opensearch-0,opensearch-1,opensearch-2'
 - name: OPENSEARCH_JAVA_OPTS
-  value: '-Xms1536m -Xmx1536m'
+  value: '-Xms1024m -Xmx1024m'
 - name: DISABLE_SECURITY_PLUGIN
   value: 'true'
 - name: DISABLE_INSTALL_DEMO_CONFIG
@@ -57413,11 +57427,11 @@ thread_pool.search.queue_size: 1000
 ```
 
 The ConfigMap also carries the four top-level keys `CLUSTER_NAME: 'hireadda'`,
-`OPENSEARCH_JAVA_OPTS: '-Xms1536m -Xmx1536m'`, `DISABLE_SECURITY_PLUGIN: 'true'` and
+`OPENSEARCH_JAVA_OPTS: '-Xms1024m -Xmx1024m'`, `DISABLE_SECURITY_PLUGIN: 'true'` and
 `DISABLE_INSTALL_DEMO_CONFIG: 'true'`, mirroring the StatefulSet env.
 
-The third key, `log-index-policy.json`, is the ISM (Index State Management) policy that
-gives log indices a 14-day life:
+The third key, `log-index-policy.json`, is an ISM (Index State Management) policy that
+would give log indices a 14-day life. It isn't the one in use: checked live on 6 Nov 2026, every `logs-hire-adda-*` index carries `logs-hire-adda-lifecycle` from `infra/k8s/logging/opensearch-ism-policy.yaml` (hot for 7 days, read-only until day 30, then deleted). Loki keeps 7 days, so OpenSearch holds the only log history older than a week:
 
 ```json
 {
@@ -58255,7 +58269,7 @@ better recovery story than broker log files would.
 | Kafka idempotency TTL                                                                                    | 86 400 s                                                       | `utils/idempotency.ts`                                       |
 | Kafka replay batch cap                                                                                   | 1000 events                                                    | `services/kafka-replay.service.ts`                           |
 | Kafka lag memo                                                                                           | 10 s                                                           | `utils/kafka-lag-monitor.ts`                                 |
-| OpenSearch heap                                                                                          | `-Xms1536m -Xmx1536m`                                          | StatefulSet env                                              |
+| OpenSearch heap                                                                                          | `-Xms1024m -Xmx1024m`                                          | StatefulSet env                                              |
 | OpenSearch shards / replicas                                                                             | 1 / 0 (all four indices)                                       | `INDEX_SETTINGS` and the suggestions settings                |
 | OpenSearch refresh interval                                                                              | 1 s (jobs/candidates/employers), 5 s (suggestions)             | same                                                         |
 | `max_result_window`                                                                                      | 10 000                                                         | same                                                         |

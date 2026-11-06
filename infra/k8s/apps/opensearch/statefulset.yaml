@@ -141,8 +141,14 @@ spec:
               value: 'opensearch-0.opensearch,opensearch-1.opensearch,opensearch-2.opensearch'
             - name: cluster.initial_cluster_manager_nodes
               value: 'opensearch-0,opensearch-1,opensearch-2'
+            # 1 GB heap per node (owner decision, 6 Nov 2026; was 1.5 GB). Measured
+            # then: about 310 MB of old generation per node and no old-generation
+            # collection since the pods started; the app indices are small (jobs
+            # 32 MB) and the 30-day log indices are the bulk. 1 GB stays over 3x
+            # what's live and frees about 1 GB on the node. Raise it again if
+            # `_nodes/stats/jvm` shows the old generation near 700 MB.
             - name: OPENSEARCH_JAVA_OPTS
-              value: '-Xms1536m -Xmx1536m'
+              value: '-Xms1024m -Xmx1024m'
             - name: DISABLE_SECURITY_PLUGIN
               value: 'true'
             - name: DISABLE_INSTALL_DEMO_CONFIG

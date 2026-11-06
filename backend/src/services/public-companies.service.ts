@@ -714,6 +714,37 @@ export async function listPublicCompaniesForSitemap({
   });
 }
 
+/**
+ * A page of one sitemap file's companies, the file a fixed range of company
+ * ids (utils/sitemap-buckets.ts, 6 Nov 2026): as the feed above lists them, by
+ * id, after `after`. `cursor` is the last id when the page is full.
+ */
+export async function listPublicCompaniesInSitemapBucket({
+  range,
+  after,
+  limit,
+}: {
+  range: { gte?: string; lt?: string };
+  after: string | null;
+  limit: number;
+}) {
+  const rows = await prisma.companyProfile.findMany({
+    where: { AND: [LISTED_COMPANY_WHERE, { id: { ...range, ...(after ? { gt: after } : {}) } }] },
+    select: { id: true, slug: true, updatedAt: true, logo: true, coverImage: true },
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  return {
+    items: rows.map(({ slug, updatedAt, logo, coverImage }) => ({
+      slug,
+      updatedAt,
+      logo,
+      coverImage,
+    })),
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
+}
+
 export async function countPublicCompanies(): Promise<number> {
   return prisma.companyProfile.count({ where: LISTED_COMPANY_WHERE });
 }

@@ -51,7 +51,9 @@ jest.mock('../runner/process', () => ({
     };
     seen = new Set<string>();
     inScope = 0;
+    dropped: Array<{ externalId: string; code: string; message: string }> = [];
     droppedParsed = 0;
+    async init() {}
     async processBatch() {}
   },
 }));

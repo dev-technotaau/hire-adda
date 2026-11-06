@@ -4,7 +4,11 @@
  * (so Next.js keeps serving the file's last good copy) instead of coming out
  * empty or partial, a list the backend doesn't have yet is simply empty, the
  * thin-page counts are cached rather than `no-store`, and the file map keeps
- * its last good reading over a count it can't read.
+ * its last good reading over a count it can't read. Since 6 Nov 2026 the
+ * jobs, the companies and the combination pages are one file each up to
+ * 10,000, then 16 or 256 files split by key (a job's id, a page's address),
+ * each read a page at a time after the last page's key, so no page can fall
+ * between two files.
  */
 jest.mock('next/navigation', () => ({ unstable_rethrow: jest.fn() }));
 jest.mock('@/services/curated.service', () => ({
@@ -22,14 +26,18 @@ const respond = ({ status, body }: Reply) =>
 
 const total = (n: number): Reply => ({ status: 200, body: { data: { pagination: { total: n } } } });
 
-/** What the file map reads: 3 jobs, 1 company, no combination page yet. */
-const counts: Route = (url) => {
-  if (url.searchParams.get('limit') !== '1') return undefined;
-  if (url.pathname.endsWith('/public/sitemap/jobs')) return total(3);
-  if (url.pathname.endsWith('/public/sitemap/companies')) return total(1);
-  if (url.pathname.endsWith('/public/sitemap/job-landings')) return total(0);
-  return undefined;
-};
+/** The counts the file map reads. */
+const countsOf =
+  (jobs: number, companies: number, combinations: number): Route =>
+  (url) => {
+    if (url.searchParams.get('limit') !== '1') return undefined;
+    if (url.pathname.endsWith('/public/sitemap/jobs')) return total(jobs);
+    if (url.pathname.endsWith('/public/sitemap/companies')) return total(companies);
+    if (url.pathname.endsWith('/public/sitemap/job-landings')) return total(combinations);
+    return undefined;
+  };
+/** 3 jobs, 1 company, no combination page yet. */
+const counts = countsOf(3, 1, 0);
 
 let routes: Route[] = [];
 const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -41,13 +49,34 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) =
   return respond({ status: 404 });
 });
 
-/** A page of the jobs list (any read with an offset). */
-const jobsPage =
-  (reply: (offset: number) => Reply): Route =>
+/** A page of one jobs file (a read naming a level and a file). */
+const jobsFile =
+  (reply: (url: URL) => Reply): Route =>
   (url) =>
-    url.pathname.endsWith('/public/sitemap/jobs') && url.searchParams.has('offset')
-      ? reply(Number(url.searchParams.get('offset')))
+    url.pathname.endsWith('/public/sitemap/jobs') && url.searchParams.has('bucket')
+      ? reply(url)
       : undefined;
+
+/** A page answer that names the file it read, as a splitting backend does. */
+const filePage = (url: URL, items: unknown[], cursor: string | null): Reply => ({
+  status: 200,
+  body: {
+    data: {
+      items,
+      bucket: {
+        level: Number(url.searchParams.get('level')),
+        index: Number(url.searchParams.get('bucket')),
+      },
+      cursor,
+    },
+  },
+});
+
+/** The paths every request asked for, with their query. */
+const asked = (path: string) =>
+  fetchMock.mock.calls
+    .map(([input]) => new URL(String(input)))
+    .filter((u) => u.pathname.endsWith(path) && u.searchParams.get('limit') !== '1');
 
 const loadSitemap = () => import('@/app/sitemap');
 const loadShards = () => import('@/lib/sitemap-shards');
@@ -65,6 +94,8 @@ afterEach(() => {
   delete process.env.NEXT_PHASE;
 });
 
+const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
+
 describe('generateSitemaps', () => {
   it('lists no file while next build runs, and reads nothing', async () => {
     process.env.NEXT_PHASE = 'phase-production-build';
@@ -73,24 +104,34 @@ describe('generateSitemaps', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('lists every file from the live counts when serving', async () => {
+  it('serves the listed files, and each list split one level further, from the live counts', async () => {
     const { generateSitemaps } = await loadSitemap();
-    // 0 static, 1 curated, 2 jobs, 3 companies, 4 combinations, then popular,
-    // reviews, vendors, help and news.
+    // 0 static, 1 curated; jobs, companies and combinations in one file each
+    // (2, 3, 4) or in 16 (1000+, 2000+, 3000+); then popular, reviews,
+    // vendors, help and news (6–10).
     await expect(generateSitemaps()).resolves.toEqual(
-      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => ({ id })),
+      [
+        0,
+        1,
+        2,
+        ...range(1000, 16),
+        3,
+        ...range(2000, 16),
+        4,
+        ...range(3000, 16),
+        6,
+        7,
+        8,
+        9,
+        10,
+      ].map((id) => ({ id })),
     );
   });
 });
 
 describe('a sitemap file', () => {
   it('lists the jobs its list holds', async () => {
-    routes.push(
-      jobsPage(() => ({
-        status: 200,
-        body: { data: { items: [{ slug: 'a-1' }, { slug: 'b-2' }] } },
-      })),
-    );
+    routes.push(jobsFile((url) => filePage(url, [{ slug: 'a-1' }, { slug: 'b-2' }], null)));
     const { default: sitemap } = await loadSitemap();
     const entries = await sitemap({ id: 2 });
     expect(entries.map((entry) => entry.url)).toEqual([
@@ -100,7 +141,7 @@ describe('a sitemap file', () => {
   });
 
   it('throws rather than coming out empty when its list cannot be read', async () => {
-    routes.push(jobsPage(() => ({ status: 503 })));
+    routes.push(jobsFile(() => ({ status: 503 })));
     const { default: sitemap } = await loadSitemap();
     await expect(sitemap({ id: 2 })).rejects.toMatchObject({ name: 'SitemapFeedError' });
   });
@@ -108,8 +149,8 @@ describe('a sitemap file', () => {
   it('throws rather than listing part of the jobs when a later page fails', async () => {
     const fullPage = Array.from({ length: 2_000 }, (_, i) => ({ slug: `job-${i}` }));
     routes.push(
-      jobsPage((offset) =>
-        offset === 0 ? { status: 200, body: { data: { items: fullPage } } } : { status: 503 },
+      jobsFile((url) =>
+        url.searchParams.has('after') ? { status: 503 } : filePage(url, fullPage, 'id-1999'),
       ),
     );
     const { default: sitemap } = await loadSitemap();
@@ -118,7 +159,7 @@ describe('a sitemap file', () => {
 
   it('throws when the backend cannot be reached', async () => {
     routes.push((url) => {
-      if (url.pathname.endsWith('/public/sitemap/jobs') && url.searchParams.has('offset')) {
+      if (url.pathname.endsWith('/public/sitemap/jobs') && url.searchParams.has('bucket')) {
         throw new TypeError('fetch failed');
       }
       return undefined;
@@ -129,7 +170,7 @@ describe('a sitemap file', () => {
 
   it('is empty when the backend has no such list yet (help articles answer 404)', async () => {
     const { default: sitemap } = await loadSitemap();
-    await expect(sitemap({ id: 8 })).resolves.toEqual([]);
+    await expect(sitemap({ id: 9 })).resolves.toEqual([]);
   });
 
   it('caches the thin-page counts, and still leaves out a page with nearly every job', async () => {
@@ -183,7 +224,7 @@ describe('the sitemap file map', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const { getShardMap } = await loadShards();
     const first = await getShardMap();
-    expect(first.cartesianShardId).toBe(4);
+    expect(first.levels).toEqual({ jobs: 0, companies: 0, combinations: 0 });
 
     // Past the 10-minute cache, every count fails.
     now.mockReturnValue(1_000_000 + 11 * 60 * 1000);
@@ -201,5 +242,167 @@ describe('the sitemap file map', () => {
     routes = [() => ({ status: 503 })];
     const { fetchPublicCount } = await loadShards();
     await expect(fetchPublicCount('/public/sitemap/jobs')).resolves.toBe(0);
+  });
+});
+
+describe('files split by key (6 Nov 2026)', () => {
+  it('splits a list into 16 files past 10,000, and into 256 past 144,000', async () => {
+    const { splitLevel } = await loadShards();
+    expect(splitLevel(0)).toBe(0);
+    expect(splitLevel(10_000)).toBe(0);
+    expect(splitLevel(10_001)).toBe(1);
+    expect(splitLevel(144_000)).toBe(1);
+    expect(splitLevel(144_001)).toBe(2);
+  });
+
+  it('gives every file a number of its own for good', async () => {
+    const { familyFileIds, fileIdOf, fileOf } = await loadShards();
+    expect(fileOf(2)).toEqual({ family: 'jobs', level: 0, bucket: 0 });
+    expect(fileOf(1003)).toEqual({ family: 'jobs', level: 1, bucket: 3 });
+    expect(fileOf(1100)).toEqual({ family: 'jobs', level: 2, bucket: 0 });
+    expect(fileOf(1355)).toEqual({ family: 'jobs', level: 2, bucket: 255 });
+    expect(fileOf(2015)).toEqual({ family: 'companies', level: 1, bucket: 15 });
+    expect(fileOf(3)).toEqual({ family: 'companies', level: 0, bucket: 0 });
+    expect(fileOf(4)).toEqual({ family: 'combinations', level: 0, bucket: 0 });
+    expect(fileOf(3107)).toEqual({ family: 'combinations', level: 2, bucket: 7 });
+    for (const id of [0, 1, 5, 6, 10, 1016, 1099, 1356, 2999, 4000]) expect(fileOf(id)).toBeNull();
+    // Every file of a level, once, each read back as itself.
+    for (const family of ['jobs', 'companies', 'combinations'] as const) {
+      for (const level of [0, 1, 2] as const) {
+        const ids = familyFileIds(family, level);
+        expect(new Set(ids).size).toBe(ids.length);
+        ids.forEach((id, bucket) => {
+          expect(fileOf(id)).toEqual({ family, level, bucket });
+          expect(fileIdOf({ family, level, bucket })).toBe(id);
+        });
+      }
+    }
+  });
+
+  it('lists each list at the level its count calls for', async () => {
+    routes = [countsOf(25_000, 265, 95_873)];
+    const { getShardIds } = await loadShards();
+    await expect(getShardIds()).resolves.toEqual([
+      0,
+      1,
+      ...range(1000, 16),
+      3,
+      ...range(3000, 16),
+      6,
+      7,
+      8,
+      9,
+      10,
+    ]);
+  });
+
+  it('serves the level around each, but never a big list whole in one file', async () => {
+    routes = [countsOf(25_000, 265, 95_873)];
+    const { getServableIds } = await loadShards();
+    const served = new Set(await getServableIds());
+    // Jobs (25,000): 16 files and 256, but not one file of 25,000.
+    expect(served.has(1000) && served.has(1015) && served.has(1100) && served.has(1355)).toBe(true);
+    expect(served.has(2)).toBe(false);
+    // Companies (265): one file, and 16.
+    expect(served.has(3) && served.has(2000) && served.has(2015)).toBe(true);
+    expect(served.has(2100)).toBe(false);
+    // Combinations (95,873): 16 and 256, never the 21 MB one-file list.
+    expect(served.has(3000) && served.has(3355)).toBe(true);
+    expect(served.has(4)).toBe(false);
+  });
+
+  it('still serves one file while a count crossing 10,000 is read differently by another pod', async () => {
+    routes = [countsOf(12_000, 265, 0)];
+    const { getServableIds, getShardIds } = await loadShards();
+    expect(await getShardIds()).toContain(1000);
+    expect(await getServableIds()).toContain(2);
+  });
+
+  it("reads a jobs file's range a page after another, as the backend names it", async () => {
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ slug: `job-${from + i}` }));
+    routes.push(
+      jobsFile((url) =>
+        url.searchParams.get('after') === 'c1'
+          ? filePage(url, page(2_000, 5), null)
+          : filePage(url, page(0, 2_000), 'c1'),
+      ),
+    );
+    const { default: sitemap } = await loadSitemap();
+    const entries = await sitemap({ id: 1003 });
+    expect(entries).toHaveLength(2_005);
+    expect(entries[2_004].url).toMatch(/\/jobs\/job-2004$/);
+    expect(
+      asked('/public/sitemap/jobs').map((u) => [
+        u.searchParams.get('level'),
+        u.searchParams.get('bucket'),
+        u.searchParams.get('after'),
+      ]),
+    ).toEqual([
+      ['1', '3', null],
+      ['1', '3', 'c1'],
+    ]);
+  });
+
+  it("keeps a split file's last good copy while the backend doesn't split files, and reads one file whole", async () => {
+    // A backend from before the split answers a page by offset, naming no file.
+    routes.push((url) =>
+      url.pathname.endsWith('/public/sitemap/jobs') && url.searchParams.get('limit') !== '1'
+        ? { status: 200, body: { data: { items: [{ slug: 'a-1' }], pagination: { total: 1 } } } }
+        : undefined,
+    );
+    const { default: sitemap } = await loadSitemap();
+    await expect(sitemap({ id: 1003 })).rejects.toMatchObject({ name: 'SitemapFeedError' });
+    const whole = await sitemap({ id: 2 });
+    expect(whole.map((entry) => entry.url)).toEqual([expect.stringMatching(/\/jobs\/a-1$/)]);
+    expect(asked('/public/sitemap/jobs').some((u) => u.searchParams.get('offset') === '0')).toBe(
+      true,
+    );
+  });
+
+  it('reads a combination file by address, a page after another', async () => {
+    routes.push((url) => {
+      if (
+        !url.pathname.endsWith('/public/sitemap/job-landings') ||
+        !url.searchParams.has('bucket')
+      ) {
+        return undefined;
+      }
+      const after = url.searchParams.get('after');
+      const landings = after
+        ? [{ path: '/jobs/z-jobs', kind: 'role' }]
+        : [
+            { path: '/jobs/a-jobs-in-pune', kind: 'role-city' },
+            { path: '/jobs/b-jobs', kind: 'role' },
+          ];
+      return {
+        status: 200,
+        body: {
+          data: {
+            landings,
+            pagination: { total: 3, limit: 2000 },
+            bucket: { level: 1, index: 5 },
+            cursor: after ? null : '/jobs/b-jobs',
+          },
+        },
+      };
+    });
+    const { default: sitemap } = await loadSitemap();
+    const entries = await sitemap({ id: 3005 });
+    expect(entries.map((entry) => entry.url)).toEqual([
+      expect.stringMatching(/\/jobs\/a-jobs-in-pune$/),
+      expect.stringMatching(/\/jobs\/b-jobs$/),
+      expect.stringMatching(/\/jobs\/z-jobs$/),
+    ]);
+    expect(
+      asked('/public/sitemap/job-landings').map((u) => [
+        u.searchParams.get('level'),
+        u.searchParams.get('bucket'),
+        u.searchParams.get('after'),
+      ]),
+    ).toEqual([
+      ['1', '5', null],
+      ['1', '5', '/jobs/b-jobs'],
+    ]);
   });
 });

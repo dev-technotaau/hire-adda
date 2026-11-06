@@ -7,6 +7,9 @@ const landings = jest.fn();
 const legacy = jest.fn();
 const feed = jest.fn();
 const neighbours = jest.fn();
+const listJobsBucket = jest.fn();
+const listCompaniesBucket = jest.fn();
+const feedBucket = jest.fn();
 
 jest.mock('../../utils/server-render', () => ({
   isServerRender: (...args: unknown[]) => isServerRender(...args),
@@ -17,6 +20,7 @@ jest.mock('../public-jobs.service', () => ({
   getEndedJobSummary: jest.fn(),
   countPublicJobsMatching: jest.fn(),
   listPublicJobsForSitemap: (...args: unknown[]) => listJobs(...args),
+  listPublicJobsInSitemapBucket: (...args: unknown[]) => listJobsBucket(...args),
   countPublicJobs: (...args: unknown[]) => countJobs(...args),
 }));
 jest.mock('../public-companies.service', () => ({
@@ -24,6 +28,7 @@ jest.mock('../public-companies.service', () => ({
   getPublicCompanyBySlug: jest.fn(),
   getCompanyJobs: jest.fn(),
   listPublicCompaniesForSitemap: (...args: unknown[]) => listCompanies(...args),
+  listPublicCompaniesInSitemapBucket: (...args: unknown[]) => listCompaniesBucket(...args),
   countPublicCompanies: (...args: unknown[]) => countCompanies(...args),
 }));
 jest.mock('../public-stats.service', () => ({
@@ -43,6 +48,7 @@ jest.mock('../landing-catalogue.service', () => ({
   ],
   legacyLandings: (...args: unknown[]) => legacy(...args),
   landingFeed: (...args: unknown[]) => feed(...args),
+  landingFeedBucket: (...args: unknown[]) => feedBucket(...args),
   landingNeighbours: (...args: unknown[]) => neighbours(...args),
 }));
 
@@ -83,6 +89,14 @@ beforeEach(() => {
     landings: [{ path: '/jobs/it-jobs', kind: 'role', role: 'it', count: 900 }],
   });
   neighbours.mockResolvedValue({ listed: true, landings: [] });
+  listJobsBucket.mockResolvedValue({ items: [{ slug: 'a-1' }], cursor: '3f9' });
+  listCompaniesBucket.mockResolvedValue({ items: [{ slug: 'b' }], cursor: null });
+  feedBucket.mockResolvedValue({
+    builtAt: '2026-11-06T06:00:00.000Z',
+    total: 6012,
+    landings: [{ path: '/jobs/it-jobs', kind: 'role', role: 'it', count: 900 }],
+    cursor: '/jobs/it-jobs',
+  });
 });
 
 describe('the sitemap feeds', () => {
@@ -195,5 +209,68 @@ describe('the sitemap feeds', () => {
     countJobs.mockRejectedValue(new Error('down'));
     const { next } = await run(sitemapJobs);
     expect(next).toHaveBeenCalled();
+  });
+});
+
+describe('one sitemap file at a time, by key (6 Nov 2026)', () => {
+  it('serves a file of jobs by its id range, a page after another, and names the file', async () => {
+    const { res } = await run(sitemapJobs, {
+      level: '1',
+      bucket: '3',
+      after: '3f0',
+      limit: '5000',
+    });
+    expect(listJobsBucket).toHaveBeenCalledWith({
+      range: { gte: '3', lt: '4' },
+      after: '3f0',
+      limit: 2000,
+    });
+    expect(listJobs).not.toHaveBeenCalled();
+    expect(countJobs).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: { items: [{ slug: 'a-1' }], bucket: { level: 1, index: 3 }, cursor: '3f9' },
+    });
+  });
+
+  it('serves companies the same way, the whole list as one file', async () => {
+    const { res } = await run(sitemapCompanies, { level: '0', bucket: '0' });
+    expect(listCompaniesBucket).toHaveBeenCalledWith({ range: {}, after: null, limit: 2000 });
+    expect(res.json.mock.calls[0][0].data.bucket).toEqual({ level: 0, index: 0 });
+  });
+
+  it("refuses a file that doesn't exist", async () => {
+    const { next } = await run(sitemapJobs, { level: '1', bucket: '16' });
+    expect(listJobsBucket).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  it('serves a file of landing pages by address, and names it', async () => {
+    const { res } = await run(sitemapJobLandings, {
+      kinds: 'role,company',
+      level: '1',
+      bucket: '5',
+      after: '/jobs/a-jobs',
+      limit: '2000',
+    });
+    expect(feedBucket).toHaveBeenCalledWith({
+      kinds: ['role', 'company'],
+      level: 1,
+      bucket: 5,
+      after: '/jobs/a-jobs',
+      limit: 2000,
+    });
+    expect(feed).not.toHaveBeenCalled();
+    expect(legacy).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: {
+        landings: [{ path: '/jobs/it-jobs', kind: 'role', role: 'it', count: 900 }],
+        builtAt: '2026-11-06T06:00:00.000Z',
+        pagination: { total: 6012, limit: 2000 },
+        bucket: { level: 1, index: 5 },
+        cursor: '/jobs/it-jobs',
+      },
+    });
   });
 });

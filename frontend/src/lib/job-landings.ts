@@ -130,6 +130,53 @@ export async function fetchLandingFeed(opts: {
   }
 }
 
+/**
+ * A page of one sitemap file's landing pages (6 Nov 2026): the file a fixed
+ * set of addresses (the backend splits the catalogue by a hash of each),
+ * sorted by address, after `after`; `cursor` is where the next page starts,
+ * null when none follows. `bucket` is the file the backend says it read: null
+ * from a backend that doesn't split the catalogue yet. Null when the page
+ * can't be read.
+ */
+export async function fetchLandingFile(opts: {
+  kinds: ReadonlyArray<JobLanding['kind']>;
+  level: number;
+  bucket: number;
+  after: string | null;
+  limit: number;
+}): Promise<{
+  landings: JobLanding[];
+  cursor: string | null;
+  bucket: { level: number; index: number } | null;
+} | null> {
+  const qs = new URLSearchParams({
+    kinds: opts.kinds.join(','),
+    level: String(opts.level),
+    bucket: String(opts.bucket),
+    limit: String(opts.limit),
+    ...(opts.after ? { after: opts.after } : {}),
+  });
+  try {
+    const res = await fetch(`${apiBase()}/public/sitemap/job-landings?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json())?.data;
+    const named = data?.bucket;
+    return {
+      landings: Array.isArray(data?.landings) ? (data.landings as JobLanding[]) : [],
+      cursor: typeof data?.cursor === 'string' && data.cursor !== '' ? data.cursor : null,
+      bucket:
+        named && Number.isInteger(named.level) && Number.isInteger(named.index)
+          ? { level: named.level, index: named.index }
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** "{Company} Jobs", "{Company} Software Engineer Jobs in Pune". */
 export function companyJobsLabel(name: string, role?: string | null, city?: string | null): string {
   const what = role ? `${name} ${roleLabel(role)} Jobs` : `${name} Jobs`;

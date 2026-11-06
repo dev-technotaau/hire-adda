@@ -15,20 +15,149 @@
  * computation. Any change to one file silently drifted from the other,
  * orphaning new shards from the sitemap index.
  *
+ * Files split by key, not by position (owner decision, 6 Nov 2026). The jobs,
+ * the companies and the combination pages each fill one file, or 16, or 256,
+ * as their count calls for, and a file is a fixed range of keys: a job or a
+ * company by its id, a landing page by a hash of its address (the backend's
+ * utils/sitemap-buckets.ts does the splitting). A file read its list by offset
+ * before, so when the list changed between the renders of two neighbouring
+ * files a page at the boundary could be missing from both until the later one
+ * rendered again; now every page is in exactly one file of a level, whenever
+ * each renders. A file's number names its range for good:
+ *
+ *   0  static pages            6  popular searches
+ *   1  curated pages, places   7  company reviews
+ *   2  jobs, all in one        8  vendors
+ *   3  companies, all in one   9  help articles
+ *   4  combinations, all in one  10  news articles
+ *   1000 + n, 2000 + n, 3000 + n         jobs, companies, combinations: 16 files
+ *   1100 + n, 2100 + n, 3100 + n         the same: 256 files
+ *
+ * The index lists each family's files at the level its count calls for. A pod
+ * also serves the next level up, and the one down while those files stay
+ * small, so while two pods' counts disagree about a level (a count crossing
+ * 10,000 or 144,000) each one serves the files the other one lists.
+ *
  * @see https://www.sitemaps.org/protocol.html
  */
 import { unstable_rethrow } from 'next/navigation';
 import { serverRenderHeaders } from '@/lib/server-api';
 
-/** Sitemap-spec hard cap — 50,000 URLs per shard file. */
-export const SHARD_PAGE_SIZE = 50_000;
+/**
+ * The most URLs a sitemap file is meant to hold (owner decision, 6 Nov 2026).
+ * The sitemap spec allows 50,000, but rendering a 50,000-URL file (21 MB) took
+ * a frontend pod past its memory limit: next-server was OOM-killed at 10:51
+ * IST on 6 Nov. A family up to this many is one file; past it, 16.
+ */
+export const SHARD_PAGE_SIZE = 10_000;
 
 /**
- * First numeric ID assigned to the jobs shard family. IDs 0 + 1 are
- * reserved for static + curated. Subsequent shard IDs are derived from
- * the dynamic counts so growing/shrinking the catalogue auto-rebases.
+ * The sitemap spec's limit, 50,000 URLs a file: the safety cap of the files
+ * that aren't split (the curated file's places, the curated combinations
+ * fallback, reviews, vendors), so none is ever cut short. Each holds far fewer
+ * (1,077 in the curated file and 528 in the reviews file on 6 Nov).
  */
-export const JOBS_SHARD_BASE = 2;
+export const SITEMAP_MAX_URLS = 50_000;
+
+/** Files whose number and content never move. */
+export const STATIC_FILE_ID = 0;
+export const CURATED_FILE_ID = 1;
+export const POPULAR_FILE_ID = 6;
+export const REVIEWS_FILE_ID = 7;
+export const VENDORS_FILE_ID = 8;
+export const HELP_FILE_ID = 9;
+export const NEWS_ARTICLES_FILE_ID = 10;
+
+/** The lists split across files by key. */
+export type SplitFamily = 'jobs' | 'companies' | 'combinations';
+export const SPLIT_FAMILIES: ReadonlyArray<SplitFamily> = ['jobs', 'companies', 'combinations'];
+
+/** 0: one file; 1: 16, by the key's first hex digit; 2: 256, by its first two. */
+export type SplitLevel = 0 | 1 | 2;
+const LEVELS: ReadonlyArray<SplitLevel> = [0, 1, 2];
+const FILES_AT: Record<SplitLevel, number> = { 0: 1, 1: 16, 2: 256 };
+
+/** A split file: which list, how finely split, which range of it. */
+export interface SplitFile {
+  family: SplitFamily;
+  level: SplitLevel;
+  bucket: number;
+}
+
+/** Each family's one file, and where its 16 (base + n) and 256 (base + 100 + n) begin. */
+const FAMILY_IDS: Record<SplitFamily, { single: number; base: number }> = {
+  jobs: { single: 2, base: 1000 },
+  companies: { single: 3, base: 2000 },
+  combinations: { single: 4, base: 3000 },
+};
+const LEVEL_2_OFFSET = 100;
+
+/** A split file's number. */
+export function fileIdOf({ family, level, bucket }: SplitFile): number {
+  const ids = FAMILY_IDS[family];
+  if (level === 0) return ids.single;
+  return ids.base + (level === 2 ? LEVEL_2_OFFSET : 0) + bucket;
+}
+
+/** The split file a number names, or null for any other number. */
+export function fileOf(id: number): SplitFile | null {
+  for (const family of SPLIT_FAMILIES) {
+    const ids = FAMILY_IDS[family];
+    if (id === ids.single) return { family, level: 0, bucket: 0 };
+    if (id >= ids.base && id < ids.base + FILES_AT[1]) {
+      return { family, level: 1, bucket: id - ids.base };
+    }
+    const second = ids.base + LEVEL_2_OFFSET;
+    if (id >= second && id < second + FILES_AT[2]) {
+      return { family, level: 2, bucket: id - second };
+    }
+  }
+  return null;
+}
+
+/** Every file number of a family at a level. */
+export function familyFileIds(family: SplitFamily, level: SplitLevel): number[] {
+  return Array.from({ length: FILES_AT[level] }, (_, bucket) =>
+    fileIdOf({ family, level, bucket }),
+  );
+}
+
+/**
+ * Average a file of 16 may hold before the family moves to 256: random keys
+ * spread so evenly that the fullest of 16 files stays within a few hundred of
+ * the average, well under SHARD_PAGE_SIZE.
+ */
+const SPLIT_AVERAGE = 9_000;
+
+/** The level a family's count calls for: one file up to 10,000, 16 up to 144,000, 256 past it. */
+export function splitLevel(total: number): SplitLevel {
+  if (total <= SHARD_PAGE_SIZE) return 0;
+  if (total <= FILES_AT[1] * SPLIT_AVERAGE) return 1;
+  return 2;
+}
+
+/**
+ * The most URLs a file of the level below may hold and still be served while
+ * pods disagree about the level: under a third of the 50,000-URL file whose
+ * render took a pod past its memory limit.
+ */
+const SERVABLE_MAX_URLS = 15_000;
+
+/**
+ * The levels a pod serves a family's files at: the one its count calls for,
+ * the next one up, and the one below while its files stay under
+ * SERVABLE_MAX_URLS. So an old link to the one combination file (the whole
+ * catalogue, 21 MB at 96,000 pages) is never rendered.
+ */
+export function servableLevels(total: number): SplitLevel[] {
+  const current = splitLevel(total);
+  return LEVELS.filter(
+    (level) =>
+      level === current ||
+      level === current + 1 ||
+      (level === current - 1 && total / FILES_AT[level] <= SERVABLE_MAX_URLS),
+  );
+}
 
 /**
  * The landing pages the combination files list: every kind in the landing
@@ -42,24 +171,10 @@ export const COMBINATION_KINDS = [
   'company',
 ] as const;
 
-/**
- * The complete per-shard map. Every consumer that needs to know "which
- * id belongs to which shard family" reads this single record.
- */
+/** The live counts of the split families, and the level each calls for. */
 export interface ShardMap {
-  staticIds: number[];
-  curatedId: number;
-  jobsShardCount: number;
-  companiesShardBase: number;
-  companiesShardCount: number;
-  /** The first combination file; the landing catalogue's size sets how many follow */
-  cartesianShardId: number;
-  cartesianShardCount: number;
-  popularAggregatesShardId: number;
-  companyReviewsShardId: number;
-  vendorsShardId: number;
-  helpArticlesShardId: number;
-  newsArticlesShardId: number;
+  totals: Record<SplitFamily, number>;
+  levels: Record<SplitFamily, SplitLevel>;
 }
 
 /**
@@ -126,17 +241,11 @@ const SHARD_CACHE_TTL_MS = 10 * 60 * 1000;
 const SHARD_RETRY_MS = 60 * 1000;
 
 /**
- * Compute the canonical shard map.
- *
- * The order below MUST match the consumer in `sitemap.ts`'s default
- * `sitemap()` function — adding a new shard requires:
- *   1. A new field on `ShardMap`
- *   2. A new ID assignment below
- *   3. A push into `getShardIds()` below
- *   4. A new branch in `sitemap.ts` default function
- *
- * The `sitemap-index.xml/route.ts` index automatically picks up the new ID
- * because it iterates `getShardIds()` directly.
+ * The live counts, and the level each split family's files are listed at.
+ * A count that can't be read never counts as 0, which would list a level its
+ * files can't hold: the process keeps the map it last read and reads the
+ * counts again a minute later; with none read yet it fails (the sitemaps
+ * answer 500 and a crawler asks again later).
  */
 export async function getShardMap(): Promise<ShardMap> {
   if (shardMapCache && shardMapCache.expires > Date.now()) {
@@ -148,64 +257,68 @@ export async function getShardMap(): Promise<ShardMap> {
     fetchCombinationTotal(),
   ]);
   if (jobsTotal === null || companiesTotal === null || combinationTotal === null) {
-    // A count read as 0 would move every file after it: the index would list
-    // fewer files, and a file's address would serve another one's list. Keep
-    // the map this process last read and try again in a minute; with none yet,
-    // fail (the sitemaps answer 500 and a crawler asks again later).
     if (shardMapCache) {
       shardMapCache = { map: shardMapCache.map, expires: Date.now() + SHARD_RETRY_MS };
       return shardMapCache.map;
     }
     throw new Error('Sitemap shard map: a sitemap feed total could not be read');
   }
-  const jobsShardCount = Math.max(1, Math.ceil(jobsTotal / SHARD_PAGE_SIZE));
-  const companiesShardBase = JOBS_SHARD_BASE + jobsShardCount;
-  const companiesShardCount = Math.max(1, Math.ceil(companiesTotal / SHARD_PAGE_SIZE));
-  const cartesianShardId = companiesShardBase + companiesShardCount;
-  const cartesianShardCount = Math.max(1, Math.ceil(combinationTotal / SHARD_PAGE_SIZE));
-  const popularAggregatesShardId = cartesianShardId + cartesianShardCount;
-  const companyReviewsShardId = popularAggregatesShardId + 1;
-  const vendorsShardId = companyReviewsShardId + 1;
-  const helpArticlesShardId = vendorsShardId + 1;
-  const newsArticlesShardId = helpArticlesShardId + 1;
+  const totals: Record<SplitFamily, number> = {
+    jobs: jobsTotal,
+    companies: companiesTotal,
+    combinations: combinationTotal,
+  };
   const map: ShardMap = {
-    staticIds: [0],
-    curatedId: 1,
-    jobsShardCount,
-    companiesShardBase,
-    companiesShardCount,
-    cartesianShardId,
-    cartesianShardCount,
-    popularAggregatesShardId,
-    companyReviewsShardId,
-    vendorsShardId,
-    helpArticlesShardId,
-    newsArticlesShardId,
+    totals,
+    levels: {
+      jobs: splitLevel(totals.jobs),
+      companies: splitLevel(totals.companies),
+      combinations: splitLevel(totals.combinations),
+    },
   };
   shardMapCache = { map, expires: Date.now() + SHARD_CACHE_TTL_MS };
   return map;
 }
 
 /**
- * Flat list of every shard ID, in render order. Both consumers
- * iterate this — sitemap.ts maps each to a `{id}` for Next.js's
- * `generateSitemaps()`, and sitemap-index.xml/route.ts maps each to a
- * `<sitemap>` index entry.
+ * Every file the index lists, in order: the static and curated files, each
+ * split family's files at its level, then the files that never move. The
+ * index (sitemap-index.xml/route.ts) and the hourly refresh
+ * (lib/sitemap-refresh.ts) iterate this.
  */
 export async function getShardIds(): Promise<number[]> {
   const m = await getShardMap();
-  const ids: number[] = [];
-  for (const id of m.staticIds) ids.push(id);
-  ids.push(m.curatedId);
-  for (let i = 0; i < m.jobsShardCount; i++) ids.push(JOBS_SHARD_BASE + i);
-  for (let i = 0; i < m.companiesShardCount; i++) ids.push(m.companiesShardBase + i);
-  for (let i = 0; i < m.cartesianShardCount; i++) ids.push(m.cartesianShardId + i);
-  ids.push(m.popularAggregatesShardId);
-  ids.push(m.companyReviewsShardId);
-  ids.push(m.vendorsShardId);
-  ids.push(m.helpArticlesShardId);
-  ids.push(m.newsArticlesShardId);
-  return ids;
+  return [
+    STATIC_FILE_ID,
+    CURATED_FILE_ID,
+    ...SPLIT_FAMILIES.flatMap((family) => familyFileIds(family, m.levels[family])),
+    POPULAR_FILE_ID,
+    REVIEWS_FILE_ID,
+    VENDORS_FILE_ID,
+    HELP_FILE_ID,
+    NEWS_ARTICLES_FILE_ID,
+  ];
+}
+
+/**
+ * Every file this process serves (`generateSitemaps()`, which Next.js checks
+ * each requested number against): the listed ones, and each split family's
+ * files at its other servable levels (servableLevels).
+ */
+export async function getServableIds(): Promise<number[]> {
+  const m = await getShardMap();
+  return [
+    STATIC_FILE_ID,
+    CURATED_FILE_ID,
+    ...SPLIT_FAMILIES.flatMap((family) =>
+      servableLevels(m.totals[family]).flatMap((level) => familyFileIds(family, level)),
+    ),
+    POPULAR_FILE_ID,
+    REVIEWS_FILE_ID,
+    VENDORS_FILE_ID,
+    HELP_FILE_ID,
+    NEWS_ARTICLES_FILE_ID,
+  ];
 }
 
 /* ------------------------------------------------------------------ */
@@ -286,33 +399,32 @@ async function fetchSitemapLastmods(): Promise<SitemapLastmods> {
  * or unreachable fall back to the deploy stamp — never to "now".
  */
 export async function getShardLastmods(): Promise<Record<number, string>> {
-  const [m, lm] = await Promise.all([getShardMap(), fetchSitemapLastmods()]);
+  const [ids, lm] = await Promise.all([getShardIds(), fetchSitemapLastmods()]);
   const at = (value: string | null) => value ?? PROCESS_START_ISO;
-  const out: Record<number, string> = {};
-
-  // Static marketing/legal/auth pages — hardcoded in sitemap.ts, so deploy-time.
-  for (const id of m.staticIds) out[id] = PROCESS_START_ISO;
-
   // The curated file lists the curated pages and the catalogue's places; the
   // combination files list the catalogue, rebuilt hourly.
-  out[m.curatedId] = at(lm.jobLandings ?? lm.curated);
-  for (let i = 0; i < m.cartesianShardCount; i++) {
-    out[m.cartesianShardId + i] = at(lm.jobLandings ?? lm.curated);
+  const byFamily: Record<SplitFamily, string> = {
+    jobs: at(lm.jobs),
+    companies: at(lm.companies),
+    combinations: at(lm.jobLandings ?? lm.curated),
+  };
+  const fixed: Record<number, string> = {
+    // Static marketing/legal/auth pages — hardcoded in sitemap.ts, so deploy-time.
+    [STATIC_FILE_ID]: PROCESS_START_ISO,
+    [CURATED_FILE_ID]: at(lm.jobLandings ?? lm.curated),
+    [POPULAR_FILE_ID]: at(lm.searchAggregates),
+    [REVIEWS_FILE_ID]: at(lm.reviews),
+    [VENDORS_FILE_ID]: at(lm.vendors),
+    // Help + news articles have no backing public endpoint yet, so their shards
+    // are empty; the deploy stamp is the only honest signal available.
+    [HELP_FILE_ID]: PROCESS_START_ISO,
+    [NEWS_ARTICLES_FILE_ID]: PROCESS_START_ISO,
+  };
+  const out: Record<number, string> = {};
+  for (const id of ids) {
+    const file = fileOf(id);
+    out[id] = file ? byFamily[file.family] : (fixed[id] ?? PROCESS_START_ISO);
   }
-
-  for (let i = 0; i < m.jobsShardCount; i++) out[JOBS_SHARD_BASE + i] = at(lm.jobs);
-  for (let i = 0; i < m.companiesShardCount; i++) {
-    out[m.companiesShardBase + i] = at(lm.companies);
-  }
-
-  out[m.popularAggregatesShardId] = at(lm.searchAggregates);
-  out[m.companyReviewsShardId] = at(lm.reviews);
-  out[m.vendorsShardId] = at(lm.vendors);
-  // Help + news articles have no backing public endpoint yet, so their shards
-  // are empty; the deploy stamp is the only honest signal available.
-  out[m.helpArticlesShardId] = PROCESS_START_ISO;
-  out[m.newsArticlesShardId] = PROCESS_START_ISO;
-
   return out;
 }
 
