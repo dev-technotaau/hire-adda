@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: ghcr.io/dev-technotaau/hire-adda-frontend:e67ed8f1b63abde9b1fa48f5fab4eb800eba52a6
+          image: ghcr.io/dev-technotaau/hire-adda-frontend:923bba77fc59260090dad31546183277915a4e21
           imagePullPolicy: Always
           ports:
             - name: http
